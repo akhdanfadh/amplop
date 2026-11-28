@@ -1,0 +1,43 @@
+# Response headers for the demo's static files (Workers static assets,
+# _headers). build.sh copies this file to the root of dist/, and csp.mjs
+# puts the hashes of the shell's inline scripts into the policy's
+# script-src.
+
+# The protections amplop's server gives the app (webapp/policy.go and
+# httpapi/securityheaders.go in backend/internal), changed only where the
+# demo differs. Content-Security-Policy: loads only from this origin;
+# scripts only from the demo's files and the shell's inline scripts; no
+# plugins, no <base>; forms submit only here; and only a page of this
+# origin may frame it, as the landing page does, where the app allows
+# none. X-Frame-Options says the same for browsers without CSP Level 2.
+# X-Content-Type-Options: files run only as their declared type.
+# Referrer-Policy: leaving the demo sends no URL.
+/demo/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' {shell-script-hashes}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+# The fake API's service worker is registered with scope /, wider than
+# its own folder: the message body frames load from /api/ addresses, and
+# only a worker whose scope holds those addresses answers them.
+# Without the demo's policy: a worker's policy limits its own fetches, and
+# it passes on every request of every page on the host, wherever it goes.
+/demo/mockServiceWorker.js
+  Service-Worker-Allowed: /
+  Cache-Control: no-cache
+  ! Content-Security-Policy
+
+# Vite names these files by their content, so a name holds the same file
+# in every build. _headers applies to a miss as well: a name this
+# build lacks gets the app's shell from the fallback, cached as long.
+# Accepted risk: a page left open across a deploy can ask for a file only
+# the older build had, and if that build is rolled back to, that browser
+# keeps the shell in the file's place for a year.
+/demo/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The messages' made-up images and PDFs keep their names when they change,
+# so a browser keeps them a day.
+/demo/files/*
+  Cache-Control: public, max-age=86400

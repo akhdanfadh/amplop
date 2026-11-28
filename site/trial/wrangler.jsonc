@@ -1,0 +1,21 @@
+// The trial's router Worker: it puts the landing page and the demo at
+// one local address, as amplop.akhdan.dev has them, for trying a change
+// before it deploys. It only runs locally, under `wrangler dev` from
+// this folder with the two Workers' configs after its own; it is never
+// deployed. site/README.md has the command ("Run it locally").
+{
+  "name": "amplop-trial",
+  "main": "router.js",
+  "compatibility_date": "2026-11-01",
+  // wrangler dev ignores routes, so this Worker stands in for the
+  // host's. Each binding reaches the other Worker started by the same
+  // wrangler dev, which serves with its own asset settings, _redirects,
+  // and _headers, as it does when deployed.
+  "services": [
+    { "binding": "LANDING", "service": "amplop-landing" },
+    { "binding": "DEMO", "service": "amplop-demo" }
+  ],
+  // No address of its own, should it ever be deployed by mistake.
+  "workers_dev": false,
+  "preview_urls": false
+}

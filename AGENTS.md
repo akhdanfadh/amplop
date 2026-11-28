@@ -9,6 +9,7 @@ the area you change before editing it:
 - Web code: `web/README.md`.
 - A screen, component, or interface text: `web/DESIGN.md`.
 - Setup, Make commands, or an API change: `CONTRIBUTING.md`.
+- The public site (landing page and demo): `site/README.md`.
 
 ## Done
 

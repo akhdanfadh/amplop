@@ -156,6 +156,8 @@ Each links to the section that holds the details.
 - [Backend](backend/README.md): the Go server, its API conventions,
   configuration, jobs, and storage.
 - [Web app](web/README.md) and its [design rules](web/DESIGN.md).
+- [Public site](site/README.md): the landing page and the in-browser
+  demo at amplop.akhdan.dev.
 - Every installation serves its API reference at `/api/v0/docs`; see
   [Security headers](backend/README.md#security-headers) for what that
   page loads.

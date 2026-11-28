@@ -1,0 +1,50 @@
+---
+import Button from "./ui/Button.astro";
+import Icon from "./ui/Icon.astro";
+---
+
+<section class="wrap demo" id="demo" aria-labelledby="demo-title">
+  <h2 class="sr-only" id="demo-title">Demo</h2>
+  <a class="skip skip-demo" id="skip-demo" href="#features">Skip the demo</a>
+  <div class="window">
+    <div class="toolbar">
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <p class="toolbar-note">Made-up mail. Everything stays in your browser. Settings are read-only.</p>
+      <div class="toolbar-actions">
+        <Button variant="ghost" size="sm" id="demo-reset">
+          <Icon name="rotate-cw" side="inline-start" />
+          Reset
+        </Button>
+        <Button variant="ghost" size="sm" href="/demo/" target="_blank">
+          Open larger
+          <Icon name="external-link" side="inline-end" />
+          <span class="sr-only">(opens in a new tab)</span>
+        </Button>
+      </div>
+    </div>
+    <div class="screen">
+      <p class="frame-loading" aria-hidden="true">Loading the demo...</p>
+      {/* On a touch screen a swipe over the frame would scroll the demo,
+          not the page: the frame takes touches after a tap here. */}
+      <button class="frame-cover" id="demo-cover" type="button">
+        <span class="btn primary">Tap to try the demo</span>
+      </button>
+      {/* demo.ts sets its src as it nears the screen, by its width. */}
+      <iframe id="demo-frame" title="amplop demo, signed in with made-up mail"></iframe>
+      <div class="frame-failed" id="demo-failed" hidden>
+        <p>The demo didn't load.</p>
+        <a href="/demo/">Open the demo on its own page</a>
+      </div>
+      {/* Over the loading line, which never ends without script. */}
+      <noscript>
+        <div class="frame-failed">
+          <p>The demo needs JavaScript. Turn it on in your browser to try it.</p>
+        </div>
+      </noscript>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/demo.ts";
+</script>

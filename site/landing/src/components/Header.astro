@@ -1,0 +1,51 @@
+---
+import octicons from "@primer/octicons";
+import Button from "./ui/Button.astro";
+import Icon from "./ui/Icon.astro";
+
+// GitHub's mark, from @primer/octicons, hidden from screen readers
+// beside its name.
+const githubMark = octicons["mark-github"].toSVG({ class: "mark" });
+
+// The sections the nav links to, in page order.
+const sections = [
+  ["demo", "Demo"],
+  ["features", "What it does"],
+  ["ready", "Is it ready"],
+  ["built", "How it's built"],
+  ["run", "Run it"],
+] as const;
+---
+
+<header class="top">
+  <div class="wrap bar">
+    <a class="wordmark" href="#top">amplop</a>
+    {/* One list of links, shown in the bar when it fits and otherwise
+        as a popover under the header that Menu opens: the browser
+        closes it on Escape or a click outside it and gives focus back
+        to Menu. It follows its button, so Tab goes from Menu into it. */}
+    <nav class="nav" aria-label="Page">
+      <Button variant="outline" class="menu" id="menu" popovertarget="links" aria-controls="links">
+        <Icon name="menu" side="inline-start" />
+        Menu
+      </Button>
+      <div class="links" id="links" popover="auto">
+        {sections.map(([id, name]) => <a href={`#${id}`}>{name}</a>)}
+        <a class="gh" href="https://github.com/akhdanfadh/amplop">
+          <Fragment set:html={githubMark} />
+          <span class="gh-name">GitHub</span>
+        </a>
+      </div>
+      <Button variant="outline" size="icon" id="theme" aria-label="Use the dark theme">
+        <Icon name="moon" class="only-light" />
+        <Icon name="sun" class="only-dark" />
+      </Button>
+    </nav>
+  </div>
+</header>
+
+<script>
+  import "../scripts/theme.ts";
+  import "../scripts/menu.ts";
+  import "../scripts/links.ts";
+</script>

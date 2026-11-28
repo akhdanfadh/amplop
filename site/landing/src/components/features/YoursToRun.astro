@@ -1,0 +1,24 @@
+---
+import Badge from "../ui/Badge.astro";
+import Button from "../ui/Button.astro";
+import Card from "../ui/Card.astro";
+import MailRow from "../ui/MailRow.astro";
+---
+
+<Card title="Yours to run" text="An administrator opens or closes registration, tests the server's own email, and new members join through an emailed link. Administrators sign in with two-factor. One Docker Compose setup runs it all.">
+  <div class="mini settings">
+    <div class="mr reg">
+      <b>Registration</b>
+      <Badge tone="secondary"><span class="swap" id="reg-state"><span class="on">Closed</span><span>Open</span></span></Badge>
+      <Button variant="outline" size="sm" id="reg-toggle"><span class="swap" id="reg-label"><span class="on">Open registration</span><span>Close registration</span></span></Button>
+    </div>
+    <MailRow as="div" account={1} name="Alex Rivera"><Badge tone="secondary">Admin</Badge></MailRow>
+    <MailRow as="div" account={2} name="Sam Okafor" />
+    <MailRow as="div" name="System email"><Badge tone="success" icon="shield-check">Tested</Badge></MailRow>
+  </div>
+  <p class="cmd"><code>docker compose up -d --build</code></p>
+</Card>
+
+<script>
+  import "../../scripts/registration.ts";
+</script>

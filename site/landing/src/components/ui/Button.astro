@@ -1,0 +1,23 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+// Button is web/src/components/ui/button.tsx's look (global.css "Button"):
+// a <button>, or an <a> when it has an href. variant and size name the
+// app's variants; any other attribute passes through.
+type Props = (HTMLAttributes<"button"> & HTMLAttributes<"a">) & {
+  variant?: "primary" | "outline" | "ghost";
+  size?: "sm" | "lg" | "icon" | "icon-sm";
+  href?: string;
+};
+
+const { variant, size, href, class: extra, ...attributes } = Astro.props;
+const classes = ["btn", variant, size, extra];
+---
+
+{
+  href === undefined ? (
+    <button class:list={classes} type="button" {...attributes}><slot /></button>
+  ) : (
+    <a class:list={classes} href={href} {...attributes}><slot /></a>
+  )
+}

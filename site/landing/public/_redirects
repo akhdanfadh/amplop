@@ -1,0 +1,4 @@
+# Redirects for the landing Worker (Workers static assets, _redirects).
+# The demo Worker's route is amplop.akhdan.dev/demo/*, which leaves
+# /demo itself to this Worker, where no file answers it.
+/demo /demo/ 301

@@ -1,0 +1,1015 @@
+diff --git a/web/package.json b/web/package.json
+index a19992a..27a2a04 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -44,6 +44,8 @@
+     "@types/react-dom": "^19.3.0",
+     "@vitejs/plugin-react": "^6.1.1",
+     "@vitest/browser-playwright": "catalog:",
++    "minisearch": "7.2.0",
++    "msw": "3.0.8",
+     "orval": "^8.39.0",
+     "playwright": "^1.65.0",
+     "shadcn": "^4.21.1",
+diff --git a/web/pnpm-lock.yaml b/web/pnpm-lock.yaml
+index 77866aa..bda303f 100644
+--- a/web/pnpm-lock.yaml
++++ b/web/pnpm-lock.yaml
+@@ -278,13 +278,19 @@ importers:
+         version: 6.1.1(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
+       '@vitest/browser-playwright':
+         specifier: 'catalog:'
+-        version: 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(playwright@1.65.0)(vitest@5.1.0)
++        version: 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(vitest@5.1.0)
++      minisearch:
++        specifier: 7.2.0
++        version: 7.2.0
++      msw:
++        specifier: 3.0.8
++        version: 3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
+       node:
+         specifier: runtime:^24.11.0
+         version: runtime:24.22.2
+       orval:
+         specifier: ^8.39.0
+-        version: 8.39.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.5))(@tanstack/react-query@5.104.1(react@19.3.0))(prettier@3.9.9)(typescript@7.0.2)(zod@4.6.5)
++        version: 8.39.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.5))(@tanstack/react-query@5.104.1(react@19.3.0))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(prettier@3.9.9)(typescript@7.0.2)(zod@4.6.5)
+       playwright:
+         specifier: ^1.65.0
+         version: 1.65.0
+@@ -302,10 +308,10 @@ importers:
+         version: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
+       vite-plus:
+         specifier: 'catalog:'
+-        version: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
++        version: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
+       vitest:
+         specifier: 'catalog:'
+-        version: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++        version: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       vitest-browser-react:
+         specifier: ^2.3.0
+         version: 2.3.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.0)
+@@ -628,6 +634,41 @@ packages:
+   '@hyperjump/uri@1.3.9':
+     resolution: {integrity: sha512-cxG5vyIdx3gUb/OQD/FDruQQcGNzF2aKTXWJ6LzlAC1kh97YZQSRsF3hL274xlTDJ1nWGJGRtknlW6ZpU3Ch+A==}
+ 
++  '@inquirer/ansi@2.1.1':
++    resolution: {integrity: sha512-WwCc5T9554vU/M3W6mztOJvZK/5RgMwQsGlSZSZpKA/H2IfsTWIPdn1WiS8+HHjhe3H0IsmQCXUlDbvGM6vvuA==}
++    engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
++
++  '@inquirer/confirm@6.4.1':
++    resolution: {integrity: sha512-ZLvGnS/+OtditM3RxULWDI3FVl3lR8mvh1ljZ8GCK8XKyfjI6Fq+ni6/2gbbH6n3gj6tinfNbE3QPplZ/xNVtQ==}
++    engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
++    peerDependencies:
++      '@types/node': '>=18'
++    peerDependenciesMeta:
++      '@types/node':
++        optional: true
++
++  '@inquirer/core@12.1.1':
++    resolution: {integrity: sha512-JrVSjoB/+B4le+A/0GyZGv/oIK30KgGNUA0eVtEMNQLUmdpizfyXM0zglUZnwTtHLjpKGRlU/q6Iv5z2GYQw9w==}
++    engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
++    peerDependencies:
++      '@types/node': '>=18'
++    peerDependenciesMeta:
++      '@types/node':
++        optional: true
++
++  '@inquirer/figures@2.1.1':
++    resolution: {integrity: sha512-63AOoKi9Wlsd1G+X5dKRg15GzN/WIEf0VghxHkcVn9JswideMlwq40qJMAO3II6JyhpDZPmi3CmVKjwOSYBAmA==}
++    engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
++
++  '@inquirer/type@4.3.1':
++    resolution: {integrity: sha512-WzfM7UPG5F8fhKPey5pTkAZQrGcGjOHbm6YLotuDdiuAkXEHiHSZh59yNeZs4RyrMHcZEZrl+GOcuLzzfLKJqg==}
++    engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
++    peerDependencies:
++      '@types/node': '>=18'
++    peerDependenciesMeta:
++      '@types/node':
++        optional: true
++
+   '@internationalized/date@3.12.4':
+     resolution: {integrity: sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ==}
+ 
+@@ -663,6 +704,13 @@ packages:
+       '@cfworker/json-schema':
+         optional: true
+ 
++  '@msw/url@0.1.3':
++    resolution: {integrity: sha512-IvN0kCVRFtr12gBS3Nk8PRqjWjE/80ydze2DNQ0Z74ZjnMDWibVoaYFqGv9vR2LoiUfcVgEVaBWLFyp15M5YJg==}
++
++  '@mswjs/interceptors@0.45.13':
++    resolution: {integrity: sha512-qwcv/jg8VQjFnaJ/Psicgvc9mUdb66npi322fpEVPCG9uPYojC13Zw7LHvGhz4Ysb73JB08Kau/WgJk3SDklBA==}
++    engines: {node: '>=22'}
++
+   '@nodelib/fs.scandir@2.1.5':
+     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
+     engines: {node: '>= 8'}
+@@ -691,6 +739,9 @@ packages:
+     resolution: {integrity: sha512-hAX0pT/73190NLqBPPWSdBVGtbY6VOhWYK3qqHqtXQ1gK7kS2yz4+ivsN07hpJ6I3aeMtKP6J6npsEKOAzuTLA==}
+     engines: {node: '>=20.0'}
+ 
++  '@open-draft/until@3.0.1':
++    resolution: {integrity: sha512-s7/9ELP4aP9YZtW7RJaa0Xf3RISaRH9+EFN18FtykJYRHGNrl8f9ymvoNXzjhrjmftFvkQudtuDU9RYhk0xs3A==}
++
+   '@orval/angular@8.39.0':
+     resolution: {integrity: sha512-tLZWJItYmi0hXjxoslmigZQl3uM3lNU7z4noZ/OAHfyWq6F4lp4uSvbVihgTyJ+sdJ0HLvuzCRwjOtg+hq9ZUg==}
+ 
+@@ -1446,12 +1497,18 @@ packages:
+   '@types/chai@5.2.3':
+     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
+ 
++  '@types/debug@4.1.13':
++    resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
++
+   '@types/deep-eql@4.0.2':
+     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+ 
+   '@types/estree@1.0.9':
+     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
+ 
++  '@types/ms@2.1.0':
++    resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
++
+   '@types/node@24.19.1':
+     resolution: {integrity: sha512-aS3/DG0oM05K0RIXXP+hKjinGG5IgSSVGzswZxW3O0sS3pH4/fycXundUC9XsszgKCk4gHXylTEK6hyFxVxnoQ==}
+ 
+@@ -1463,6 +1520,9 @@ packages:
+   '@types/react@19.3.0':
+     resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
+ 
++  '@types/set-cookie-parser@2.4.10':
++    resolution: {integrity: sha512-GGmQVGpQWUe5qglJozEjZV/5dyxbOOZ0LHe/lqyWssB88Y4svNfst0uqBVscdDeIKl5Jy5+aPSvy7mI9tYRguw==}
++
+   '@types/validate-npm-package-name@4.0.2':
+     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
+ 
+@@ -1883,6 +1943,10 @@ packages:
+     resolution: {integrity: sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA==}
+     engines: {node: '>=10'}
+ 
++  ansi-styles@6.2.3:
++    resolution: {integrity: sha512-4Dj6M28JB+oAH8kFkTLUo+a2jwOFkuqb3yucU0CANcRRUbxS0cP0nZYCGjcc3BNXwRIsUVmDGgzawme7zvJHvg==}
++    engines: {node: '>=12'}
++
+   ansis@4.4.0:
+     resolution: {integrity: sha512-9k3v7xcHwgdO/DruxGIg4HtjvlAZlcnsX/mzqUb1t3NkYnl9kK2UJ+Gq0io+vQf7iT//BD/HB/NBkUR1LWxoeA==}
+     engines: {node: '>=14'}
+@@ -1984,9 +2048,17 @@ packages:
+     resolution: {integrity: sha512-ywqV+5MmyL4E7ybXgKys4DugZbX0FC6LnwrhjuykIjnK9k8OQacQ7axGKnjDXWNhns0xot3bZI5h55H8yo9cJg==}
+     engines: {node: '>=6'}
+ 
++  cli-width@4.1.0:
++    resolution: {integrity: sha512-ouuZd4/dm2Sw5Gmqy6bGyNNNe1qt9RpmxveLSO7KcgsTnU7RXfsw+/bukWGo1abgBiMAic068rclZsO4IWmmxQ==}
++    engines: {node: '>= 12'}
++
+   client-only@0.0.1:
+     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
+ 
++  cliui@9.0.1:
++    resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
++    engines: {node: '>=20'}
++
+   clsx@2.1.1:
+     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
+     engines: {node: '>=6'}
+@@ -2049,6 +2121,10 @@ packages:
+     resolution: {integrity: sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==}
+     engines: {node: '>= 0.6'}
+ 
++  cookie@2.0.2:
++    resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
++    engines: {node: '>=22'}
++
+   cors@2.8.6:
+     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
+     engines: {node: '>= 0.10'}
+@@ -2257,9 +2333,18 @@ packages:
+     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
+     engines: {node: '>=8.6.0'}
+ 
++  fast-string-truncated-width@3.0.3:
++    resolution: {integrity: sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g==}
++
++  fast-string-width@3.0.2:
++    resolution: {integrity: sha512-gX8LrtNEI5hq8DVUfRQMbr5lpaS4nMIWV+7XEbXk2b8kiQIizgnlr12B4dA3ZEx3308ze0O4Q1R+cHts8kyUJg==}
++
+   fast-uri@3.1.8:
+     resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
+ 
++  fast-wrap-ansi@0.2.2:
++    resolution: {integrity: sha512-7F2Fl+TjRSenLqlU3UjSH0iyqopqoZIu7eZVpEirP2g1GtWa2G/ecEmBdgz31+Mxr+ELclgg6sokpSFIQiZ02Q==}
++
+   fastq@1.20.3:
+     resolution: {integrity: sha512-XKv5nnLs6nLF71NgiKJLIZFLkPyIEuOselLG7ujZnGrRfQK8HpvY+WqKhAJUAdLomwVHErVS4LfxFlPq0/FTAw==}
+ 
+@@ -2328,6 +2413,10 @@ packages:
+     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
+     engines: {node: '>=6.9.0'}
+ 
++  get-caller-file@2.0.5:
++    resolution: {integrity: sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==}
++    engines: {node: 6.* || 8.* || >= 10.*}
++
+   get-east-asian-width@1.7.0:
+     resolution: {integrity: sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q==}
+     engines: {node: '>=18'}
+@@ -2384,6 +2473,9 @@ packages:
+     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
+     engines: {node: '>= 0.4'}
+ 
++  headers-polyfill@5.0.1:
++    resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
++
+   hono@4.13.12:
+     resolution: {integrity: sha512-6E2QDAc9Ick9Sq77ZrGS/dk2WUYni91aufTw6LJKpV7w8kW5/GxVUc650FOADOmlwg3K+f7Pun6XlV+pYmW6gw==}
+     engines: {node: '>=16.9.0'}
+@@ -2463,6 +2555,9 @@ packages:
+     resolution: {integrity: sha512-qP1vozQRI+BMOPcjFzrjXuQvdak2pHNUMZoeG2eRbiSqyvbEf/wQtEOTOX1guk6E3t36RkaqiSt8A/6YElNxLQ==}
+     engines: {node: '>=12'}
+ 
++  is-node-process@1.2.0:
++    resolution: {integrity: sha512-Vg4o6/fqPxIjtxgUH5QLJhwZ7gW5diGCVlXpuUfELC62CuxM1iHcRe51f2W1FDy04Ai4KJkagKjx3XaqyfRKXw==}
++
+   is-number@7.0.0:
+     resolution: {integrity: sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==}
+     engines: {node: '>=0.12.0'}
+@@ -2808,6 +2903,9 @@ packages:
+   minimist@1.2.8:
+     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
+ 
++  minisearch@7.2.0:
++    resolution: {integrity: sha512-dqT2XBYUOZOiC5t2HRnwADjhNS2cecp9u+TJRiJ1Qp/f5qjkeT5APcGPjHw+bz89Ms8Jp+cG4AlE+QZ/QnDglg==}
++
+   mrmime@2.0.1:
+     resolution: {integrity: sha512-Y3wQdFg2Va6etvQ5I82yUhGdsKrcYox6p7FfL1LbK2J4V01F9TGlepTIhnK24t7koZibmg82KGglhA1XK5IsLQ==}
+     engines: {node: '>=10'}
+@@ -2815,6 +2913,26 @@ packages:
+   ms@2.1.3:
+     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
+ 
++  msw@3.0.8:
++    resolution: {integrity: sha512-impdVoyKxfwDM1v9gr9wAsAPYbPgt+xv58pHduptDEA6pPERX8bNRqEyvv+7CWObpqVDUg2PWeitdvj7Xk22Fw==}
++    engines: {node: '>=22.12.0'}
++    hasBin: true
++    peerDependencies:
++      graphql: '>=16'
++      typescript: '>=5.9.x'
++      vite: '>=6'
++    peerDependenciesMeta:
++      graphql:
++        optional: true
++      typescript:
++        optional: true
++      vite:
++        optional: true
++
++  mute-stream@3.0.0:
++    resolution: {integrity: sha512-dkEJPVvun4FryqBmZ5KhDo0K9iDXAwn08tMLDinNdRBNPcYEDiWYysLcc6k3mjTMlbP9KyylvRpd4wFtwrT9rw==}
++    engines: {node: ^20.17.0 || >=22.9.0}
++
+   nanoid@3.3.19:
+     resolution: {integrity: sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==}
+     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
+@@ -3037,6 +3155,9 @@ packages:
+       typedoc-plugin-markdown:
+         optional: true
+ 
++  outvariant@1.4.3:
++    resolution: {integrity: sha512-+Sl2UErvtsoajRDKCE5/dBz4DIvHXQQnAxtQTF04OJxY0+DyZXSo5P5Bb7XYWOh81syohlYL24hbDwxedPUJCA==}
++
+   oxfmt@0.78.0:
+     resolution: {integrity: sha512-uagX+70mKqh/YqxB6ON/lkxVPH6E1Z7pfP2x6XVRPPyiDCZtX6o1xIEeXAIXJ/2wA5ViX4RFuW+IAQn85yJdWg==}
+     engines: {node: ^20.19.0 || >=22.12.0}
+@@ -3261,6 +3382,9 @@ packages:
+     resolution: {integrity: sha512-oMA2dcrw6u0YfxJQXm342bFKX/E4sG9rbTzO9ptUcR/e8A33cHuvStiYOwH7fszkZlZ1z/ta9AAoPk2F4qIOHA==}
+     engines: {node: '>=18'}
+ 
++  rettime@0.11.13:
++    resolution: {integrity: sha512-kzDWDmrxn6KPqqyFaBcXtV+GzaUzgYulSrWBetyxsPZjlXabWoeg3uZJU+zK/TnFUtkWC2Yw7J/VAWYnzy0tRA==}
++
+   reusify@1.1.0:
+     resolution: {integrity: sha512-g6QUff04oZpHs0eG5p83rFLhHeV00ug/Yf9nZM6fLeUrPguBTkTQOdpAWWspMh55TZfVQDPaN3NQJfbVRAxdIw==}
+     engines: {iojs: '>=1.0.0', node: '>=0.10.0'}
+@@ -3312,6 +3436,9 @@ packages:
+     resolution: {integrity: sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==}
+     engines: {node: '>= 18'}
+ 
++  set-cookie-parser@3.2.3:
++    resolution: {integrity: sha512-bDO7NdAkLprNt3BNl3LAh0oVnOS5+WspzxOxiboo7vRIyTqj2pvFmNWYEFynSGQgpJ+7yG/9nc/aSG20UDBUpg==}
++
+   setprototypeof@1.2.0:
+     resolution: {integrity: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==}
+ 
+@@ -3402,6 +3529,10 @@ packages:
+     resolution: {integrity: sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ==}
+     engines: {node: '>=18'}
+ 
++  string-width@8.3.0:
++    resolution: {integrity: sha512-ZbmZM0JCihQN91dWnxoipT2KOEyHqEyfRXUyjuRhW8b/xnqPDoq4gWEVApTVa9db2wN8mmoikgFBbjh71+cGeQ==}
++    engines: {node: '>=20'}
++
+   stringify-object@5.0.0:
+     resolution: {integrity: sha512-zaJYxz2FtcMb4f+g60KsRNFOpVMUyuJgA51Zi5Z1DOTC3S59+OQiVOzE9GZt0x72uBGWKsQIuBKeF9iusmKFsg==}
+     engines: {node: '>=14.16'}
+@@ -3466,6 +3597,13 @@ packages:
+     resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
+     engines: {node: '>=14.0.0'}
+ 
++  tldts-core@7.6.1:
++    resolution: {integrity: sha512-FzTCzmZVba1BJVZQJTGVfaRUV5dxPNV4nQZZuFrSitnsXS3k81XyDBhOUzB9/41cyVKdt2TW3YfIv9KKCBMMXg==}
++
++  tldts@7.6.1:
++    resolution: {integrity: sha512-+q5zzJwjNwBPQV30jnqIaQMeZ/nQfc790uMq1vDj3kCGKNfokh+HYfwtd1d80OdSPNVS+mHV8vMd+yDtlK/+mQ==}
++    hasBin: true
++
+   to-regex-range@5.0.1:
+     resolution: {integrity: sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ==}
+     engines: {node: '>=8.0'}
+@@ -3478,6 +3616,10 @@ packages:
+     resolution: {integrity: sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ==}
+     engines: {node: '>=6'}
+ 
++  tough-cookie@6.1.0:
++    resolution: {integrity: sha512-FTxc8u8Kl2tz0Lat1u8ksvcy8bwHRyEMawwTWybo51JqaC6O7SvfuhAKg+Ld6VqyIe2QRJBzY9HA7y2WyFRT2w==}
++    engines: {node: '>=16'}
++
+   ts-morph@26.0.0:
+     resolution: {integrity: sha512-ztMO++owQnz8c/gIENcM9XfCEzgoGphTv+nKpYNM1bgsdOVC/jRZuEBf6N+mLLDNg68Kl+GgUZfOySaRiG1/Ug==}
+ 
+@@ -3570,6 +3712,9 @@ packages:
+       webpack:
+         optional: true
+ 
++  until-async@3.0.3:
++    resolution: {integrity: sha512-Ix78tBf1shsd8V8zc+msjiUk8Yf6upBuqR9iTgcWTyNFkTPy7hMonnsG/W6jhu53vrNTB0VZHxSNayRHrF+Auw==}
++
+   update-browserslist-db@1.3.3:
+     resolution: {integrity: sha512-pJ2sYawQS0R/WI928Gj5GlPhTGzbMelq0+4INtSYNDV9ErKJcX6xjGWkoG/VnB3dpUm00zALaqkrUD77pO5TDQ==}
+     hasBin: true
+@@ -3689,6 +3834,10 @@ packages:
+     engines: {node: '>=20.11'}
+     hasBin: true
+ 
++  wrap-ansi@9.0.2:
++    resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
++    engines: {node: '>=18'}
++
+   wrappy@1.0.2:
+     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
+ 
+@@ -3712,6 +3861,10 @@ packages:
+     resolution: {integrity: sha512-bx8Q1STctnNaaDymWnkfQLKofs0mGNN7rLLapJlGuV3VlvegD7Ls4ggMjE3aUSWItCCzU0PEv45lI87iSigiCA==}
+     engines: {node: '>=20.0'}
+ 
++  y18n@5.0.8:
++    resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
++    engines: {node: '>=10'}
++
+   yallist@3.1.1:
+     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
+ 
+@@ -3720,6 +3873,14 @@ packages:
+     engines: {node: '>= 14.6'}
+     hasBin: true
+ 
++  yargs-parser@22.0.0:
++    resolution: {integrity: sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==}
++    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
++
++  yargs@18.2.0:
++    resolution: {integrity: sha512-9OpKOLeaoNFecEp7P6iYbzze/5CqWoH7N3SMs/6y1XF4nMvFMspEGZzJ6uFi9MmQwXhyzqYoSEKO3tvA3Z/o2w==}
++    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
++
+   yocto-spinner@1.2.2:
+     resolution: {integrity: sha512-DODGl1wJjA/s5pnJFKau9lIYHT81lnhob1i3e1TjxZRxEhWRKl74nTbWE6H5KlkViQQTo/Z29YFdxzTZAMY3ng==}
+     engines: {node: '>=18.19'}
+@@ -4050,6 +4211,34 @@ snapshots:
+ 
+   '@hyperjump/uri@1.3.9': {}
+ 
++  '@inquirer/ansi@2.1.1': {}
++
++  '@inquirer/confirm@6.4.1(@types/node@24.19.1)':
++    dependencies:
++      '@inquirer/core': 12.1.1(@types/node@24.19.1)
++      '@inquirer/type': 4.3.1(@types/node@24.19.1)
++    optionalDependencies:
++      '@types/node': 24.19.1
++
++  '@inquirer/core@12.1.1(@types/node@24.19.1)':
++    dependencies:
++      '@inquirer/ansi': 2.1.1
++      '@inquirer/figures': 2.1.1
++      '@inquirer/type': 4.3.1(@types/node@24.19.1)
++      cli-width: 4.1.0
++      fast-string-width: 3.0.2
++      fast-wrap-ansi: 0.2.2
++      mute-stream: 3.0.0
++      signal-exit: 4.1.0
++    optionalDependencies:
++      '@types/node': 24.19.1
++
++  '@inquirer/figures@2.1.1': {}
++
++  '@inquirer/type@4.3.1(@types/node@24.19.1)':
++    optionalDependencies:
++      '@types/node': 24.19.1
++
+   '@internationalized/date@3.12.4':
+     dependencies:
+       '@swc/helpers': 0.5.24
+@@ -4126,6 +4315,19 @@ snapshots:
+       - supports-color
+     optional: true
+ 
++  '@msw/url@0.1.3': {}
++
++  '@mswjs/interceptors@0.45.13':
++    dependencies:
++      '@open-draft/until': 3.0.1
++      '@types/debug': 4.1.13
++      debug: 4.4.3
++      is-node-process: 1.2.0
++      outvariant: 1.4.3
++      rettime: 0.11.13
++    transitivePeerDependencies:
++      - supports-color
++
+   '@nodelib/fs.scandir@2.1.5':
+     dependencies:
+       '@nodelib/fs.stat': 2.0.5
+@@ -4155,6 +4357,8 @@ snapshots:
+ 
+   '@oozcitak/util@10.0.0': {}
+ 
++  '@open-draft/until@3.0.1': {}
++
+   '@orval/angular@8.39.0':
+     dependencies:
+       '@orval/core': 8.39.0
+@@ -4211,9 +4415,11 @@ snapshots:
+       - '@faker-js/faker'
+       - zod
+ 
+-  '@orval/mock@8.39.0':
++  '@orval/mock@8.39.0(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))':
+     dependencies:
+       '@orval/core': 8.39.0
++    optionalDependencies:
++      msw: 3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
+ 
+   '@orval/pinia-colada@8.39.0':
+     dependencies:
+@@ -4866,10 +5072,16 @@ snapshots:
+       '@types/deep-eql': 4.0.2
+       assertion-error: 2.0.1
+ 
++  '@types/debug@4.1.13':
++    dependencies:
++      '@types/ms': 2.1.0
++
+   '@types/deep-eql@4.0.2': {}
+ 
+   '@types/estree@1.0.9': {}
+ 
++  '@types/ms@2.1.0': {}
++
+   '@types/node@24.19.1':
+     dependencies:
+       undici-types: 7.24.6
+@@ -4882,6 +5094,10 @@ snapshots:
+     dependencies:
+       csstype: 3.2.3
+ 
++  '@types/set-cookie-parser@2.4.10':
++    dependencies:
++      '@types/node': 24.19.1
++
+   '@types/validate-npm-package-name@4.0.2': {}
+ 
+   '@typescript/typescript-aix-ppc64@7.0.2':
+@@ -4949,42 +5165,42 @@ snapshots:
+       '@rolldown/pluginutils': 1.0.1
+       vite: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
+ 
+-  '@vitest/browser-playwright@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(playwright@1.65.0)(vitest@5.1.0)':
++  '@vitest/browser-playwright@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(vitest@5.1.0)':
+     dependencies:
+-      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)
+-      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)
++      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       playwright: 1.65.0
+       tinyrainbow: 3.2.0
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+     transitivePeerDependencies:
+       - bufferutil
+       - msw
+       - utf-8-validate
+       - vite
+ 
+-  '@vitest/browser-preview@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)':
++  '@vitest/browser-preview@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)':
+     dependencies:
+       '@testing-library/dom': 10.4.2
+       '@testing-library/user-event': 14.6.9(@testing-library/dom@10.4.2)
+-      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+     transitivePeerDependencies:
+       - bufferutil
+       - msw
+       - utf-8-validate
+       - vite
+ 
+-  '@vitest/browser@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)':
++  '@vitest/browser@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)':
+     dependencies:
+       '@blazediff/core': 1.10.0
+-      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       '@vitest/ui': 5.1.0(vitest@5.1.0)
+       '@vitest/utils': 5.1.0
+       magic-string: 1.4.5
+       pngjs: 7.0.0
+       sirv: 3.0.2
+       tinyrainbow: 3.2.0
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       ws: 8.22.0
+     transitivePeerDependencies:
+       - bufferutil
+@@ -4992,13 +5208,14 @@ snapshots:
+       - utf-8-validate
+       - vite
+ 
+-  '@vitest/mocker@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))':
++  '@vitest/mocker@5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))':
+     dependencies:
+       '@jridgewell/trace-mapping': 0.3.31
+       '@vitest/spy': 5.1.0
+       estree-walker: 3.0.3
+       magic-string: 1.4.5
+     optionalDependencies:
++      msw: 3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
+       vite: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
+ 
+   '@vitest/pretty-format@5.1.0':
+@@ -5022,7 +5239,7 @@ snapshots:
+       pathe: 2.0.3
+       sirv: 3.0.2
+       tinyrainbow: 3.2.0
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+ 
+   '@vitest/utils@5.1.0':
+     dependencies:
+@@ -5149,6 +5366,8 @@ snapshots:
+ 
+   ansi-styles@5.2.0: {}
+ 
++  ansi-styles@6.2.3: {}
++
+   ansis@4.4.0: {}
+ 
+   argparse@2.0.1: {}
+@@ -5250,8 +5469,16 @@ snapshots:
+ 
+   cli-spinners@2.9.2: {}
+ 
++  cli-width@4.1.0: {}
++
+   client-only@0.0.1: {}
+ 
++  cliui@9.0.1:
++    dependencies:
++      string-width: 7.2.0
++      strip-ansi: 7.2.0
++      wrap-ansi: 9.0.2
++
+   clsx@2.1.1: {}
+ 
+   cn@0.2.6: {}
+@@ -5295,6 +5522,8 @@ snapshots:
+ 
+   cookie@0.7.2: {}
+ 
++  cookie@2.0.2: {}
++
+   cors@2.8.6:
+     dependencies:
+       object-assign: 4.1.1
+@@ -5529,8 +5758,18 @@ snapshots:
+       merge2: 1.4.1
+       micromatch: 4.0.8
+ 
++  fast-string-truncated-width@3.0.3: {}
++
++  fast-string-width@3.0.2:
++    dependencies:
++      fast-string-truncated-width: 3.0.3
++
+   fast-uri@3.1.8: {}
+ 
++  fast-wrap-ansi@0.2.2:
++    dependencies:
++      fast-string-width: 3.0.2
++
+   fastq@1.20.3:
+     dependencies:
+       reusify: 1.1.0
+@@ -5589,6 +5828,8 @@ snapshots:
+ 
+   gensync@1.0.0-beta.2: {}
+ 
++  get-caller-file@2.0.5: {}
++
+   get-east-asian-width@1.7.0: {}
+ 
+   get-intrinsic@1.3.0:
+@@ -5641,6 +5882,11 @@ snapshots:
+     dependencies:
+       function-bind: 1.1.2
+ 
++  headers-polyfill@5.0.1:
++    dependencies:
++      '@types/set-cookie-parser': 2.4.10
++      set-cookie-parser: 3.2.3
++
+   hono@4.13.12: {}
+ 
+   http-errors@2.0.1:
+@@ -5697,6 +5943,8 @@ snapshots:
+ 
+   is-interactive@2.0.0: {}
+ 
++  is-node-process@1.2.0: {}
++
+   is-number@7.0.0: {}
+ 
+   is-obj@2.0.0: {}
+@@ -5933,10 +6181,35 @@ snapshots:
+ 
+   minimist@1.2.8: {}
+ 
++  minisearch@7.2.0: {}
++
+   mrmime@2.0.1: {}
+ 
+   ms@2.1.3: {}
+ 
++  msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2):
++    dependencies:
++      '@inquirer/confirm': 6.4.1(@types/node@24.19.1)
++      '@msw/url': 0.1.3
++      '@mswjs/interceptors': 0.45.13
++      cookie: 2.0.2
++      headers-polyfill: 5.0.1
++      is-node-process: 1.2.0
++      outvariant: 1.4.3
++      rettime: 0.11.13
++      tough-cookie: 6.1.0
++      type-fest: 5.10.0
++      until-async: 3.0.3
++      yargs: 18.2.0
++    optionalDependencies:
++      typescript: 7.0.2
++      vite: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
++    transitivePeerDependencies:
++      - '@types/node'
++      - supports-color
++
++  mute-stream@3.0.0: {}
++
+   nanoid@3.3.19: {}
+ 
+   nanoid@3.3.20: {}
+@@ -6011,7 +6284,7 @@ snapshots:
+       string-width: 7.2.0
+       strip-ansi: 7.2.0
+ 
+-  orval@8.39.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.5))(@tanstack/react-query@5.104.1(react@19.3.0))(prettier@3.9.9)(typescript@7.0.2)(zod@4.6.5):
++  orval@8.39.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.5))(@tanstack/react-query@5.104.1(react@19.3.0))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(prettier@3.9.9)(typescript@7.0.2)(zod@4.6.5):
+     dependencies:
+       '@commander-js/extra-typings': 15.0.0(commander@15.0.0)
+       '@orval/angular': 8.39.0
+@@ -6021,7 +6294,7 @@ snapshots:
+       '@orval/fetch': 8.39.0
+       '@orval/hono': 8.39.0(typescript@7.0.2)(zod@4.6.5)
+       '@orval/mcp': 8.39.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.5))(zod@4.6.5)
+-      '@orval/mock': 8.39.0
++      '@orval/mock': 8.39.0(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       '@orval/pinia-colada': 8.39.0
+       '@orval/query': 8.39.0(@tanstack/react-query@5.104.1(react@19.3.0))
+       '@orval/solid-start': 8.39.0
+@@ -6055,7 +6328,9 @@ snapshots:
+       - typescript
+       - zod
+ 
+-  oxfmt@0.78.0(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)):
++  outvariant@1.4.3: {}
++
++  oxfmt@0.78.0(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)):
+     dependencies:
+       tinypool: 2.2.0
+     optionalDependencies:
+@@ -6078,7 +6353,7 @@ snapshots:
+       '@oxfmt/binding-win32-arm64-msvc': 0.78.0
+       '@oxfmt/binding-win32-ia32-msvc': 0.78.0
+       '@oxfmt/binding-win32-x64-msvc': 0.78.0
+-      vite-plus: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
++      vite-plus: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
+ 
+   oxlint-tsgolint@7.0.2006:
+     optionalDependencies:
+@@ -6089,7 +6364,7 @@ snapshots:
+       '@oxlint-tsgolint/win32-arm64': 7.0.2006
+       '@oxlint-tsgolint/win32-x64': 7.0.2006
+ 
+-  oxlint@1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)):
++  oxlint@1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)):
+     optionalDependencies:
+       '@oxlint/binding-android-arm-eabi': 1.93.0
+       '@oxlint/binding-android-arm64': 1.93.0
+@@ -6111,7 +6386,7 @@ snapshots:
+       '@oxlint/binding-win32-ia32-msvc': 1.93.0
+       '@oxlint/binding-win32-x64-msvc': 1.93.0
+       oxlint-tsgolint: 7.0.2006
+-      vite-plus: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
++      vite-plus: 1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1)
+ 
+   p-limit@2.3.0:
+     dependencies:
+@@ -6298,6 +6573,8 @@ snapshots:
+       onetime: 7.0.0
+       signal-exit: 4.1.0
+ 
++  rettime@0.11.13: {}
++
+   reusify@1.1.0: {}
+ 
+   rou3@0.8.1: {}
+@@ -6357,6 +6634,8 @@ snapshots:
+     transitivePeerDependencies:
+       - supports-color
+ 
++  set-cookie-parser@3.2.3: {}
++
+   setprototypeof@1.2.0: {}
+ 
+   shadcn@4.21.1(typescript@7.0.2):
+@@ -6476,6 +6755,11 @@ snapshots:
+       get-east-asian-width: 1.7.0
+       strip-ansi: 7.2.0
+ 
++  string-width@8.3.0:
++    dependencies:
++      get-east-asian-width: 1.7.0
++      strip-ansi: 7.2.0
++
+   stringify-object@5.0.0:
+     dependencies:
+       get-own-enumerable-keys: 1.0.0
+@@ -6519,6 +6803,12 @@ snapshots:
+ 
+   tinyrainbow@3.2.0: {}
+ 
++  tldts-core@7.6.1: {}
++
++  tldts@7.6.1:
++    dependencies:
++      tldts-core: 7.6.1
++
+   to-regex-range@5.0.1:
+     dependencies:
+       is-number: 7.0.0
+@@ -6527,6 +6817,10 @@ snapshots:
+ 
+   totalist@3.0.1: {}
+ 
++  tough-cookie@6.1.0:
++    dependencies:
++      tldts: 7.6.1
++
+   ts-morph@26.0.0:
+     dependencies:
+       '@ts-morph/common': 0.27.0
+@@ -6600,6 +6894,8 @@ snapshots:
+       esbuild: 0.28.2
+       vite: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
+ 
++  until-async@3.0.3: {}
++
+   update-browserslist-db@1.3.3(browserslist@4.29.3):
+     dependencies:
+       browserslist: 4.29.3
+@@ -6616,25 +6912,25 @@ snapshots:
+ 
+   vary@1.1.2: {}
+ 
+-  vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1):
++  vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1):
+     dependencies:
+       '@oxc-project/runtime': 0.158.0
+       '@oxc-project/types': 0.158.0
+       '@oxlint/plugins': 1.93.0
+-      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)
+-      '@vitest/browser-preview': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)
+-      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      '@vitest/browser': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)
++      '@vitest/browser-preview': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)
++      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       '@vitest/pretty-format': 5.1.0
+       '@vitest/snapshot': 5.1.0
+       '@vitest/spy': 5.1.0
+       '@vitest/utils': 5.1.0
+-      oxfmt: 0.78.0(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1))
+-      oxlint: 1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1))
++      oxfmt: 0.78.0(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1))
++      oxlint: 1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(typescript@7.0.2)(yaml@2.9.1))
+       oxlint-tsgolint: 7.0.2006
+       vite: '@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)'
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+     optionalDependencies:
+-      '@vitest/browser-playwright': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(playwright@1.65.0)(vitest@5.1.0)
++      '@vitest/browser-playwright': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(vitest@5.1.0)
+       '@voidzero-dev/vite-plus-darwin-arm64': 1.6.0
+       '@voidzero-dev/vite-plus-darwin-x64': 1.6.0
+       '@voidzero-dev/vite-plus-linux-arm64-gnu': 1.6.0
+@@ -6687,15 +6983,15 @@ snapshots:
+     dependencies:
+       react: 19.3.0
+       react-dom: 19.3.0(react@19.3.0)
+-      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      vitest: 5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+     optionalDependencies:
+       '@types/react': 19.3.0
+       '@types/react-dom': 19.3.0(@types/react@19.3.0)
+ 
+-  vitest@5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)):
++  vitest@5.1.0(@types/node@24.19.1)(@vitest/browser-playwright@5.1.0)(@vitest/browser-preview@5.1.0)(@vitest/ui@5.1.0)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)):
+     dependencies:
+       '@types/chai': 5.2.3
+-      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
++      '@vitest/mocker': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
+       chai: 6.3.0
+       es-module-lexer: 2.3.2
+       expect-type: 1.4.0
+@@ -6710,8 +7006,8 @@ snapshots:
+       why-is-node-running: 3.2.1
+     optionalDependencies:
+       '@types/node': 24.19.1
+-      '@vitest/browser-playwright': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(playwright@1.65.0)(vitest@5.1.0)
+-      '@vitest/browser-preview': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(vitest@5.1.0)
++      '@vitest/browser-playwright': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(playwright@1.65.0)(vitest@5.1.0)
++      '@vitest/browser-preview': 5.1.0(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@24.19.1)(@voidzero-dev/vite-plus-core@1.6.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(vitest@5.1.0)
+       '@vitest/ui': 5.1.0(vitest@5.1.0)
+     transitivePeerDependencies:
+       - msw
+@@ -6728,6 +7024,12 @@ snapshots:
+ 
+   why-is-node-running@3.2.1: {}
+ 
++  wrap-ansi@9.0.2:
++    dependencies:
++      ansi-styles: 6.2.3
++      string-width: 7.2.0
++      strip-ansi: 7.2.0
++
+   wrappy@1.0.2: {}
+ 
+   ws@8.22.0: {}
+@@ -6744,10 +7046,23 @@ snapshots:
+       '@oozcitak/util': 10.0.0
+       js-yaml: 4.3.2
+ 
++  y18n@5.0.8: {}
++
+   yallist@3.1.1: {}
+ 
+   yaml@2.9.1: {}
+ 
++  yargs-parser@22.0.0: {}
++
++  yargs@18.2.0:
++    dependencies:
++      cliui: 9.0.1
++      escalade: 3.2.0
++      get-caller-file: 2.0.5
++      string-width: 8.3.0
++      y18n: 5.0.8
++      yargs-parser: 22.0.0
++
+   yocto-spinner@1.2.2:
+     dependencies:
+       yoctocolors: 2.2.0
+diff --git a/web/src/client.tsx b/web/src/client.tsx
+new file mode 100644
+index 0000000..18c3dd7
+--- /dev/null
++++ b/web/src/client.tsx
+@@ -0,0 +1,36 @@
++// First, so it runs before the app's modules: in a frame, the demo holds
++// the app's focus and scroll calls until the visitor reaches in.
++import "./demo/framed";
++import { StrictMode, startTransition } from "react";
++import { hydrateRoot } from "react-dom/client";
++import { StartClient } from "@tanstack/react-start/client";
++import { startFakeApi } from "./demo/worker";
++
++// The demo's client entry: TanStack Start's default one, which the app
++// otherwise uses, after the in-browser fake API (src/demo) has started.
++// The app's first request must find the fake already answering, so
++// without it the app does not start, and the shell's loading line says
++// why instead.
++const started = await startFakeApi().then(
++  () => true,
++  (error: unknown) => {
++    console.error("[demo] the fake API did not start:", error);
++    // The landing page reads this mark as the demo showing a page.
++    document.documentElement.dataset["demoStopped"] = "";
++    const status = document.querySelector("output") ?? document.body;
++    status.textContent =
++      "The demo needs service workers, and this browser didn't start one. They may be turned off, e.g. in a private window.";
++    return false;
++  },
++);
++
++if (started) {
++  startTransition(() => {
++    hydrateRoot(
++      document,
++      <StrictMode>
++        <StartClient />
++      </StrictMode>,
++    );
++  });
++}
+diff --git a/web/src/features/messages/frame.ts b/web/src/features/messages/frame.ts
+index 46531ce..8a4f0ee 100644
+--- a/web/src/features/messages/frame.ts
++++ b/web/src/features/messages/frame.ts
+@@ -1,11 +1,21 @@
+ // The HTML body's frame: what it may do, and how it shows its body.
+ 
+ // sandbox is the frame's sandbox, which the body's own
+-// Content-Security-Policy repeats. Without allow-scripts nothing in the
++// Content-Security-Policy repeats except allow-scripts, so nothing in the
+ // body runs; allow-same-origin lets its inline images load with the
+ // session cookie and lets this page read its height; links open in a new
+ // tab, outside the sandbox.
+-export const sandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
++//
++// DESIGN (the demo): here the frame also allows scripts. WebKit leaves a
++// frame sandboxed without allow-scripts out of the service worker's
++// control, so the body's request would pass the fake and reach the host,
++// which has no /api/. The body still runs nothing: the policy the fake
++// sends with it, as the server does, carries the same sandbox without
++// allow-scripts, and a document takes the restrictions of both. Only a
++// page loaded into the frame after the body could run scripts, and none
++// can be: the demo's bodies hold no links, and its own policy frames
++// nothing from another origin.
++export const sandbox = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+ 
+ // What a frame is doing with its body.
+ export type FrameState = "loading" | "shown" | "failed";
+diff --git a/web/src/router.tsx b/web/src/router.tsx
+index ec89b13..729370e 100644
+--- a/web/src/router.tsx
++++ b/web/src/router.tsx
+@@ -12,6 +12,7 @@ import { verifyEmailPath } from "@/features/email-verification/path";
+ import { resetPath } from "@/features/password-reset/path";
+ import { completePath } from "@/features/registration/path";
+ import { captureLinkSecret } from "@/lib/link-secret";
++import { framedHistory } from "./demo/history";
+ import { routeTree } from "./routeTree.gen";
+ 
+ // DESIGN.md "States": a quick load shows nothing; a slow one shows the
+@@ -24,7 +25,8 @@ export function getRouter(): Router<typeof routeTree> {
+   // Before the router reads the address or any request starts, so a failed
+   // request cannot leave a link's secret in the address bar.
+   captureLinkSecret([verifyEmailPath, completePath, resetPath]);
+-  return buildRouter();
++  // In a frame, the demo keeps its history in memory (src/demo/history.ts).
++  return buildRouter(framedHistory());
+ }
+ 
+ // buildRouter returns the app's router with its query cache, compose
+diff --git a/web/vite.config.ts b/web/vite.config.ts
+index efbc6d2..c170b04 100644
+--- a/web/vite.config.ts
++++ b/web/vite.config.ts
+@@ -15,6 +15,8 @@ const defaultProxyTarget = "http://127.0.0.1:8080";
+ const proxyTarget = process.env.AMPLOP_PROXY_TARGET || defaultProxyTarget;
+ 
+ export default defineConfig({
++  // The demo is served under /demo/ (site/demo); the router follows it.
++  base: "/demo/",
+   // lazyPlugins skips loading the plugins when a command only reads
+   // settings (lint, fmt); dev, build, and preview still load them.
+   plugins: lazyPlugins(() => [

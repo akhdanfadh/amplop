@@ -1,0 +1,23 @@
+---
+import Base from "../layouts/Base.astro";
+
+// The page for any address this Worker has no file for (wrangler.jsonc,
+// not_found_handling), in the words of the app's own Page not found
+// (web/src/components/route-states.tsx).
+---
+
+<Base
+  title="amplop: page not found"
+  description="There's no page at this address on amplop's site."
+>
+<header class="top">
+  <div class="wrap bar">
+    <a class="wordmark" href="/">amplop</a>
+  </div>
+</header>
+
+<main id="main" class="wrap lost" tabindex="-1">
+  <h1>Page not found</h1>
+  <p>There's no page at this address. Check it for typing mistakes, or <a href="/">open amplop's home page</a>.</p>
+</main>
+</Base>

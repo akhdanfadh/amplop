@@ -1,0 +1,24 @@
+// The demo Worker: static assets only, built by build.sh into dist/.
+// README.md says how it deploys.
+{
+  "name": "amplop-demo",
+  // Assets-only Workers run no code of ours; the date pins the runtime's
+  // behaviour all the same, as wrangler requires one.
+  "compatibility_date": "2026-11-01",
+  // Only the demo's path of the host. The landing Worker has the custom
+  // domain amplop.akhdan.dev, which creates its DNS record; a route on
+  // the same host runs before a custom domain.
+  "routes": [{ "pattern": "amplop.akhdan.dev/demo/*", "zone_name": "akhdan.dev" }],
+  // No workers.dev address or per-version preview addresses: the demo
+  // lives only under the landing page's host, where its service worker
+  // and the landing page's frame expect it.
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    // Assets are looked up by the whole path, so the app sits in
+    // dist/demo/. A path no file has, e.g. /demo/mail/inbox on a reload,
+    // gets dist/index.html, the app's shell.
+    "not_found_handling": "single-page-application"
+  }
+}

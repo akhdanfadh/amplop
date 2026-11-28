@@ -1,0 +1,20 @@
+---
+import EverydayActions from "./features/EverydayActions.astro";
+import OneInbox from "./features/OneInbox.astro";
+import SafeToOpen from "./features/SafeToOpen.astro";
+import YoursToRun from "./features/YoursToRun.astro";
+---
+
+<section class="wrap s" id="features" aria-labelledby="features-title">
+  <div class="sh">
+    <h2 id="features-title">What it does</h2>
+    <p>Mail from every account in one list, with the controls you expect from a mail client.</p>
+  </div>
+  <div class="cards">
+    <OneInbox />
+    <EverydayActions />
+    <SafeToOpen />
+    <YoursToRun />
+  </div>
+  <p class="more"><a href="https://github.com/akhdanfadh/amplop/blob/dev/README.md#features">All features</a></p>
+</section>

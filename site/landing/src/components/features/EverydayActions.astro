@@ -1,0 +1,42 @@
+---
+import Button from "../ui/Button.astro";
+import Card from "../ui/Card.astro";
+import Icon from "../ui/Icon.astro";
+import MailRow from "../ui/MailRow.astro";
+
+// The conversation the example acts on: its row's subject, and the Undo
+// bar's once it leaves.
+const subject = "Harbor Coffee: homepage drafts";
+---
+
+<Card title="Everyday actions" text="Archive, star, label, and trash, with Undo when a conversation leaves the list, labels change, or several change at once. Search across accounts, and write or reply from any of them.">
+  <div class="mini">
+    <ul id="action-list" tabindex="-1" aria-label="Conversations">
+      <MailRow account={2} class="sel" id="action-row" name="Dana Park" line={subject}>
+        <span class="tools">
+          <Button variant="ghost" size="icon-sm" data-action="archive" aria-label="Archive"><Icon name="archive" /></Button>
+          <Button variant="ghost" size="icon-sm" class="star" data-action="star" aria-label="Star" aria-pressed="false"><Icon name="star" /></Button>
+          <Button variant="ghost" size="icon-sm" data-action="trash" aria-label="Delete"><Icon name="trash" /></Button>
+        </span>
+      </MailRow>
+      <MailRow account={1} name="Lakeside Air" line="Your trip to Yogyakarta is confirmed" />
+      <MailRow account={2} name="Priya Natarajan" line="Menu photos are ready" />
+      <MailRow account={1} name="Corner Books" line="Your order has shipped" />
+    </ul>
+    <div class="undo-dock" id="undo-dock">
+      <div class="undo-bar idle" id="undo-bar" inert>
+        <span class="undo-words">
+          <b id="undo-title">Archived</b>
+          <span dir="auto">{subject}</span>
+        </span>
+        <Button variant="ghost" size="sm" id="undo">Undo</Button>
+        <Button variant="ghost" size="icon-sm" id="undo-close" aria-label="Close"><Icon name="x" /></Button>
+        <span class="undo-line" id="undo-line"></span>
+      </div>
+    </div>
+  </div>
+</Card>
+
+<script>
+  import "../../scripts/actions.ts";
+</script>

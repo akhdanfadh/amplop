@@ -1,0 +1,42 @@
+---
+import Button from "./ui/Button.astro";
+import Icon from "./ui/Icon.astro";
+---
+
+<section class="wrap s" id="run" aria-labelledby="run-title">
+  <div class="run">
+    <div>
+      <h2 id="run-title">Run it</h2>
+      <ul class="needs">
+        <li>A Linux server with Docker and git</li>
+        <li>A domain that points at it</li>
+        <li>A Google OAuth client of your own, to connect Gmail</li>
+      </ul>
+      <p class="links-2"><a href="https://github.com/akhdanfadh/amplop/blob/dev/README.md#quick-start">Quick start</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/akhdanfadh/amplop/blob/dev/deploy/README.md">Self-hosting guide</a></p>
+    </div>
+    <div class="code">
+      <div class="code-bar"><span>Shell</span>
+        {/* What Copy did, shown beside it. */}
+        <span class="copy-status" id="copy-status"></span>
+        <Button variant="outline" size="sm" id="copy">
+          <Icon name="copy" side="inline-start" />
+          Copy
+        </Button>
+      </div>
+      {/* The repository README's "Quick start", word for word, with the
+          paragraph after it: change both together. */}
+<pre id="cmd" tabindex="0" role="region" aria-label="Quick start commands"><span class="k">git</span> clone <span class="f">https://github.com/akhdanfadh/amplop.git</span>
+<span class="k">cd</span> amplop/deploy
+<span class="k">cp</span> .env.example .env <span class="o">&amp;&amp;</span> <span class="k">chmod</span> 600 .env
+<span class="c"># fill in the empty values in .env, except the optional Gmail ones;</span>
+<span class="c"># each says how to generate it. Keep a copy of AMPLOP_ENCRYPTION_KEYS</span>
+<span class="c"># off the server, e.g. in a password manager.</span>
+<span class="k">docker</span> compose up <span class="f">-d</span> <span class="f">--build</span></pre>
+      <p class="after">Then open <code>https://&lt;your domain&gt;/setup</code>, enter <code>AMPLOP_SETUP_TOKEN</code>, and create the first administrator. Empty <code>AMPLOP_SETUP_TOKEN</code> in <code>.env</code> and run <code>docker compose up -d</code> again.</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/copy.ts";
+</script>

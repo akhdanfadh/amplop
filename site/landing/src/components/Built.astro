@@ -1,0 +1,55 @@
+---
+import MailRow from "./ui/MailRow.astro";
+---
+
+<section class="wrap s" id="built" aria-labelledby="built-title">
+  <div class="sh">
+    <h2 id="built-title">How it's built</h2>
+    <p>A Go server and a React web app, backed by PostgreSQL, Meilisearch, and an S3-compatible store, run with Docker Compose.</p>
+  </div>
+  <div class="flow" id="flow">
+    <div class="col">
+      <div class="node">
+        <h3>Gmail</h3>
+        <p class="sub">Your accounts</p>
+        <ul class="mini browser">
+          <MailRow account={1} name="Personal" line="alex@example.com" />
+          <MailRow account={2} name="Studio" line="alex.rivera@studio.example" />
+          <MailRow account={3} name="Club" line="alex@club.example" />
+        </ul>
+      </div>
+      <p class="note">Gmail stays the source of truth: amplop changes its copy only after Gmail accepts the change. <a href="https://github.com/akhdanfadh/amplop/blob/dev/backend/README.md#synchronized-mail">Synchronized mail</a></p>
+    </div>
+    <div class="arrow two" aria-hidden="true"><i></i></div>
+    <div class="col">
+      <div class="node">
+        <h3>Your server</h3>
+        <p class="sub">One machine</p>
+        <div class="dock">
+          <span class="dock-label">Docker Compose</span>
+          <ul class="chips">
+            {["Go", "PostgreSQL", "Meilisearch", "S3-compatible store", "Caddy"].map((part) => <li class="chip">{part}</li>)}
+          </ul>
+        </div>
+      </div>
+      <p class="note">The server enforces every rule, so any client gets the same behaviour. <a href="https://github.com/akhdanfadh/amplop/blob/dev/AGENTS.md#api-contract">API contract</a></p>
+    </div>
+    <div class="arrow" aria-hidden="true"><i></i></div>
+    <div class="col">
+      <div class="node">
+        <h3>Your browser</h3>
+        <p class="sub">React web app</p>
+        <ul class="mini browser">
+          <MailRow account={2} name="Dana Park" />
+          <MailRow account={1} name="Lakeside Air" />
+          <MailRow account={3} name="Ana Costa" />
+        </ul>
+      </div>
+      <p class="note">Every message is untrusted: amplop cleans its HTML and shows it in a sandboxed frame. <a href="https://github.com/akhdanfadh/amplop/blob/dev/backend/README.md#showing-html">Showing HTML</a></p>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/flow.ts";
+</script>
