@@ -1,0 +1,23 @@
+---
+import Button from "../ui/Button.astro";
+import Card from "../ui/Card.astro";
+import MailRow from "../ui/MailRow.astro";
+---
+
+<Card title="One inbox" text="Read several Gmail accounts together or one at a time, as conversations, with Gmail's labels as mailboxes.">
+  <div class="filters" role="group" aria-label="Show mail from">
+    <Button variant="outline" size="sm" data-filter="all" aria-pressed="true">All accounts</Button>
+    <Button variant="outline" size="sm" class="acc-1" data-filter="0" aria-pressed="false"><i class="dot"></i>Personal</Button>
+    <Button variant="outline" size="sm" class="acc-2" data-filter="1" aria-pressed="false"><i class="dot"></i>Studio</Button>
+  </div>
+  <ul class="mini" id="filter-list">
+    <MailRow account={2} data-account="1" name="Dana Park" line="Harbor Coffee: homepage drafts" />
+    <MailRow account={1} data-account="0" name="Lakeside Air" line="Your trip to Yogyakarta is confirmed" />
+    <MailRow account={2} data-account="1" name="Priya Natarajan" line="Menu photos are ready" />
+    <MailRow account={1} data-account="0" name="Corner Books" line="Your order has shipped" />
+  </ul>
+</Card>
+
+<script>
+  import "../../scripts/filter.ts";
+</script>

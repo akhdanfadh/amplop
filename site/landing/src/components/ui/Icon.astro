@@ -1,12 +1,18 @@
 ---
+import Archive from "@lucide/astro/icons/archive";
 import ArrowRight from "@lucide/astro/icons/arrow-right";
 import Copy from "@lucide/astro/icons/copy";
+import Image from "@lucide/astro/icons/image";
 import Menu from "@lucide/astro/icons/menu";
 import Moon from "@lucide/astro/icons/moon";
 import Pause from "@lucide/astro/icons/pause";
 import Play from "@lucide/astro/icons/play";
+import ShieldCheck from "@lucide/astro/icons/shield-check";
+import Star from "@lucide/astro/icons/star";
 import Sun from "@lucide/astro/icons/sun";
+import Trash from "@lucide/astro/icons/trash";
 import TriangleAlert from "@lucide/astro/icons/triangle-alert";
+import X from "@lucide/astro/icons/x";
 
 // Icon draws one Lucide icon by name, from @lucide/astro at the version
 // of the app's lucide-react, inline as the app does, hidden from screen
@@ -16,13 +22,19 @@ import TriangleAlert from "@lucide/astro/icons/triangle-alert";
 // on that side.
 const icons = {
   "arrow-right": ArrowRight,
+  archive: Archive,
   copy: Copy,
+  image: Image,
   menu: Menu,
   moon: Moon,
   pause: Pause,
   play: Play,
+  "shield-check": ShieldCheck,
+  star: Star,
   sun: Sun,
+  trash: Trash,
   "triangle-alert": TriangleAlert,
+  x: X,
 } as const;
 
 export type IconName = keyof typeof icons;

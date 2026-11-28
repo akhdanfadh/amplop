@@ -1,13 +1,17 @@
 ---
+import type { HTMLAttributes } from "astro/types";
+
 // MailRow is one row of a small list: an account's dot (account is 1 to
-// 3, the app's account colours), a name, and an optional line beside it.
-interface Props {
-  account: 1 | 2 | 3;
+// 3, the app's account colours), a name, and an optional line beside it;
+// the default slot adds what follows. Other attributes pass through.
+type Props = HTMLAttributes<"li"> & {
+  account?: 1 | 2 | 3;
   name: string;
   line?: string;
-}
+  as?: "li" | "div";
+};
 
-const { account, name, line } = Astro.props;
+const { account, name, line, as: Tag = "li", class: extra, ...attributes } = Astro.props;
 ---
 
-<li class:list={["mr", `acc-${account}`]}><i class="dot" /><b>{name}</b>{line && <span>{line}</span>}</li>
+<Tag class:list={["mr", extra, account && `acc-${account}`]} {...attributes}>{account && <i class="dot" />}<b>{name}</b>{line && <span>{line}</span>}<slot /></Tag>

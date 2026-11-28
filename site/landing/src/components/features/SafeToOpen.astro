@@ -1,0 +1,24 @@
+---
+import Button from "../ui/Button.astro";
+import Card from "../ui/Card.astro";
+import Icon from "../ui/Icon.astro";
+---
+
+<Card title="Safe to open" text="Each message is cleaned and shown in a sandboxed frame. Images from the web stay hidden until you show them.">
+  <div class="sheet">
+    <p class="sheet-from"><b>Priya Natarajan</b> <span>Menu photos are ready</span></p>
+    <div class="notice" id="images-notice">
+      <p id="images-text">amplop hides images from the web. Showing them tells the sender you opened this message.</p>
+      <Button variant="outline" size="sm" id="show-images">Show images</Button>
+    </div>
+    <p>Hi Alex, here are the new menu photos for the homepage.</p>
+    <div class="picture" id="picture">
+      <Icon name="image" />
+      <span id="picture-text">Image from the web, hidden</span>
+    </div>
+  </div>
+</Card>
+
+<script>
+  import "../../scripts/images.ts";
+</script>

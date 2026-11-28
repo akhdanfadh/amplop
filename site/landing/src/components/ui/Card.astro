@@ -1,0 +1,20 @@
+---
+// Card is one "What it does" example: a working piece of the app in its
+// panel (the default slot), then its title and what it says.
+interface Props {
+  title: string;
+  text: string;
+}
+
+const { title, text } = Astro.props;
+---
+
+<article class="card">
+  <div class="viz">
+    <slot />
+  </div>
+  <div class="body">
+    <h3>{title}</h3>
+    <p>{text}</p>
+  </div>
+</article>

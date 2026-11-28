@@ -10,7 +10,7 @@ its docs live in the rest of the repository.
 ```
 site/
   landing/          the landing page: an Astro project, in TypeScript
-    src/            the page, its sections, styles, and scripts
+    src/            the page, its sections, styles, scripts, and images
     public/         files served as they are: _headers, _redirects
     wrangler.jsonc  the amplop-landing Worker, serving the build in dist/
   demo/             the in-browser demo, served at /demo/
@@ -44,14 +44,14 @@ hashes. The docs will join this same project later, under `/docs/`.
 
 The page borrows the web app's design system so the page and the demo
 look like one product. `src/styles/global.css` copies the colour tokens
-from `web/src/styles.css` and the button and badge looks from
+from `web/src/styles.css` and the button, badge, and card looks from
 `web/src/components/ui/`, each block naming its source; when those
 change, copy the change. Every fact on the page comes from the
 repository's README and the docs it links to, and the page links to them
 rather than repeating a number or limit.
 
-The page loads nothing from another host: its typeface and icons are
-packages that the build serves from this origin.
+The page loads nothing from another host: its typeface, icons, and
+images are packages or files that the build serves from this origin.
 IBM Plex Sans, the app's typeface, comes from the package the app uses,
 `@fontsource-variable/ibm-plex-sans`, under the SIL Open Font License,
 whose text ships in the package. The icons are
@@ -59,8 +59,9 @@ whose text ships in the package. The icons are
 app (`src/components/ui/Icon.astro`), and GitHub's mark is from
 `@primer/octicons`. A browser without the Popover API, which the phone
 menu uses, loads `@oddbird/popover-polyfill` from here too
-(`src/scripts/menu.ts`). `_headers` sets a Content-Security-Policy that
-allows only this origin.
+(`src/scripts/menu.ts`). `src/images/menu-photo.jpg` is a copy of the
+demo's made-up photo, so this Worker serves it itself. `_headers` sets a
+Content-Security-Policy that allows only this origin.
 
 ## Deploy
 

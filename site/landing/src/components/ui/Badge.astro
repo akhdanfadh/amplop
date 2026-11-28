@@ -4,7 +4,7 @@ import Icon, { type IconName } from "./Icon.astro";
 // Badge is web/src/components/ui/badge.tsx's look (global.css "Badge"):
 // a status's tone, an optional icon, and its word.
 interface Props {
-  tone: "warning";
+  tone: "secondary" | "warning" | "success";
   icon?: IconName;
   id?: string;
 }
