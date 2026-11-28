@@ -1,0 +1,53 @@
+---
+import Button from "./ui/Button.astro";
+import Icon from "./ui/Icon.astro";
+
+// The scene's mail: three accounts' inboxes, then one list of all of
+// them, newest first, which is the merged list's order. account is the
+// inbox's index, and its colour is account + 1.
+const accounts = ["Personal", "Studio", "Club"];
+const mail = [
+  [0, "LA", "Lakeside Air", "Your trip to Yogyakarta is confirmed", "9:35 am"],
+  [1, "DP", "Dana Park", "Harbor Coffee: homepage drafts", "9:20 am"],
+  [2, "AC", "Ana Costa", "Kit order for the spring season", "9:02 am"],
+  [1, "PN", "Priya Natarajan", "Menu photos are ready", "8:41 am"],
+  [2, "TR", "Tomas Reyes", "Membership renewal is due", "8:15 am"],
+  [0, "CB", "Corner Books", "Your order has shipped", "8:02 am"],
+  [0, "JL", "Jordan Lee", "Climbing on Saturday?", "7:40 am"],
+  [2, "CF", "Club Fixtures", "New match dates for March", "7:05 am"],
+  [1, "SO", "Studio Ops", "Office closed on 1 December", "6:50 am"],
+] as const;
+---
+
+<figure class="tray">
+  <figcaption class="scene-bar">
+    <span class="sr-only">Three Gmail accounts' inboxes, each with three messages, slide together into one list sorted by time, then apart and together again until paused.</span>
+    {/* The scene's two states, the current one marked by scene.ts. */}
+    <p class="scene-steps" aria-hidden="true">
+      <span data-step="split">3 inboxes</span>
+      <Icon name="arrow-right" />
+      <span data-step="merged">1 inbox</span>
+    </p>
+    <Button variant="ghost" size="sm" class="quiet" id="scene-toggle" hidden>
+      <Icon name="pause" class="when-playing" side="inline-start" />
+      <Icon name="play" class="when-paused" side="inline-start" />
+      <span id="scene-toggle-text">Pause</span><span class="sr-only"> animation</span>
+    </Button>
+  </figcaption>
+  {/* The merge: each account's inbox, then one list of all of them by
+      time. Without script it shows the one list. scene.ts moves it. */}
+  <div class="stage" id="stage" aria-hidden="true">
+    {accounts.map((name, i) => <div class={`inbox acc acc-${i + 1}`} data-account={i}><div class="inbox-head"><i class="dot" /><b>{name}</b><span>3</span></div></div>)}
+    <div class="inbox all"><div class="inbox-head"><i class="dot acc-1" /><i class="dot acc-2" /><i class="dot acc-3" /><b>All accounts</b><span>9</span></div></div>
+    {/* Each row moves on its own, clipped to an inbox's width there. */}
+    {
+      mail.map(([account, initials, sender, subject, time]) => (
+        <div class={`row acc-${account + 1}`} data-account={account}><span class="av">{initials}</span><span class="tx"><b>{sender}</b><span>{subject}</span></span><time>{time}</time></div>
+      ))
+    }
+  </div>
+</figure>
+
+<script>
+  import "../scripts/scene.ts";
+</script>

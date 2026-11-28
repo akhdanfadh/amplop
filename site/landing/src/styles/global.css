@@ -118,6 +118,7 @@ h1,
 h2,
 h3,
 p,
+figure,
 ul {
   margin: 0;
 }
@@ -132,6 +133,10 @@ button {
 code,
 pre {
   font-family: var(--mono);
+}
+/* hidden wins over a component's display, e.g. a .btn's inline-flex. */
+[hidden] {
+  display: none !important;
 }
 
 /* DESIGN.md "Links": primary, underlined, the underline thickening on
@@ -167,6 +172,14 @@ body[tabindex="-1"]:focus {
   /* DESIGN.md "Space": page edges 24 px on a desktop, 16 px on a phone. */
   padding-inline: 24px;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* A skip link shows only while focused; until then it is clipped away
  * where it stands, not moved, so it never shows over what's above it. */
 .skip {
@@ -200,7 +213,7 @@ body[tabindex="-1"]:focus {
   stroke-linejoin: round;
 }
 
-/* Account colour for whatever sits inside: a dot. */
+/* Account colour for whatever sits inside: a dot, an avatar's ring. */
 .acc-1 {
   --c: var(--account-1);
 }
@@ -269,8 +282,19 @@ a.btn {
   background: transparent;
 }
 @media (hover: hover) {
-  .btn.outline:hover {
+  .btn.outline:hover,
+  .btn.ghost:hover {
     background: var(--accent);
+  }
+}
+/* The page's own quiet ghost: muted until hovered, for a control that
+ * should not compete with what it controls. */
+.btn.quiet {
+  color: var(--muted-foreground);
+}
+@media (hover: hover) {
+  .btn.quiet:hover {
+    color: var(--foreground);
   }
 }
 /* size sm: min-h-8, px-2.5 py-1, gap-1, 2 on an icon's side. */
@@ -512,6 +536,8 @@ a.btn {
 /* The first screen: the hero fills it but for the header. */
 .hero {
   display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 48px;
   align-items: center;
   min-height: calc(100svh - 61px);
   padding-block: 24px;
@@ -576,6 +602,228 @@ h1 .ln:nth-child(3) > span {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+/* The tray: a recessed sidebar-coloured well the inboxes sit in, so the
+ * raised inboxes read as lifted off it. */
+.tray {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--sidebar);
+  /* An inbox parting or a row in flight never widens the page. clip, not
+   * hidden: the tray scrolls nothing, and its padding keeps the inboxes'
+   * shadows inside it. */
+  overflow: clip;
+}
+
+/* The stage, without script: the merged list as a plain card. The scene
+ * is a picture with a text alternative beside it, sized in px like its
+ * boxes, so larger text settings don't spill it out of them. */
+.stage {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.stage .acc {
+  display: none;
+}
+.inbox-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.inbox-head b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inbox-head span {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 12px;
+}
+.av {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--c);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 12px;
+  font-weight: 600;
+}
+.row .tx {
+  flex: 1;
+  min-width: 0;
+}
+.row b,
+.row .tx span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row b {
+  font-size: 14px;
+  line-height: 17px;
+  font-weight: 600;
+}
+.row .tx span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 15px;
+}
+.row time {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The stage with script: every inbox and row is placed by scene.ts,
+ * which sets each one's size once, then moves it by its transform and
+ * --delay; a row also by --cut, how much narrower an inbox is than the
+ * merged list, and --trim, how much shorter its row there is, per edge. */
+/* As tall as the first screen allows (.hero), between 488 px, where
+ * three inboxes still stand 16 px apart, and 500 px. */
+.stage.live {
+  display: block;
+  position: relative;
+  height: clamp(488px, calc(100svh - 270px), 500px);
+  border: 0;
+  background: none;
+}
+/* An inbox and a row move by transform; a row's clip, its text's end,
+ * and its time follow its --cut and --trim, on the row's timing
+ * (--delay). */
+.stage.live .inbox,
+.stage.live .row,
+.stage.live .row .tx,
+.stage.live .row time {
+  transition-property: transform, opacity, clip-path, margin-right;
+  transition-duration: 900ms, 500ms, 900ms, 900ms;
+  transition-timing-function: var(--ease);
+  transition-delay: var(--delay, 0ms);
+}
+.stage.live .inbox,
+.stage.live .row {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.stage.live .inbox {
+  transform-origin: top center;
+}
+/* A row is a plain row of its list, the list's full width inside its
+ * border, and a surface of its own, so one in flight covers the one it
+ * passes. In an inbox it is clipped to the inbox's width and its shorter
+ * row there, its text box narrowing with the clip so the subject ends
+ * in an ellipsis all the way, and its time moving in to the clip's
+ * edge. Its text box is the one layout property that moves: contain
+ * keeps that to the row. A list's last row (.last) rounds its bottom
+ * corners into the inbox's: its 12 px radius less its 1 px border. */
+.stage.live .row {
+  background: var(--card);
+  clip-path: inset(var(--trim, 0px) var(--cut, 0px) var(--trim, 0px) 0 round 0 0 var(--end, 0px) var(--end, 0px));
+  contain: layout;
+}
+.stage.live .row.last {
+  --end: 11px;
+}
+.stage.live .row .tx {
+  margin-right: var(--cut, 0px);
+}
+.stage.live .row time {
+  transform: translateX(calc(-1 * var(--cut, 0px)));
+}
+.stage.live .inbox {
+  display: block;
+  border: 1px solid var(--menu-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--popover-shadow);
+}
+.stage[data-state="hidden"] .inbox,
+.stage[data-state="hidden"] .row,
+.stage[data-state="split"] .all,
+.stage[data-state="merged"] .acc {
+  opacity: 0;
+}
+/* Placing without motion: the first placing, and after a resize. */
+.stage.instant,
+.stage.instant * {
+  transition: none !important;
+}
+/* Reduced motion: the scene cuts from one state to the next by fading
+ * out, changing, and fading in, without moving anything. */
+.stage.live {
+  transition: opacity 250ms var(--ease);
+}
+.stage.live.fading {
+  opacity: 0;
+}
+.scene-bar {
+  display: flex;
+  /* With larger text the control goes under the steps, not past the
+   * tray's edge. */
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 12px;
+}
+/* The state shown is in foreground and weight 600, the other muted: the
+ * weight tells them apart without colour. */
+.scene-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+  color: var(--muted-foreground);
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+.scene-steps .icon {
+  width: 14px;
+  height: 14px;
+}
+.scene-steps [data-current] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+/* The control shows what it does next: pause while running, play while
+ * paused. */
+.when-paused,
+.is-paused .when-playing {
+  display: none;
+}
+.is-paused .when-paused {
+  display: block;
 }
 
 /* ---------------------------------------------------------------------
@@ -1042,10 +1290,26 @@ h2 {
     padding-top: 88px;
   }
 }
+/* The scene stays beside the text down to 801 px, a narrower gap and
+ * tray leaving it room: below that its inboxes would cut a sender's
+ * name. */
+@media (min-width: 801px) and (max-width: 1000px) {
+  .hero {
+    gap: 32px;
+  }
+  .tray {
+    padding: 16px;
+  }
+}
 @media (max-width: 800px) {
   .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
     min-height: 0;
     padding-block: 48px 32px;
+  }
+  .answer {
+    max-width: 60ch;
   }
 }
 
@@ -1103,6 +1367,13 @@ h2 {
   .answer {
     font-size: 1.125rem;
     line-height: 1.625rem;
+  }
+  .tray {
+    padding: 12px;
+    border-radius: 18px;
+  }
+  .stage.live {
+    height: 488px;
   }
   .s {
     padding-top: 72px;
@@ -1169,7 +1440,8 @@ h2 {
 
 /* Reduced motion: nothing moves (DESIGN.md "Motion"). Every keyframe
  * here moves something, so none runs; colour and fades stay, as they
- * move nothing. The page jumps instead of scrolling. */
+ * move nothing. The scene shows its end state (scene.ts), and the page
+ * jumps instead of scrolling. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

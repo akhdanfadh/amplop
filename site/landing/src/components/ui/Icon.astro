@@ -1,7 +1,10 @@
 ---
+import ArrowRight from "@lucide/astro/icons/arrow-right";
 import Copy from "@lucide/astro/icons/copy";
 import Menu from "@lucide/astro/icons/menu";
 import Moon from "@lucide/astro/icons/moon";
+import Pause from "@lucide/astro/icons/pause";
+import Play from "@lucide/astro/icons/play";
 import Sun from "@lucide/astro/icons/sun";
 import TriangleAlert from "@lucide/astro/icons/triangle-alert";
 
@@ -12,9 +15,12 @@ import TriangleAlert from "@lucide/astro/icons/triangle-alert";
 // button's label, as the app's data-icon does, for the button's padding
 // on that side.
 const icons = {
+  "arrow-right": ArrowRight,
   copy: Copy,
   menu: Menu,
   moon: Moon,
+  pause: Pause,
+  play: Play,
   sun: Sun,
   "triangle-alert": TriangleAlert,
 } as const;
