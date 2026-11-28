@@ -15,15 +15,36 @@ site/
     wrangler.jsonc  the amplop-landing Worker, serving the build in dist/
   demo/             the in-browser demo, served at /demo/
     wrangler.jsonc  the amplop-demo Worker
+  trial/            a router Worker to try both locally, never deployed
 ```
 
 ## Run it locally
 
 ```sh
+site/demo/build.sh   # once, and after the demo changes
 cd site/landing
 pnpm install         # once, and after package.json changes
 pnpm build           # writes dist/, after every change to the page
+cd ../trial         # then serve both at http://127.0.0.1:47650/
+WRANGLER_SEND_METRICS=false CLOUDFLARE_CF_FETCH_ENABLED=false \
+  npx --yes wrangler@4.162.0 dev -c wrangler.jsonc \
+  -c ../landing/wrangler.jsonc -c ../demo/wrangler.jsonc \
+  --ip 127.0.0.1 --port 47650 --persist-to .wrangler/47650
 ```
+
+The trial runs both Workers in Cloudflare's own local runtime, so each
+serves its files, fallback, `_redirects`, and `_headers` as it does when
+deployed. `wrangler dev` ignores routes, so a third Worker, `trial/`,
+which is never deployed, stands in for the host's: it sends `/demo/` and
+everything under it to the demo and the rest to the landing page. It
+needs both builds. The two variables keep wrangler from sending usage
+data and from fetching, from Cloudflare, the `request.cf` values it gives
+each request, which none of the Workers reads. `--persist-to` gives the
+run local state of its own: runs from this folder otherwise share
+`.wrangler/state`, and one can stop another with a locked database
+(`SQLITE_BUSY`), so a second run at the same time takes another port and
+folder. `build.sh` replaces the demo's `dist/`, which a running trial
+then answers with 404s, so start the trial again after it.
 
 Run pnpm from `site/landing/`: its `package.json` pins pnpm and Node
 (`devEngines`), and its `pnpm-workspace.yaml` keeps the web app's
@@ -93,7 +114,7 @@ version of it, never with whichever is newest: the landing page with
 `pnpm dlx wrangler@4.162.0 deploy`, as npm refuses to run in a folder
 whose `devEngines` names pnpm, and the demo with
 `npx --yes wrangler@4.162.0 deploy`. Change the version in both deploy
-commands at once. Both deploy from the
+commands and the trial's command at once. Both deploy from the
 production branch `dev`, with builds for other branches off. Each
 watches only its own folder (build watch paths `site/landing/*` and
 `site/demo/*`), so a change elsewhere in the repository deploys
