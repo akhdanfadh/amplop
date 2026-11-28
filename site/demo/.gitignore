@@ -1,0 +1,7 @@
+# What build.sh makes: the patched app and its install, the output, and
+# the link to the install for editors.
+/.build/
+/dist/
+/node_modules
+# Wrangler's local state, e.g. from a dry run.
+/.wrangler/

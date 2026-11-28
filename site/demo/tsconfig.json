@@ -1,0 +1,12 @@
+{
+  // For editors only: build.sh type-checks the fake inside the patched app
+  // in .build/web, and nothing reads this file there. After build.sh has
+  // run once, src/ gets the app's compiler settings, and its packages
+  // through the node_modules link build.sh leaves; the app's @/ alias
+  // points into that copy of the app.
+  "extends": "./.build/web/tsconfig.json",
+  "include": ["src"],
+  "compilerOptions": {
+    "paths": { "@/*": ["./.build/web/src/*"] }
+  }
+}
