@@ -1,0 +1,32 @@
+---
+import "../styles/global.css";
+import latinFont from "@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2?url";
+
+// Base is the page's document: its head, and a body whose first stop
+// for the keyboard skips to the content.
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<meta name="color-scheme" content="light dark">
+{/* No icon of its own yet: an empty one stops the browser asking for /favicon.ico. */}
+<link rel="icon" href="data:,">
+{/* The latin file, which every visit needs, starts before the CSS asks for it. */}
+<link rel="preload" href={latinFont} as="font" type="font/woff2" crossorigin>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<slot />
+</body>
+</html>

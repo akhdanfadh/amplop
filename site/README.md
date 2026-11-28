@@ -1,0 +1,113 @@
+# amplop's site
+
+The public page at `amplop.akhdan.dev`: a landing page that says what
+amplop is, and amplop's own web app running under `/demo/` as a demo.
+Nothing here is part of an amplop installation; the app, its API, and
+its docs live in the rest of the repository.
+
+## Layout
+
+```
+site/
+  landing/          the landing page: an Astro project, in TypeScript
+    src/            the page, its sections, styles, and scripts
+    public/         files served as they are: _headers, _redirects
+    wrangler.jsonc  the amplop-landing Worker, serving the build in dist/
+  demo/             the in-browser demo, served at /demo/
+    wrangler.jsonc  the amplop-demo Worker
+```
+
+## Run it locally
+
+```sh
+cd site/landing
+pnpm install         # once, and after package.json changes
+pnpm build           # writes dist/, after every change to the page
+```
+
+Run pnpm from `site/landing/`: its `package.json` pins pnpm and Node
+(`devEngines`), and its `pnpm-workspace.yaml` keeps the web app's
+supply-chain rules. `pnpm check` checks the page's types (`astro
+check`). Every script turns Astro's telemetry off
+(`ASTRO_TELEMETRY_DISABLED`); `pnpm exec astro` does not, so run Astro
+through the scripts. `pnpm dev` serves the page alone, without `_headers`,
+for quick edits.
+
+## The landing page
+
+Astro builds the page to plain files: `src/pages/index.astro` puts the
+sections in `src/components/` together, and each section's `<script>`
+brings in its behaviour from `src/scripts/`, one module per concern,
+which Astro bundles into files under `/_astro/`. Nothing is inlined into
+the HTML (`astro.config.ts`), so the Content-Security-Policy needs no
+hashes. The docs will join this same project later, under `/docs/`.
+
+The page borrows the web app's design system so the page and the demo
+look like one product. `src/styles/global.css` copies the colour tokens
+from `web/src/styles.css` and the button and badge looks from
+`web/src/components/ui/`, each block naming its source; when those
+change, copy the change. Every fact on the page comes from the
+repository's README and the docs it links to, and the page links to them
+rather than repeating a number or limit.
+
+The page loads nothing from another host: its typeface and icons are
+packages that the build serves from this origin.
+IBM Plex Sans, the app's typeface, comes from the package the app uses,
+`@fontsource-variable/ibm-plex-sans`, under the SIL Open Font License,
+whose text ships in the package. The icons are
+[Lucide](https://lucide.dev)'s, from `@lucide/astro`, inlined as in the
+app (`src/components/ui/Icon.astro`), and GitHub's mark is from
+`@primer/octicons`. A browser without the Popover API, which the phone
+menu uses, loads `@oddbird/popover-polyfill` from here too
+(`src/scripts/menu.ts`). `_headers` sets a Content-Security-Policy that
+allows only this origin.
+
+## Deploy
+
+Two Workers, each connected to this GitHub repository through
+[Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/):
+
+| Worker | Root directory | Build command | Serves |
+| --- | --- | --- | --- |
+| `amplop-landing` | `site/landing` | `pnpm build` | the custom domain `amplop.akhdan.dev` |
+| `amplop-demo` | `site/demo` | `./build.sh` | the route `amplop.akhdan.dev/demo/*` |
+
+Workers Builds installs the landing page's packages from its lockfile
+before the build, whose output, `dist/`, is what `wrangler.jsonc`
+serves. Neither folder installs wrangler, so both deploy with one exact
+version of it, never with whichever is newest: the landing page with
+`pnpm dlx wrangler@4.162.0 deploy`, as npm refuses to run in a folder
+whose `devEngines` names pnpm, and the demo with
+`npx --yes wrangler@4.162.0 deploy`. Change the version in both deploy
+commands at once. Both deploy from the
+production branch `dev`, with builds for other branches off. Each
+watches only its own folder (build watch paths `site/landing/*` and
+`site/demo/*`), so a change elsewhere in the repository deploys
+neither. No account ID is in any file: Workers Builds runs in the
+account it is connected to.
+
+The landing Worker's custom domain creates the host's DNS record, so it
+deploys first. The demo's route then takes `/demo/` and everything under
+it; `landing/public/_redirects` sends `/demo` itself, which reaches the
+landing Worker, to `/demo/`. Neither Worker has a `workers.dev` or
+preview address: the demo's service worker expects the one host.
+
+Two paths on the host are reserved, and neither Worker serves anything
+there today: `/api/`, which the demo's fake answers inside the browser
+and nothing answers on the network, and `/docs/`, kept for a docs site
+later. The landing Worker answers both, as it answers any address it
+has no file for, with its 404 page (`landing/src/pages/404.astro`).
+
+The demo's service worker has the whole host as its scope
+([demo/README.md](demo/README.md#how-it-is-put-together) says why), so
+every page of the host, the docs and any page added later too, loads
+under it once a visitor has opened the demo. So does an address with
+no file, which is why the landing Worker answers one with a page and not
+Workers' empty 404 (`landing/wrangler.jsonc`). While a demo page is
+open, an address under `/api/` gets the fake's answer, so a page added
+to the host must not need `/api/` from a server.
+
+## Demo
+
+[demo/README.md](demo/README.md) says what the demo does, how it is
+built from a pinned commit of the app, and how to move it to a newer one.

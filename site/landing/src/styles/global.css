@@ -1,0 +1,1186 @@
+/* amplop's landing page. It borrows the web app's design system: the
+ * values below are copied from web/src/styles.css and the component
+ * classes from web/src/components/ui, each block naming its source, so
+ * the page and the demo look like one product. web/DESIGN.md
+ * holds the reasons and the measured contrast of every colour pair. */
+
+/* IBM Plex Sans Variable, the app's one family (DESIGN.md "Type"), from
+ * @fontsource-variable/ibm-plex-sans, the package and version the app
+ * uses: its weight axis, one file per script, each loaded only for text
+ * that needs it. The build serves the files from this origin, so the
+ * page loads nothing from other hosts. */
+@import "@fontsource-variable/ibm-plex-sans/wght.css";
+
+/* ---------------------------------------------------------------------
+ * Tokens
+ * ------------------------------------------------------------------- */
+
+/* Colours: web/src/styles.css, :root (light) and .dark, as
+ * light-dark(light, dark) pairs. The page follows the system;
+ * theme.ts's toggle sets data-theme, which fixes color-scheme and so
+ * picks one side of every pair. */
+:root {
+  color-scheme: light dark;
+  --radius: 0.5rem;
+
+  --background: light-dark(#fafafa, #1c1c1c);
+  --foreground: light-dark(#0a0a0a, #fafafa);
+  --card: light-dark(#ffffff, #262626);
+  --primary: light-dark(#2557d6, #86a8ff);
+  --muted: light-dark(#f2f2f2, #161616);
+  --muted-foreground: light-dark(#666666, #a3a3a3);
+  --read-foreground: light-dark(#3d3d3d, #bdbdbd);
+  --accent: light-dark(#ececec, #2e2e2e);
+  --selection: light-dark(#e5eaf6, #272a33);
+  --warning: light-dark(#904500, #fbbf24);
+  --border: light-dark(#e3e3e3, #2e2e2e);
+  --input: light-dark(#848484, #808080);
+  --sidebar: light-dark(#f2f2f2, #161616);
+  --ring: var(--primary);
+
+  /* Account colours 1 to 3, in the order accounts are connected. They
+   * mean "which account" and nothing else (DESIGN.md "Principles"). */
+  --account-1: light-dark(#dd5309, #fb923c);
+  --account-2: light-dark(#0891b2, #67e8f9);
+  --account-3: light-dark(#5b21b6, #8b5cf6);
+
+  /* badge.tsx's status tints: the tone at 8% (12% in dark). */
+  --warning-tint: light-dark(color-mix(in srgb, #904500 8%, transparent), color-mix(in srgb, #fbbf24 12%, transparent));
+
+  /* A menu's edge: popover.tsx's ring-border, foreground at 20% in dark
+   * (dark:ring-foreground/20), where border hardly shows on a card
+   * (DESIGN.md "Elevation"). */
+  --menu-border: light-dark(var(--border), color-mix(in srgb, var(--foreground) 20%, transparent));
+
+  /* Elevation, light: styles.css --popover-shadow. */
+  --popover-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+
+  /* Type and motion: styles.css @theme (--font-sans, --ease-standard). */
+  --font: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Elevation, dark: styles.css .dark. A shadow is not a colour, so
+ * light-dark() can't carry it; the same block serves the system's dark
+ * theme and the toggle's. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --popover-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+  }
+}
+:root[data-theme="dark"] {
+  --popover-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+}
+
+/* ---------------------------------------------------------------------
+ * Base
+ * ------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  /* The sticky header's height, so a section a link jumps to starts
+   * below it. */
+  scroll-padding-top: 72px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 1rem/1.5rem var(--font);
+  overflow-x: clip;
+}
+/* styles.css "@layer base": in dark, grayscale smoothing keeps 400 and
+ * 600 apart on macOS. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+:root[data-theme="dark"] body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+ul {
+  padding: 0;
+  list-style: none;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+code,
+pre {
+  font-family: var(--mono);
+}
+
+/* DESIGN.md "Links": primary, underlined, the underline thickening on
+ * hover (link-style.ts textLink). */
+a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (hover: hover) {
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* styles.css "focus-ring": 2 px ring-coloured outline, 2 px offset. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+/* styles.css "@layer base": what only code focuses is not a control,
+ * e.g. a section an in-page link moved focus to. */
+main:focus,
+section[tabindex="-1"]:focus,
+body[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  /* DESIGN.md "Space": page edges 24 px on a desktop, 16 px on a phone. */
+  padding-inline: 24px;
+}
+/* A skip link shows only while focused; until then it is clipped away
+ * where it stands, not moved, so it never shows over what's above it. */
+.skip {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  z-index: 50;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--popover-shadow);
+}
+.skip:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Lucide icons, inlined; lucide-react's defaults. */
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Account colour for whatever sits inside: a dot. */
+.acc-1 {
+  --c: var(--account-1);
+}
+.acc-2 {
+  --c: var(--account-2);
+}
+.acc-3 {
+  --c: var(--account-3);
+}
+.dot {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--muted-foreground));
+}
+
+/* ---------------------------------------------------------------------
+ * Components
+ * ------------------------------------------------------------------- */
+
+/* Button: web/src/components/ui/button.tsx. rounded-lg, text-sm 500,
+ * min-h-9 (44 px for a coarse pointer), px-3 py-1.5, gap-1.5, 2.5 on
+ * the side of an icon at the start; colours, background, border,
+ * and scale over 150 ms; a press scales to 97% unless motion is
+ * reduced. The arrow cursor, as in the app, except on a link. */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  background-clip: padding-box;
+  color: var(--foreground);
+  font: 500 0.875rem/1.25rem var(--font);
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: default;
+  user-select: none;
+  transition-property: color, background-color, border-color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+a.btn {
+  cursor: pointer;
+}
+.btn:active {
+  scale: 0.97;
+}
+.btn.outline {
+  border-color: var(--input);
+  background: var(--card);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn.outline {
+    background: transparent;
+  }
+}
+:root[data-theme="dark"] .btn.outline {
+  background: transparent;
+}
+@media (hover: hover) {
+  .btn.outline:hover {
+    background: var(--accent);
+  }
+}
+/* size sm: min-h-8, px-2.5 py-1, gap-1, 2 on an icon's side. */
+.btn.sm {
+  min-height: 32px;
+  padding: 4px 10px;
+  gap: 4px;
+}
+/* has-data-[icon=inline-start]:pl-2.5; pl-2 in size sm. Icon.astro's
+ * side sets data-icon. */
+.btn:has(> [data-icon="inline-start"]) {
+  padding-left: 10px;
+}
+.btn.sm:has(> [data-icon="inline-start"]) {
+  padding-left: 8px;
+}
+/* size icon: square 36. */
+.btn.icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+/* The page's own size, not the app's: the hero's action is the page's
+ * main one, so it takes the 44 px touch height everywhere. */
+.btn.lg {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-size: 1rem;
+}
+/* pointer-coarse:min-h-11 and size-11 on every size. */
+@media (pointer: coarse) {
+  .btn,
+  .btn.sm {
+    min-height: 44px;
+  }
+  .btn.icon {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Badge: web/src/components/ui/badge.tsx. h-5, rounded-4xl (a pill: the
+ * app keeps pills for status badges), px-2 (1.5 beside an icon),
+ * text-xs 500, a 12 px icon. Variant warning. */
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) * 2.6);
+  font: 500 0.75rem/1rem var(--font);
+  white-space: nowrap;
+}
+.badge .icon {
+  width: 12px;
+  height: 12px;
+}
+.badge:has(.icon) {
+  padding-left: 6px;
+}
+.badge.warning {
+  background: var(--warning-tint);
+  color: var(--warning);
+}
+
+/* ---------------------------------------------------------------------
+ * Header
+ * ------------------------------------------------------------------- */
+
+/* The one translucent surface: the header stays legible over whatever
+ * scrolls beneath it. */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  backdrop-filter: blur(8px);
+  /* The phone menu opens under it (anchor-name), and the bar asks its
+   * width in em (container), which grows with the visitor's text size. */
+  anchor-name: --top;
+  container: top / inline-size;
+}
+/* It wraps only when even the phone bar can't fit, at very large text
+ * on a narrow screen, rather than clip a control. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+}
+.wordmark {
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The links, by default the phone menu: a popover (menu.ts) the width
+ * of the window under the header, one link a row. Without anchor
+ * positioning it opens under the header's height at the default text
+ * size. */
+.links {
+  position: fixed;
+  inset: auto 0;
+  top: 61px;
+  top: anchor(--top bottom);
+  width: auto;
+  max-height: calc(100dvh - 61px);
+  margin: 0;
+  padding: 4px 16px 8px;
+  overflow: auto;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  color: inherit;
+}
+.links:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+}
+/* Until the polyfill (menu.ts) has loaded, a closed menu stays hidden. */
+@supports not selector(:popover-open) {
+  :where(.links:not(.\:popover-open)) {
+    display: none;
+  }
+}
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 1rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.links a:last-child {
+  border-bottom: 0;
+}
+@media (hover: hover) {
+  .links a:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+/* The section in view: the app's current nav item, selection with
+ * foreground text (DESIGN.md "Colour"). */
+.links a[aria-current="true"] {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--radius);
+  background: var(--selection);
+  color: var(--foreground);
+}
+/* GitHub as its mark and its name in the phone menu; in the bar, the
+ * name stays for screen readers. */
+.gh {
+  gap: 10px;
+}
+.mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+/* Where the bar fits every link, about 760 px at the default text size,
+ * the links sit in it and Menu goes. The width is in em, so a larger
+ * text size moves the switch out with the links' own width. */
+@container top (width > 47.5em) {
+  .menu {
+    display: none;
+  }
+  .links {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-height: none;
+    margin: 0 8px 0 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
+  }
+  .links a {
+    min-height: 36px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    font-size: 0.875rem;
+  }
+  .links a[aria-current="true"] {
+    margin-inline: 0;
+  }
+  .gh-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* The toggle shows the theme it switches to. */
+.only-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .only-dark {
+    display: block;
+  }
+  :root:not([data-theme="light"]) .only-light {
+    display: none;
+  }
+}
+:root[data-theme="dark"] .only-dark {
+  display: block;
+}
+:root[data-theme="dark"] .only-light {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------
+ * Hero
+ * ------------------------------------------------------------------- */
+
+/* The first screen: the hero fills it but for the header. */
+.hero {
+  display: grid;
+  align-items: center;
+  min-height: calc(100svh - 61px);
+  padding-block: 24px;
+}
+/* The page's display size. The app has no headline this large; DESIGN.md
+ * allows negative tracking above 16 px. */
+h1 {
+  margin-bottom: 24px;
+  font-size: clamp(2.25rem, 5.2vw, 4rem);
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+/* Each line rises from behind its own edge once, as the page opens. */
+h1 .ln {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+h1 .ln > span {
+  display: block;
+  animation: rise 800ms var(--ease) both;
+}
+h1 .ln:nth-child(2) > span {
+  animation-delay: 80ms;
+}
+h1 .ln:nth-child(3) > span {
+  animation-delay: 160ms;
+}
+@keyframes rise {
+  from {
+    transform: translateY(105%);
+  }
+}
+.answer {
+  max-width: 34ch;
+  margin-bottom: 20px;
+  color: var(--read-foreground);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+.status {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: 50ch;
+  margin-bottom: 32px;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.status .badge {
+  position: relative;
+  top: 2px;
+}
+/* The note stays beside the badge, wrapping in its own box when it must. */
+.status .badge + span {
+  min-width: 0;
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* ---------------------------------------------------------------------
+ * Sections
+ * ------------------------------------------------------------------- */
+
+.s {
+  padding-top: 112px;
+}
+.sh {
+  margin-bottom: 40px;
+}
+h2 {
+  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.sh p {
+  max-width: 60ch;
+  margin-top: 14px;
+  color: var(--muted-foreground);
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+
+/* A small raised list: a menu's surface, edge, and shadow
+ * (web/src/components/ui/popover.tsx, DESIGN.md "Elevation"). */
+.mini {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--menu-border);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--popover-shadow);
+}
+.mr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+  transition: background-color 150ms var(--ease);
+}
+.mr:first-child {
+  border-top: 0;
+}
+/* A sender keeps its whole name until the subject beside it is gone,
+ * then ends in an ellipsis rather than running out of its row. */
+.mr b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mr > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Is it ready: an interlude, a band across the whole page on the
+ * sidebar's surface, its answer no larger than the page's headline. */
+.band {
+  margin-top: 112px;
+  padding-block: 80px;
+  border-block: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.ready {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+}
+.big {
+  font-size: clamp(2.25rem, 5.2vw, 4rem);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+.big span {
+  display: block;
+}
+.pending {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pending .mr {
+  min-height: 52px;
+  font-size: 1rem;
+}
+.warn {
+  color: var(--warning);
+}
+.pending p {
+  max-width: 56ch;
+  color: var(--read-foreground);
+  line-height: 1.625rem;
+}
+
+/* How it's built: Gmail, the server, the browser, joined by arrows a dot
+ * runs along once when the section comes into view. */
+/* Two rows, boxes and notes, which each column takes as its own: the
+ * boxes match in height and the notes start on one line. */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 64px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  row-gap: 20px;
+}
+/* Its one column is minmax(0, 1fr), not the default auto: an auto
+ * column grows to its widest unbreakable line, an address in a box's
+ * list, and would run out of the box. */
+.col {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.node {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--popover-shadow);
+}
+.node h3 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+.node .sub {
+  margin-top: -12px;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: 0.875rem;
+}
+.dock {
+  position: relative;
+  padding: 16px 10px 10px;
+  border: 1.5px dashed var(--input);
+  border-radius: 10px;
+}
+.dock-label {
+  position: absolute;
+  top: -10px;
+  left: 10px;
+  padding: 0 6px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.browser .mr {
+  min-height: 36px;
+  padding-block: 6px;
+  font-size: 0.875rem;
+}
+.note {
+  color: var(--read-foreground);
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+.note a {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+.arrow {
+  position: relative;
+  align-self: center;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+.arrow::after,
+.arrow.two::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  border-block: 5px solid transparent;
+}
+.arrow::after {
+  right: -1px;
+  border-left: 7px solid var(--input);
+}
+.arrow.two::before {
+  left: -1px;
+  border-right: 7px solid var(--input);
+}
+/* The dot rides on a track as long as its arrow, so a translate by the
+ * track's own size carries it end to end without moving layout. */
+.arrow i {
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 100%;
+  height: 8px;
+  opacity: 0;
+  pointer-events: none;
+}
+.arrow i::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+/* Once, when the arrow comes into view (flow.ts). A dot moves from
+ * rest to rest, so it eases in and out (DESIGN.md's one easing is for
+ * things that arrive). On the two-way arrow it comes back to Gmail. */
+.arrow.go i {
+  animation: travel 900ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.arrow.two.go i {
+  animation-name: travel-both;
+  animation-duration: 1800ms;
+}
+@keyframes travel {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(calc(100% - 8px));
+    opacity: 0;
+  }
+}
+@keyframes travel-both {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  0%,
+  90% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateX(calc(100% - 8px));
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* Side by side, the server passes the dot on as the first one arrives. */
+@media (min-width: 961px) {
+  .arrow.go:not(.two) i {
+    animation-delay: 900ms;
+  }
+}
+
+/* Run it */
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 48px;
+  align-items: start;
+}
+.run h2 {
+  margin-bottom: 24px;
+}
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding-left: 1.25em;
+  list-style: disc;
+  color: var(--read-foreground);
+  line-height: 1.5rem;
+}
+.needs li::marker {
+  color: var(--muted-foreground);
+}
+.links-2 {
+  font-size: 1rem;
+  color: var(--muted-foreground);
+}
+.code {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 6px 8px 6px 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+/* What Copy did, beside it until it clears (copy.ts). */
+.copy-status {
+  margin-left: auto;
+  margin-right: 12px;
+}
+/* The ring drawn inside, as the box's edge clips anything outside it. */
+#cmd:focus-visible {
+  outline-offset: -2px;
+}
+.code pre {
+  margin: 0;
+  padding: 20px;
+  overflow-x: auto;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+/* The commands' tokens, marked by hand: a command in weight 600, a flag
+ * or address in the info tone (primary, DESIGN.md "Colour"), operators
+ * and comments muted. Each passes 4.5:1 on the block in both themes. */
+.code .k {
+  font-weight: 600;
+}
+.code .f {
+  color: var(--primary);
+}
+.code .o,
+.code .c {
+  color: var(--muted-foreground);
+}
+.code .after {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  color: var(--read-foreground);
+  font-size: 0.875rem;
+}
+.after code {
+  font-size: 0.875rem;
+}
+
+/* One band of two rows: the wordmark and byline on the left and the
+ * links on the right, centred on one line, then the privacy line across
+ * the band. On a phone each stacks. */
+.foot {
+  margin-top: 80px;
+  padding-block: 32px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.foot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 48px;
+  align-items: center;
+}
+.foot-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.foot .wordmark {
+  font-size: 1.125rem;
+}
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.foot-privacy {
+  grid-column: 1 / -1;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--muted-foreground);
+}
+@media (hover: hover) {
+  .foot a:hover {
+    color: var(--foreground);
+  }
+}
+
+/* Page not found (404.astro): a heading and a line, sized as a
+ * section's. */
+.lost {
+  padding-block: 112px 80px;
+}
+.lost h1 {
+  margin-bottom: 14px;
+  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+.lost p {
+  max-width: 60ch;
+  color: var(--muted-foreground);
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+
+/* link-style.ts lineLink: a link on a line of its own is 44 px tall on
+ * a touch screen; one inside a sentence keeps its line. */
+@media (pointer: coarse) {
+  .wordmark,
+  .links-2 a,
+  .foot a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+ * Narrower screens
+ * ------------------------------------------------------------------- */
+
+/* Below the desktop width the headline sizes to its column, never above
+ * the desktop's 64 px: at 10.5% of the column its longest line, about
+ * 8.8 em, still fits, so it keeps its three lines. */
+@media (max-width: 1000px) {
+  .pitch {
+    container-type: inline-size;
+  }
+  h1 {
+    font-size: clamp(2.25rem, 10.5cqi, 4rem);
+  }
+  .ready,
+  .run {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .s {
+    padding-top: 88px;
+  }
+}
+@media (max-width: 800px) {
+  .hero {
+    min-height: 0;
+    padding-block: 48px 32px;
+  }
+}
+
+/* "How it's built" stacks while its three columns would still fit, so
+ * no address or note gets near the next column. */
+@media (max-width: 960px) {
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arrow {
+    width: 2px;
+    height: 40px;
+    margin: 12px auto;
+  }
+  .arrow::after {
+    right: auto;
+    left: -4px;
+    top: auto;
+    bottom: -1px;
+    border-block: 0;
+    border-inline: 5px solid transparent;
+    border-top: 7px solid var(--input);
+  }
+  .arrow.two::before {
+    left: -4px;
+    top: -1px;
+    border-block: 0;
+    border-inline: 5px solid transparent;
+    border-bottom: 7px solid var(--input);
+  }
+  .arrow i {
+    left: -3px;
+    top: 0;
+    width: 8px;
+    height: 100%;
+  }
+  .arrow.go i {
+    animation-name: travel-down;
+  }
+  .arrow.two.go i {
+    animation-name: travel-down-both;
+  }
+  .node {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .wrap {
+    padding-inline: 16px;
+  }
+  .hero {
+    padding-block: 32px 24px;
+  }
+  .answer {
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+  }
+  .s {
+    padding-top: 72px;
+  }
+  .band {
+    margin-top: 72px;
+    padding-block: 56px;
+  }
+  .foot {
+    margin-top: 72px;
+  }
+  .foot-grid {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .foot-about {
+    flex-direction: column;
+    align-items: start;
+  }
+}
+/* On a phone the hero's action takes the full width. */
+@media (max-width: 480px) {
+  .cta .btn {
+    flex: 1 1 100%;
+  }
+}
+/* Below about 370 px a headline line no longer fits its own row, so the
+ * lines run on as one sentence instead of leaving a word stranded. */
+@media (max-width: 370px) {
+  h1 .ln,
+  h1 .ln > span {
+    display: inline;
+  }
+}
+@keyframes travel-down {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(calc(100% - 8px));
+    opacity: 0;
+  }
+}
+@keyframes travel-down-both {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  0%,
+  90% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(calc(100% - 8px));
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: nothing moves (DESIGN.md "Motion"). Every keyframe
+ * here moves something, so none runs; colour and fades stay, as they
+ * move nothing. The page jumps instead of scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-property: color, background-color, border-color, opacity, visibility !important;
+  }
+  .btn:active {
+    scale: none;
+  }
+}

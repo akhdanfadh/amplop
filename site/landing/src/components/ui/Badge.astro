@@ -1,0 +1,15 @@
+---
+import Icon, { type IconName } from "./Icon.astro";
+
+// Badge is web/src/components/ui/badge.tsx's look (global.css "Badge"):
+// a status's tone, an optional icon, and its word.
+interface Props {
+  tone: "warning";
+  icon?: IconName;
+  id?: string;
+}
+
+const { tone, icon, id } = Astro.props;
+---
+
+<span class:list={["badge", tone]} id={id}>{icon && <Icon name={icon} />}<slot /></span>

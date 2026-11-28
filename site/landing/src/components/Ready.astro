@@ -1,0 +1,22 @@
+---
+import Icon from "./ui/Icon.astro";
+
+const facts = [
+  "There is no release yet.",
+  "Gmail is the only provider. IMAP and Outlook are not supported yet.",
+  "Expect breaking changes before v1.",
+];
+---
+
+<section class="band" id="ready" aria-labelledby="ready-title">
+  <div class="wrap ready">
+    <h2 class="big" id="ready-title">Is it ready? <span>Not yet.</span></h2>
+    <div class="pending">
+      <ul class="mini">
+        {facts.map((fact) => <li class="mr"><Icon name="triangle-alert" class="warn" />{fact}</li>)}
+      </ul>
+      <p>Sending is basic: no forwarding, attachments, or drafts. Connecting an account copies only its recent mail.</p>
+      <p><a href="https://github.com/akhdanfadh/amplop/blob/dev/README.md#limitations">Read the limitations</a> or <a href="https://github.com/users/akhdanfadh/projects/2">see the roadmap</a>.</p>
+    </div>
+  </div>
+</section>

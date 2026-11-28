@@ -1,0 +1,9 @@
+# Supply-chain settings, as web/pnpm-workspace.yaml has them: pnpm holds
+# back releases younger than its minimum release age (pnpm's default;
+# nothing here shortens it), and runs no dependency's install script
+# unless it is listed as allowed.
+
+# sharp, an optional dependency of Astro for image work this page doesn't
+# do, ships prebuilt binaries, so its install script stays off.
+allowBuilds:
+  sharp: false
