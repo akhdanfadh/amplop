@@ -128,6 +128,19 @@ landing Worker, to `/demo/`. Neither Worker has a `workers.dev` or
 preview address: the demo's service worker and the landing page's frame
 expect the one host.
 
+Some settings live in Cloudflare, not in this repository:
+
+- Each Worker's build settings: preview builds off, and the build
+  variable `WRANGLER_SEND_METRICS=false`. The landing page's form also
+  requires a preview command, `pnpm dlx wrangler@4.162.0 preview`, which
+  never runs while preview builds are off.
+- Web Analytics' automatic setup covers every host of the `akhdan.dev`
+  zone. A Configuration Rule for the hostname `amplop.akhdan.dev` turns
+  on "Disable Real User Monitoring (RUM)", so Cloudflare adds no
+  analytics script to these pages, as the footer says.
+- No HSTS header: browsers already reach every `.dev` host over HTTPS
+  only, as the whole `.dev` domain is on their HSTS preload list.
+
 Two paths on the host are reserved, and neither Worker serves anything
 there today: `/api/`, which the demo's fake answers inside the browser
 and nothing answers on the network, and `/docs/`, kept for a docs site
