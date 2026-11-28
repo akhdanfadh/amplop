@@ -2,12 +2,12 @@
 # _headers). The demo under /demo/ is another Worker with its own.
 #
 # Content-Security-Policy: only this origin's own files, so the page
-# loads nothing from another host. data: is the empty icon; nothing may
-# frame the page.
+# loads nothing from another host. frame-src lets in the demo, which
+# shares the origin; data: is the empty icon; nothing may frame the page.
 # Referrer-Policy: other sites see where a visitor came from, never the
 # path.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 

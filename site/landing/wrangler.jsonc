@@ -10,7 +10,8 @@
   // runs before it, so /demo/ never reaches this Worker.
   "routes": [{ "pattern": "amplop.akhdan.dev", "custom_domain": true }],
   // No workers.dev address or per-version preview addresses: the page
-  // lives only on its own host, beside the demo.
+  // frames the demo from its own origin, which only the custom domain
+  // has.
   "workers_dev": false,
   "preview_urls": false,
   "assets": {

@@ -1,6 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import Built from "../components/Built.astro";
+import Demo from "../components/Demo.astro";
 import Features from "../components/Features.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
@@ -11,12 +12,13 @@ import Run from "../components/Run.astro";
 
 <Base
   title="amplop: one inbox for your Gmail accounts"
-  description="amplop is a self-hosted webmail client that brings several Gmail accounts into one inbox, on your own server."
+  description="amplop is a self-hosted webmail client that brings several Gmail accounts into one inbox, on your own server. Try the demo in your browser."
 >
 <Header />
 
 <main id="main" tabindex="-1">
   <Hero />
+  <Demo />
   <Features />
   <Ready />
   <Built />

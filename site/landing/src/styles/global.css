@@ -1,7 +1,7 @@
 /* amplop's landing page. It borrows the web app's design system: the
  * values below are copied from web/src/styles.css and the component
  * classes from web/src/components/ui, each block naming its source, so
- * the page and the demo look like one product. web/DESIGN.md
+ * the page and the demo it frames look like one product. web/DESIGN.md
  * holds the reasons and the measured contrast of every colour pair. */
 
 /* IBM Plex Sans Variable, the app's one family (DESIGN.md "Type"), from
@@ -27,6 +27,8 @@
   --foreground: light-dark(#0a0a0a, #fafafa);
   --card: light-dark(#ffffff, #262626);
   --primary: light-dark(#2557d6, #86a8ff);
+  --primary-foreground: light-dark(#ffffff, #1c1c1c);
+  --primary-hover: light-dark(#3a67da, #7b9ae8);
   --muted: light-dark(#f2f2f2, #161616);
   --muted-foreground: light-dark(#666666, #a3a3a3);
   --read-foreground: light-dark(#3d3d3d, #bdbdbd);
@@ -54,8 +56,9 @@
    * (DESIGN.md "Elevation"). */
   --menu-border: light-dark(var(--border), color-mix(in srgb, var(--foreground) 20%, transparent));
 
-  /* Elevation, light: styles.css --popover-shadow. */
+  /* Elevation, light: styles.css --popover-shadow and --dialog-shadow. */
   --popover-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  --dialog-shadow: 0 16px 40px rgb(0 0 0 / 14%);
 
   /* Type and motion: styles.css @theme (--font-sans, --ease-standard). */
   --font: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
@@ -75,10 +78,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --popover-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+    --dialog-shadow: 0 16px 40px rgb(0 0 0 / 50%);
   }
 }
 :root[data-theme="dark"] {
   --popover-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+  --dialog-shadow: 0 16px 40px rgb(0 0 0 / 50%);
 }
 
 /* ---------------------------------------------------------------------
@@ -203,6 +208,13 @@ body[tabindex="-1"]:focus {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.demo {
+  position: relative;
+}
+.skip-demo {
+  left: 24px;
+  top: 0;
+}
 
 /* Lucide icons, inlined; lucide-react's defaults. */
 .icon {
@@ -241,7 +253,7 @@ body[tabindex="-1"]:focus {
 
 /* Button: web/src/components/ui/button.tsx. rounded-lg, text-sm 500,
  * min-h-9 (44 px for a coarse pointer), px-3 py-1.5, gap-1.5, 2.5 on
- * the side of an icon at the start; colours, background, border,
+ * the side of an icon at the start or end; colours, background, border,
  * and scale over 150 ms; a press scales to 97% unless motion is
  * reduced. The arrow cursor, as in the app, except on a link. */
 .btn {
@@ -272,6 +284,10 @@ a.btn {
 .btn:active {
   scale: 0.97;
 }
+.btn.primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
 .btn.outline {
   border-color: var(--input);
   background: var(--card);
@@ -285,6 +301,9 @@ a.btn {
   background: transparent;
 }
 @media (hover: hover) {
+  .btn.primary:hover {
+    background: var(--primary-hover);
+  }
   .btn.outline:hover,
   .btn.ghost:hover {
     background: var(--accent);
@@ -306,13 +325,19 @@ a.btn {
   padding: 4px 10px;
   gap: 4px;
 }
-/* has-data-[icon=inline-start]:pl-2.5; pl-2 in size sm. Icon.astro's
- * side sets data-icon. */
+/* has-data-[icon=inline-start]:pl-2.5 and inline-end:pr-2.5; pl-2 and
+ * pr-2 in size sm. Icon.astro's side sets data-icon. */
 .btn:has(> [data-icon="inline-start"]) {
   padding-left: 10px;
 }
+.btn:has(> [data-icon="inline-end"]) {
+  padding-right: 10px;
+}
 .btn.sm:has(> [data-icon="inline-start"]) {
   padding-left: 8px;
+}
+.btn.sm:has(> [data-icon="inline-end"]) {
+  padding-right: 8px;
 }
 /* size icon and icon-sm: square 36 and 32. */
 .btn.icon {
@@ -326,8 +351,8 @@ a.btn {
   height: 32px;
   padding: 0;
 }
-/* The page's own size, not the app's: the hero's action is the page's
- * main one, so it takes the 44 px touch height everywhere. */
+/* The page's own size, not the app's: the hero's two actions are the
+ * page's main ones, so they take the 44 px touch height everywhere. */
 .btn.lg {
   min-height: 44px;
   padding: 10px 18px;
@@ -566,13 +591,15 @@ a.btn {
  * Hero
  * ------------------------------------------------------------------- */
 
-/* The first screen: the hero fills it but for the header. */
+/* The first screen: the hero fills it but for the header and a peek of
+ * the demo's toolbar, so the page shows there is more below. */
 .hero {
+  --peek: 72px;
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   gap: 48px;
   align-items: center;
-  min-height: calc(100svh - 61px);
+  min-height: calc(100svh - 61px - var(--peek));
   padding-block: 24px;
 }
 /* The page's display size. The app has no headline this large; DESIGN.md
@@ -857,6 +884,137 @@ h1 .ln:nth-child(3) > span {
 }
 .is-paused .when-paused {
   display: block;
+}
+
+/* ---------------------------------------------------------------------
+ * Demo
+ * ------------------------------------------------------------------- */
+
+.demo {
+  padding-top: 16px;
+}
+/* The window: a dialog's radius and shadow (DESIGN.md "Elevation"). */
+.window {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--dialog-shadow);
+}
+/* The window's top bar is the demo's toolbar: what the demo is, and its
+ * two actions. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 48px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.dots {
+  display: flex;
+  gap: 8px;
+}
+.dots i {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--input);
+  border-radius: 50%;
+}
+.toolbar-note {
+  flex: 1 1 20rem;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.toolbar-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+/* After "Try the demo" the window and its toolbar fit one screen: the
+ * section starts under the header's scroll padding (72 px), then 16 px,
+ * the 48 px toolbar, and 16 px to spare. Transparent until the demo
+ * paints its own page, so the loading line behind it shows meanwhile. */
+#demo-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: max(480px, calc(100svh - 153px));
+  border: 0;
+  background: transparent;
+}
+/* Out of sight until the demo is on the page's theme (demo.ts), by
+ * opacity, so a tap on the touch cover can still send focus into it. */
+#demo-frame.unthemed {
+  opacity: 0;
+}
+.screen {
+  position: relative;
+}
+.frame-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: var(--card);
+  text-align: center;
+}
+.frame-failed[hidden] {
+  display: none;
+}
+.frame-loading {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45%;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  text-align: center;
+}
+/* On a touch screen: a frame shorter than the screen, so the page can be
+ * scrolled past it, and a cover that a swipe scrolls the page through;
+ * a tap lifts it and the frame takes touches (demo.ts). */
+.frame-cover {
+  display: none;
+}
+@media (pointer: coarse) {
+  .screen #demo-frame {
+    height: max(400px, 60svh);
+  }
+  .frame-cover {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: color-mix(in srgb, var(--background) 35%, transparent);
+    font: inherit;
+  }
+  /* The failure state, or the word that the demo needs script, takes
+   * the cover's place. */
+  .frame-cover[hidden],
+  .screen:has(.frame-failed:not([hidden])) .frame-cover {
+    display: none;
+  }
+  .frame-cover .btn {
+    min-height: 44px;
+    box-shadow: var(--popover-shadow);
+  }
+  .frame-cover:focus-visible {
+    outline-offset: -4px;
+  }
 }
 
 /* ---------------------------------------------------------------------
@@ -1710,6 +1868,20 @@ h2 {
   .stage.live {
     height: 488px;
   }
+  /* The toolbar wraps: the dots and the actions on one line, what the
+   * demo is on the next. */
+  .toolbar {
+    padding: 4px 4px 8px 12px;
+  }
+  .toolbar-note {
+    flex-basis: 100%;
+    order: 1;
+  }
+  /* Tall enough for the app's phone layout, short enough that the page
+   * still scrolls past it by the margins. */
+  #demo-frame {
+    height: clamp(520px, calc(100svh - 140px), 760px);
+  }
   .cards {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1736,7 +1908,7 @@ h2 {
     align-items: start;
   }
 }
-/* On a phone the hero's action takes the full width. */
+/* On a phone the hero's two actions each take the full width. */
 @media (max-width: 480px) {
   .cta .btn {
     flex: 1 1 100%;

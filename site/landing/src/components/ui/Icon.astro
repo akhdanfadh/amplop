@@ -2,11 +2,13 @@
 import Archive from "@lucide/astro/icons/archive";
 import ArrowRight from "@lucide/astro/icons/arrow-right";
 import Copy from "@lucide/astro/icons/copy";
+import ExternalLink from "@lucide/astro/icons/external-link";
 import Image from "@lucide/astro/icons/image";
 import Menu from "@lucide/astro/icons/menu";
 import Moon from "@lucide/astro/icons/moon";
 import Pause from "@lucide/astro/icons/pause";
 import Play from "@lucide/astro/icons/play";
+import RotateCw from "@lucide/astro/icons/rotate-cw";
 import ShieldCheck from "@lucide/astro/icons/shield-check";
 import Star from "@lucide/astro/icons/star";
 import Sun from "@lucide/astro/icons/sun";
@@ -17,18 +19,20 @@ import X from "@lucide/astro/icons/x";
 // Icon draws one Lucide icon by name, from @lucide/astro at the version
 // of the app's lucide-react, inline as the app does, hidden from screen
 // readers: the text beside it says what it means. Its size and stroke
-// come from .icon in global.css. side marks an icon at the start of a
-// button's label, as the app's data-icon does, for the button's padding
-// on that side.
+// come from .icon in global.css. side marks an icon at the start or end
+// of a button's label, as the app's data-icon does, for the button's
+// padding on that side.
 const icons = {
   "arrow-right": ArrowRight,
   archive: Archive,
   copy: Copy,
+  "external-link": ExternalLink,
   image: Image,
   menu: Menu,
   moon: Moon,
   pause: Pause,
   play: Play,
+  "rotate-cw": RotateCw,
   "shield-check": ShieldCheck,
   star: Star,
   sun: Sun,
@@ -42,7 +46,7 @@ export type IconName = keyof typeof icons;
 interface Props {
   name: IconName;
   class?: string;
-  side?: "inline-start";
+  side?: "inline-start" | "inline-end";
 }
 
 const { name, class: extra, side } = Astro.props;

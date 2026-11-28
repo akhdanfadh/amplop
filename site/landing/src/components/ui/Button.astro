@@ -5,7 +5,7 @@ import type { HTMLAttributes } from "astro/types";
 // a <button>, or an <a> when it has an href. variant and size name the
 // app's variants; any other attribute passes through.
 type Props = (HTMLAttributes<"button"> & HTMLAttributes<"a">) & {
-  variant?: "outline" | "ghost";
+  variant?: "primary" | "outline" | "ghost";
   size?: "sm" | "lg" | "icon" | "icon-sm";
   href?: string;
 };

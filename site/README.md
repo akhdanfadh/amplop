@@ -1,7 +1,7 @@
 # amplop's site
 
 The public page at `amplop.akhdan.dev`: a landing page that says what
-amplop is, and amplop's own web app running under `/demo/` as a demo.
+amplop is, with amplop's own web app running in a frame on it as a demo.
 Nothing here is part of an amplop installation; the app, its API, and
 its docs live in the rest of the repository.
 
@@ -30,8 +30,8 @@ Run pnpm from `site/landing/`: its `package.json` pins pnpm and Node
 supply-chain rules. `pnpm check` checks the page's types (`astro
 check`). Every script turns Astro's telemetry off
 (`ASTRO_TELEMETRY_DISABLED`); `pnpm exec astro` does not, so run Astro
-through the scripts. `pnpm dev` serves the page alone, without `_headers`,
-for quick edits.
+through the scripts. `pnpm dev` serves the page alone, without the demo
+or `_headers`, for quick edits.
 
 ## The landing page
 
@@ -61,7 +61,20 @@ app (`src/components/ui/Icon.astro`), and GitHub's mark is from
 menu uses, loads `@oddbird/popover-polyfill` from here too
 (`src/scripts/menu.ts`). `src/images/menu-photo.jpg` is a copy of the
 demo's made-up photo, so this Worker serves it itself. `_headers` sets a
-Content-Security-Policy that allows only this origin.
+Content-Security-Policy that allows only this origin, the demo's frame
+included.
+
+The demo's frame is the app itself, which the page loads only as the
+visitor scrolls toward it (`src/scripts/demo.ts`). Framed, the app
+neither moves the page nor takes the keyboard until the visitor reaches
+into it, and keeps its history to itself ([demo/README.md](demo/README.md#how-it-is-put-together)).
+The page's theme toggle sets the demo's theme as well, for the
+visit, and if the frame doesn't show the app, the page says so and links
+to `/demo/`. Where the frame is wide enough for the app's list and
+reading pane, it opens on a seeded conversation by the fixed id its entry
+in `demo/src/seed.ts` carries for this link (`src/scripts/demo.ts`);
+on a touch screen a cover over the frame lets a swipe scroll the page
+until the visitor taps it.
 
 ## Deploy
 
@@ -91,7 +104,8 @@ The landing Worker's custom domain creates the host's DNS record, so it
 deploys first. The demo's route then takes `/demo/` and everything under
 it; `landing/public/_redirects` sends `/demo` itself, which reaches the
 landing Worker, to `/demo/`. Neither Worker has a `workers.dev` or
-preview address: the demo's service worker expects the one host.
+preview address: the demo's service worker and the landing page's frame
+expect the one host.
 
 Two paths on the host are reserved, and neither Worker serves anything
 there today: `/api/`, which the demo's fake answers inside the browser
