@@ -151,8 +151,8 @@ Each links to the section that holds the details.
 
 - [Self-hosting guide](deploy/README.md): first run, connecting Gmail,
   upgrades, backups, and administrator recovery.
-- [Contributing](CONTRIBUTING.md): setting up a development machine,
-  checks, and changing the API.
+- [Contributing](CONTRIBUTING.md): how work is tracked, setting up a
+  development machine, checks, and changing the API.
 - [Backend](backend/README.md): the Go server, its API conventions,
   configuration, jobs, and storage.
 - [Web app](web/README.md) and its [design rules](web/DESIGN.md).
@@ -164,7 +164,10 @@ Each links to the section that holds the details.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
+Questions, ideas, and bug reports are welcome in
+[Discussions](https://github.com/akhdanfadh/amplop/discussions). Until
+the first release, issues and pull requests come from the maintainer.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how work is tracked, and
 explains the development setup and what a change must pass.
 
 ## Security

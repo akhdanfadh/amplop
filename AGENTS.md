@@ -8,7 +8,8 @@ the area you change before editing it:
   feature.
 - Web code: `web/README.md`.
 - A screen, component, or interface text: `web/DESIGN.md`.
-- Setup, Make commands, or an API change: `CONTRIBUTING.md`.
+- Setup, Make commands, an API change, or an issue or pull request:
+  `CONTRIBUTING.md`.
 - The public site (landing page and demo): `site/README.md`.
 
 ## Done

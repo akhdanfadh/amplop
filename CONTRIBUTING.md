@@ -1,6 +1,7 @@
 # Contributing
 
-How to set up a development machine and change amplop. The Go server is
+How work is tracked, and how to set up a development machine and change
+amplop. The Go server is
 described in `backend/README.md`, the browser app in `web/README.md`.
 `AGENTS.md` lists the repository's rules for code, comments, the API
 contract, and docs, for people and coding agents alike.
@@ -34,6 +35,38 @@ To create the first administrator, follow
 [First administrator setup](backend/README.md#first-administrator-setup),
 then open `http://localhost:5173/setup`. After setup, sign in at
 `http://localhost:5173/sign-in`.
+
+## How work is tracked
+
+Until the first release, issues and pull requests come from the
+maintainer only: the code is still changing shape, and a change written
+against today's layout may not fit next week's. Everything else starts
+in [Discussions](https://github.com/akhdanfadh/amplop/discussions):
+
+- [Q&A](https://github.com/akhdanfadh/amplop/discussions/categories/q-a):
+  how to install, run, or use amplop.
+- [Ideas](https://github.com/akhdanfadh/amplop/discussions/categories/ideas):
+  something amplop should do.
+- [Bug reports](https://github.com/akhdanfadh/amplop/discussions/categories/bug-reports):
+  something that works wrongly. A confirmed report becomes an issue.
+
+A vulnerability is reported privately, as [SECURITY.md](SECURITY.md)
+describes.
+
+An issue is work that is ready to start. It states the problem, the
+goal, and when it counts as done, and it carries one of three labels:
+
+- `feature`: a member, an operator, or an API client sees a difference.
+- `bug`: something works wrongly.
+- `task`: work nobody using amplop sees, e.g. a refactor, tests,
+  tooling, or a measurement.
+
+An issue's status, from Backlog to Done, is GitHub's own. GitHub moves
+it when a pull request that names the issue opens, is marked ready for
+review, and merges, so a pull request's description says which issue it
+closes, e.g. `Closes #123`. The
+[roadmap](https://github.com/users/akhdanfadh/projects/2) shows every
+issue with its status, beside the ideas that are not issues yet.
 
 ## Branches
 
