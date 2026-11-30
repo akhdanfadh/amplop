@@ -3412,17 +3412,9 @@ the request's context, e.g. `logger.WarnContext(ctx, ...)`.
 
 ## Checks
 
-From `backend`, check the code:
-
-```sh
-go test ./...
-go vet ./...
-go tool -modfile=tools.mod testifylint ./...
-```
-
-[testifylint](https://github.com/Antonboom/testifylint) checks tests
-against testify's usage rules, e.g. expected value first; `--fix`
-corrects most of them.
+[`.golangci.yml`](.golangci.yml) sets the Go linters, which `make lint`
+runs. `make fix-backend` applies the fixes
+[testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
@@ -3431,21 +3423,6 @@ their own SeaweedFS, so Docker must be running; without it they fail
 rather than skip. They never touch the Compose services.
 
 ## Writing tests
-
-Tests check results with testify's `require` and `assert`
-([docs](https://pkg.go.dev/github.com/stretchr/testify)); nothing else
-from testify is used. Both report a failure; they differ in what
-happens next:
-
-- `require` stops the test. Use it for errors and for any value a later
-  line depends on, e.g. a decoded body read by the next check.
-- `assert` lets the test go on. Use it for checks that stand alone, so
-  one run reports every mismatch.
-
-Put the expected value first, with the same type as the actual one:
-`assert.Equal(t, int64(42), total)`; an untyped `42` is an `int` and
-never equals an `int64`. `require` must not run in a goroutine the test
-started; it can only stop the test's own goroutine.
 
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact. Not

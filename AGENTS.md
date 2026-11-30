@@ -15,6 +15,8 @@ the area you change before editing it:
 
 ## Done
 
+- `make lint` passes. It takes seconds, so run it after each change;
+  `make check` runs it before the tests.
 - `make check` passes. It needs Docker for the Go database and Google
   emulator tests; the emulator's first build also needs the npm registry.
   The web's browser tests need Playwright's Chromium, installed once with
@@ -71,10 +73,6 @@ the area you change before editing it:
   `Verify` compares a secret with its stored form; `check` asks whether
   saved state is still usable at a time. `Match` finds which of several
   stored forms a secret matches.
-- `backend/tools.mod` changes only through
-  `go get -modfile=tools.mod -tool`; `go mod tidy` there copies the
-  app's dependencies in. Goose's version stays equal in `go.mod` and
-  `tools.mod`.
 
 ## API contract
 

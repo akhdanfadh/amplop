@@ -1,10 +1,6 @@
 # Development commands. Run from the repository root; `make` alone lists
 # them. CONTRIBUTING.md, backend/README.md, and web/README.md explain
 # what each command does and needs.
-#
-# Naming: when `make <verb>` exists, its parts are `<verb>-backend` and
-# `<verb>-web`, e.g. `make check` runs `check-backend` and `check-web`.
-# A command for one part only is `<part>-<verb>`, e.g. `db-migrate`.
 
 # Settings for the Docker services, Go, and Goose; copied from .env.example
 # on first use. Another file runs a second copy beside yours, e.g. on other
@@ -23,8 +19,11 @@ WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 
 GOOSE := go -C backend tool -modfile=tools.mod goose
 
-# Checks tests against testify's usage rules, e.g. require for errors.
-TESTIFYLINT := go -C backend tool -modfile=tools.mod testifylint
+# Go linters, set in backend/.golangci.yml. Built from golangci-lint's own
+# module, with its own dependency versions, by the Go that builds amplop;
+# not in tools.mod, where its dependencies would mix with the other
+# tools'. A new Go minor version may need a newer golangci-lint.
+GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 .DEFAULT_GOAL := help
 
@@ -33,7 +32,8 @@ TESTIFYLINT := go -C backend tool -modfile=tools.mod testifylint
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-web check-deploy test test-backend test-web \
+	check check-backend check-web check-deploy lint lint-backend fresh-backend \
+	test test-backend test-web \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -159,15 +159,22 @@ FRESH := scripts/check-fresh.sh
 # not stop.
 WEB_TESTS := timeout -k 10s 5m pnpm -C web test
 
-check: check-backend check-web check-deploy ## Everything a commit must pass
+# Fresh generated code, then lint, then the tests: stale code makes lint
+# and vet fail with confusing errors, and a broken rule fails in seconds.
+check: fresh-backend lint check-backend check-web check-deploy ## Everything a commit must pass
 
-# Fresh SQLC code first: stale code makes vet fail with confusing errors.
-check-backend: ## Format, generated code, vet, lint, dependencies, and tests
-	gofmt -d backend
+lint: lint-backend ## Linters alone, in seconds
+
+lint-backend: ## Go linters
+	$(GOLANGCI_LINT) run ./...
+
+fresh-backend:
 	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
 	$(FRESH) $(OPENAPI) $(MAKE) generate-api
+
+check-backend: fresh-backend lint-backend ## Generated code, lint, format, vet, dependencies, and tests
+	gofmt -d backend
 	go -C backend vet ./...
-	$(TESTIFYLINT) ./...
 	go -C backend mod tidy -diff
 	go -C backend test ./...
 
@@ -196,8 +203,10 @@ test-web: ## Web unit and browser tests (browser tests need Playwright's Chromiu
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 
-fix-backend: ## Format Go files and fix test lint
-	$(TESTIFYLINT) --fix ./...
+# A finding lint cannot fix is listed and does not stop the formatting
+# and the web's fixes.
+fix-backend: ## Format Go files and fix what lint can fix
+	$(GOLANGCI_LINT) run --fix --issues-exit-code=0 ./...
 	gofmt -w backend
 
 fix-web: ## Format and fix lint in web

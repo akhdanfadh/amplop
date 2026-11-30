@@ -1,9 +1,10 @@
+// Change this file only with `go get -modfile=tools.mod -tool`;
+// `go mod tidy` here copies the app's dependencies in.
 module amplop/tools
 
 go 1.27.3
 
 tool (
-	github.com/Antonboom/testifylint
 	github.com/air-verse/air
 	// Keep the goose version below equal to go.mod's, so the CLI and
 	// amplop migrate track migrations the same way.
@@ -15,7 +16,6 @@ require (
 	cel.dev/expr v0.25.2 // indirect
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/Antonboom/testifylint v1.6.4 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.1 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.14.1 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.12.0 // indirect

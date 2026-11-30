@@ -1,0 +1,13 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - testifylint
+
+issues:
+  # A cap would hide findings until the shown ones are fixed.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Two breaks on one line are two findings.
+  uniq-by-line: false
