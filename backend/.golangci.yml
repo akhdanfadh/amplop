@@ -3,7 +3,13 @@ version: "2"
 linters:
   default: none
   enable:
+    - nolintlint
     - testifylint
+
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
 
 issues:
   # A cap would hide findings until the shown ones are fixed.
