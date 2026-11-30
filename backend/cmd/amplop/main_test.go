@@ -147,7 +147,7 @@ func TestListenShutdown(t *testing.T) {
 		require.FailNow(t, "listen did not return after cancel")
 	}
 
-	_, err := http.Get(url)
+	_, err := http.Get(url) //nolint:bodyclose // The request must fail, so no body comes back.
 	require.Error(t, err, "server still accepts requests after shutdown")
 }
 
