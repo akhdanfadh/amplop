@@ -135,7 +135,7 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 			// The frame loads the body itself; this only learns what it
 			// shows and leaves out.
 			found, err := Sanitize(io.Discard, content, policy)
-			content.Close()
+			content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 			if err != nil {
 				return View{}, fmt.Errorf("read part %q: %w", part.ID, err)
 			}
@@ -144,7 +144,7 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 		} else {
 			// One byte past the clip says whether there is more.
 			text, err := io.ReadAll(io.LimitReader(content, textClip+1))
-			content.Close()
+			content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 			if err != nil {
 				return View{}, fmt.Errorf("read part %q: %w", part.ID, err)
 			}

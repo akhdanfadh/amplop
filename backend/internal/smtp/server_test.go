@@ -74,7 +74,7 @@ func (f *fakeServer) start(t *testing.T, certificate tls.Certificate) systememai
 			server.TLSConfig = config
 		}
 	}
-	go server.Serve(listener)
+	go server.Serve(listener) //nolint:errcheck // Serve returns nil after Close; one that stops early fails the test on the greeting.
 	t.Cleanup(func() { server.Close() })
 
 	port := listener.Addr().(*net.TCPAddr).Port

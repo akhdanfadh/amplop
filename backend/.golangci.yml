@@ -4,13 +4,35 @@ linters:
   default: none
   enable:
     - bodyclose
+    - errcheck
+    - ineffassign
     - nolintlint
     - testifylint
 
   settings:
+    errcheck:
+      exclude-functions:
+        # A bufio.Writer keeps its first write error and returns it from
+        # Flush, which the mail sanitizer checks.
+        - (*bufio.Writer).Write
+        - (*bufio.Writer).WriteByte
+        - (*bufio.Writer).WriteRune
+        - (*bufio.Writer).WriteString
+
     nolintlint:
       require-explanation: true
       require-specific: true
+
+  exclusions:
+    warn-unused: true
+    rules:
+      # A test's teardown cannot lose a member's data, and checking it would
+      # turn a run red for no fault in amplop, e.g. a connection closed after
+      # its container stopped. In amplop's own code each Close is decided on
+      # its line, since one, e.g. a mail send's, can carry the result.
+      - path: _test\.go
+        linters: [errcheck]
+        text: "Error return value of `[^`]+\\.Close` is not checked"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

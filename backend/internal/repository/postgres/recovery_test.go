@@ -169,7 +169,7 @@ func TestRecoveryRoleRecheck(t *testing.T) {
 	defer cancel()
 	tx, err := f.conn.Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(t.Context())
+	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
 	_, err = tx.Exec(ctx, "UPDATE users SET role='member' WHERE id=$1", f.state.UserID)
 	require.NoError(t, err)
 	results := make(chan error, 1)

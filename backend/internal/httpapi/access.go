@@ -43,7 +43,7 @@ func withAccess(api huma.API, service sessionService) func(huma.Context, func(hu
 			return
 		}
 		if err != nil {
-			huma.WriteErr(api, ctx, http.StatusInternalServerError, "Session check failed.", err)
+			huma.WriteErr(api, ctx, http.StatusInternalServerError, "Session check failed.", err) //nolint:errcheck // WriteErr prints a failed write to stderr itself.
 			return
 		}
 

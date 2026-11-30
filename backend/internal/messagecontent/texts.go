@@ -140,7 +140,7 @@ func (t *Texts) get(ctx context.Context, accountID int64, part Part, limit int) 
 	if err != nil {
 		return nil, fmt.Errorf("get part %q: %w", part.ID, err)
 	}
-	defer stream.Close()
+	defer stream.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	content, err := io.ReadAll(io.LimitReader(stream, int64(limit)))
 	if err != nil {
 		return nil, fmt.Errorf("read part %q: %w", part.ID, err)

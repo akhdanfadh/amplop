@@ -32,7 +32,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	defer client.Close()
+	defer client.Close() //nolint:errcheck // Only releases its connections; the command reports its own result.
 
 	if _, err := fmt.Fprintln(out, "Waiting for the worker to rebuild every member's search index."); err != nil {
 		return err

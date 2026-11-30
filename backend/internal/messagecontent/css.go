@@ -490,7 +490,7 @@ func mediaQuery(tokens []css.Token) ([]byte, bool) {
 		if bytes.IndexByte(data, '\\') >= 0 {
 			return nil, false
 		}
-		ok := true
+		var ok bool
 		switch token.TokenType {
 		// Whitespace: [join] separates every token anyway.
 		case css.WhitespaceToken:

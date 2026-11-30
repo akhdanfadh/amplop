@@ -115,7 +115,7 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 	// committed.
 	save, err := conn.Begin(ctx)
 	require.NoError(t, err)
-	defer save.Rollback(context.Background())
+	defer save.Rollback(context.Background()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
 	_, err = save.Exec(ctx, "UPDATE system_email SET tested_at = NULL")
 	require.NoError(t, err)
 

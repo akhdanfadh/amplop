@@ -287,7 +287,7 @@ func read(t *testing.T, store messagecontent.Store, ref messagecontent.Ref) stri
 	t.Helper()
 	content, err := store.Get(t.Context(), ref)
 	require.NoError(t, err)
-	defer content.Close()
+	defer content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	b, err := io.ReadAll(content)
 	require.NoError(t, err)
 	return string(b)
