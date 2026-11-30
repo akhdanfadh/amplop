@@ -3394,9 +3394,8 @@ and pick a member's index.
 ## Logs and request IDs
 
 `serve` writes text logs to stderr, one line per request with its method,
-path, status, and duration. The query string is never logged because it may
-carry secrets. Server errors (5xx) log at `ERROR` level, except a 503, which
-is temporary and logs at `WARN`. A handler panic
+path, status, and duration. Server errors (5xx) log at `ERROR` level,
+except a 503, which is temporary and logs at `WARN`. A handler panic
 returns a 500 Problem Details response and logs `msg=panic` with its stack
 trace; the panic value never reaches the client.
 

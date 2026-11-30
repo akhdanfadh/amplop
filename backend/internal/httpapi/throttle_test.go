@@ -198,26 +198,30 @@ func TestRetryAfterMissing(t *testing.T) {
 	assert.False(t, headers)
 }
 
-// The contract documents Retry-After on every 429.
+// The contract documents Retry-After, in whole seconds, on every 429 and
+// every 503.
 func TestRetryAfterDocumented(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 
-	var throttled int
+	counts := map[int]int{}
 	for path, item := range doc.Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch} {
 			if op == nil {
 				continue
 			}
-			response := op.Responses[strconv.Itoa(http.StatusTooManyRequests)]
-			if response == nil {
-				continue
+			for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+				response := op.Responses[strconv.Itoa(status)]
+				if response == nil {
+					continue
+				}
+				counts[status]++
+				header := response.Headers[retryAfterHeader]
+				require.NotNil(t, header, "%s %d", path, status)
+				assert.True(t, header.Required, "%s %d", path, status)
+				assert.Equal(t, huma.TypeInteger, header.Schema.Type, "%s %d", path, status)
 			}
-			throttled++
-			header := response.Headers[retryAfterHeader]
-			require.NotNil(t, header, path)
-			assert.True(t, header.Required, path)
-			assert.Equal(t, huma.TypeInteger, header.Schema.Type, path)
 		}
 	}
-	assert.Equal(t, 21, throttled, "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
+	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
+	assert.Equal(t, 21, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
 }
