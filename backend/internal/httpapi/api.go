@@ -78,6 +78,9 @@ func newAPI(logger *slog.Logger, services Services, timeout time.Duration) *API 
 	configureErrors()
 
 	router := gin.New()
+	// A *gin.Context used as a context reads the request's: its values,
+	// e.g. the request ID a log line carries, and its cancellation.
+	router.ContextWithFallback = true
 	// Disable Gin's trust of all proxies.
 	router.SetTrustedProxies(nil) //nolint:errcheck // An empty list cannot fail parsing.
 

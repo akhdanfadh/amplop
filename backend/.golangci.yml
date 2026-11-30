@@ -8,6 +8,7 @@ linters:
     - forbidigo
     - ineffassign
     - nolintlint
+    - sloglint
     - testifylint
 
   settings:
@@ -52,6 +53,14 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+
+    sloglint:
+      # Every log call takes a context, so a line logged while serving a
+      # request carries its request_id; httpapi's router lets a
+      # *gin.Context stand for the request's. "scope" would see a context
+      # only in a context.Context or *http.Request parameter, missing the
+      # middleware's *gin.Context and huma.Context.
+      context: all
 
   exclusions:
     warn-unused: true

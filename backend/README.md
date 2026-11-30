@@ -3408,7 +3408,8 @@ request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 
 `cmd/amplop` builds one root logger with `logging.New` and passes it to every
 service and to `httpapi`. A line gets `request_id` when it is logged with
-the request's context, e.g. `logger.WarnContext(ctx, ...)`.
+the request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
+the `*gin.Context` itself serves.
 
 ## Checks
 

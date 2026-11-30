@@ -74,7 +74,7 @@ func main() {
 	stop()
 
 	if err != nil {
-		logger.Error("amplop failed", "err", err)
+		logger.ErrorContext(ctx, "amplop failed", "err", err)
 		os.Exit(1)
 	}
 }
@@ -148,7 +148,7 @@ func serve(ctx context.Context, logger *slog.Logger) (err error) {
 			return fmt.Errorf("check setup status: %w", err)
 		}
 		if status == account.SetupDone {
-			logger.Warn("setup is complete; remove AMPLOP_SETUP_TOKEN from configuration")
+			logger.WarnContext(ctx, "setup is complete; remove AMPLOP_SETUP_TOKEN from configuration")
 		}
 	}
 
@@ -211,7 +211,7 @@ func serve(ctx context.Context, logger *slog.Logger) (err error) {
 	build, err := webapp.Load(webapp.Files())
 	switch {
 	case errors.Is(err, webapp.ErrNoBuild):
-		logger.Warn("this build has no web app; paths outside /api answer 404")
+		logger.WarnContext(ctx, "this build has no web app; paths outside /api answer 404")
 	case err != nil:
 		return fmt.Errorf("load web app: %w", err)
 	default:
@@ -257,7 +257,7 @@ func listen(ctx context.Context, addr string, handler http.Handler, logger *slog
 	// 2. Serve until ctx is cancelled or serving fails.
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
-	logger.Info("starting HTTP server", "addr", listener.Addr().String())
+	logger.InfoContext(ctx, "starting HTTP server", "addr", listener.Addr().String())
 
 	select {
 	case err := <-serveErr:
@@ -266,7 +266,7 @@ func listen(ctx context.Context, addr string, handler http.Handler, logger *slog
 	}
 
 	// 3. Stop taking requests and let in-flight ones finish.
-	logger.Info("shutting down HTTP server")
+	logger.InfoContext(ctx, "shutting down HTTP server")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 

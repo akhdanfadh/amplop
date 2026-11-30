@@ -40,6 +40,24 @@ func TestRequestID(t *testing.T) {
 	}
 }
 
+// A line logged with the *gin.Context itself, the fix sloglint's "use
+// InfoContext" invites in middleware, carries the request's ID too.
+func TestRequestIDGinContext(t *testing.T) {
+	var out bytes.Buffer
+	logger := slog.New(logging.Handler(slog.NewJSONHandler(&out, nil)))
+	a := New(logger, Services{})
+	a.router.GET("/log", func(ctx *gin.Context) { logger.InfoContext(ctx, "middleware") })
+
+	response := httptest.NewRecorder()
+	a.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/log", nil))
+
+	var entry map[string]any
+	line, _, _ := strings.Cut(out.String(), "\n")
+	require.NoError(t, json.Unmarshal([]byte(line), &entry), out.String())
+	assert.Equal(t, "middleware", entry["msg"])
+	assert.Equal(t, response.Header().Get(requestIDHeader), entry["request_id"])
+}
+
 // An incoming UUID from a reverse proxy is kept as sent, so its logs
 // join ours. The second form is nginx's $request_id.
 func TestRequestIDIncoming(t *testing.T) {
