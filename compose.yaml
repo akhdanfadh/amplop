@@ -61,7 +61,7 @@ services:
       - 127.0.0.1:${AMPLOP_GOOGLE_EMULATOR_PORT:-4000}:4000
 
   # The search index, pinned like deploy/compose.yaml's; change both
-  # together with the image in backend/internal/meilisearch's tests.
+  # together.
   meilisearch:
     image: getmeili/meilisearch:v1.56.1@sha256:b7ba431bf6f9b26cc86132798f3640964147a699cf23f026b74c6c05dbb1d60d
     environment:
@@ -89,9 +89,8 @@ services:
       timeout: 5s
       retries: 15
 
-  # Holds message content behind an S3 API. Pinned like deploy/compose.yaml
-  # and the Go tests' image in backend/internal/s3; change all three
-  # together.
+  # Holds message content behind an S3 API. Pinned like
+  # deploy/compose.yaml's; change both together.
   seaweedfs:
     image: chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
     # One process runs every SeaweedFS part. A command replaces the image's

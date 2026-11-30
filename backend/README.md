@@ -3201,8 +3201,8 @@ read re-reads its stored body text too.
   own tests; this one is shared and held to the contract, because a fake
   that kept members apart less strictly than Meilisearch could let a
   test pass while mail leaked between members. `meilisearch`'s tests run
-  against the image the Compose files use, through Testcontainers, like
-  the PostgreSQL tests.
+  against the image the deployment runs, through Testcontainers, like
+  the PostgreSQL tests ([Checks](#checks)).
 
 ### Searching
 
@@ -3405,7 +3405,11 @@ Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
 own [Google emulator](#google-emulator), and the `s3` package's tests
 their own SeaweedFS, so Docker must be running; without it they fail.
-They never touch the Compose services.
+They never touch the Compose services. PostgreSQL, Meilisearch, and
+SeaweedFS run in the images `deploy/compose.yaml` pins. Go's test cache
+does not see files outside `backend`, such as `deploy/compose.yaml` or
+`google-emulator/`: after changing one, run `go test -count=1 ./...` so
+cached results are not reused.
 
 ## Writing tests
 
@@ -3585,6 +3589,7 @@ rules.
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed.
+- `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`

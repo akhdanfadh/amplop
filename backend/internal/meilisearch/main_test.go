@@ -19,23 +19,25 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcmeilisearch "github.com/testcontainers/testcontainers-go/modules/meilisearch"
 
+	"amplop/internal/deployimage"
 	"amplop/internal/search"
 )
-
-// testImage matches compose.yaml and deploy/compose.yaml: tests run the
-// Meilisearch every stack does. Change all three together.
-const testImage = "getmeili/meilisearch:v1.56.1@sha256:b7ba431bf6f9b26cc86132798f3640964147a699cf23f026b74c6c05dbb1d60d"
 
 // Where the package's Meilisearch answers, and its master key.
 var address, masterKey string
 
-// TestMain starts one Meilisearch container for the package. Docker must
-// be running; without it the tests fail rather than skip.
+// TestMain starts one Meilisearch container for the package, in the image
+// deploy/compose.yaml runs. Docker must be running; without it the tests
+// fail rather than skip.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
+	image, err := deployimage.Ref("meilisearch")
+	if err != nil {
+		log.Fatal(err)
+	}
 	masterKey = rand.Text()
-	container, err := tcmeilisearch.Run(ctx, testImage, tcmeilisearch.WithMasterKey(masterKey))
+	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(masterKey))
 	if err != nil {
 		log.Fatalf("start Meilisearch (is Docker running?): %v", err)
 	}

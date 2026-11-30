@@ -13,23 +13,25 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"amplop/internal/deployimage"
 	"amplop/internal/passwordhash"
 )
-
-// testImage matches compose.yaml: tests run the PostgreSQL that
-// development does. Change both together.
-const testImage = "postgres:18"
 
 // adminURL points at the container's default database. Tests use it only
 // to create and drop their own databases.
 var adminURL string
 
-// TestMain starts one PostgreSQL container for the package. Docker must be
-// running; without it the tests fail rather than skip.
+// TestMain starts one PostgreSQL container for the package, in the image
+// deploy/compose.yaml runs. Docker must be running; without it the tests
+// fail rather than skip.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
-	container, err := tcpostgres.Run(ctx, testImage, tcpostgres.BasicWaitStrategies())
+	image, err := deployimage.Ref("postgres")
+	if err != nil {
+		log.Fatal(err)
+	}
+	container, err := tcpostgres.Run(ctx, image, tcpostgres.BasicWaitStrategies())
 	if err != nil {
 		log.Fatalf("start PostgreSQL (is Docker running?): %v", err)
 	}

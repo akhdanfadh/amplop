@@ -6,7 +6,10 @@
 # with ./upgrade.sh. The repository root's compose.yaml is for development.
 #
 # NOTE: The images below are pinned by version and digest, like the
-# Dockerfile's base images; the Dockerfile says how to update a digest.
+# Dockerfile's base images; the Dockerfile says how to update a digest. The
+# Go tests find their images here by service name (postgres, meilisearch,
+# seaweedfs): renaming one of those services needs
+# backend/internal/deployimage's callers changed too.
 
 # Not "amplop": the development stack in a checkout named amplop has that
 # name, and sharing it would share its database volume.
@@ -87,8 +90,8 @@ services:
       - db
 
   # Holds message content behind an S3 API: a cache of what Gmail has, so
-  # its volume needs no backup. The image's version matches compose.yaml
-  # and the Go tests' in backend/internal/s3; change all three together.
+  # its volume needs no backup. The image's version matches compose.yaml's;
+  # change both together.
   seaweedfs:
     image: chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
     restart: unless-stopped
