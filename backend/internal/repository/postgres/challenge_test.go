@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 )
@@ -197,8 +198,8 @@ func TestChallengePruning(t *testing.T) {
 }
 
 func TestChallengeMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

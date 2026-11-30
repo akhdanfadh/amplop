@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 )
 
 const (
@@ -30,7 +31,7 @@ type setupResult struct {
 func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
-	conn := migrated(t)
+	conn := migratedConn(t)
 	db, err := Open(t.Context(), conn.Config().ConnString())
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
@@ -46,7 +47,7 @@ func countUsers(t *testing.T, conn *pgx.Conn) int64 {
 }
 
 func TestUsersChecks(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, 'test hash', $2)"
 	longest := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
 
@@ -79,7 +80,7 @@ func TestUsersChecks(t *testing.T) {
 // Emails are unique exactly.
 func TestUsersEmailUnique(t *testing.T) {
 	const uniqueViolation = "23505"
-	conn := migrated(t)
+	conn := migratedConn(t)
 	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
 	_, err := conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash)
 	require.NoError(t, err)
@@ -94,7 +95,7 @@ func TestUsersEmailUnique(t *testing.T) {
 // Only ASCII letters must be lowercase, so non-ASCII case variants are
 // different addresses.
 func TestUsersEmailNonASCIICase(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
 	_, err := conn.Exec(t.Context(), insert, "élise@example.fr", setupTestHash)
 	require.NoError(t, err)
@@ -108,8 +109,8 @@ func TestUsersEmailNonASCIICase(t *testing.T) {
 func TestUsersMigrationDown(t *testing.T) {
 	const beforeUsersMigration = 1
 	const exists = "SELECT to_regclass('public.users') IS NOT NULL"
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

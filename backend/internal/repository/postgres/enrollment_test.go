@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
@@ -257,8 +258,8 @@ func TestTOTPFinishParallel(t *testing.T) {
 }
 
 func TestSessionUserIndexDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

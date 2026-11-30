@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 )
 
 // fakeLinks answers each Send with the next of results, repeating the last;
@@ -78,7 +79,7 @@ func enqueueLink(t *testing.T, worker *Worker, input PasswordResetLinkInput) dbo
 // outcome.
 func TestPasswordResetLinkSent(t *testing.T) {
 	links := &fakeLinks{}
-	worker := linkWorker(t, migrated(t), links)
+	worker := linkWorker(t, postgrestest.Migrated(t), links)
 	input := PasswordResetLinkInput{AttemptID: 4, UserID: 7}
 
 	outcome, err := enqueueLink(t, worker, input).GetResult(dbos.WithHandleTimeout(wait))
@@ -94,7 +95,7 @@ func TestPasswordResetLinkRetries(t *testing.T) {
 	quickRetries(t, &linkRetries)
 	failed := linkResult{err: errors.New("connection refused")}
 	links := &fakeLinks{results: []linkResult{failed, failed, {outcome: passwordreset.OutcomeSent}}}
-	worker := linkWorker(t, migrated(t), links)
+	worker := linkWorker(t, postgrestest.Migrated(t), links)
 
 	outcome, err := enqueueLink(t, worker, PasswordResetLinkInput{AttemptID: 4, UserID: 7}).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -108,7 +109,7 @@ func TestPasswordResetLinkRetries(t *testing.T) {
 func TestPasswordResetLinkGivesUp(t *testing.T) {
 	quickRetries(t, &linkRetries)
 	links := &fakeLinks{results: []linkResult{{err: errors.New("connection refused")}}}
-	worker := linkWorker(t, migrated(t), links)
+	worker := linkWorker(t, postgrestest.Migrated(t), links)
 
 	_, err := enqueueLink(t, worker, PasswordResetLinkInput{AttemptID: 4, UserID: 7}).GetResult(dbos.WithHandleTimeout(wait))
 

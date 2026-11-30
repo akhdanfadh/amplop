@@ -17,6 +17,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
 )
@@ -281,8 +282,8 @@ func TestTOTPUnknownUser(t *testing.T) {
 }
 
 func TestTOTPMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	_, err := provider.DownTo(t.Context(), 4)
 	require.NoError(t, err)
 	_, err = provider.Up(t.Context())

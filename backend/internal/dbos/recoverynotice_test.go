@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 )
 
 // recoveredAt is when [recoveredID] was recovered in these tests.
@@ -136,7 +137,7 @@ func TestRecoveryNoticeSent(t *testing.T) {
 		admins:  []int64{firstAdmin, recoveredID, lastAdmin},
 		results: map[int64][]sendResult{lastAdmin: {{outcome: account.NoticeNoRecipient}}},
 	}
-	worker := noticeWorker(t, migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -167,7 +168,7 @@ func TestRecoveryNoticeRetries(t *testing.T) {
 		admins:  []int64{recoveredID},
 		results: map[int64][]sendResult{recoveredID: {failed, failed, {outcome: account.NoticeSent}}},
 	}
-	worker := noticeWorker(t, migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -186,7 +187,7 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 		admins:  []int64{recoveredID, lastAdmin},
 		results: map[int64][]sendResult{recoveredID: {{err: errors.New("connection refused")}}},
 	}
-	worker := noticeWorker(t, migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	_, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -203,7 +204,7 @@ func TestRecoveryNoticeGivesUp(t *testing.T) {
 func TestRecoveryNoticeResume(t *testing.T) {
 	// Given a worker stopped while its second send waits, its list put in
 	// order by the workflow.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	admins := []int64{firstAdmin, recoveredID, lastAdmin}
 	interrupted := &fakeNotices{admins: admins, blockOn: firstAdmin, sendBlocked: make(chan struct{}, 1)}
 	first := noticeWorker(t, url, interrupted)
@@ -238,7 +239,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 // With no active administrator, the run sends nothing and succeeds.
 func TestRecoveryNoticeNoAdministrators(t *testing.T) {
 	notices := &fakeNotices{}
-	worker := noticeWorker(t, migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -254,7 +255,7 @@ func TestRecoveryNoticeNoAdministrators(t *testing.T) {
 func TestRecoveryNoticeListGivesUp(t *testing.T) {
 	quickRetries(t, &listRetries, &noticeRetries)
 	notices := &fakeNotices{admins: []int64{recoveredID}, listErr: errors.New("connection refused")}
-	worker := noticeWorker(t, migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	_, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -269,7 +270,7 @@ func TestRecoveryNoticeListGivesUp(t *testing.T) {
 // lists and sends.
 func TestRecoveryNoticeResumeList(t *testing.T) {
 	// Given a worker stopped while its list waits.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	interrupted := &fakeNotices{blockList: true, listBlocked: make(chan struct{}, 1)}
 	first := noticeWorker(t, url, interrupted)
 	handle := enqueueNotice(t, first)

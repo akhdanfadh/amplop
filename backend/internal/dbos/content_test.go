@@ -18,6 +18,7 @@ import (
 	"amplop/internal/encryption"
 	"amplop/internal/mailsync"
 	"amplop/internal/messagecontent"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
 )
 
@@ -71,7 +72,7 @@ func contentWorker(t *testing.T, url string, store contentStore) *Worker {
 
 func TestContentDeletion(t *testing.T) {
 	store := &fakeContent{}
-	worker := contentWorker(t, migrated(t), store)
+	worker := contentWorker(t, postgrestest.Migrated(t), store)
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 
 	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: ids})
@@ -89,7 +90,7 @@ func TestContentDeletion(t *testing.T) {
 func TestContentDeletionGivesUp(t *testing.T) {
 	quickRetries(t, &contentRetries)
 	store := &fakeContent{err: errors.New("store down")}
-	worker := contentWorker(t, migrated(t), store)
+	worker := contentWorker(t, postgrestest.Migrated(t), store)
 
 	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: []uuid.UUID{uuid.New()}})
 	require.NoError(t, err)
@@ -114,7 +115,7 @@ func TestAccountContentDeletion(t *testing.T) {
 	for name, storeErr := range map[string]error{"deleted": nil, "store down": errors.New("store down")} {
 		t.Run(name, func(t *testing.T) {
 			store := &fakeContent{err: storeErr}
-			worker := contentWorker(t, migrated(t), store)
+			worker := contentWorker(t, postgrestest.Migrated(t), store)
 
 			handle, err := dbos.Enqueue[struct{}](worker.ctx, contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
 			require.NoError(t, err)

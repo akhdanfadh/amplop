@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 )
 
 // [membersNow] has nanoseconds, which saving drops: a deactivation at
@@ -301,8 +302,8 @@ func TestMembersMissingUser(t *testing.T) {
 }
 
 func TestMembersMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

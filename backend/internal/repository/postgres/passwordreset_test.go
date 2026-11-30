@@ -19,6 +19,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/passwordhash"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
 )
@@ -582,8 +583,8 @@ func TestPasswordResetDeactivationRace(t *testing.T) {
 }
 
 func TestPasswordResetMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

@@ -16,6 +16,7 @@ import (
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/randomsecret"
 	"amplop/internal/repository/postgres"
 )
@@ -26,7 +27,7 @@ import (
 func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	t.Helper()
 
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -151,7 +152,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 
 // A client needs the workflow tables amplop migrate creates.
 func TestClientUnmigrated(t *testing.T) {
-	_, err := NewClient(t.Context(), newDatabase(t), discard)
+	_, err := NewClient(t.Context(), postgrestest.Empty(t), discard)
 
 	require.ErrorContains(t, err, "is at schema version 0")
 }

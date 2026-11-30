@@ -15,6 +15,8 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // checkViolation is PostgreSQL's error code for a failed CHECK.
@@ -22,14 +24,12 @@ const checkViolation = "23514"
 
 var discard = slog.New(slog.DiscardHandler)
 
-// migrated returns a new database with every migration applied.
-func migrated(t *testing.T) *pgx.Conn {
+// migratedConn returns a connection to a new database with every migration
+// applied, closed when the test ends.
+func migratedConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 
-	url := newDatabase(t)
-	require.NoError(t, Migrate(t.Context(), url, discard))
-
-	conn, err := pgx.Connect(t.Context(), url)
+	conn, err := pgx.Connect(t.Context(), postgrestest.Migrated(t))
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	return conn
@@ -38,7 +38,7 @@ func migrated(t *testing.T) *pgx.Conn {
 // The first run applies the files and logs each; the second has nothing to
 // do. Afterwards DBOS opens the workflow tables without migrating them.
 func TestMigrate(t *testing.T) {
-	url := newDatabase(t)
+	url := postgrestest.Empty(t)
 
 	var out bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&out, nil))
@@ -66,7 +66,7 @@ func TestMigrate(t *testing.T) {
 // upgrading, gets the workflow tables from its next [Migrate].
 func TestMigrateUpgrade(t *testing.T) {
 	// Given a database with amplop's tables but no workflow tables.
-	url := newDatabase(t)
+	url := postgrestest.Empty(t)
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)
 	defer db.Close()
@@ -92,10 +92,7 @@ func TestMigrateUpgrade(t *testing.T) {
 func TestMigrateConcurrent(t *testing.T) {
 	// Given Goose's version table, no workflow tables, and two migrations
 	// waiting on one start signal.
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
-	_, err := provider.DownTo(t.Context(), 0)
-	require.NoError(t, err)
+	url := postgrestest.MigratedTo(t, 0)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -148,8 +145,8 @@ func openWorkflowTables(ctx context.Context, url string) error {
 // Every Down section works: undoing all migrations removes the tables,
 // and the files apply again afterwards.
 func TestMigrateDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	_, err := provider.DownTo(t.Context(), 0)
 	require.NoError(t, err)
 
@@ -166,12 +163,10 @@ func TestMigrateDown(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// migratedProvider applies every migration to url, then returns a Goose
-// provider for it, e.g. to undo them.
-func migratedProvider(t *testing.T, url string) *goose.Provider {
+// gooseProvider returns a Goose provider for the database at url, e.g. to
+// undo its migrations.
+func gooseProvider(t *testing.T, url string) *goose.Provider {
 	t.Helper()
-
-	require.NoError(t, Migrate(t.Context(), url, discard))
 
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)

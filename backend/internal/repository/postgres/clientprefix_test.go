@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/clientprefix"
+	"amplop/internal/postgrestest"
 )
 
 // beforeClientPrefixMigration is the version before sign-in and registration
@@ -23,10 +24,8 @@ var savedAddrs = []string{"192.0.2.1", "2001:db8:1:2::1", "2001:db8:1:2:ffff::9"
 // gives it, so attempts made before still count toward their client.
 func TestClientPrefixMigration(t *testing.T) {
 	// Given attempts saved by address before the migration.
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
-	_, err := provider.DownTo(t.Context(), beforeClientPrefixMigration)
-	require.NoError(t, err)
+	url := postgrestest.MigratedTo(t, beforeClientPrefixMigration)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -55,8 +54,8 @@ func TestClientPrefixMigration(t *testing.T) {
 // IPv4 and the start of the /64 for IPv6; Up applies again afterwards.
 func TestClientPrefixMigrationDown(t *testing.T) {
 	// Given attempts saved by prefix.
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

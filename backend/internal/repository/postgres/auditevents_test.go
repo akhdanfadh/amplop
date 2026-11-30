@@ -7,6 +7,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // auditEventUser adds the account audit events refer to in a test.
@@ -20,7 +22,7 @@ func auditEventUser(t *testing.T, conn *pgx.Conn) int64 {
 
 // An event names an actor, a target, or both, never neither.
 func TestAuditEventChecks(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	id := auditEventUser(t, conn)
 	const insert = "INSERT INTO audit_events (action, actor_user_id, target_user_id) VALUES ('test', $1, $2)"
 
@@ -47,8 +49,8 @@ func TestAuditEventChecks(t *testing.T) {
 // actor. Undoing it keeps events with a target under the old column and
 // removes the ones the old table cannot hold.
 func TestAuditEventMigration(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

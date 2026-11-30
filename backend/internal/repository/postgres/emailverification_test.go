@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/emailverification"
+	"amplop/internal/postgrestest"
 	"amplop/internal/systememail"
 )
 
@@ -217,8 +218,8 @@ func TestEmailVerificationUserDeleted(t *testing.T) {
 // Down removes the links table and the verified time column; Up adds them
 // back.
 func TestEmailVerificationMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

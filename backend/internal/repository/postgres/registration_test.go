@@ -145,7 +145,7 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 }
 
 func TestRegistrationChecks(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	var pgErr *pgconn.PgError
 
 	_, err := conn.Exec(t.Context(), "INSERT INTO registration (open) VALUES (true)")
@@ -323,7 +323,7 @@ func TestRegistrationRequestSerializes(t *testing.T) {
 }
 
 func TestRegistrationLinkChecks(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	for _, c := range []struct{ name, sql string }{
 		{"uppercase link email", "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ('\\x01', 'A@example.org', now(), now())"},
 		{"uppercase attempt email", "INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('A@example.org', '192.0.2.1', 'link', now())"},

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 	"amplop/internal/systememail"
 )
 
@@ -271,7 +272,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 
 // The table repeats the feature's consistency rules for writes that skip it.
 func TestSystemEmailChecks(t *testing.T) {
-	conn := migrated(t)
+	conn := migratedConn(t)
 	const insert = `INSERT INTO system_email (host, port, security, username, password_key_id, password_ciphertext, from_address, from_name)
 		VALUES ('smtp.example.com', $1, $2, $3, $4, $5, 'amplop@example.com', 'amplop')`
 	user, empty, key, none := "amplop", "", "1", ""
@@ -320,8 +321,8 @@ func TestSystemEmailChecks(t *testing.T) {
 }
 
 func TestSystemEmailMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	_, err := provider.DownTo(t.Context(), 12)
 	require.NoError(t, err)
 	_, err = provider.Up(t.Context())

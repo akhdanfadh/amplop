@@ -96,6 +96,7 @@ components:
   deployimage:         { in: internal/deployimage }
   googleemulator:      { in: internal/googleemulator }
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
+  postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
 
 # Any package may import a leaf.
@@ -253,6 +254,9 @@ deps:
   messagecontenttest:
     mayDependOn: [messagecontent]
     canUse: [testify]
+  postgrestest:
+    mayDependOn: [deployimage]
+    canUse: [pgx, testcontainers, testify]
   searchtest:
     mayDependOn: [search]
     canUse: [testify]

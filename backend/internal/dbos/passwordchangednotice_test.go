@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 )
 
 // changedAt is when the password changed in these tests.
@@ -79,7 +80,7 @@ func enqueueChangedNotice(t *testing.T, worker *Worker) dbos.WorkflowHandle[pass
 // DBOS's JSON, and records the outcome.
 func TestPasswordChangedNoticeSent(t *testing.T) {
 	notices := &fakeChangedNotices{}
-	worker := changedNoticeWorker(t, migrated(t), notices)
+	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices)
 
 	outcome, err := enqueueChangedNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -96,7 +97,7 @@ func TestPasswordChangedNoticeSent(t *testing.T) {
 func TestPasswordChangedNoticeGivesUp(t *testing.T) {
 	quickRetries(t, &noticeRetries)
 	notices := &fakeChangedNotices{results: []noticeResult{{err: errors.New("connection refused")}}}
-	worker := changedNoticeWorker(t, migrated(t), notices)
+	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices)
 
 	_, err := enqueueChangedNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 

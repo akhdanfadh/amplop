@@ -3426,6 +3426,11 @@ happens next:
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
+A package whose tests need PostgreSQL starts it in its `TestMain` with
+`postgrestest.Main`, and each test takes a database of its own:
+`postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
+a migration, `Empty` or `MigratedTo` a version.
+
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
 
@@ -3589,6 +3594,7 @@ rules.
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed.
+- `postgrestest` gives each test its own PostgreSQL database.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the

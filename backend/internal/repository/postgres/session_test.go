@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/session"
 )
 
@@ -165,8 +166,8 @@ func TestSessionInsertConstraints(t *testing.T) {
 
 func TestSessionsMigrationDown(t *testing.T) {
 	const beforeSessions = 2
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -442,8 +443,8 @@ func TestEndOthersPersistence(t *testing.T) {
 func TestSessionDevicesMigration(t *testing.T) {
 	// Version 10 is the one before 00011_add_session_devices.sql.
 	const beforeDevices = 10
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -474,8 +475,8 @@ func TestSessionDevicesMigration(t *testing.T) {
 func TestSessionIDsMigration(t *testing.T) {
 	// Version 11 is the one before 00012_add_session_ids.sql.
 	const beforeIDs = 11
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

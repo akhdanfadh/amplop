@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard
@@ -77,7 +78,7 @@ func enqueueRemoval(t *testing.T, worker *Worker) dbos.WorkflowHandle[connecteda
 
 func TestAccountRemoval(t *testing.T) {
 	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals)
 
 	outcome, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -93,7 +94,7 @@ func TestAccountRemoval(t *testing.T) {
 func TestAccountRemovalGivesUp(t *testing.T) {
 	quickRetries(t, &revokeRetries)
 	removals := &fakeRemovals{err: errors.New("google unavailable")}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals)
 
 	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -108,7 +109,7 @@ func TestAccountRemovalGivesUp(t *testing.T) {
 func TestAccountRemovalDiscardFails(t *testing.T) {
 	quickRetries(t, &revokeRetries)
 	removals := &fakeRemovals{err: errors.New("google unavailable"), discardErr: errors.New("discard failed")}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals)
 
 	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -139,7 +140,7 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 // with them, under another ID, takes them.
 func TestRemovalWaitsForGoogle(t *testing.T) {
 	// Given a removal queued while a worker without Google runs.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	without, err := NewWorker(url, "without-google", Services{}, discard)
 	require.NoError(t, err)
 	require.NoError(t, without.Launch())

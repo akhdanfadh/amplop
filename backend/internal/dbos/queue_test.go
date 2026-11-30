@@ -6,6 +6,8 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // queueWorker launches a worker on url with no workflows of its own.
@@ -24,7 +26,7 @@ func TestQueueKept(t *testing.T) {
 	for _, name := range []string{emailQueue, googleQueue, googleSendQueue} {
 		t.Run(name, func(t *testing.T) {
 			// Given a worker whose queue got a limit while it ran.
-			url := migrated(t)
+			url := postgrestest.Migrated(t)
 			first := queueWorker(t, url)
 			queue, err := dbos.RetrieveQueue(first.ctx, name)
 			require.NoError(t, err)

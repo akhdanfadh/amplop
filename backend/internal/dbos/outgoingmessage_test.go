@@ -16,6 +16,7 @@ import (
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
 	"amplop/internal/outgoingmessage"
+	"amplop/internal/postgrestest"
 )
 
 // fakeSends answers each step as set and counts the calls. checkGate, when
@@ -128,7 +129,7 @@ func noCheckDelay(t *testing.T) {
 
 func TestOutgoingMessage(t *testing.T) {
 	sends := newFakeSends()
-	worker := sendWorker(t, migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -144,7 +145,7 @@ func TestOutgoingMessage(t *testing.T) {
 func TestOutgoingMessageEnded(t *testing.T) {
 	sends := newFakeSends()
 	sends.prepared = outgoingmessage.Preparation{Status: outgoingmessage.StatusFailed}
-	worker := sendWorker(t, migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -160,7 +161,7 @@ func TestOutgoingMessageUnanswered(t *testing.T) {
 	noCheckDelay(t)
 	sends := newFakeSends()
 	sends.sent = outgoingmessage.StatusSending
-	worker := sendWorker(t, migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -194,7 +195,7 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 			noCheckDelay(t)
 			sends := newFakeSends()
 			c.set(sends)
-			worker := sendWorker(t, migrated(t), "worker", sends)
+			worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
 			t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 			status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -217,7 +218,7 @@ func TestOutgoingGiveUpFails(t *testing.T) {
 	sends := newFakeSends()
 	sends.prepareErr = errors.New("google unavailable")
 	sends.giveUpFails = 8
-	worker := sendWorker(t, migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -232,7 +233,7 @@ func TestOutgoingGiveUpFails(t *testing.T) {
 func TestOutgoingMessageResume(t *testing.T) {
 	// Given a worker stopped while the check of an unanswered send runs.
 	noCheckDelay(t)
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	sends := newFakeSends()
 	sends.sent = outgoingmessage.StatusSending
 	sends.checkStarted = make(chan struct{}, 2)

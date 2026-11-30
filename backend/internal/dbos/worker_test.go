@@ -10,12 +10,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never
 // creates them itself.
 func TestWorkerUnmigrated(t *testing.T) {
-	url := newDatabase(t)
+	url := postgrestest.Empty(t)
 
 	_, err := NewWorker(url, "worker", Services{}, discard)
 
@@ -47,7 +49,7 @@ func TestWorkerBadURL(t *testing.T) {
 
 // A worker launches on a migrated database and shuts down.
 func TestWorkerLaunch(t *testing.T) {
-	worker, err := NewWorker(migrated(t), "worker", Services{}, discard)
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", Services{}, discard)
 	require.NoError(t, err)
 
 	require.NoError(t, worker.Launch())
@@ -93,7 +95,7 @@ func twoSteps(ctx dbos.Context, input string) (string, error) {
 // finish.
 func TestWorkerResume(t *testing.T) {
 	// Given a worker stopped while a workflow waits in its second step.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	firstStepRuns.Store(0)
 	secondStarted = make(chan struct{}, 2)
 	secondStopped = make(chan struct{}, 2)
@@ -149,7 +151,7 @@ func TestWorkerShutdownBudget(t *testing.T) {
 	stuckGate = make(chan struct{})
 	t.Cleanup(func() { close(stuckGate) })
 
-	worker, err := NewWorker(migrated(t), "worker", Services{}, discard)
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", Services{}, discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(worker.ctx, stuck)
 	require.NoError(t, worker.Launch())
