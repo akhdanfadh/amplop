@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mailsync"
+	"amplop/internal/postgrestest"
 )
 
 // syncedMailTest is a migrated database with one member who has two
@@ -653,11 +654,7 @@ func TestSyncedMailWriteDisconnect(t *testing.T) {
 			_, err := s.db.pool.Exec(ctx, "DELETE FROM connected_accounts WHERE id = $1", s.account)
 			disconnected <- err
 		}()
-		require.Eventually(t, func() bool {
-			var blocked bool
-			err := s.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'DELETE FROM connected_accounts%')").Scan(&blocked)
-			return err == nil && blocked
-		}, 3*time.Second, 10*time.Millisecond)
+		postgrestest.WaitForLock(t, s.db.pool)
 		// Saving a message checks the sync state it belongs to, which the
 		// write holds. Checking the account's row, which the disconnect
 		// holds, would deadlock.

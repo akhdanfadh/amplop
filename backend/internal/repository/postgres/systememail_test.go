@@ -198,16 +198,7 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 			return first, nil
 		})
 	}()
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_locks
-		WHERE relation = 'system_email'::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted
-		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second save did not wait on the table lock")
+	postgrestest.WaitForLock(t, conn, "second save did not wait on the table lock")
 	releaseFirst()
 
 	require.NoError(t, <-firstDone)

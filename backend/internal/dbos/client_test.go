@@ -120,12 +120,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 		_, err := account.NewRecovery(db).Recover(ctx, "admin@example.com", "a new recovery password")
 		done <- err
 	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := observer.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO %workflow_status%')`).Scan(&waiting)
-		return err == nil && waiting
-	}, wait, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, observer, "the recovery did not wait for the workflow table")
 
 	// When the recovery is cancelled.
 	cancel()

@@ -217,16 +217,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 		secondDone <- setupResult{user: user, err: err}
 	}()
 
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_locks
-		WHERE relation = 'users'::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted
-		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second claim did not wait on the table lock")
+	postgrestest.WaitForLock(t, conn, "second claim did not wait on the table lock")
 
 	releaseFirst()
 	first, second := <-firstDone, <-secondDone

@@ -3429,7 +3429,11 @@ A JSON number decoded into `any` is a `float64`. Check it with
 A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
-a migration, `Empty` or `MigratedTo` a version.
+a migration, `Empty` or `MigratedTo` a version. A test that checks that
+one transaction waits for another calls `postgrestest.WaitForLock`
+rather than matching the waiting query's text, and its own checks show
+what the overlap changed, e.g. that the second request saw the first
+one's result.
 
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
@@ -3594,7 +3598,8 @@ rules.
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed.
-- `postgrestest` gives each test its own PostgreSQL database.
+- `postgrestest` gives each test its own PostgreSQL database, and waits
+  for a query blocked on a lock.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the

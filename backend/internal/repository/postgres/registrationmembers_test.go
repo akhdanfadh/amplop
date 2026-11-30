@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/registration"
 )
 
@@ -118,7 +119,7 @@ func TestDeactivationWaitsForCompletion(t *testing.T) {
 		_, err := f.members.Deactivate(ctx, f.admin, f.member)
 		deactivated <- err
 	}()
-	waitForLock(t, ctx, f.db, "the deactivation did not wait for the completion")
+	postgrestest.WaitForLock(t, f.db.pool, "the deactivation did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-deactivated)

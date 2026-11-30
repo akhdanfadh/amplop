@@ -16,6 +16,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/encryption"
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
 )
@@ -156,11 +157,7 @@ func TestDisablePromotion(t *testing.T) {
 	}()
 
 	// The role read must wait, then see the promotion committed by this transaction.
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUserRole%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	require.NoError(t, tx.Commit(ctx))
 	require.ErrorIs(t, <-results, totp.ErrDisableForbidden)
 	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)

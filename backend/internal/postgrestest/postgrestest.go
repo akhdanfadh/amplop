@@ -1,7 +1,8 @@
 // Package postgrestest gives a package's tests PostgreSQL databases of their
 // own: one container per package, started by [Main] from the package's
-// TestMain, and a new database for each test. Only tests import it. Docker
-// must be running; without it the tests fail rather than skip.
+// TestMain, and a new database for each test. [WaitForLock] lets a test
+// check that one query waits for another's lock. Only tests import it.
+// Docker must be running; without it the tests fail rather than skip.
 //
 // DESIGN: Before the tests run, [Main] migrates one template database and
 // closes it to connections. [Migrated] then copies it, far faster than
@@ -18,8 +19,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -29,6 +33,10 @@ import (
 
 // templateName is the database [Main] migrates and [Migrated] copies.
 const templateName = "amplop_template"
+
+// lockWait bounds [WaitForLock]. A query reaches its lock in milliseconds;
+// the bound only decides how long a failing test takes to say so.
+var lockWait = 10 * time.Second
 
 // Migrations moves a database between migration versions, for [Main].
 type Migrations struct {
@@ -43,8 +51,8 @@ type Migrations struct {
 
 // The package's PostgreSQL, set by [Main].
 var (
-	// admin is a pool on the container's default database, used only to
-	// create and drop the tests' databases.
+	// admin is a pool on the container's default database, used to create
+	// and drop the tests' databases and to watch them for lock waits.
 	admin *pgxpool.Pool
 	// adminURL is admin's URL, whose path each test's database replaces.
 	adminURL   *url.URL
@@ -182,4 +190,41 @@ func databaseURL(name string) string {
 	u := *adminURL
 	u.Path = "/" + name
 	return u.String()
+}
+
+// Querier runs a query that returns one row, e.g. a [pgx.Conn] or a
+// [pgxpool.Pool].
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// WaitForLock waits until a query in db's database waits for a lock, e.g.
+// for a row another transaction of the test holds, and fails the test if
+// none does within lockWait. db is any connection to that database; it
+// only names it, and the waits are read on another connection. msgAndArgs
+// says what did not wait, as in testify's checks.
+//
+// DESIGN: The wait proves only that the test's transactions overlap; the
+// test's own checks say what the overlap must produce. Which statement
+// waits is how the code takes its locks, which a rebuild may change while
+// the behaviour stays, so any query of the test's database blocked on a
+// lock counts. A test controls what runs there: when it starts one query
+// that can wait, a waiting query is that one.
+func WaitForLock(t testing.TB, db Querier, msgAndArgs ...any) {
+	t.Helper()
+
+	// PostgreSQL reports a wait for a row, a table, or an advisory lock
+	// alike as wait_event_type 'Lock'. A session that holds a lock and
+	// waits for its client to send more reports 'Client'.
+	const query = `SELECT EXISTS (
+		SELECT 1 FROM pg_stat_activity
+		WHERE datname = $1 AND wait_event_type = 'Lock'
+	)`
+	var name string
+	require.NoError(t, db.QueryRow(t.Context(), "SELECT current_database()").Scan(&name))
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var waiting bool
+		require.NoError(c, admin.QueryRow(t.Context(), query, name).Scan(&waiting))
+		assert.True(c, waiting, "no query waited for a lock")
+	}, lockWait, 10*time.Millisecond, msgAndArgs...)
 }

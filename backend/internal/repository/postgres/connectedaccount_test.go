@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 )
 
 // connectedAccountsTest is a migrated database with two members and the
@@ -459,11 +460,7 @@ func TestAccountColorConcurrent(t *testing.T) {
 		assert.NoError(t, err)
 		connected <- account
 	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := c.db.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%pg_advisory_xact_lock%')").Scan(&waiting)
-		return err == nil && waiting
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, c.db.pool)
 	require.NoError(t, tx.Commit(t.Context()))
 
 	// Then it takes the next colour.
@@ -660,11 +657,7 @@ func TestAccountAccess(t *testing.T) {
 			done <- result{state, err}
 		}()
 
-		require.Eventually(t, func() bool {
-			var blocked bool
-			err := c.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%ReadConnectedAccountAccess%')").Scan(&blocked)
-			return err == nil && blocked
-		}, 3*time.Second, 10*time.Millisecond)
+		postgrestest.WaitForLock(t, c.db.pool)
 		require.NoError(t, tx.Commit(ctx))
 		read := <-done
 

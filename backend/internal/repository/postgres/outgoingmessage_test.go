@@ -16,6 +16,7 @@ import (
 	"amplop/internal/connectedaccount"
 	"amplop/internal/mailsync"
 	"amplop/internal/outgoingmessage"
+	"amplop/internal/postgrestest"
 )
 
 // sendWorkflows saves each send job as a row of test_outgoing_message_jobs,
@@ -424,20 +425,6 @@ func TestOutgoingMessageUpdateGone(t *testing.T) {
 	assert.False(t, called)
 }
 
-// waitForLock waits until another connection waits for a lock in the
-// query named name.
-func (o outgoingMessagesTest) waitForLock(t *testing.T, name string) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := o.conn.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1)`,
-			"%-- name: "+name+" %").Scan(&waiting)
-		require.NoError(t, err)
-		return waiting
-	}, 5*time.Second, 10*time.Millisecond)
-}
-
 // A send step that saves Gmail's new address and a disconnect of the same
 // account at once both finish: the step locks the account before the
 // message, the order a disconnect takes them in.
@@ -452,7 +439,12 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 	go func() {
 		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(outgoingmessage.SendState) (outgoingmessage.Transition, error) {
 			close(locked)
-			<-proceed
+			// Or the test's end: a callback still paused holds its
+			// connection, and closing the pool would wait for it forever.
+			select {
+			case <-proceed:
+			case <-t.Context().Done():
+			}
 			return outgoingmessage.Transition{
 				Status:      outgoingmessage.StatusFailed,
 				Failure:     outgoingmessage.FailureSenderChanged,
@@ -469,7 +461,7 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 		_, err := o.service.Disconnect(t.Context(), o.member, o.account)
 		disconnected <- err
 	}()
-	o.waitForLock(t, "DeleteConnectedAccount")
+	postgrestest.WaitForLock(t, o.conn)
 	close(proceed)
 
 	// Then the step saves, and the disconnect deletes the account and the
@@ -504,7 +496,7 @@ func TestOutgoingSenderDeactivated(t *testing.T) {
 	}()
 
 	// Then it waits for the deactivation, and sees it once committed.
-	o.waitForLock(t, "LockOutgoingMessageMember")
+	postgrestest.WaitForLock(t, o.conn)
 	require.NoError(t, deactivation.Commit(t.Context()))
 	require.NoError(t, <-done)
 	assert.True(t, <-seen)
@@ -526,7 +518,12 @@ func TestOutgoingLockOrder(t *testing.T) {
 	go func() {
 		connectDone <- o.db.InsertConnectState(t.Context(), o.member, func([]time.Time) (connectedaccount.ConnectState, error) {
 			close(memberLocked)
-			<-release
+			// Or the test's end: a callback still paused holds its
+			// connection, and closing the pool would wait for it forever.
+			select {
+			case <-release:
+			case <-t.Context().Done():
+			}
 			return state, nil
 		})
 	}()
@@ -538,7 +535,7 @@ func TestOutgoingLockOrder(t *testing.T) {
 		})
 		sendDone <- err
 	}()
-	o.waitForLock(t, "LockOutgoingMessageMember")
+	postgrestest.WaitForLock(t, o.conn)
 
 	// When the account is disconnected, and then the connect goes on.
 	disconnectDone := make(chan error, 1)
@@ -681,7 +678,7 @@ func TestOutgoingMessageKeyRace(t *testing.T) {
 		_, err := o.messages.Create(context.WithoutCancel(t.Context()), o.member, draft)
 		done <- err
 	}()
-	o.waitForLock(t, "InsertOutgoingMessageKey")
+	postgrestest.WaitForLock(t, o.conn)
 	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-done, outgoingmessage.ErrKeyReused, "the first message has other content")
@@ -935,7 +932,7 @@ func TestOutgoingMessageDismissSerializes(t *testing.T) {
 		assert.NoError(t, err)
 		second <- message
 	}()
-	waitForLock(t, ctx, o.db, "the second Dismiss waits for the first")
+	postgrestest.WaitForLock(t, o.db.pool, "the second Dismiss waits for the first")
 	first, err := finish()
 	require.NoError(t, err)
 
@@ -960,7 +957,7 @@ func TestOutgoingMessageDismissThenSendAgain(t *testing.T) {
 		assert.NoError(t, err)
 		copied <- message
 	}()
-	waitForLock(t, ctx, o.db, "Send again waits for the Dismiss")
+	postgrestest.WaitForLock(t, o.db.pool, "Send again waits for the Dismiss")
 	_, err := finish()
 	require.NoError(t, err)
 	madeCopy := <-copied

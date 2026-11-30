@@ -22,6 +22,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/encryption"
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
@@ -277,11 +278,7 @@ func TestPasswordEnrollmentRace(t *testing.T) {
 		issued, err := f.sessions.StartSignIn(ctx, "alice@example.com", codeSignInPassword, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 		done <- result{issued, err}
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockSignInUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	require.NoError(t, tx.Commit(ctx))
 	completed := <-done
 	require.NoError(t, completed.err)

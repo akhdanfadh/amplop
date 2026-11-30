@@ -258,11 +258,7 @@ func TestTOTPEnrollmentSerializes(t *testing.T) {
 		})
 	}()
 	<-secondStarted
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, conn)
 	unblock()
 	require.NoError(t, <-firstDone)
 	require.NoError(t, <-secondDone)

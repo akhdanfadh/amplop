@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
@@ -126,11 +127,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 	service := newTOTPService(t, f.db, time.Now)
 	go func() { results <- service.Cancel(ctx, f.state.UserID) }()
 	// Cancellation must wait for confirmation's owner lock, then read its commit.
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	require.NoError(t, tx.Commit(ctx))
 	require.ErrorIs(t, <-results, totp.ErrAlreadyOn)
 	factor, err := f.db.ReadTOTP(ctx, f.state.UserID)
@@ -170,11 +167,7 @@ func TestCancelBeforeConfirmation(t *testing.T) {
 		_, err := f.service.Finish(ctx, f.current, f.codes.Token, session.Device{})
 		confirmed <- err
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	unblock()
 
 	require.NoError(t, <-canceled)

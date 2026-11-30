@@ -414,11 +414,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 		_, err := f.db.DeleteUserOtherSessions(ctx, f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
 		done <- err
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockSessionUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))

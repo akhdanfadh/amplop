@@ -10,6 +10,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/passwordhash"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/session"
 
 	"github.com/jackc/pgx/v5"
@@ -178,11 +179,7 @@ func TestRecoveryRoleRecheck(t *testing.T) {
 		results <- err
 	}()
 
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockRecoveryUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
+	postgrestest.WaitForLock(t, f.db.pool)
 	require.NoError(t, tx.Commit(ctx))
 	before := recoverySnapshot(t, f.conn, f.state.UserID)
 

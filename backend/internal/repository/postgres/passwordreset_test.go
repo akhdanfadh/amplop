@@ -343,7 +343,7 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 		assert.NoError(t, err)
 		read <- state
 	}()
-	waitForLock(t, ctx, f.db, "the notice did not wait for the deactivation")
+	postgrestest.WaitForLock(t, f.db.pool, "the notice did not wait for the deactivation")
 	require.NoError(t, finish())
 
 	// Then it reads the member as deactivated.
@@ -448,7 +448,7 @@ func TestPasswordResetCompleteSerializes(t *testing.T) {
 		})
 		secondDone <- err
 	}()
-	waitForLock(t, ctx, f.db, "the second completion did not wait for the first")
+	postgrestest.WaitForLock(t, f.db.pool, "the second completion did not wait for the first")
 	firstErr := finish()
 
 	// Then the second sees no link.
@@ -481,7 +481,7 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 		_, err := resetCompletion(t, f.db.WithWorkflows(noticeWorkflows{}), func() time.Time { return resetNow }).Complete(ctx, secret, "member@example.com", resetPassword)
 		resetDone <- err
 	}()
-	waitForLock(t, ctx, f.db, "the completion did not wait for the deactivation")
+	postgrestest.WaitForLock(t, f.db.pool, "the completion did not wait for the deactivation")
 	deactivateErr := finish()
 
 	// Then the completion is refused and the old password stays.
@@ -514,7 +514,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 		_, err := f.members.Deactivate(ctx, f.admin, f.member)
 		deactivateDone <- err
 	}()
-	waitForLock(t, ctx, f.db, "the deactivation did not wait for the completion")
+	postgrestest.WaitForLock(t, f.db.pool, "the deactivation did not wait for the completion")
 	resetErr := finish()
 
 	// Then both commit, the reset first.
@@ -763,7 +763,7 @@ func TestPasswordResetRequestSerializes(t *testing.T) {
 	require.NoError(t, record("198.51.100.9/32", otherSeen))
 	sameSeen, sameDone := make(chan []time.Time, 1), make(chan error, 1)
 	go func() { sameDone <- record("192.0.2.1/32", sameSeen) }()
-	waitForLock(t, ctx, f.db, "the same client's request did not wait")
+	postgrestest.WaitForLock(t, f.db.pool, "the same client's request did not wait")
 	firstErr := finish()
 
 	// Then the other client did not wait, and the same client's second
@@ -928,7 +928,7 @@ func TestPasswordResetLinkSerializes(t *testing.T) {
 			return passwordreset.LinkChange{}, nil
 		})
 	}()
-	waitForLock(t, ctx, f.db, "the second link step did not wait for the first")
+	postgrestest.WaitForLock(t, f.db.pool, "the second link step did not wait for the first")
 	firstErr := finish()
 
 	// Then the second sees the first's link.
@@ -963,7 +963,7 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 			return passwordreset.LinkChange{}, nil
 		})
 	}()
-	waitForLock(t, ctx, f.db, "the link step did not wait for the deactivation")
+	postgrestest.WaitForLock(t, f.db.pool, "the link step did not wait for the deactivation")
 	deactivateErr := finish()
 
 	// Then the link step reads the account as deactivated.

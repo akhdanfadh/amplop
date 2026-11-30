@@ -190,11 +190,7 @@ func TestEmailVerificationRequestSerializes(t *testing.T) {
 	go func() {
 		secondDone <- db.RequestEmailVerification(ctx, user, verificationRequestRecording(&seen, verificationLink(user, "second", 0)))
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%LockEmailVerificationUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second request did not wait on the user lock")
+	postgrestest.WaitForLock(t, conn, "second request did not wait on the user lock")
 	releaseFirst()
 
 	// Then the second request read the first's link.
@@ -390,11 +386,7 @@ func TestEmailVerificationRedeemSerializes(t *testing.T) {
 			return emailverification.RedeemChange{VerifiedAt: &verificationNow}, nil
 		})
 	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%LockEmailVerificationUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second redeem did not wait on the user lock")
+	postgrestest.WaitForLock(t, conn, "second redeem did not wait on the user lock")
 	releaseFirst()
 
 	// Then only the first verified, and it recorded one event.

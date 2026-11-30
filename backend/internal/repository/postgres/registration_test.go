@@ -20,6 +20,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/passwordhash"
+	"amplop/internal/postgrestest"
 	"amplop/internal/randomsecret"
 	"amplop/internal/registration"
 )
@@ -125,15 +126,7 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 		_, err := registration.NewService(db).Save(ctx, admin, registration.StateOpen)
 		opened <- err
 	}()
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_stat_activity
-		WHERE datname = current_database() AND wait_event_type = 'Lock'
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := db.pool.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "the open did not wait for the save")
+	postgrestest.WaitForLock(t, db.pool, "the open did not wait for the save")
 	require.NoError(t, save.Commit(ctx))
 
 	// Then the open is refused and nothing is recorded.
@@ -305,16 +298,7 @@ func TestRegistrationRequestSerializes(t *testing.T) {
 			return registration.RequestChange{Attempt: first}, nil
 		})
 	}()
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_locks
-		WHERE locktype = 'advisory' AND NOT granted
-		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := db.pool.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second request did not wait for the first")
+	postgrestest.WaitForLock(t, db.pool, "second request did not wait for the first")
 	releaseFirst()
 
 	require.NoError(t, <-firstDone)
@@ -429,16 +413,7 @@ func TestRegistrationCloseWaitsForRequest(t *testing.T) {
 	go func() {
 		closed <- db.UpdateRegistration(ctx, admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
 	}()
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_locks
-		WHERE locktype = 'advisory' AND NOT granted
-		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := db.pool.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "the close did not wait for the request")
+	postgrestest.WaitForLock(t, db.pool, "the close did not wait for the request")
 	releaseRequest()
 
 	// Then the close deletes what the request saved.
@@ -597,21 +572,6 @@ func holdCompletion(t *testing.T, ctx context.Context, db *DB, hash [sha256.Size
 	}
 }
 
-// waitForLock fails the test unless a query waits for a lock soon.
-func waitForLock(t *testing.T, ctx context.Context, db *DB, message string) {
-	t.Helper()
-
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_stat_activity
-		WHERE datname = current_database() AND wait_event_type = 'Lock'
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := db.pool.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, message)
-}
-
 // A second submission waits for the first, then sees its account: the first
 // deleted the link, so only the account explains the refusal.
 func TestRegistrationCompleteSerializes(t *testing.T) {
@@ -630,7 +590,7 @@ func TestRegistrationCompleteSerializes(t *testing.T) {
 		})
 		secondDone <- err
 	}()
-	waitForLock(t, ctx, db, "the second completion did not wait for the first")
+	postgrestest.WaitForLock(t, db.pool, "the second completion did not wait for the first")
 
 	require.NoError(t, finish())
 	require.ErrorIs(t, <-secondDone, registration.ErrAccountExists)
@@ -656,7 +616,7 @@ func TestSetupWaitsForCompletion(t *testing.T) {
 		})
 		setup <- err
 	}()
-	waitForLock(t, ctx, db, "setup did not wait for the completion")
+	postgrestest.WaitForLock(t, db.pool, "setup did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-setup)
@@ -677,7 +637,7 @@ func TestRegistrationCloseWaitsForCompletion(t *testing.T) {
 	go func() {
 		closed <- db.UpdateRegistration(ctx, admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
 	}()
-	waitForLock(t, ctx, db, "the close did not wait for the completion")
+	postgrestest.WaitForLock(t, db.pool, "the close did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-closed)
@@ -703,7 +663,7 @@ func TestSystemEmailSaveWaitsForCompletion(t *testing.T) {
 		_, err := db.pool.Exec(ctx, "UPDATE system_email SET tested_at = NULL")
 		saved <- err
 	}()
-	waitForLock(t, ctx, db, "the save did not wait for the completion")
+	postgrestest.WaitForLock(t, db.pool, "the save did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-saved)
