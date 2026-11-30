@@ -5,6 +5,7 @@ linters:
   enable:
     - bodyclose
     - errcheck
+    - forbidigo
     - ineffassign
     - nolintlint
     - testifylint
@@ -18,6 +19,35 @@ linters:
         - (*bufio.Writer).WriteByte
         - (*bufio.Writer).WriteRune
         - (*bufio.Writer).WriteString
+
+    forbidigo:
+      # Match by type, so a renamed import or a method value still counts.
+      analyze-types: true
+      forbid:
+        - pattern: ^http\.Request\.Host$
+          pkg: ^net/http$
+          msg: &host >-
+            Build a link from the configured public URL, never the request's
+            Host header, which the client chooses.
+        - pattern: ^huma\.Context\.Host$
+          pkg: ^github\.com/danielgtaylor/huma/v2$
+          msg: *host
+        - pattern: ^html\.Parse(Fragment)?(WithOptions)?$
+          pkg: ^golang\.org/x/net/html$
+          msg: >-
+            Read mail HTML with html.NewTokenizer: html.Parse builds a tree,
+            and a crafted document can make it use hundreds of megabytes.
+        - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
+          pkg: ^testing$
+          msg: >-
+            A test never skips: a test that needs Docker fails without it, so
+            a run that checked nothing is never green.
+        - pattern: ^(assert|require)\.(Assertions\.)?EqualValues(f)?$
+          pkg: ^github\.com/stretchr/testify/(assert|require)$
+          msg: >-
+            EqualValues converts its arguments, so a decoded JSON number
+            500.5 equals 500: use Equal with matching types, or
+            InDelta(t, want, got, 0) for a JSON number.
 
     nolintlint:
       require-explanation: true
@@ -33,6 +63,14 @@ linters:
       - path: _test\.go
         linters: [errcheck]
         text: "Error return value of `[^`]+\\.Close` is not checked"
+      # The Host and html.Parse rules hold for amplop's own code: tests
+      # read Host to build an Origin header and parse HTML to check what
+      # the sanitizer wrote.
+      # NOTE: forbidigo has one list of rules, so this finds the two by
+      # the start of their messages; a reworded message ends the scope.
+      - path: _test\.go
+        linters: [forbidigo]
+        text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer)"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

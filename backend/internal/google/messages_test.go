@@ -252,9 +252,6 @@ const burstFetches = fullUnits / metadataUnits
 // An account's fetches are paced across calls, so many small calls go no
 // faster than one large one; another account has its own pace.
 func TestMessagesPace(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits for the pace")
-	}
 	client, _ := stubGmail(t, stubMessage(0))
 	const calls = 8
 
@@ -276,9 +273,6 @@ func TestMessagesPace(t *testing.T) {
 
 // At most four fetches of a call are in flight, however slow Gmail is.
 func TestMessagesConcurrency(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits for the pace")
-	}
 	// Each answer outlasts six fetches' pace, so without the bound six
 	// would overlap.
 	hold := 6 * perFetch
