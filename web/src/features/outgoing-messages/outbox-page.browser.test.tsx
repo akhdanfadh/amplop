@@ -1,11 +1,14 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { getListOutgoingMessagesQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
+import { repeatableWriteRetry } from "@/api/retry";
+import { ApiError } from "@/api/transport";
 import { appRouter } from "@/test/app-router";
-import { fakeClock } from "@/test/clock";
+import { type Clock, fakeClock } from "@/test/clock";
 import { mailApi, outgoingMessage } from "@/test/mail-api";
 import { data, problem, type Server } from "@/test/server";
 import { sendPollMs } from "./poll";
@@ -16,6 +19,7 @@ const created = 201;
 const notFound = 404;
 const conflict = 409;
 const internalError = 500;
+const badGateway = 502;
 
 const studio: ListedAccount = {
   id: 7,
@@ -87,6 +91,7 @@ type OutboxApi = {
   accounts: ListedAccount[];
   again?: { id: string; copy: OutgoingMessage };
   dismiss?: OutboxDismiss;
+  busy: number;
 };
 type OutboxDismiss = { id: string; refused?: boolean; lost?: boolean; hold?: Promise<void> };
 let api: OutboxApi;
@@ -94,8 +99,9 @@ let api: OutboxApi;
 // serve sets the Outbox's API: its list holds messages, then each of later
 // in turn; it fails with outbox from the read failFrom names (from the
 // first by default, when outbox is a failure); the member has accounts;
-// again, when given, is what sending a message again saves; and dismiss,
-// when given, the message Dismiss dismisses or refuses.
+// again, when given, is what sending a message again saves; dismiss,
+// when given, the message Dismiss dismisses or refuses; and the first busy
+// answers to either are a proxy's 502, which saves nothing.
 function serve({
   messages = [sent, refused, tried],
   later = [],
@@ -104,6 +110,7 @@ function serve({
   failFrom = 0,
   again,
   dismiss,
+  busy = 0,
 }: {
   messages?: OutgoingMessage[];
   later?: OutgoingMessage[][];
@@ -112,8 +119,17 @@ function serve({
   failFrom?: number;
   again?: { id: string; copy: OutgoingMessage };
   dismiss?: OutboxDismiss;
+  busy?: number;
 } = {}): void {
-  api = { lists: [messages, ...later], reads: 0, failFrom, outbox, accounts, again, dismiss };
+  api = { lists: [messages, ...later], reads: 0, failFrom, outbox, accounts, again, dismiss, busy };
+}
+
+// proxyBusy answers a proxy's 502 while api.busy lasts, using one up, and
+// returns undefined after.
+function proxyBusy(): Response | undefined {
+  if (api.busy === 0) return undefined;
+  api.busy--;
+  return problem(badGateway);
 }
 
 // sentAgainAs returns message once sent again as copy, no longer
@@ -143,6 +159,8 @@ function withOutbox(server: Server): Server {
   server.on("POST", "/api/v0/outgoing-messages/{id}/send-again", ({ params }, earlier) => {
     const again = api.again;
     if (params.id !== again?.id) return earlier();
+    const busy = proxyBusy();
+    if (busy) return busy;
     // The copy joins the list, and the message points to it.
     const before = api.lists[Math.min(api.reads, api.lists.length - 1)];
     const after = before.map((one) => (one.id === again.id ? sentAgainAs(one, again.copy) : one));
@@ -153,6 +171,8 @@ function withOutbox(server: Server): Server {
   server.on("POST", "/api/v0/outgoing-messages/{id}/dismiss", async ({ params }, earlier) => {
     const dismiss = api.dismiss;
     if (params.id !== dismiss?.id) return earlier();
+    const busy = proxyBusy();
+    if (busy) return busy;
     if (dismiss.refused) {
       return problem(conflict, "/api/v0/problems/not-dismissible", {
         title: "Message not dismissible",
@@ -174,6 +194,16 @@ function withOutbox(server: Server): Server {
     return one ? data(one) : internalProblem(notFound);
   });
   return server;
+}
+
+// waitOutBusy waits for the write in flight to count the proxy's 502, then
+// moves clock past the wait before its repeat.
+async function waitOutBusy(client: QueryClient, clock: Clock): Promise<void> {
+  await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
+  await clock.advance(
+    repeatableWriteRetry.retryDelay(0, new ApiError("http", { status: badGateway })),
+  );
+  expect(api.busy).toBe(0);
 }
 
 // internalProblem returns the API's internal-error answer with status.
@@ -463,6 +493,49 @@ describe("OutboxPage", () => {
     // It can still be edited and sent; it can't be dismissed twice.
     await expect.element(status.getByRole("button", { name: "Edit and send" })).toBeVisible();
     await expect.element(status.getByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+  });
+
+  // A proxy's 502 saved nothing, and a repeat returns the first copy.
+  it("repeats Send again by itself after a proxy's busy answer", async () => {
+    const gaveUp: OutgoingMessage = {
+      ...refused,
+      id: "019a0000-0000-7000-8000-0000000000a5",
+      to: ["eko@example.com"],
+      cc: [],
+      subject: "Invoice",
+      failure: "gave-up",
+    };
+    const copy: OutgoingMessage = {
+      ...sent,
+      id: "019a0000-0000-7000-8000-0000000000a6",
+      subject: "Invoice",
+    };
+    const clock = fakeClock();
+    serve({ messages: [sent, gaveUp], again: { id: gaveUp.id, copy }, busy: 1 });
+    const router = await show();
+    await userEvent.click(page.getByRole("row", { name: /Invoice/ }));
+
+    await userEvent.click(
+      page.getByRole("region", { name: "Status" }).getByRole("button", { name: "Send again" }),
+    );
+    await waitOutBusy(router.options.context.queryClient, clock);
+
+    await expect.element(page.getByText("Sent to ana@example.com")).toBeVisible();
+  });
+
+  // A proxy's 502 saved nothing, and a repeat returns the message unchanged.
+  it("repeats Dismiss by itself after a proxy's busy answer", async () => {
+    const dismissible: OutgoingMessage = { ...refused, allowedActions: ["send-again", "dismiss"] };
+    const clock = fakeClock();
+    serve({ messages: [sent, dismissible], dismiss: { id: dismissible.id }, busy: 1 });
+    const router = await show();
+    await userEvent.click(page.getByRole("row", { name: /Q4 deck/ }));
+    const status = page.getByRole("region", { name: "Status" });
+
+    await userEvent.click(status.getByRole("button", { name: "Dismiss" }));
+    await waitOutBusy(router.options.context.queryClient, clock);
+
+    await expect.element(status.getByText("Dismissed", { exact: true })).toBeVisible();
   });
 
   it("offers Dismiss only where the API lists it", async () => {
