@@ -1004,6 +1004,14 @@ of them uses still stops both when it is unusable, e.g. a malformed
 `AMPLOP_WORKER_ID`. Each then takes its port, and only after that opens
 the database, so a busy port stops it before anything starts.
 
+In PostgreSQL's `pg_stat_activity`, `serve`'s connections show as
+`amplop serve`, a worker's as `amplop worker` and its `AMPLOP_WORKER_ID`,
+e.g. `amplop worker worker`, and `migrate`'s and `recover-admin`'s as
+`amplop migrate` and `amplop recover-admin`, unless `AMPLOP_DATABASE_URL`
+or `PGAPPNAME` sets `application_name`; PostgreSQL keeps a name's first
+63 bytes. The connections DBOS opens for background work show as `amplop`
+either way.
+
 ### Message content store
 
 Message content, such as the text of a message, lives in an S3-compatible

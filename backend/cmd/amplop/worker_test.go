@@ -173,6 +173,22 @@ func TestWorkerTimeZone(t *testing.T) {
 	assert.Regexp(t, `(?m)^time=\S+Z level=ERROR msg="amplop failed"`, string(output))
 }
 
+// The worker names its own connections "amplop worker" and its ID in
+// pg_stat_activity, so an operator tells them from serve's and from
+// another worker's.
+func TestWorkerApplicationName(t *testing.T) {
+	// Given a worker running with an ID.
+	url, addr := postgrestest.Migrated(t), freeAddr(t)
+	setWorkerEnv(t, addr, url, "w1")
+	startCommand(t, "worker", addr)
+
+	// When the database lists its sessions.
+	names := applicationNames(t, url)
+
+	// Then the worker's own connections carry the name.
+	assert.Contains(t, names, "amplop worker w1")
+}
+
 // The worker fails on a busy address before it opens the database or
 // logs a start.
 func TestWorkerBusyPort(t *testing.T) {

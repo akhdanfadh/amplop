@@ -78,6 +78,8 @@ func setServeEnv(t *testing.T, addr, url string) {
 		"AMPLOP_GOOGLE_CLIENT_ID":     "",
 		"AMPLOP_GOOGLE_CLIENT_SECRET": "",
 		"AMPLOP_GOOGLE_BASE_URL":      "",
+		// pgx names the connections after it, ahead of amplop.
+		"PGAPPNAME": "",
 	} {
 		t.Setenv(name, value)
 	}
@@ -192,4 +194,32 @@ func TestServeBusyPort(t *testing.T) {
 
 	require.ErrorIs(t, err, syscall.EADDRINUSE)
 	assert.Empty(t, out.String())
+}
+
+// serve names its own connections "amplop serve" in pg_stat_activity, so
+// an operator tells them from the worker's, unless the database URL names
+// them itself.
+func TestServeApplicationName(t *testing.T) {
+	cases := map[string]struct{ query, want, not string }{
+		"default":        {"", "amplop serve", ""},
+		"set in the URL": {"&application_name=mail-api", "mail-api", "amplop serve"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given serve running on a database whose URL may name its
+			// connections.
+			addr, url := freeAddr(t), postgrestest.Migrated(t)
+			setServeEnv(t, addr, url+c.query)
+			startServe(t, addr)
+
+			// When the database lists its sessions.
+			names := applicationNames(t, url)
+
+			// Then serve's own connections carry the name.
+			assert.Contains(t, names, c.want)
+			if c.not != "" {
+				assert.NotContains(t, names, c.not)
+			}
+		})
+	}
 }

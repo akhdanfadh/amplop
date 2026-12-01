@@ -37,7 +37,7 @@ func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	db, err := postgres.Open(t.Context(), url)
+	db, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	return db.WithWorkflows(client), conn, url

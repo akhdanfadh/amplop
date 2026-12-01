@@ -24,11 +24,43 @@ func TestPoolConfigTimeout(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		cfg, err := poolConfig(c.url)
+		cfg, err := poolConfig(c.url, "amplop test")
 		require.NoError(t, err)
 
 		assert.Equal(t, c.want, cfg.ConnConfig.ConnectTimeout, c.url)
 	}
+}
+
+// A process's connections carry its name in pg_stat_activity, in either
+// form of URL pgx reads, unless the operator named them in the URL.
+func TestPoolConfigName(t *testing.T) {
+	// pgx names the connections after it, ahead of amplop.
+	t.Setenv("PGAPPNAME", "")
+	cases := map[string]struct{ url, want string }{
+		"URL":                    {"postgres://u:p@db/amplop", "amplop worker w.1"},
+		"URL ending its query":   {"postgresql://u:p@db/amplop?sslmode=disable&", "amplop worker w.1"},
+		"keyword/value":          {"host=db user=u dbname=amplop", "amplop worker w.1"},
+		"named in the URL":       {"postgres://u:p@db/amplop?application_name=mail+jobs", "mail+jobs"},
+		"named in keyword/value": {"host=db application_name='mail jobs'", "mail jobs"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := poolConfig(c.url, "amplop worker w.1")
+			require.NoError(t, err)
+
+			assert.Equal(t, c.want, cfg.ConnConfig.RuntimeParams["application_name"])
+		})
+	}
+}
+
+// A name set in PGAPPNAME is the operator's too.
+func TestPoolConfigNameEnvironment(t *testing.T) {
+	t.Setenv("PGAPPNAME", "mail-jobs")
+
+	cfg, err := poolConfig("postgres://u:p@db/amplop", "amplop serve")
+	require.NoError(t, err)
+
+	assert.Equal(t, "mail-jobs", cfg.ConnConfig.RuntimeParams["application_name"])
 }
 
 // A host that accepts connections but never answers, e.g. behind a broken
@@ -41,7 +73,7 @@ func TestConnectTimeout(t *testing.T) {
 		connect func(ctx context.Context) error
 	}{
 		{"Open", func(ctx context.Context) error {
-			db, err := Open(ctx, url)
+			db, err := Open(ctx, url, "amplop test")
 			if err == nil {
 				db.Close()
 			}

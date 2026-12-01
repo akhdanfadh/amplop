@@ -53,8 +53,10 @@ import (
 func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
-	// 1. Open the database.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	// 1. Open the database. Its connections show as amplop serve, so an
+	// operator tells them from a worker's; DBOS names its own connections
+	// after its application name, whatever the URL says.
+	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop serve")
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}

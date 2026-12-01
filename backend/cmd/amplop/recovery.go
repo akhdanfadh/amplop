@@ -119,7 +119,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	db, err := postgres.Open(ctx, url)
+	db, err := postgres.Open(ctx, url, "amplop recover-admin")
 	if err != nil {
 		return errors.New("cannot connect to database for recovery")
 	}

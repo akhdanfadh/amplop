@@ -32,7 +32,7 @@ func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
 	conn := migratedConn(t)
-	db, err := Open(t.Context(), conn.Config().ConnString())
+	db, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	return db, conn

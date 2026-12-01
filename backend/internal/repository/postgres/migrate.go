@@ -47,8 +47,8 @@ const (
 // second Migrate on the same database waits, then finds nothing to do.
 func Migrate(ctx context.Context, url string, logger *slog.Logger) (err error) {
 	// 1. Open a database/sql handle. Goose needs database/sql; the same
-	// settings as Open give it the same connect timeout.
-	cfg, err := poolConfig(url)
+	// settings as Open give it the same connect timeout and a name.
+	cfg, err := poolConfig(url, "amplop migrate")
 	if err != nil {
 		return err
 	}

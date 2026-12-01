@@ -73,13 +73,16 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		return fmt.Errorf("open object store: %w", err)
 	}
 
-	// 3. Open the database and build the services the workflows call. A
+	// 3. Open the database and build the services the workflows call. Its
+	// connections show as amplop worker and the worker's ID, so an operator
+	// tells them from serve's and another worker's; DBOS names its own
+	// connections after its application name, whatever the URL says. A
 	// sync write saves jobs in its transaction, e.g. the deletion of
 	// deleted messages' content, through a DBOS client: DBOS refuses a
 	// workflow's own context in a caller's transaction. Not ctx: it ends
 	// at the shutdown signal, while running steps still unwind; step 5
 	// closes the client after them.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop worker "+cfg.WorkerID)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
