@@ -172,6 +172,22 @@ export default defineConfig({
             { name: "react-aria-components/Form", message: formMessage },
           ],
           patterns: [
+            // A second library would also need its own exceptions to the
+            // security headers, which only the production build sends.
+            {
+              group: [
+                "@base-ui/**",
+                "@base-ui-components/**",
+                "@radix-ui/**",
+                "radix-ui",
+                "radix-ui/**",
+                "vaul",
+                "vaul/**",
+                "sonner",
+                "sonner/**",
+              ],
+              message: "Use React Aria, through src/components/ui.",
+            },
             // A page's test opens the app's own routes through appRouter,
             // so it tests them as they are. Any import with a routes
             // segment, e.g. @/routes/_app or ../routes/_app.
