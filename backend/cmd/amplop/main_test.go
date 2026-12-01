@@ -3,21 +3,128 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
+	"amplop/internal/repository/postgres"
 )
 
 var discard = slog.New(slog.DiscardHandler)
+
+// TestMain starts PostgreSQL for the package's tests, though only
+// [TestServe] takes a database.
+func TestMain(m *testing.M) {
+	postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate})
+}
+
+// serve, as the program runs it, answers on a migrated database, and an
+// operation that saves a job is accepted with its job saved: a server
+// built without its job client would answer such operations 500.
+func TestServe(t *testing.T) {
+	// Given serve running with its settings in the environment, on a
+	// migrated database.
+	addr, url := freeAddr(t), postgrestest.Migrated(t)
+	setServeEnv(t, addr, url)
+	startServe(t, addr)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close(context.Background()) })
+
+	// When a password reset link is asked for, as the web app asks.
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/api/v0/password-reset/links", strings.NewReader(`{"email":"alex@example.com"}`))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Sec-Fetch-Site", "same-origin")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	require.NoError(t, err)
+
+	// Then the request is accepted and its job is saved.
+	assert.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
+	var jobs int64
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM dbos.workflow_status").Scan(&jobs))
+	assert.Equal(t, int64(1), jobs)
+}
+
+// startServe runs serve until the test ends, and fails the test if serve
+// stops before it answers at addr, with serve's error, or does not stop
+// cleanly once the test ends.
+func startServe(t *testing.T, addr string) {
+	t.Helper()
+	done := make(chan error, 1)
+	// The test's context ends just before its cleanups run.
+	go func() { done <- run(t.Context(), []string{"serve"}, discard) }()
+	stopped := false
+	t.Cleanup(func() {
+		if stopped {
+			return
+		}
+		// serve gives in-flight requests 5 seconds to finish.
+		select {
+		case err := <-done:
+			assert.NoError(t, err, "serve did not stop cleanly")
+		case <-time.After(10 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+
+	for range 50 {
+		select {
+		case err := <-done:
+			stopped = true
+			require.FailNow(t, "serve stopped before it answered", "%v", err)
+		default:
+		}
+		response, err := http.Get("http://" + addr + "/api/v0/health")
+		if err == nil {
+			response.Body.Close()
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	require.FailNow(t, "serve did not answer")
+}
+
+// setServeEnv sets every setting serve reads, for a server at addr on the
+// database at url. Meilisearch and the object store are on port 1, where
+// nothing answers: serve asks neither until a member searches or opens
+// message content.
+func setServeEnv(t *testing.T, addr, url string) {
+	t.Helper()
+	for name, value := range map[string]string{
+		"AMPLOP_HTTP_ADDR":            addr,
+		"AMPLOP_DATABASE_URL":         url,
+		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
+		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_MEILISEARCH_URL":      "http://127.0.0.1:1",
+		"AMPLOP_MEILISEARCH_KEY":      "a-test-master-key",
+		"AMPLOP_S3_ENDPOINT":          "http://127.0.0.1:1",
+		"AMPLOP_S3_ACCESS_KEY_ID":     "test-key-id",
+		"AMPLOP_S3_SECRET_ACCESS_KEY": "test-secret-access-key",
+		"AMPLOP_SETUP_TOKEN":          "",
+		"AMPLOP_TRUSTED_PROXIES":      "",
+		"AMPLOP_GOOGLE_CLIENT_ID":     "",
+		"AMPLOP_GOOGLE_CLIENT_SECRET": "",
+		"AMPLOP_GOOGLE_BASE_URL":      "",
+	} {
+		t.Setenv(name, value)
+	}
+}
 
 func TestExport(t *testing.T) {
 	t.Setenv("AMPLOP_ENCRYPTION_KEYS", "invalid")
