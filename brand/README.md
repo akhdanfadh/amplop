@@ -50,3 +50,13 @@ and Hafontia, at weight 600, and turned into outlines. Fredoka is under
 the [SIL Open Font License 1.1](https://openfontlicense.org/), which
 allows making logos from it ([OFL FAQ 1.1](https://openfontlicense.org/ofl-faq/));
 artwork made with an OFL font is not itself under the OFL (FAQ 1.13).
+
+## The name and the logo
+
+The files here are under the [AGPL-3.0](../LICENSE.txt) like the rest of
+the repository: anyone may copy and change them. The license grants no
+right to use amplop's name or logo as the name or logo of another
+product (its section 7(e)): a modified version, or a service built on
+the code, takes a name and a logo of its own. Saying that something is
+based on amplop or works with it is fine, and so is the logo when it
+points to this project.
