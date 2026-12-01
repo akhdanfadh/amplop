@@ -53,13 +53,7 @@ const prepareSearchTimeout = time.Minute
 func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
-	// 1. Count time in UTC. DBOS names each scheduled run after its time in
-	// the process's local zone, offset included, so workers in different
-	// zones would name one hour's run twice and run it twice. Every worker
-	// counts in UTC; its log times are UTC too. The image is UTC already.
-	time.Local = time.UTC
-
-	// 2. Apply the search index's settings before any job writes to it. The
+	// 1. Apply the search index's settings before any job writes to it. The
 	// worker does so, not serve: it is the index's writer, and a search
 	// index that is down then stops no one signing in.
 	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix)
@@ -70,7 +64,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		return err
 	}
 
-	// 3. Open the store for message content, creating its bucket if missing.
+	// 2. Open the store for message content, creating its bucket if missing.
 	// The worker does so, not serve: it writes most content, and a store
 	// that is down then stops no one signing in; serve connects without
 	// asking.
@@ -79,11 +73,11 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		return fmt.Errorf("open object store: %w", err)
 	}
 
-	// 4. Open the database and build the services the workflows call. A
+	// 3. Open the database and build the services the workflows call. A
 	// sync write saves jobs in its transaction, e.g. the deletion of
 	// deleted messages' content, through a DBOS client: DBOS refuses a
 	// workflow's own context in a caller's transaction. Not ctx: it ends
-	// at the shutdown signal, while running steps still unwind; step 6
+	// at the shutdown signal, while running steps still unwind; step 5
 	// closes the client after them.
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -138,7 +132,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
 
-	// 5. Launch DBOS: it resumes this worker's unfinished runs, then takes
+	// 4. Launch DBOS: it resumes this worker's unfinished runs, then takes
 	// queued and scheduled ones. Launch shuts DBOS down itself when it
 	// fails.
 	if err := w.Launch(); err != nil {
@@ -146,7 +140,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		return errors.Join(fmt.Errorf("launch DBOS: %w", err), client.Close())
 	}
 
-	// 6. Once step 7 returns, stop DBOS, which leaves unfinished runs
+	// 5. Once step 6 returns, stop DBOS, which leaves unfinished runs
 	// pending for the next start, then the client its steps save jobs
 	// through.
 	defer func() {
@@ -160,7 +154,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		err = errors.Join(err, shutdownErr)
 	}()
 
-	// 7. Answer health checks until ctx is cancelled.
+	// 6. Answer health checks until ctx is cancelled.
 	return listen(ctx, listener, workerHealth(), logger)
 }
 

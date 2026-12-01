@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"amplop/internal/logging"
 )
@@ -14,6 +15,13 @@ import (
 var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop health | amplop export <path> | amplop recover-admin <email> | amplop search rebuild")
 
 func main() {
+	// Count time in UTC, before anything reads the clock. DBOS names each
+	// scheduled run after its time in the process's local zone, offset
+	// included, so workers in different zones would name one hour's run
+	// twice and run it twice. Every process counts in UTC; its log times
+	// are UTC too. The image is UTC already.
+	time.Local = time.UTC
+
 	// One root logger for every service, so their lines carry request_id.
 	logger := logging.New(os.Stderr)
 

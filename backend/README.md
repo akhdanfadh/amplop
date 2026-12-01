@@ -91,10 +91,10 @@ DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the ID that decide which work a worker resumes (see below), so the
 worker refuses to start while either is set.
 
-The worker runs in UTC whatever the machine's time zone, so its log times
-are UTC. DBOS names each scheduled run after its time with the local
-offset, and workers in different zones would otherwise name, and run, one
-hour's run twice.
+Every amplop command, the worker included, runs in UTC whatever the
+machine's time zone, so its log times are UTC. DBOS names each scheduled
+run after its time with the local offset, and workers in different zones
+would otherwise name, and run, one hour's run twice.
 
 The worker serves HTTP only for its health check. Once DBOS has started
 and resumed the worker's unfinished workflows, it answers every request on
