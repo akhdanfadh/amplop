@@ -90,9 +90,9 @@ pass; `make check-backend` and `make check-web` run one half, and
 `make check-deploy` tests `deploy/upgrade.sh`'s order and rollbacks with
 [bats](https://github.com/bats-core/bats-core), which `npx` fetches on
 a machine's first run. `make lint` runs the linters alone; its first run
-builds golangci-lint and go-arch-lint.
-It also fails when generated code, e.g. `api/generated/openapi.json`, is
-out of date with its source, and names the command that updates it.
+builds golangci-lint and go-arch-lint. `make check` also fails when
+generated code, e.g. `api/generated/openapi.json`, is out of date with
+its source, and names the command that updates it.
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests run in Playwright's Chromium, installed
 once per machine with `pnpm -C web exec playwright install chromium`

@@ -7,6 +7,7 @@
     "build": "vp build",
     "preview": "vp preview",
     "check": "vp check",
+    "lint": "vp lint",
     "fix": "vp check --fix",
     "test": "vp test",
     "generate": "orval && cn build --full --css src/styles.css --out src/lib/generated/cn-tables.ts --quiet"

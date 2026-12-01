@@ -37,7 +37,8 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-web check-deploy lint lint-backend fresh-backend \
+	check check-backend check-web check-deploy lint lint-backend lint-web \
+	fresh-backend fresh-web \
 	test test-backend test-web \
 	fix fix-backend fix-web
 
@@ -164,11 +165,12 @@ FRESH := scripts/check-fresh.sh
 # not stop.
 WEB_TESTS := timeout -k 10s 5m pnpm -C web test
 
-# Fresh generated code, then lint, then the tests: stale code makes lint
-# and vet fail with confusing errors, and a broken rule fails in seconds.
-check: fresh-backend lint check-backend check-web check-deploy ## Everything a commit must pass
+# Fresh generated code, then lint, then the tests: stale code makes lint,
+# vet, and the type check fail with confusing errors, and a broken rule
+# fails in seconds.
+check: fresh-backend fresh-web lint check-backend check-web check-deploy ## Everything a commit must pass
 
-lint: lint-backend ## Linters alone, in seconds
+lint: lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -184,12 +186,18 @@ check-backend: fresh-backend lint-backend ## Generated code, lint, format, vet, 
 	go -C backend mod tidy -diff
 	go -C backend test ./...
 
+lint-web: ## Web lint rules and types, without formatting
+	pnpm -C web lint
+
 # web-build also regenerates the route tree.
-check-web: ## Generated code, build, format, lint, types, and tests
+fresh-web:
 	$(FRESH) web/src/api/generated $(MAKE) generate-web
 	$(FRESH) web/src/lib/generated/cn-tables.ts $(MAKE) generate-web
 	$(FRESH) web/src/routeTree.gen.ts $(MAKE) web-build
-	pnpm -C web check
+
+# lint-web and the format check are what `pnpm check` runs.
+check-web: fresh-web lint-web ## Generated code, build, format, lint, types, and tests
+	pnpm -C web exec vp fmt --check
 	$(WEB_TESTS)
 
 # A fake docker stands in for Docker, so it runs without Docker; npx

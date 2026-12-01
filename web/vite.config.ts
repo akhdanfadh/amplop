@@ -111,7 +111,7 @@ export default defineConfig({
     // taste; restriction and nursery are opt-in or unstable.
     categories: { correctness: "error", suspicious: "error", perf: "error" },
     rules: {
-      // Picked from pedantic. exhaustive-deps is already in suspicious.
+      // Picked from pedantic. exhaustive-deps is already in correctness.
       "react/rules-of-hooks": "error",
       "no-fallthrough": "error",
       // Newer, barely documented duplicates of rules-of-hooks and
@@ -155,7 +155,7 @@ export default defineConfig({
       },
     ],
     ignorePatterns: generated,
-    // Also type-check, so `vp check` is the only static check.
+    // Also type-check, so lint is the one check of types too.
     options: { typeAware: true, typeCheck: true },
   },
 });
