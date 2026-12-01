@@ -156,6 +156,16 @@ export default defineConfig({
               message: "Write with the operation's generated mutation hook, e.g. useCreateLabel().",
             },
           ],
+          patterns: [
+            // A page's test opens the app's own routes through appRouter,
+            // so it tests them as they are. Any import with a routes
+            // segment, e.g. @/routes/_app or ../routes/_app.
+            {
+              group: ["**/routes", "**/routes/**"],
+              message:
+                "Only the router uses src/routes; a test opens a page through appRouter (src/test/app-router.ts).",
+            },
+          ],
         },
       ],
       // A bare fetch and the like; on an object, the property bans below

@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { Link } from "react-aria-components";
 import { showError } from "@/components/ui/toast";
+// oxlint-disable-next-line no-restricted-imports -- this tests the root route itself.
 import { Route as appRoot } from "@/routes/__root";
 
 // Page links to another page in the app, once adding to the history and

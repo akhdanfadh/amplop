@@ -153,8 +153,9 @@ The web app reads these from the contract; keep them stable:
   (`web/src/test/app-router.ts`), the app's own router, and fakes only the
   server, with `fakeServer` (`web/src/test/server.ts`); a component's test
   renders the component alone; only a test of the router's own machinery
-  (`route-states`, the setup gate, the root) makes up routes.
-  web/README.md "Checks and tests" has the rest.
+  (`route-states`, the setup gate, the root) makes up routes. Lint
+  refuses an import from `src/routes`. web/README.md "Checks and tests"
+  has the rest.
 - `src/components/ui` is our code: edit a component to pass lint. Add
   one with `make web-add-ui NAME=dialog`.
 - Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
