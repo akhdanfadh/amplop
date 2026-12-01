@@ -22,6 +22,8 @@ const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
 
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
+const formMessage = "Build a form with the form kit, src/components/form.";
+
 const tests = ["src/**/*.test.ts", "src/**/*.test.tsx"];
 
 // Go server address for the dev proxy; override when it runs elsewhere.
@@ -155,6 +157,19 @@ export default defineConfig({
               importNames: ["useMutation"],
               message: "Write with the operation's generated mutation hook, e.g. useCreateLabel().",
             },
+            // The form kit carries the form rules: a request failure stays
+            // out of the field errors, a field's error is named by its
+            // aria-describedby. A form passes revalidateLogic to the kit
+            // and reads its state with useSelector; the rest of TanStack
+            // Form builds or draws a form. A type builds nothing.
+            {
+              name: "@tanstack/react-form",
+              allowImportNames: ["revalidateLogic", "useSelector"],
+              allowTypeImports: true,
+              message: formMessage,
+            },
+            { name: "react-aria-components", importNames: ["Form"], message: formMessage },
+            { name: "react-aria-components/Form", message: formMessage },
           ],
           patterns: [
             // A page's test opens the app's own routes through appRouter,
@@ -173,6 +188,13 @@ export default defineConfig({
       "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
       // Requests on any object, e.g. one taken apart from window.
       "no-restricted-properties": ["error", ...requestProperties],
+      // A plain <form> would skip the kit too.
+      "react/forbid-elements": [
+        "error",
+        {
+          forbid: [{ element: "form", message: formMessage }],
+        },
+      ],
       // An exception names the rule it lifts.
       "unicorn/no-abusive-eslint-disable": "error",
     },

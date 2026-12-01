@@ -2117,14 +2117,6 @@ const form = useAppForm({
   `"refused"` for a form-specific end, e.g. an expired link. A failure
   that is not the request's `ApiError` is a fault: `send` throws it, and
   `Form` shows it on the app's crash screen.
-- **Refusals.** `send` keeps the server's field errors, from `formErrors`
-  in `src/api/problem.ts`, with the values sent; an answer clears them.
-  `request.check` returns each one, with the schema's issues, while its
-  field holds the refused value: it survives a blur, comes back if the
-  member types that value again, and blocks sending it. A rule that spans
-  fields must also be in the schema, which refuses it first; the server's
-  refusal of it clears only when its own field changes. An error on an
-  input the form does not render stays out of the fields.
 - **Request failures** stay in the mutation (`create.error`), and an edit
   clears one with `create.reset()`. `request.summary` builds the summary
   under the button from a function that words the failure, which
