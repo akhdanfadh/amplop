@@ -32,8 +32,9 @@ export function rememberQueryClient(client: QueryClient): QueryClient {
 export async function endQueryClients(): Promise<void> {
   await Promise.all(
     made.splice(0).map(async (client) => {
-      // Mail's collections, the undo bar, the folds, and whatever else
-      // registered with onAccountCacheClear end here too.
+      // Mail's collections, the undo bar, the folds, whatever else
+      // registered with onAccountCacheClear, and the amplop- storage keys
+      // but the browser's end here too.
       clearTabAccountData(client);
       // The setup status, which the line above keeps, goes as well.
       await client.cancelQueries();

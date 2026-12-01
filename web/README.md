@@ -2034,10 +2034,14 @@ Then the way to keep it, by the value's shape. Keys start with `amplop-`.
   change; the collection takes no lock
   ([TanStack DB](https://tanstack.com/db/latest/docs/collections/local-storage-collection#synchronization)).
 
-A value that belongs to the member registers its clearing with
-`onAccountCacheClear`, which runs in the tab that signs in or out. Other
-tabs keep their `sessionStorage` until they sign in or close: harmless
-for IDs, which match no other member's accounts, not for text.
+Every sign-in, sign-out, and ended session removes each `amplop-` key from
+localStorage and the tab's `sessionStorage`, except the browser's own
+(`browserKeys` in `lib/local-store.ts`), so a new value is the member's
+unless it joins that list. A signed-in page in another tab clears its own
+`sessionStorage` when it hears the session end; a tab that heard nothing
+keeps it until it signs in or closes: harmless for IDs, which match no
+other member's accounts, not for text. A value also held in memory, e.g. a
+collection's rows, empties that copy with `onAccountCacheClear`.
 
 | Key                         | Holds                                                                                               | Way                         | At sign-out         |
 | --------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------- | ------------------- |

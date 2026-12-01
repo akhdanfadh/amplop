@@ -61,7 +61,7 @@ afterEach(async () => {
   // 3. Back online only now: a client still holding a paused request
   // would send it.
   onlineManager.setOnline(true);
-  // Last: ending the member's data writes the folds' storage.
+  // Last: whatever the test kept that is not the member's, e.g. a theme.
   localStorage.clear();
   sessionStorage.clear();
 });
