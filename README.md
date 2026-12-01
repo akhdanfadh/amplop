@@ -1,4 +1,9 @@
-# amplop
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg">
+    <img alt="amplop" src="brand/logo-light.svg" height="44">
+  </picture>
+</h1>
 
 A self-hosted webmail client that brings your Gmail accounts into one
 inbox, on your own server.
