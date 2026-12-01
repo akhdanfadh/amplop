@@ -141,7 +141,9 @@ describe("expectAllAnswered", () => {
     await fetch(`${origin}/api/v0/labels`, { method: "POST" });
 
     expect(expectAllAnswered).toThrow(
-      new Error("Requests without an answer: GET /api/v0/places?x=1, POST /api/v0/labels"),
+      new Error(
+        "Requests without an answer: GET /api/v0/places?x=1, POST /api/v0/labels. Give each a route that answers as the server would.",
+      ),
     );
     // The servers are forgotten, so the next test starts clean.
     expect(expectAllAnswered).not.toThrow();

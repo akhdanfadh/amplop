@@ -1421,12 +1421,7 @@ const router = await appRouter("/mail/inbox", server);
   `server.session = undefined` ends the session: every operation that
   needs one then answers a 401 `unauthenticated`.
 - `server.requests` holds every request (method, path with search, body,
-  headers). A request no route knows answers a 404, is kept in
-  `server.unknown`, and fails its test: after each test
-  `src/test/setup.ts` calls `expectAllAnswered()`, which throws
-  "Requests without an answer: GET /api/v0/..." for the servers installed
-  during the test. Give the fake the honest answer; a test about a failed
-  read registers a route that answers the failure.
+  headers).
 - `appRouter` installs its server; another test calls `server.install()`,
   which puts the server in `fetch`'s place.
 

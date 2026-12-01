@@ -228,7 +228,11 @@ export function expectAllAnswered(): void {
     server.unknown.map((asked) => `${asked.method} ${asked.path}`),
   );
   installed = [];
-  if (unknown.length > 0) throw new Error(`Requests without an answer: ${unknown.join(", ")}`);
+  if (unknown.length > 0) {
+    throw new Error(
+      `Requests without an answer: ${unknown.join(", ")}. Give each a route that answers as the server would.`,
+    );
+  }
 }
 
 // json returns text parsed as JSON, or undefined when it is none.
