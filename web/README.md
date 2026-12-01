@@ -283,7 +283,8 @@ does then.
 **When a session ends on an open page.** One rule, in one place
 (`watchSessionEnd`, `src/features/auth/session-end.ts`), which the router
 starts (`src/router.tsx`). Every request goes through `transport`
-(`src/api/transport.ts`), which tells it of each 401 before the caller
+(`src/api/transport.ts`; lint refuses `fetch` and the other request APIs
+elsewhere), which tells it of each 401 before the caller
 sees the failure (`onUnauthorized`): reads, writes, mail's actions, mail's
 collections, and loaders alike. It acts only while the router shows a
 page that needs a session (`_app`'s pages and `/two-factor-setup`): on a
@@ -1253,11 +1254,11 @@ pnpm check
 pnpm fix
 ```
 
-Formatting uses Oxfmt's defaults. Lint rules and their reasons are in the
-`lint` block of `vite.config.ts`; unused code is a lint error, not a type
-error. `pnpm lint`, which `make lint` runs, checks lint rules and types
-without formatting. A lint exception names its rule and gives its reason
-on the same line, after `--`:
+Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
+`vite.config.ts`; unused code is a lint error, not a type error.
+`pnpm lint`, which `make lint` runs, checks lint rules and types without
+formatting. A lint exception names its rule and gives its reason on the
+same line, after `--`:
 
 ```ts
 // oxlint-disable-next-line no-await-in-loop -- one page at a time.

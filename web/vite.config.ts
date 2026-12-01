@@ -9,6 +9,21 @@ import { defaultViewport } from "./src/test/viewport";
 // Written by the router plugin; it asks to be left unformatted and unlinted.
 const generated = ["src/routeTree.gen.ts"];
 
+// Every way a script makes a request. Requests go through the transport
+// (src/api/transport.ts), which ends the session on a 401, times out,
+// and reads problems.
+const requestMessage =
+  "Request through the generated client, which goes through src/api/transport.ts.";
+const requestApis = ["fetch", "XMLHttpRequest", "EventSource", "WebSocket"];
+const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
+  property,
+  message: requestMessage,
+}));
+
+const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
+
+const tests = ["src/**/*.test.ts", "src/**/*.test.tsx"];
+
 // Go server address for the dev proxy; override when it runs elsewhere.
 // Unset or empty uses the default, as in the Go config.
 const defaultProxyTarget = "http://127.0.0.1:8080";
@@ -126,27 +141,46 @@ export default defineConfig({
       // A deprecated API still works but will go, e.g. Zod's isInt; the
       // message names the replacement.
       "typescript/no-deprecated": "error",
-      // The package's cn knows only Tailwind's own scales; src/lib/cn.ts
-      // knows the theme's too, e.g. text-snippet.
       "no-restricted-imports": [
         "error",
-        { paths: [{ name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' }] },
+        {
+          paths: [
+            // The package's cn knows only Tailwind's own scales;
+            // src/lib/cn.ts knows the theme's too, e.g. text-snippet.
+            { name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' },
+            // A generated mutation hook carries its operation's mutation
+            // key, which other code waits on, e.g. useIsMutating.
+            {
+              name: "@tanstack/react-query",
+              importNames: ["useMutation"],
+              message: "Write with the operation's generated mutation hook, e.g. useCreateLabel().",
+            },
+          ],
+        },
       ],
+      // A bare fetch and the like; on an object, the property bans below
+      // hold them.
+      "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
+      // Requests on any object, e.g. one taken apart from window.
+      "no-restricted-properties": ["error", ...requestProperties],
       // An exception names the rule it lifts.
       "unicorn/no-abusive-eslint-disable": "error",
     },
-    // Orval's generated code breaks three rules by design: it casts its own
-    // types, defines a header helper inside each write function, and turns
-    // each value of a repeated query parameter, e.g. Search Conversations'
-    // from, into a string with String() whatever its type. Only these rules
-    // are off there; every other rule and the type check still apply.
     overrides: [
+      // Orval's generated code breaks three rules by design: it casts its
+      // own types, defines a header helper inside each write function, and
+      // turns each value of a repeated query parameter, e.g. Search
+      // Conversations' from, into a string with String() whatever its
+      // type. Only these rules are off there, and the import bans, since
+      // it is the client they point to; every other rule and the type
+      // check still apply.
       {
         files: ["src/api/generated/**"],
         rules: {
           "typescript/no-unsafe-type-assertion": "off",
           "unicorn/consistent-function-scoping": "off",
           "typescript/no-unnecessary-type-conversion": "off",
+          "no-restricted-imports": "off",
         },
       },
       // cn build's tables cast typed arrays it already typed; only that
@@ -154,6 +188,11 @@ export default defineConfig({
       {
         files: ["src/lib/generated/**"],
         rules: { "typescript/no-unnecessary-type-assertion": "off" },
+      },
+      // Tests and their kit send the fake server requests.
+      {
+        files: [...tests, "src/test/**"],
+        rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
       },
     ],
     ignorePatterns: generated,
