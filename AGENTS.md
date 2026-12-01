@@ -19,8 +19,8 @@ the area you change before editing it:
   `make check` runs it before the tests.
 - `make check` passes. It needs Docker for the Go database and Google
   emulator tests; the emulator's first build also needs the npm registry.
-  The web's browser tests need Playwright's Chromium, installed once with
-  `pnpm -C web exec playwright install chromium`.
+  The web's browser tests need Playwright's Chromium, installed once as
+  `web/README.md`, "Checks and tests", says.
 - Generated code is committed with the change that caused it.
 
 ## Running things

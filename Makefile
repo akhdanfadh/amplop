@@ -30,6 +30,11 @@ GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/gola
 # out of tools.mod. It colours its output even when no terminal reads it.
 GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
 
+# NOTE: Every pnpm command here starts inside web/, never with -C web: a
+# pnpm that is Corepack's launcher picks its version from the folder it
+# starts in and does not read -C, so from the root it ran another pnpm
+# than web pins and rewrote web/pnpm-lock.yaml.
+
 .DEFAULT_GOAL := help
 
 .PHONY: help install image dev dev-backend dev-worker dev-web backend-serve \
@@ -51,7 +56,7 @@ $(ENV_FILE):
 	cp .env.example $@
 
 install: ## Install web dependencies (Go downloads its own)
-	pnpm -C web install
+	cd web && pnpm install
 
 # Container image, built from the Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
@@ -80,7 +85,7 @@ dev-worker: $(ENV_FILE) ## Run the worker, restarting on change (Air)
 	$(WITH_ENV) $(WORKER_ENV) go -C backend tool -modfile=tools.mod air -c .air.worker.toml
 
 dev-web: $(ENV_FILE) ## Run Vite on http://localhost:5173
-	$(WITH_ENV) pnpm -C web dev
+	$(WITH_ENV) cd web && pnpm dev
 
 backend-serve: $(ENV_FILE) ## Run Go once, without restarts
 	$(WITH_ENV) go -C backend run ./cmd/amplop serve
@@ -97,15 +102,15 @@ backend-build: web-build ## Build backend/bin/amplop with the web app built in
 	go -C backend build -o bin/amplop ./cmd/amplop
 
 web-build: ## Build the browser files into web/dist
-	pnpm -C web build
+	cd web && pnpm build
 
 web-preview: web-build ## Serve the built files on http://localhost:4173
-	pnpm -C web preview
+	cd web && pnpm preview
 
 web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 	$(if $(NAME),,$(error set NAME, e.g. make web-add-ui NAME=dialog))
-	pnpm -C web exec shadcn add $(NAME)
-	pnpm -C web fix
+	cd web && pnpm exec shadcn add $(NAME)
+	cd web && pnpm fix
 
 # Local services: the Docker Compose services in compose.yaml
 
@@ -151,7 +156,7 @@ generate-api: ## OpenAPI document from Go
 	go -C backend run ./cmd/amplop export ../$(OPENAPI)
 
 generate-web: ## Web client from the OpenAPI document, and cn's tables from the theme
-	pnpm -C web generate
+	cd web && pnpm generate
 
 # Checks. Go tests need Docker running.
 
@@ -163,7 +168,7 @@ FRESH := scripts/check-fresh.sh
 # page never fails on its own, since its timer runs on that page, so the
 # run is stopped here instead; -k force-kills the test runner if it does
 # not stop.
-WEB_TESTS := timeout -k 10s 5m pnpm -C web test
+WEB_TESTS := cd web && timeout -k 10s 5m pnpm test
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
@@ -187,7 +192,7 @@ check-backend: fresh-backend lint-backend ## Generated code, lint, format, vet, 
 	go -C backend test ./...
 
 lint-web: ## Web lint rules and types, without formatting
-	pnpm -C web lint
+	cd web && pnpm lint
 
 # web-build also regenerates the route tree.
 fresh-web:
@@ -197,7 +202,7 @@ fresh-web:
 
 # lint-web and the format check are what `pnpm check` runs.
 check-web: fresh-web lint-web ## Generated code, build, format, lint, types, and tests
-	pnpm -C web exec vp fmt --check
+	cd web && pnpm exec vp fmt --check
 	$(WEB_TESTS)
 
 # A fake docker stands in for Docker, so it runs without Docker; npx
@@ -233,4 +238,4 @@ fix-backend: ## Format Go files and fix what lint can fix
 	gofmt -w backend
 
 fix-web: ## Format and fix lint in web
-	pnpm -C web fix
+	cd web && pnpm fix
