@@ -216,6 +216,24 @@ describe("System email", () => {
       .toHaveAccessibleDescription("The usual port for TLS is 465.");
   });
 
+  // A manager would fill in the administrator's amplop sign-in, which
+  // amplop would then send to the mail server, or save the server's as it.
+  it("keeps password managers out of the mail server's sign-in", async () => {
+    await open(api());
+
+    const password = page.getByLabelText("Password", { exact: true });
+    await expect.element(password).toBeVisible();
+    for (const control of [field("Username (optional)"), password]) {
+      expect(control.element()).toHaveAttribute("data-1p-ignore");
+      expect(control.element()).toHaveAttribute("data-lpignore", "true");
+      expect(control.element()).toHaveAttribute("data-bwignore");
+      expect(control.element()).toHaveAttribute("data-form-type", "other");
+    }
+    // Browsers ignore "off" on a password; "new-password" keeps them from
+    // filling a saved one.
+    await expect.element(password).toHaveAttribute("autocomplete", "new-password");
+  });
+
   it("opens the form at once when nothing is saved, with nothing to cancel", async () => {
     await open(api());
 
