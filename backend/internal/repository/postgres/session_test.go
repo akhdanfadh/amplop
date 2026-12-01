@@ -402,7 +402,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 	defer cancel()
 	tx, err := f.db.pool.Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(t.Context())
+	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
 	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])

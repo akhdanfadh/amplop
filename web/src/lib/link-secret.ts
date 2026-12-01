@@ -1,6 +1,6 @@
 // The secret in an emailed link, kept in memory from app start until the
-// page the link opens reads it. Links put the secret after #, which the
-// browser never sends to a server.
+// page the link opens reads it. Links put the secret after #secret=, in
+// the fragment, which the browser never sends to a server.
 //
 // DESIGN: getRouter calls captureLinkSecret before anything renders or sends a
 // request, so the secret leaves the address bar even when the setup gate's
@@ -12,16 +12,28 @@
 
 let kept: { path: string; secret: string } | undefined;
 
-// captureLinkSecret keeps the text after # when the browser shows one of
-// paths, the pages emailed links open, e.g. "/verify-email", and replaces
-// the current history entry with the same address without it. Other pages,
-// an empty secret, and the build's prerender, which has no window, are left
-// alone.
-export function captureLinkSecret(paths: readonly string[]): void {
+// secretIn returns the secret= value of fragment, an address's text after
+// #, or "" when it holds none.
+export function secretIn(fragment: string): string {
+  return new URLSearchParams(fragment).get("secret") ?? "";
+}
+
+// captureLinkSecret keeps the secret= value of the address's fragment,
+// with the path it opened, and replaces the current history entry with the same
+// address without the fragment. An address whose fragment holds no secret,
+// and the build's prerender, which has no window, are left alone.
+//
+// DESIGN: a secret is found by its name, not by its page, so no page an
+// emailed link opens can be left out, and a fragment without one, e.g. a
+// link to a part of a page, keeps its meaning. It is kept with the
+// address's path as written, so a link whose path differs from the page's,
+// e.g. with a trailing slash, finds no secret: the server writes each path
+// exactly, and amplop serves from the root.
+export function captureLinkSecret(): void {
   if (typeof window === "undefined") return;
   const { pathname, search, hash } = window.location;
-  const secret = hash.slice(1);
-  if (!paths.includes(pathname) || !secret) return;
+  const secret = secretIn(hash.slice(1));
+  if (!secret) return;
 
   kept = { path: pathname, secret };
   window.history.replaceState(window.history.state, "", pathname + search);

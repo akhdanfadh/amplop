@@ -111,6 +111,7 @@ type Account struct {
 // Action is something a member can ask of one of their connected accounts.
 type Action string
 
+// The actions, each with what it does; [Actions] lists them all.
 const (
 	ActionSync       Action = "sync"        // sync it now
 	ActionSend       Action = "send"        // send messages from it

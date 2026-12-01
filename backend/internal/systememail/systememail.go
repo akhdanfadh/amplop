@@ -17,6 +17,7 @@ import (
 // Security selects how the connection to the mail server is protected.
 type Security string
 
+// The ways to protect the connection.
 const (
 	SecurityTLS      Security = "tls"      // TLS from the first byte, usually port 465.
 	SecuritySTARTTLS Security = "starttls" // Required upgrade of a plain connection, usually port 587.

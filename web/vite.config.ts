@@ -1,13 +1,69 @@
-import { defineConfig, lazyPlugins } from "vite-plus";
+import { configDefaults, defineConfig, lazyPlugins } from "vite-plus";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { messageServer } from "./src/test/message-server";
 import { defaultViewport } from "./src/test/viewport";
+import { fakedTimers } from "./src/test/faked-timers";
 
 // Written by the router plugin; it asks to be left unformatted and unlinted.
 const generated = ["src/routeTree.gen.ts"];
+
+// Browser storage, reached only through its helpers, which survive a
+// browser refusing it. A new way to keep a value joins this list.
+const storageHelpers = ["src/lib/theme.ts", "src/lib/local-store.ts", "src/features/mail/folds.ts"];
+const storageMessage =
+  "Reach browser storage only in the files storageHelpers names (vite.config.ts).";
+// Every browser API that keeps data, as a global and on any object, e.g.
+// window.localStorage or one taken apart from window. storage, a name too
+// common to ban on any object, only on navigator. Not seen: a library
+// that stores by itself, which joins only through review of
+// package.json. Refused too: any object's own property named cookie,
+// caches or indexedDB.
+const storageApis = ["localStorage", "sessionStorage", "indexedDB", "caches", "cookieStore"];
+const storageProperties = [
+  ...[...storageApis, "cookie"].map((property) => ({ property, message: storageMessage })),
+  { object: "navigator", property: "storage", message: storageMessage },
+];
+
+// Every way a script makes a request. Requests go through the transport
+// (src/api/transport.ts), which ends the session on a 401, times out,
+// and reads problems. Not seen: a library that requests by itself.
+// Refused too: any object's own method named fetch, e.g. server.fetch().
+const requestMessage =
+  "Request through the generated client, which goes through src/api/transport.ts.";
+const requestApis = ["fetch", "XMLHttpRequest", "EventSource", "WebSocket"];
+const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
+  property,
+  message: requestMessage,
+}));
+
+// HTML set through the DOM would show a message body under the app's
+// policy, as srcDoc would.
+const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"].map(
+  (property) => ({ property, message: "Load a message body from its own address, in its frame." }),
+);
+
+const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
+
+// Zod's email() refuses addresses the server takes.
+const zodEmail = {
+  object: "z",
+  property: "email",
+  message: "Check an address with emailAddress (src/api/validation.ts), as the server does.",
+};
+
+const formMessage = "Build a form with the form kit, src/components/form.";
+
+// Every file named as a test, in either project. Kept under src/:
+// .vitest/attachments has folders named after tests. A test file outside
+// src/ runs in neither project, and the test rules below skip it.
+const tests = ["src/**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
+// The browser project's tests, which run on a page; the unit project
+// takes every other test under src/, so a misnamed test fails instead of
+// never running.
+const browserTests = ["src/**/*.browser.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
 
 // Go server address for the dev proxy; override when it runs elsewhere.
 // Unset or empty uses the default, as in the Go config.
@@ -39,16 +95,15 @@ export default defineConfig({
   // `pnpm preview` reuses this rule.
   server: { proxy: { "/api": { target: proxyTarget, changeOrigin: false } } },
 
-  // Two test projects: unit tests run in Node; component tests, named
-  // *.browser.test.tsx, run in a real Chromium that Playwright drives, so
-  // focus, pointer events, and layout behave as in a browser. web/README.md
-  // says how to install that browser.
+  // Two test projects: unit tests run in Node; browser tests run in a real
+  // Chromium that Playwright drives, so focus, pointer events, and layout
+  // behave as in a browser. web/README.md says how to install that browser.
   test: {
     // Before each test, in both projects: a global a test stubbed
     // (vi.stubGlobal), e.g. fetch, is the real one again, and a method a
     // test spied on (vi.spyOn) is the original. So a stub or spy belongs
-    // in the test or a beforeEach; one made for a whole file would last
-    // only until its first test.
+    // in the test or a beforeEach; one made for a whole file is undone
+    // before its first test.
     unstubGlobals: true,
     restoreMocks: true,
     projects: [
@@ -56,7 +111,9 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["src/**/*.test.ts"],
+          include: tests,
+          // Setting exclude replaces Vitest's own, so it is kept.
+          exclude: [...configDefaults.exclude, ...browserTests],
           environment: "node",
           setupFiles: ["src/test/setup.ts"],
         },
@@ -72,7 +129,10 @@ export default defineConfig({
         define: { "process.env.VIRT_ON": JSON.stringify("1") },
         test: {
           name: "browser",
-          include: ["src/**/*.browser.test.tsx"],
+          include: browserTests,
+          // A plain vi.useFakeTimers() fakes what fakeClock does, so the
+          // page's frames stay real and it keeps drawing.
+          fakeTimers: { toFake: [...fakedTimers] },
           // In this order: browser-setup.ts's cleanup after each test
           // must run before setup.ts's checks, and the later file's
           // afterEach runs first.
@@ -106,12 +166,32 @@ export default defineConfig({
     // react-perf flags idiomatic inline handlers; import adds little over
     // TypeScript at these categories.
     plugins: ["eslint", "typescript", "unicorn", "oxc", "react", "jsx-a11y", "vitest"],
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    jsPlugins: [
+      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+      // Reads class names against the theme in src/styles.css.
+      { name: "better-tailwindcss", specifier: "eslint-plugin-better-tailwindcss" },
+    ],
+    settings: {
+      "better-tailwindcss": {
+        entryPoint: "src/styles.css",
+        // Besides className, cn(...) and cva(...): the plugin reads a string
+        // only where its place says it holds classes, so a class string is
+        // kept under a name ending in Class, Classes, or ClassName, e.g.
+        // buttonClass or containerClassName. An object's value, e.g. a
+        // column's meta.cellClassName, and an array's item are not read.
+        selectors: {
+          extends: [
+            { kind: "attribute", name: "^\\w+Class(es|Name)?$" },
+            { kind: "variable", name: "^\\w+Class(es|Name)?$" },
+          ],
+        },
+      },
+    },
     // Bug-finding categories fail the check. pedantic and style are
     // taste; restriction and nursery are opt-in or unstable.
     categories: { correctness: "error", suspicious: "error", perf: "error" },
     rules: {
-      // Picked from pedantic. exhaustive-deps is already in suspicious.
+      // Picked from pedantic. exhaustive-deps is already in correctness.
       "react/rules-of-hooks": "error",
       "no-fallthrough": "error",
       // Newer, barely documented duplicates of rules-of-hooks and
@@ -124,27 +204,177 @@ export default defineConfig({
       // as copied from plain-Vite docs; Vite+ wants `vite-plus` instead.
       "vite-plus/prefer-vite-plus-imports": "error",
       // A deprecated API still works but will go, e.g. Zod's isInt; the
-      // message names the replacement.
+      // message names the replacement. It also refuses
+      // z.string().email(), whose check refuses addresses the server
+      // takes.
       "typescript/no-deprecated": "error",
-      // The package's cn knows only Tailwind's own scales; src/lib/cn.ts
-      // knows the theme's too, e.g. text-snippet.
       "no-restricted-imports": [
         "error",
-        { paths: [{ name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' }] },
+        {
+          paths: [
+            // shadcn add writes this import. The package's cn knows only
+            // Tailwind's own scales; src/lib/cn.ts knows the theme's too,
+            // e.g. text-snippet.
+            { name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' },
+            // A generated mutation hook carries its operation's mutation
+            // key, which other code waits on, e.g. useIsMutating.
+            {
+              name: "@tanstack/react-query",
+              importNames: ["useMutation"],
+              message: "Write with the operation's generated mutation hook, e.g. useCreateLabel().",
+            },
+            // The form kit carries the form rules: a request failure stays
+            // out of the field errors, a field's error is named by its
+            // aria-describedby. A form passes revalidateLogic to the kit
+            // and reads its state with useSelector; the rest of TanStack
+            // Form builds or draws a form. A type builds nothing.
+            {
+              name: "@tanstack/react-form",
+              allowImportNames: ["revalidateLogic", "useSelector"],
+              allowTypeImports: true,
+              message: formMessage,
+            },
+            { name: "react-aria-components", importNames: ["Form"], message: formMessage },
+            { name: "react-aria-components/Form", message: formMessage },
+            // A collection on browser storage, and TanStack DB's IndexedDB
+            // helpers, store what they hold there. @tanstack/react-db
+            // exports them too.
+            ...["@tanstack/db", "@tanstack/react-db"].map((name) => ({
+              name,
+              importNames: [
+                "localStorageCollectionOptions",
+                "indexedDBCollectionOptions",
+                "createIndexedDB",
+                "openDatabase",
+                "deleteDatabase",
+              ],
+              message: storageMessage,
+            })),
+          ],
+          patterns: [
+            // A second library would also need its own exceptions to the
+            // security headers, which only the production build sends.
+            // These are the libraries shadcn's registry brings; any other
+            // joins only through review of package.json.
+            {
+              group: [
+                "@base-ui/**",
+                "@base-ui-components/**",
+                "@radix-ui/**",
+                "radix-ui",
+                "radix-ui/**",
+                "vaul",
+                "vaul/**",
+                "sonner",
+                "sonner/**",
+              ],
+              message: "Use React Aria, through src/components/ui.",
+            },
+            // A page's test opens the app's own routes through appRouter,
+            // so it tests them as they are. Any import with a routes
+            // segment, e.g. @/routes/_app or ../routes/_app, so another
+            // folder named routes is refused too. Not refused: the route
+            // tree, @/routeTree.gen, which appRouter builds the router from.
+            {
+              group: ["**/routes", "**/routes/**"],
+              message:
+                "Only the router uses src/routes; a test opens a page through appRouter (src/test/app-router.ts).",
+            },
+          ],
+        },
       ],
+      // A bare localStorage, fetch and the like; on an object, the
+      // property bans below hold them.
+      "no-restricted-globals": [
+        "error",
+        {
+          globals: [
+            ...globalBans(storageApis, storageMessage),
+            ...globalBans(requestApis, requestMessage),
+          ],
+        },
+      ],
+      // Zod's email(); storage, requests and HTML on any object, e.g. one
+      // taken apart from window.
+      "no-restricted-properties": [
+        "error",
+        zodEmail,
+        ...storageProperties,
+        ...requestProperties,
+        ...htmlProperties,
+      ],
+      // A message body in srcDoc or set as HTML would run under the app's
+      // policy, which refuses the message's CSS, instead of its own, and in
+      // the app's page its HTML would no longer be isolated.
+      // react/iframe-missing-sandbox, in suspicious, refuses a frame
+      // allowed both scripts and its origin, which could remove its own
+      // sandbox. Not seen: a sandbox value from a variable, and HTML or a
+      // sandbox set through setAttribute.
+      "react/no-danger": "error",
+      "react/forbid-dom-props": [
+        "error",
+        {
+          forbid: [
+            { propName: "srcDoc", message: "Load a message body from its own address." },
+            // A length limit cuts a pasted value without a word; the
+            // field's error says the limit instead.
+            { propName: "maxLength", message: "Let the field's error say the length limit." },
+          ],
+        },
+      ],
+      // The same on any component, whatever its name, but a one-time
+      // code's InputOTP, whose length is the code's. The rule reads the
+      // name as written, so InputOTP imported under another name is
+      // refused.
+      "react/forbid-component-props": [
+        "error",
+        {
+          forbid: [
+            {
+              propName: "maxLength",
+              allowedFor: ["InputOTP"],
+              message: "Let the field's error say the length limit.",
+            },
+          ],
+        },
+      ],
+      // A plain <form> would skip the kit too.
+      "react/forbid-elements": [
+        "error",
+        {
+          forbid: [{ element: "form", message: formMessage }],
+        },
+      ],
+      // An exception names the rule it lifts.
+      "unicorn/no-abusive-eslint-disable": "error",
+      // A class Tailwind does not build styles nothing, e.g. a typo or a
+      // palette colour, which the theme resets. `dark` is the theme's own
+      // class (src/lib/theme.ts): on an element, it darkens what is inside.
+      "better-tailwindcss/no-unknown-classes": ["error", { ignore: ["^dark$"] }],
+      // Two classes that set the same property leave the stylesheet's order
+      // to pick, e.g. p-2 p-4.
+      "better-tailwindcss/no-conflicting-classes": "error",
+      // A Tailwind 3 name, e.g. flex-shrink-0, which the message replaces.
+      "better-tailwindcss/no-deprecated-classes": "error",
+      // Tailwind builds only the class names written out whole, so one
+      // pieced together, e.g. `text-${size}`, builds nothing.
+      "better-tailwindcss/no-concatenated-classes": "error",
     },
-    // Orval's generated code breaks three rules by design: it casts its own
-    // types, defines a header helper inside each write function, and turns
-    // each value of a repeated query parameter, e.g. Search Conversations'
-    // from, into a string with String() whatever its type. Only these rules
-    // are off there; every other rule and the type check still apply.
     overrides: [
+      // Orval's generated code breaks three rules by design: it casts its
+      // own types, defines a header helper inside each write function, and
+      // turns each value of a repeated query parameter, e.g. Search
+      // Conversations' from, into a string with String() whatever its
+      // type. Only these rules are off there, and the import bans, since
+      // it is the client they point to; every other rule and the type
+      // check still apply.
       {
         files: ["src/api/generated/**"],
         rules: {
           "typescript/no-unsafe-type-assertion": "off",
           "unicorn/consistent-function-scoping": "off",
           "typescript/no-unnecessary-type-conversion": "off",
+          "no-restricted-imports": "off",
         },
       },
       // cn build's tables cast typed arrays it already typed; only that
@@ -153,9 +383,59 @@ export default defineConfig({
         files: ["src/lib/generated/**"],
         rules: { "typescript/no-unnecessary-type-assertion": "off" },
       },
+      // The storage helpers keep the other bans.
+      {
+        files: storageHelpers,
+        rules: {
+          "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
+          "no-restricted-properties": ["error", zodEmail, ...requestProperties, ...htmlProperties],
+        },
+      },
+      // Tests and their kit read what the app stored, clear it, and send
+      // the fake server requests. The z.email ban stays.
+      {
+        files: [...tests, "src/test/**"],
+        rules: {
+          "no-restricted-globals": "off",
+          "no-restricted-properties": ["error", zodEmail],
+        },
+      },
+      // A browser test moves fake time only with fakeClock()'s advance
+      // (src/test/clock.ts), which waits for the page to draw what the
+      // timers changed; Vitest's own moves return before it has.
+      {
+        files: browserTests,
+        rules: {
+          "vitest/no-restricted-vi-methods": [
+            "error",
+            Object.fromEntries(
+              [
+                "advanceTimersByTime",
+                "advanceTimersByTimeAsync",
+                "advanceTimersToNextFrame",
+                "advanceTimersToNextTimer",
+                "advanceTimersToNextTimerAsync",
+                "runAllTimers",
+                "runAllTimersAsync",
+                "runOnlyPendingTimers",
+                "runOnlyPendingTimersAsync",
+                "setTimerTickMode",
+              ].map((method) => [
+                method,
+                "Move fake time with fakeClock()'s advance, which waits for the page to draw.",
+              ]),
+            ),
+          ],
+        },
+      },
     ],
     ignorePatterns: generated,
-    // Also type-check, so `vp check` is the only static check.
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      // Also type-check, so lint is the one check of types too.
+      typeAware: true,
+      typeCheck: true,
+      // An exception that lifts nothing fails, so none outlives its cause.
+      reportUnusedDisableDirectives: "error",
+    },
   },
 });

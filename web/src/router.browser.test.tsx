@@ -1,7 +1,25 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { NotFound, RouteError, RoutePending } from "@/components/route-states";
+import { verifyEmailPath } from "@/features/email-verification/path";
+import { resetPath } from "@/features/password-reset/path";
+import { completePath } from "@/features/registration/path";
+import { forgetLinkSecret, linkSecret } from "@/lib/link-secret";
 import { getRouter } from "./router";
+
+const testPage = location.href;
+
+// startAt makes address the test page's own, put back after each test, and
+// starts the app's router there, as a browser that opens address does.
+function startAt(address: string) {
+  history.replaceState(history.state, "", address);
+  getRouter();
+}
+
+afterEach(() => {
+  history.replaceState(history.state, "", testPage);
+  forgetLinkSecret();
+});
 
 describe("getRouter", () => {
   it("gives every page the app's states, holding none of the first load's", async () => {
@@ -34,5 +52,22 @@ describe("getRouter", () => {
       defaultStaleReloadMode: "blocking",
       defaultPreloadStaleTime: 0,
     });
+  });
+
+  it.each([verifyEmailPath, completePath, resetPath])(
+    "takes the secret of an emailed link to %s out of the address",
+    (path) => {
+      startAt(`${path}?from=mail#secret=abc_123`);
+
+      expect(location.pathname + location.search + location.hash).toBe(`${path}?from=mail`);
+      expect(linkSecret(path)).toBe("abc_123");
+    },
+  );
+
+  it("leaves a fragment that holds no secret in the address", () => {
+    startAt("/settings/security#two-factor");
+
+    expect(location.pathname + location.hash).toBe("/settings/security#two-factor");
+    expect(linkSecret("/settings/security")).toBe("");
   });
 });

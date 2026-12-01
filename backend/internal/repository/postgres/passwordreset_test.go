@@ -992,7 +992,7 @@ func TestPasswordResetFlow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, passwordreset.OutcomeSent, outcome)
 	require.Len(t, mailer.sent, 1)
-	_, secret, ok := strings.Cut(mailer.sent[0].Body, "https://mail.example.com/reset-password#")
+	_, secret, ok := strings.Cut(mailer.sent[0].Body, "https://mail.example.com/reset-password#secret=")
 	require.True(t, ok)
 	secret, _, _ = strings.Cut(secret, "\n")
 	user, err := completion.Complete(t.Context(), secret, "member@example.com", resetPassword)

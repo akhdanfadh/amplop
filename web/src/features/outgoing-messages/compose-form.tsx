@@ -15,7 +15,7 @@ import { useFormRequest } from "@/components/form/request";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { FixedRow } from "@/components/form/fields";
-import { inlineLinkButton } from "@/components/link-style";
+import { inlineLinkButtonClass } from "@/components/link-style";
 import { accountDot } from "@/components/account-mark";
 import { cn } from "@/lib/cn";
 import {
@@ -270,7 +270,7 @@ function FixedSubject({ subject }: { subject: string }): ReactElement {
         <Button
           variant="link"
           size="sm"
-          className={inlineLinkButton}
+          className={inlineLinkButtonClass}
           onPress={() => {
             revealed.current = true;
             setAll(true);

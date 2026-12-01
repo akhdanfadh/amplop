@@ -10,7 +10,7 @@ import { CodeForm } from "@/features/auth/code-form";
 import { SetupDoneNotice } from "@/features/setup/done-notice";
 import { signInSearch } from "@/features/auth/search";
 import { clearAccountCache } from "@/features/auth/session-cache";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { AddressLine, SignedOutPage } from "@/components/signed-out-page";
 
 const noticeId = "sign-in-notice";
@@ -83,7 +83,7 @@ function SignIn(): ReactElement {
         canRegister && (
           <p className="text-center text-sm text-muted-foreground">
             No account yet?{" "}
-            <Link to="/register" className={textLink}>
+            <Link to="/register" className={textLinkClass}>
               Create an account
             </Link>
           </p>

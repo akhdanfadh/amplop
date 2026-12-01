@@ -105,7 +105,7 @@ func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer response.Body.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 
 	if response.StatusCode == http.StatusOK {
 		return nil

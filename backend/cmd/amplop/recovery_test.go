@@ -142,7 +142,7 @@ func TestRecoveryFailures(t *testing.T) {
 			err := runRecovery(t.Context(), "admin@example.com", service, console)
 
 			require.Error(t, err)
-			slog.New(slog.NewTextHandler(&logs, nil)).Error("amplop failed", "err", err)
+			slog.New(slog.NewTextHandler(&logs, nil)).ErrorContext(t.Context(), "amplop failed", "err", err)
 			assert.NotContains(t, err.Error(), secret)
 			assert.NotContains(t, output.String(), secret)
 			assert.NotContains(t, logs.String(), secret)
@@ -249,7 +249,7 @@ func TestRecoveryPartialRead(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Empty(t, service.password, "an input failure must not reach recovery")
-			slog.New(slog.NewTextHandler(&logs, nil)).Error("amplop failed", "err", err)
+			slog.New(slog.NewTextHandler(&logs, nil)).ErrorContext(t.Context(), "amplop failed", "err", err)
 			for _, text := range []string{err.Error(), output.String(), logs.String()} {
 				assert.NotContains(t, text, password)
 				assert.NotContains(t, text, "private-read-error")

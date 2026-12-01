@@ -165,16 +165,16 @@ func (s *Sender) exchange(ctx context.Context, server systememail.Server, passwo
 
 	// go-smtp sets and clears a deadline around each command, so a deadline on
 	// the connection would not hold; closing it ends any read or write in progress.
-	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	stop := context.AfterFunc(ctx, func() { raw.Close() }) //nolint:errcheck // Cuts a cancelled send short; the send reports the failure.
 	defer stop()
-	defer raw.Close()
+	defer raw.Close() //nolint:errcheck // Only releases the connection; the send reports its own result.
 
 	// 2. Protect the connection and greet the server.
 	client, err := s.open(ctx, conn, server)
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer client.Close() //nolint:errcheck // Only releases the connection; the send reports its own result.
 
 	// 3. Sign in, which needs the protected connection.
 	sent := redaction{recipient: message.To}
@@ -248,7 +248,7 @@ func (s *Sender) open(ctx context.Context, conn *watchedConn, server systememail
 
 		// The handshake runs on the first command after STARTTLS.
 		if err := client.Hello(s.hello); err != nil {
-			client.Close()
+			client.Close() //nolint:errcheck // The handshake's failure is the result.
 			return nil, failed(systememail.ReasonTLS, err)
 		}
 		return client, nil

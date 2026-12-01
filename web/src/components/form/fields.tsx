@@ -36,15 +36,15 @@ type FieldProps = {
   labelAction?: ReactNode;
 };
 
-// Whose credentials a field holds: "ignore" keeps password managers out of
-// a field holding another service's, e.g. a mail server's username and
-// password, so they neither fill in the member's amplop sign-in nor offer
-// to save the field as one.
-type PasswordManagers = "ignore";
-
-// Password managers each read their own attribute to leave a field alone
-// (1Password, LastPass, Bitwarden, Dashlane, in that order). Browsers'
-// own managers have none: they may still offer to save what is sent.
+// ignoredByManagers holds the props that ask password managers to leave
+// alone a field whose autoComplete is "off", a value that is not the
+// member's own, e.g. a mail server's username and password: a manager
+// could fill in the member's amplop sign-in there, which amplop would then
+// send to that server, or offer to save the field as one. Each manager
+// reads its own attribute (1Password, LastPass, Bitwarden, Dashlane, in
+// that order), but Bitwarden reads its one only where the member turned
+// that on, off by default since bitwarden/clients#22620. Browsers' own
+// managers read none: they may still offer to fill or save what is sent.
 const ignoredByManagers = {
   "data-1p-ignore": true,
   "data-lpignore": "true",
@@ -66,32 +66,32 @@ type ControlProps = {
 
 // TextField is the current field as a one-line text input. autoComplete
 // tells the browser what it holds; "off" is for a value that is not the
-// member's own, e.g. a mail server's host, and other values join with the
-// first field that needs one. text "literal" is typed exactly, e.g. a host
-// name, so a phone neither capitalises nor corrects it. inputMode picks a phone's keyboard,
-// e.g. "numeric" for a number that names something, like a port, which
-// arrow keys must not change as they do in type "number" (GOV.UK Design
-// System, "Asking for numbers"). width "short" fits a few characters.
+// member's own, e.g. a mail server's host or username, which password
+// managers then leave alone, and other values join with the first field
+// that needs one. text "literal" is typed exactly, e.g. a host name, so a
+// phone neither capitalises nor corrects it. inputMode picks a phone's
+// keyboard, e.g. "numeric" for a number that names something, like a port,
+// which arrow keys must not change as they do in type "number" (GOV.UK
+// Design System, "Asking for numbers"). width "short" fits a few
+// characters.
 export function TextField({
   autoComplete,
   text = "prose",
   inputMode,
   width = "full",
-  passwordManagers,
   ...frame
 }: FieldProps & {
   autoComplete: "off";
   text?: "prose" | "literal";
   inputMode?: "numeric";
   width?: "full" | "short";
-  passwordManagers?: PasswordManagers;
 }): ReactElement {
   return (
     <FieldFrame {...frame}>
       {(control, change) => (
         <Input
           {...control}
-          {...(passwordManagers === "ignore" && ignoredByManagers)}
+          {...(autoComplete === "off" && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           type="text"
           autoComplete={autoComplete}
@@ -108,7 +108,8 @@ export function TextField({
 // EmailField is the current field as an email address input. autoComplete
 // tells the browser which address it holds: "username" for one that signs
 // in to amplop, so a password manager saves it with the password, "email" for
-// another of the member's own, "off" for anyone else's.
+// another of the member's own, "off" for anyone else's, which password
+// managers then leave alone.
 export function EmailField({
   autoComplete,
   ...text
@@ -118,6 +119,7 @@ export function EmailField({
       {(control, change) => (
         <Input
           {...control}
+          {...(autoComplete === "off" && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           // The browser also strips spaces around the value of type "email"
           // (HTML's value sanitization), as the server does.
@@ -133,23 +135,25 @@ export function EmailField({
 
 // PasswordField is the current field as a password input with a button that
 // shows it. autoComplete is "current-password" to sign in, "new-password" to
-// choose one, or "off" for a password that is not the member's own, e.g. a
-// mail server's. toggle names the password in the button's label, e.g.
-// "Show new password confirmation"; it defaults to the label in lowercase.
-// passwordManagers "ignore" marks another service's password: it also sets
-// autoComplete to "new-password", since browsers ignore "off" on a
-// password (MDN, "autocomplete": preventing autofilling).
+// choose one, "one-time-code" for a code issued elsewhere, e.g. the setup
+// token, which Chrome and Safari then read as a code rather than a
+// password (Firefox may still fill a saved password there), or
+// "off" for a password that is not the member's own, e.g. a mail server's.
+// toggle names the password in the button's label, e.g. "Show new password
+// confirmation"; it defaults to the label in lowercase.
 export function PasswordField({
   autoComplete,
   toggle,
-  passwordManagers,
   ...text
 }: FieldProps & {
-  autoComplete: "current-password" | "new-password" | "off";
+  autoComplete: "current-password" | "new-password" | "one-time-code" | "off";
   toggle?: string;
-  passwordManagers?: PasswordManagers;
 }): ReactElement {
-  const ignored = passwordManagers === "ignore";
+  // Browsers ignore "off" on a password (MDN, "autocomplete": preventing
+  // autofilling), so another service's is sent as "new-password", which
+  // they do not fill with a saved password, though they may offer a new
+  // one, and password managers are asked to leave it alone.
+  const ignored = autoComplete === "off";
   return (
     <FieldFrame {...text}>
       {(control, change) => (
@@ -300,7 +304,7 @@ export function SelectField({
               return (
                 <>
                   {chosen.before}
-                  <span dir="auto" className={optionText}>
+                  <span dir="auto" className={optionTextClass}>
                     {chosen.whole}
                   </span>
                 </>
@@ -320,7 +324,7 @@ export function SelectField({
               style={option.depth ? { paddingLeft: `${0.5 + option.depth * 0.875}rem` } : undefined}
             >
               {option.before}
-              <span dir="auto" className={optionText}>
+              <span dir="auto" className={optionTextClass}>
                 {option.label}
               </span>
             </SelectItem>
@@ -397,20 +401,21 @@ export function CodeField({
 // Each row is a size container: narrower than 24rem, e.g. on a phone or
 // with text at 200%, the label sits above the value, which then has the
 // row's whole width.
-const rowLabel =
+const rowLabelClass =
   "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-[24rem]:h-6 @max-[24rem]:w-auto @max-[24rem]:flex-1";
 // A row's line: the label, the value, and anything after it.
-const rowLine = "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
+const rowLineClass =
+  "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
 // The value of a row whose label sits above it.
-const narrowValue = "@max-[24rem]:order-last @max-[24rem]:basis-full";
+const narrowValueClass = "@max-[24rem]:order-last @max-[24rem]:basis-full";
 // Lines under a row's value, e.g. its error, start where the value does:
 // the row's padding, the label, and the gap.
-const underValue = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
+const underValueClass = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
 
 // An option's words, e.g. an account's address in From or a label in Nest
 // under: cut short in the button, whole in the list, so two long ones alike
 // at the start can be told apart.
-const optionText =
+const optionTextClass =
   "min-w-0 truncate in-data-[slot=select-item]:whitespace-normal in-data-[slot=select-item]:wrap-anywhere";
 
 // What an account option that can't send says after its address.
@@ -453,7 +458,7 @@ export function FromField({
         >
           {/* Narrow, the label takes its own line and the button keeps its
               width, its text in line with the label. */}
-          <Label className={cn(rowLabel, "flex items-center @max-[24rem]:basis-full")}>
+          <Label className={cn(rowLabelClass, "flex items-center @max-[24rem]:basis-full")}>
             {label}
           </Label>
           {/* Quiet until pointed at: no outline at rest, a hover tint, then
@@ -495,11 +500,13 @@ export function FromField({
                 {/* In the button both shrink and end with "..." when the row
                     is too narrow; in the open list they wrap, so every
                     account reads in full. */}
-                <span translate="no" className={optionText}>
+                <span translate="no" className={optionTextClass}>
                   {account.email}
                 </span>
                 {account.name !== null && (
-                  <span className={cn(optionText, "text-muted-foreground")}>{account.name}</span>
+                  <span className={cn(optionTextClass, "text-muted-foreground")}>
+                    {account.name}
+                  </span>
                 )}
                 {account.status !== "usable" && ` ${needsReconnectMark}`}
               </SelectItem>
@@ -524,12 +531,12 @@ export function FixedRow({
 }): ReactElement {
   return (
     <div className="@container border-b">
-      <div className={rowLine}>
-        <span className={cn(rowLabel, "flex items-center text-sm")}>{label}</span>
+      <div className={rowLineClass}>
+        <span className={cn(rowLabelClass, "flex items-center text-sm")}>{label}</span>
         <span
           className={cn(
             "flex min-h-8 min-w-0 flex-1 items-start gap-2 px-1 py-1.5 text-sm wrap-anywhere pointer-coarse:min-h-9 pointer-coarse:py-2",
-            narrowValue,
+            narrowValueClass,
           )}
         >
           {children}
@@ -558,8 +565,8 @@ export function RecipientsField({
   return (
     <RowFrame<string[]>>
       {(control, change) => (
-        <div className={rowLine}>
-          <Label htmlFor={control.id} className={rowLabel}>
+        <div className={rowLineClass}>
+          <Label htmlFor={control.id} className={rowLabelClass}>
             {label}
           </Label>
           <RecipientInput
@@ -574,7 +581,7 @@ export function RecipientsField({
             // Read-only, not disabled: the chips keep their one Tab stop.
             readOnly={control.disabled}
             onTyping={onTyping}
-            className={cn("min-h-8 pointer-coarse:min-h-9", narrowValue)}
+            className={cn("min-h-8 pointer-coarse:min-h-9", narrowValueClass)}
           />
           {after}
         </div>
@@ -589,8 +596,8 @@ export function SubjectField({ label }: { label: string }): ReactElement {
   return (
     <RowFrame<string>>
       {(control, change) => (
-        <div className={rowLine}>
-          <Label htmlFor={control.id} className={cn(rowLabel, "flex items-center")}>
+        <div className={rowLineClass}>
+          <Label htmlFor={control.id} className={cn(rowLabelClass, "flex items-center")}>
             {label}
           </Label>
           <input
@@ -600,7 +607,7 @@ export function SubjectField({ label }: { label: string }): ReactElement {
             autoComplete="off"
             className={cn(
               "h-8 min-w-0 flex-1 bg-transparent px-1 text-base outline-none md:text-sm pointer-coarse:h-9",
-              narrowValue,
+              narrowValueClass,
             )}
           />
         </div>
@@ -702,7 +709,7 @@ function RowFrame<T>({
         // anywhere rather than run past the card.
         <p
           id={descriptionId}
-          className={cn(underValue, "text-snippet wrap-anywhere text-muted-foreground")}
+          className={cn(underValueClass, "text-snippet wrap-anywhere text-muted-foreground")}
         >
           {description}
         </p>
@@ -710,7 +717,7 @@ function RowFrame<T>({
       {invalid && (
         // An error naming a long value, e.g. an address, breaks anywhere
         // rather than run past the card.
-        <div className={cn(underValue, "min-w-0 wrap-anywhere")}>
+        <div className={cn(underValueClass, "min-w-0 wrap-anywhere")}>
           <ErrorLine id={errorId} errors={errors} />
         </div>
       )}

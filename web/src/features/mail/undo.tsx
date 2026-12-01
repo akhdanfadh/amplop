@@ -229,7 +229,6 @@ function Bar({
   useEffect(() => publishSpace(ref.current), [ref]);
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the pointer and focus only pause the countdown; the bar's buttons are what act.
     <div
       {...landmarkProps}
       ref={ref}

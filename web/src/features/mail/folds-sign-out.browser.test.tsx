@@ -18,6 +18,6 @@ it("ends the folds with the member's session, in this tab and for new ones", asy
   clearAccountCache(testQueryClient());
 
   await expect.poll(() => result.current.size).toBe(0);
-  expect(sessionStorage.getItem(tabKey)).toBe("{}");
+  expect(sessionStorage.getItem(tabKey)).toBeNull();
   expect(localStorage.getItem(lastKey)).toBeNull();
 });

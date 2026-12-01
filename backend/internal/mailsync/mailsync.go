@@ -35,6 +35,8 @@ var (
 // is the member's own mailbox, or one the provider made for no listed purpose.
 type Role string
 
+// The roles amplop knows: none, then the registry's values, with a comment
+// where a role's name does not say what it holds.
 const (
 	RoleNone      Role = ""
 	RoleAll       Role = "all"     // every message, perhaps but junk and trash, e.g. a server's All Mail folder

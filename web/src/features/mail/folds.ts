@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+// oxlint-disable-next-line no-restricted-imports -- a storage helper: the folds keep their rows in this tab's sessionStorage.
 import { createCollection, localStorageCollectionOptions } from "@tanstack/db";
 import { useLiveQuery } from "@tanstack/react-db";
 import { onAccountCacheClear } from "@/features/auth/session-cache";
@@ -172,10 +173,10 @@ if (isNewTab) {
 }
 
 // One member's folds end with their session, so the next member on this
-// browser starts with everything folded.
+// browser starts with everything folded: the session's end removes the
+// stored keys, and this empties the rows this tab holds in memory.
 // The module lives as long as the page, so it never stops listening.
 void onAccountCacheClear(() => {
   const keys = [...unfolded.keys()];
   if (keys.length > 0) unfolded.delete(keys);
-  localStore.removeItem(lastKey);
 });

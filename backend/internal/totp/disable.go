@@ -34,6 +34,9 @@ type Disabler struct {
 	throttle   codeAttempts
 }
 
+// NewDisabler returns a Disabler that changes factors through storage,
+// opens their secrets with encryption, checks codes with verifier, and
+// limits attempts with throttle.
 func NewDisabler(storage disableStore, encryption opener, verifier *Verifier, throttle codeAttempts) *Disabler {
 	return &Disabler{storage: storage, encryption: encryption, verifier: verifier, throttle: throttle}
 }

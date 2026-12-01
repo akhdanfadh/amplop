@@ -316,7 +316,7 @@ func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *mes
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
-	defer body.Content.Close()
+	defer body.Content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	policy := body.Policy
 	policy.Remote = messagecontent.RemoteBlocked
 	if in.Remote == remoteAllowed {
@@ -362,7 +362,7 @@ func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *mes
 		return nil, messageContentProblem(err)
 	}
 	return &huma.StreamResponse{Body: func(ctx huma.Context) {
-		defer content.Close()
+		defer content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 		inline := slices.Contains(inlineImageTypes, part.MediaType)
 		disposition := "attachment"
 		if inline {

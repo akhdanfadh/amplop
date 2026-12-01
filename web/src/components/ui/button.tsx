@@ -6,13 +6,13 @@ import {
   type ButtonProps as ButtonPrimitiveProps,
 } from "react-aria-components";
 
-// pressed scales a button to 97% while it is pressed (DESIGN.md "Motion"),
+// pressedClass scales a button to 97% while it is pressed (DESIGN.md "Motion"),
 // React Aria's on data-pressed and a router link's on :active, unless
 // motion is reduced. A keyboard press scales it too, as a pointer's does.
 // React Aria also marks a trigger pressed while the menu, dialog, or sheet
 // it opened is open (isPressed: state.isOpen), so an expanded one stays
 // full size.
-const pressed =
+const pressedClass =
   "motion-safe:not-aria-expanded:data-pressed:scale-97 motion-safe:not-data-rac:active:scale-97";
 
 // Heights follow DESIGN.md "Control height": 36 px for a fine pointer,
@@ -27,10 +27,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: `bg-primary text-primary-foreground hover:bg-primary-hover ${pressed}`,
-        outline: `border-input bg-card hover:bg-accent aria-expanded:bg-accent dark:bg-transparent ${pressed}`,
-        ghost: `hover:bg-accent aria-expanded:bg-accent ${pressed}`,
-        destructive: `bg-destructive/8 text-destructive hover:bg-destructive/12 dark:bg-destructive/12 dark:hover:bg-destructive/16 ${pressed}`,
+        default: `bg-primary text-primary-foreground hover:bg-primary-hover ${pressedClass}`,
+        outline: `border-input bg-card hover:bg-accent aria-expanded:bg-accent dark:bg-transparent ${pressedClass}`,
+        ghost: `hover:bg-accent aria-expanded:bg-accent ${pressedClass}`,
+        destructive: `bg-destructive/8 text-destructive hover:bg-destructive/12 dark:bg-destructive/12 dark:hover:bg-destructive/16 ${pressedClass}`,
         link: "text-primary underline underline-offset-4 hover:decoration-2",
       },
       size: {

@@ -120,8 +120,7 @@ export function SettingsForm({
 
   useEffect(() => {
     if (focusFirst) ref.current?.querySelector<HTMLElement>("input")?.focus();
-    // Only as the form opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only as the form opens.
   }, []);
 
   return (
@@ -175,7 +174,6 @@ export function SettingsForm({
                     optional
                     autoComplete="off"
                     text="literal"
-                    passwordManagers="ignore"
                   />
                 )}
               </form.AppField>
@@ -187,8 +185,7 @@ export function SettingsForm({
                     description={
                       saved?.hasPassword ? fieldText.password.kept : fieldText.password.new
                     }
-                    autoComplete="new-password"
-                    passwordManagers="ignore"
+                    autoComplete="off"
                   />
                 )}
               </form.AppField>

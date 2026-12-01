@@ -65,6 +65,16 @@ export default defineConfig({
         ],
         // Every generated function sends its request through transport.
         mutator: { path: "src/api/transport.ts", name: "transport" },
+        // Every generated write takes its retry from writeOptions, by its
+        // operation: a call cannot set one. Not a hook, so the options
+        // getters keep their get names and work outside React.
+        query: {
+          mutationOptions: {
+            path: "src/api/write-options.ts",
+            name: "writeOptions",
+            useHooks: false,
+          },
+        },
         // Return the success body itself; failures throw ApiError instead.
         fetch: {
           includeHttpResponseReturnType: false,

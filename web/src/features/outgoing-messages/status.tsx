@@ -8,7 +8,6 @@ import {
   useSendMessageAgain,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
-import { repeatableWriteRetry } from "@/api/retry";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -21,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { accountDot } from "@/components/account-mark";
-import { stepEnter } from "@/components/step-change";
+import { stepEnterClass } from "@/components/step-change";
 import { formatReceived } from "@/features/messages/text";
 import { cn } from "@/lib/cn";
 import { useCompose } from "./compose-store";
@@ -35,11 +34,11 @@ import {
   sendAgainErrorMessage,
   sentSummary,
 } from "./text";
-import { lineLink } from "@/components/link-style";
+import { lineLinkClass } from "@/components/link-style";
 
 const buttonClass = "w-fit whitespace-normal";
 // A link in the status, at the 14 px of its text and buttons.
-const statusLink = cn(lineLink, "text-sm");
+const statusLink = cn(lineLinkClass, "text-sm");
 
 // MessageStatus shows what happened to message and what the member can do
 // next, as nextSteps works out from accounts, the member's connected
@@ -84,8 +83,6 @@ export function MessageStatus({
   const [openedDismissed] = useState(dismissed);
   const again = useSendMessageAgain({
     mutation: {
-      // A repeat returns the copy the first saved.
-      ...repeatableWriteRetry,
       // A refusal can mean the status changed; any outcome may have saved a copy.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getGetOutgoingMessageQueryKey(message.id) });
@@ -95,8 +92,6 @@ export function MessageStatus({
   });
   const dismiss = useDismissOutgoingMessage({
     mutation: {
-      // A repeat returns the message unchanged.
-      ...repeatableWriteRetry,
       // Returned, so the button stays pending until the reads show the
       // message dismissed; a refusal can mean the status changed.
       onSettled: () =>
@@ -247,7 +242,7 @@ export function MessageStatus({
             className={cn(
               "flex items-start gap-3 p-4",
               (look !== "pane" || message.status !== opened || dismissed !== openedDismissed) &&
-                stepEnter,
+                stepEnterClass,
             )}
           >
             <MessageStatusMark message={message} />

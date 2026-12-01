@@ -132,7 +132,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	if err != nil {
 		return errors.New("cannot open background work for recovery; run amplop migrate first")
 	}
-	defer client.Close()
+	defer client.Close() //nolint:errcheck // Only releases its connections; the command reports its own result.
 
 	// 3. Read from the terminal without echo, or one line from a pipe.
 	console := recoveryConsole{input: os.Stdin, output: os.Stdout}
@@ -143,7 +143,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 			return errors.New("cannot read terminal settings")
 		}
 		// Restore echo even if a signal cancels a blocked password read.
-		defer term.Restore(fd, state)
+		defer term.Restore(fd, state) //nolint:errcheck // A failure leaves only echo off, which `stty sane` turns back on.
 		console.readPassword = func() ([]byte, error) { return term.ReadPassword(fd) }
 	}
 

@@ -32,6 +32,9 @@ func TestRequestLog(t *testing.T) {
 	}
 	assert.Subset(t, entry, want)
 	assert.Contains(t, entry, "duration")
+	// No field may hold the query string, which may carry a secret, e.g.
+	// the code in Google's sign-in callback.
+	assert.NotContains(t, out.String(), "secret")
 }
 
 // A request's line is a warning for a 503, which is temporary, and an error

@@ -7,10 +7,14 @@ import type { Plugin } from "vite-plus";
 // messagebody.go), so the frame meets the real sandbox and policy.
 export const messagePath = "/test-messages/";
 
+// The sandbox in the Go server's bodyPolicy, which the message view's
+// frame repeats.
+export const bodySandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+
 // The Go server's bodyPolicy with remote images blocked. Which images it
 // lets in is the Go route's to test; the frame needs only to meet it.
 const bodyPolicy =
-  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; " +
+  `sandbox ${bodySandbox}; default-src 'none'; ` +
   "style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; img-src 'self'";
 
 // The cookie an inline image needs, as amplop's part route needs the session

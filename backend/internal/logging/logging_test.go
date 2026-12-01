@@ -42,8 +42,8 @@ func TestNewLevel(t *testing.T) {
 	var out bytes.Buffer
 	logger := New(&out)
 
-	logger.Debug("hidden")
-	logger.Info("shown")
+	logger.DebugContext(t.Context(), "hidden")
+	logger.InfoContext(t.Context(), "shown")
 
 	assert.NotContains(t, out.String(), "hidden")
 	assert.Contains(t, out.String(), "level=INFO msg=shown")
@@ -64,8 +64,8 @@ func TestWithoutAttrs(t *testing.T) {
 	var out bytes.Buffer
 	logger := WithoutAttrs(New(&out), "database_url")
 
-	logger.Info("connect", "database_url", "postgres://u:secret@h/db", "schema", "dbos")
-	logger.With("database_url", "postgres://u:secret@h/db").WithGroup("g").Info("derived", "database_url", "x")
+	logger.InfoContext(t.Context(), "connect", "database_url", "postgres://u:secret@h/db", "schema", "dbos")
+	logger.With("database_url", "postgres://u:secret@h/db").WithGroup("g").InfoContext(t.Context(), "derived", "database_url", "x")
 
 	assert.NotContains(t, out.String(), "secret")
 	assert.NotContains(t, out.String(), "database_url")

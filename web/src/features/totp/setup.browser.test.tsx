@@ -1,6 +1,6 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
@@ -59,6 +59,21 @@ describe("two-factor setup", () => {
 
     await page.viewport(1440, 900);
     await expect.element(addToApp).not.toBeVisible();
+  });
+
+  // Scanners need dark squares on a light ground, whatever the theme.
+  it("keeps the QR code's frame white in the light and the dark theme", async () => {
+    const html = document.documentElement;
+    onTestFinished(() => html.classList.remove("dark"));
+    await open(off());
+    await toQr();
+    const qr = page.getByRole("img", { name: "QR code that adds amplop to an authenticator app" });
+    const frame = () => qr.element().parentElement ?? html;
+    const white = "rgb(255, 255, 255)";
+
+    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
+    html.classList.add("dark");
+    expect(getComputedStyle(frame()).backgroundColor).toBe(white);
   });
 
   it("asks for the password, shows the QR code and the codes, and turns on at I've saved", async () => {

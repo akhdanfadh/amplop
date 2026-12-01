@@ -4,7 +4,7 @@ import { resetPath } from "@/features/password-reset/path";
 import { ResetForm } from "@/features/password-reset/reset-form";
 import type { Ended } from "@/features/password-reset/text";
 import { useLinkSecret } from "@/hooks/use-link-secret";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
 import { SignedOutPage } from "@/components/signed-out-page";
 
@@ -62,7 +62,7 @@ function ResetPassword(): ReactElement {
       after={
         <p className="text-center text-sm text-muted-foreground">
           Link sent to another address?{" "}
-          <Link to="/forgot-password" className={textLink}>
+          <Link to="/forgot-password" className={textLinkClass}>
             Ask for a new link
           </Link>
         </p>

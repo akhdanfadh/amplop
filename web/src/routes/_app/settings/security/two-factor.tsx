@@ -4,8 +4,8 @@ import { ChevronLeftIcon } from "lucide-react";
 import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
-import { lineLink } from "@/components/link-style";
-import { stepEnter } from "@/components/step-change";
+import { lineLinkClass } from "@/components/link-style";
+import { stepEnterClass } from "@/components/step-change";
 import { SettingsPage } from "@/features/settings/page";
 import { pageName } from "@/features/settings/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "@/features/totp/manage";
@@ -62,7 +62,7 @@ function TwoFactor(): ReactElement {
     <Link
       to="/settings/security"
       aria-label={`Back to ${pageName.security}`}
-      className={cn(lineLink, "-mt-3 mb-1 gap-1 text-sm")}
+      className={cn(lineLinkClass, "-mt-3 mb-1 gap-1 text-sm")}
     >
       <ChevronLeftIcon aria-hidden="true" className="size-4" />
       {pageName.security}
@@ -136,7 +136,7 @@ function Setup({
       back={back}
     >
       {/* Keyed by step, so each step enters afresh. */}
-      <div key={stage} className={cn("py-6", stepped && stepEnter)}>
+      <div key={stage} className={cn("py-6", stepped && stepEnterClass)}>
         {content}
       </div>
     </SettingsPage>

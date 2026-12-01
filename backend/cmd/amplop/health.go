@@ -40,7 +40,7 @@ func health(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return fmt.Errorf("health check: %w", err)
 	}
-	defer response.Body.Close()
+	defer response.Body.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("health check: %s answered HTTP %d", url, response.StatusCode)
 	}

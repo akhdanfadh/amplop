@@ -122,7 +122,7 @@ func emailNotSentProblem() *problem {
 const emailVerificationLinkInvalidType = problemPrefix + "email-verification-link-invalid"
 
 type emailVerificationSecret struct {
-	Secret string `json:"secret" writeOnly:"true" doc:"The text after # in the emailed link."`
+	Secret string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
 }
 
 // emailVerificationStatus is the result of redeeming a link.

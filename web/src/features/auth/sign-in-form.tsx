@@ -9,7 +9,7 @@ import { clearAccountCache } from "./session-cache";
 import { SignInSchema } from "./sign-in-schema";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
-import { smallLink } from "@/components/link-style";
+import { smallLinkClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
@@ -125,7 +125,7 @@ export function SignInForm({
                 label="Password"
                 autoComplete="current-password"
                 labelAction={
-                  <Link to="/forgot-password" className={smallLink}>
+                  <Link to="/forgot-password" className={smallLinkClass}>
                     Forgot password?
                   </Link>
                 }

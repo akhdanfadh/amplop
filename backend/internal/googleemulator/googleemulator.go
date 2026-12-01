@@ -202,7 +202,7 @@ var buildImage = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer provider.Close()
+	defer provider.Close() //nolint:errcheck // Only releases the Docker client; the build reports its own result.
 	return provider.BuildImage(context.Background(), &testcontainers.ContainerRequest{
 		FromDockerfile: testcontainers.FromDockerfile{
 			Context: contextDir(),
@@ -280,7 +280,7 @@ func containerOutput(ctx context.Context, c *testcontainers.DockerContainer) str
 	if err != nil {
 		return ""
 	}
-	defer logs.Close()
+	defer logs.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	out, _ := io.ReadAll(io.LimitReader(logs, logLimit))
 	if len(out) == 0 {
 		return ""

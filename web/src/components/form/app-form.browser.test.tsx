@@ -1,6 +1,7 @@
 import "@/zod-config";
 import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
+// oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { testQueryClient } from "@/test/query-client";
 import * as z from "zod";
@@ -466,19 +467,10 @@ function ServerTestForm({
           )}
         </form.AppField>
         <form.AppField name="username">
-          {(field) => (
-            <field.TextField
-              label="Username"
-              autoComplete="off"
-              text="literal"
-              passwordManagers="ignore"
-            />
-          )}
+          {(field) => <field.TextField label="Username" autoComplete="off" text="literal" />}
         </form.AppField>
         <form.AppField name="password">
-          {(field) => (
-            <field.PasswordField label="Password" autoComplete="off" passwordManagers="ignore" />
-          )}
+          {(field) => <field.PasswordField label="Password" autoComplete="off" />}
         </form.AppField>
         <form.SubmitButton action="test" working="Saving...">
           Save and test
@@ -507,24 +499,37 @@ describe("the text, choice, and password kinds", () => {
     await expect.element(port).toHaveAttribute("type", "text");
   });
 
-  it("keep password managers out of another service's credentials", async () => {
+  // "off" is a value that is not the member's own, whichever field holds it.
+  it("keep password managers out of every value that is not the member's", async () => {
     await render(<ServerTestForm send={async () => {}} />);
 
     const username = page.getByRole("textbox", { name: "Username" });
     const serverPassword = page.getByLabelText("Password", { exact: true });
-    await expect.element(username).toHaveAttribute("data-1p-ignore");
-    await expect.element(username).toHaveAttribute("data-lpignore", "true");
-    await expect.element(username).toHaveAttribute("data-bwignore");
-    await expect.element(username).toHaveAttribute("data-form-type", "other");
-    await expect.element(serverPassword).toHaveAttribute("data-1p-ignore");
-    await expect.element(serverPassword).toHaveAttribute("data-lpignore", "true");
-    await expect.element(serverPassword).toHaveAttribute("data-bwignore");
-    await expect.element(serverPassword).toHaveAttribute("data-form-type", "other");
+    await expect.element(serverPassword).toBeVisible();
+    for (const control of [host(), username, serverPassword]) {
+      expect(control.element()).toHaveAttribute("data-1p-ignore");
+      expect(control.element()).toHaveAttribute("data-lpignore", "true");
+      expect(control.element()).toHaveAttribute("data-bwignore");
+      expect(control.element()).toHaveAttribute("data-form-type", "other");
+    }
     // Browsers ignore "off" on a password; "new-password" keeps them from
     // filling a saved one.
     await expect
       .element(page.getByLabelText("Password", { exact: true }))
       .toHaveAttribute("autocomplete", "new-password");
+  });
+
+  // The member's own sign-in is what a password manager is for.
+  it("leave the member's own email address and password to password managers", async () => {
+    await show(async () => {});
+
+    await expect.element(password()).toHaveAttribute("autocomplete", "current-password");
+    for (const control of [email(), password()]) {
+      expect(control.element()).not.toHaveAttribute("data-1p-ignore");
+      expect(control.element()).not.toHaveAttribute("data-lpignore");
+      expect(control.element()).not.toHaveAttribute("data-bwignore");
+      expect(control.element()).not.toHaveAttribute("data-form-type");
+    }
   });
 
   it("choose an option by keyboard, under the label as its group's name", async () => {

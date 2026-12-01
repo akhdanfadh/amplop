@@ -47,6 +47,7 @@ var (
 // Field is one of a message's recipient lists.
 type Field string
 
+// The three recipient lists, as a message's headers name them.
 const (
 	FieldTo  Field = "to"
 	FieldCc  Field = "cc"

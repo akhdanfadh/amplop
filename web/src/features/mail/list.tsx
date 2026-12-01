@@ -328,7 +328,6 @@ export function ConversationList({
   };
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- notes where a press began, or drops it just after a row's action; the rows are what act.
     <div
       ref={listBox}
       className="flex min-h-0 flex-1 flex-col"
@@ -371,9 +370,7 @@ export function ConversationList({
               key={shown}
               aria-label={listName}
               rowSize={rowSize}
-              // Only once the member pressed "N new", never as the page loads:
-              // the button they pressed is gone.
-              // oxlint-disable-next-line jsx-a11y/no-autofocus
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- only once the member pressed "N new", never as the page loads: the button they pressed is gone.
               autoFocus={shown > 0 ? "first" : undefined}
               {...pickingGrid.gridProps}
               onScroll={onScroll}

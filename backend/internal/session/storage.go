@@ -13,9 +13,11 @@ import (
 // identity or confirming TOTP returns it for a deactivated user.
 var ErrNotFound = errors.New("session not found")
 
-// Action identifies whether to keep, touch, or delete a session.
+// Action is what a session check decides for the session's row.
 type Action int
 
+// The actions: keep the row as it is, touch its activity time, or delete
+// it.
 const (
 	Keep Action = iota
 	Touch

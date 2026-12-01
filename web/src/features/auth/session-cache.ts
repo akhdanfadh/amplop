@@ -7,6 +7,7 @@ import {
 } from "@/api/generated/amplop";
 import { closeToasts } from "@/components/ui/toast";
 import { forgetMailHref } from "@/features/mail/places";
+import { forgetMemberValues } from "@/lib/local-store";
 
 // What else holds a member's data, each cleared with the query cache.
 const clearers = new Set<(client: QueryClient) => void>();
@@ -53,7 +54,6 @@ export function onAccountEndedElsewhere(ended: () => void): () => void {
 // clearTabAccountData does, and tells the browser's other amplop tabs.
 // Every sign-in, sign-out, and ended session calls it.
 export function clearAccountCache(client: QueryClient): void {
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin; it reaches this site's tabs only.
   otherTabs()?.postMessage("ended");
   clearTabAccountData(client);
 }
@@ -73,12 +73,20 @@ export function endTabAccount(client: QueryClient, reload: () => void): void {
 // clearTabAccountData ends what this tab holds for one member, without
 // telling other tabs, e.g. when another tab ended it: it removes account
 // data and mutation variables, keeping the public setup status, closes
-// every toast, sends Back to mail to the Inbox, and runs what
-// onAccountCacheClear registered.
+// every toast, sends Back to mail to the Inbox, runs what
+// onAccountCacheClear registered, and removes the values the browser kept
+// for the member (forgetMemberValues).
 export function clearTabAccountData(client: QueryClient): void {
   closeToasts();
   forgetMailHref();
+
+  // 1. What else holds the member's data, e.g. the folds' collection,
+  // which writes its storage key again as it empties.
   for (const clear of clearers) clear(client);
+
+  // 2. Then the stored values, so no such write outlives them.
+  forgetMemberValues();
+
   const setupHash = hashKey(getGetSetupStatusQueryKey());
   client.removeQueries({ predicate: (query) => query.queryHash !== setupHash });
   client.getMutationCache().clear();

@@ -816,11 +816,13 @@ Cross-site protection always allows these methods; use write methods for actions
 
 Access checks use Huma middleware because it can read the matched operation's
 `Metadata["access"]`. Declare `session.AccessPublic` for public operations,
-`session.AccessMember` for any valid session, or `session.AccessAdmin` for
-administrators with confirmed TOTP. Missing or invalid metadata requires admin
-access. This metadata is shared endpoint configuration. Each request's context
-holds the checked session reference and user's identity. Handlers pass the
-reference to session operations without reading its hash.
+`session.AccessEnrollment` for those an administrator still setting up
+two-factor authentication may use too (reading the session, signing out,
+the setup itself), `session.AccessMember` for any valid session, or
+`session.AccessAdmin` for administrators with confirmed TOTP. Missing or
+invalid metadata requires admin access. This metadata is shared endpoint
+configuration. Each request's context holds the checked session reference
+and user's identity.
 
 Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
 caches do not retain account data or reuse stale authentication responses.
@@ -851,23 +853,17 @@ which the sanitizer keeps only as an absolute URL once the member loads
 remote content, would otherwise send that GET with the member's cookie;
 a GET still changes nothing.
 
-JSON success responses put their payload in `data`. Response schemas live
-only in the OpenAPI document: responses carry no `$schema` field or `Link`
-header. Operation IDs use camelCase. Each operation lists one tag from
-`tags.go`, which groups it in the API reference, and a summary that is a
-Title Case title of at most five words, e.g. `Sign In with Code`; what it
-does in detail goes in `Description`. `TestTags` and
-`TestOperationSummaries` check both. Handlers build success bodies with
-`respondData`. Schema names come from Go type names, e.g.
-`ResponseHealthStatus`, and become the generated client's type names, so
-renaming a payload type is a breaking change.
+JSON success responses put their payload in `data`. Operation IDs use
+camelCase. Handlers build success bodies with `respondData`. Schema names
+come from Go type names, e.g. `ResponseHealthStatus`, and become the
+generated client's type names, so renaming a payload type is a breaking
+change.
 
 Huma's operation metadata and Go response types define the API contract.
 Each operation's response helper calls `problemResponses(api, statuses...)`,
 then sets its failure descriptions and examples. Pass that map as `Responses`
 when registering the operation. The shared helper includes a `default`
-Problem response for shared errors. Avoid `Operation.Errors`: Huma adds
-separate 422 and 500 entries to that list.
+Problem response for shared errors.
 The API overview explains shared errors, shows a field-error example, and
 lists every problem type in a table that `registerProblemTypes` builds from
 the operations' examples and `sharedProblems`.
@@ -887,12 +883,6 @@ go run ./cmd/amplop export ../api/generated/openapi.json
 ```
 
 ## Errors
-
-Error responses use `application/problem+json`. They require `type`,
-`status`, `title`, and `detail`. The body status equals the HTTP status;
-the type identifies the condition, e.g. `/api/v0/problems/setup-done`.
-These versioned paths work on each installation's own origin. `instance`
-is initially omitted; tracing uses the `X-Request-ID` header.
 
 Handlers map known service errors with `newProblem`, choosing safe public
 text and a stable type. This includes expected 5xx failures: an explicitly
@@ -945,10 +935,6 @@ operation's body schema to the rejected field. Ordinary object and array paths
 can combine both limits, e.g. "Use 1 to 40 characters." Unsupported paths,
 combined schemas, and extra numeric rules retain the individual correction.
 Identical location/message pairs appear once, even when several rules fail.
-
-Create all APIs and finish registering operations before serving requests.
-Schema preparation populates the message lookup at startup; request handling
-only reads it. Tests follow this order while sending requests concurrently.
 
 Input failures retain their meanings: malformed requests use 400, body-read
 timeouts 408, body limits 413, unsupported content types 415, and schema
@@ -1159,12 +1145,11 @@ digits, and hyphens; amplop lowercases them and converts an internationalized
 domain to its `xn--` form. The example value in `.env.example` is for
 development; a deployed server needs its own `https` origin.
 
-Links in amplop's emails start with this value, never with a request's `Host`
-header, which a client chooses, so a client cannot point an emailed link at
-another server. When moving to another domain, keep the old one for 24
-hours, until links sent before the move expire: whoever holds it receives
-their secrets. The host is also the name amplop gives mail servers in SMTP's
-`EHLO` greeting; an IP address is sent in brackets, e.g. `[192.0.2.10]`.
+Links in amplop's emails start with this value. When moving to another domain,
+keep the old one for 24 hours, until links sent before the move expire:
+whoever holds it receives their secrets. The host is also the name amplop
+gives mail servers in SMTP's `EHLO` greeting; an IP address is sent in
+brackets, e.g. `[192.0.2.10]`.
 
 ### Encryption keys
 
@@ -1492,16 +1477,15 @@ The copy:
 
 `Sanitized.Shown` lists the inline parts the HTML showed;
 `Display.Downloads` offers the rest as downloads after the attachments.
-Like `search.BodyText`, the sanitizer reads tokens and never builds a
-tree with `html.Parse`, which a crafted document can make use hundreds
-of megabytes. It writes every token again itself, so a browser reads the
-copy as the same tokens. A fuzz test checks that every copy parses into
-allowed elements only, that its CSS has no comment, at-rule but
-`@media`, or `url()` it may not load, that bluemonday's `UGCPolicy`,
-widened only by the extras mail needs, would remove nothing from it,
-and that sanitizing a copy without inline parts changes nothing (a
-second copy drops the relative part URLs of the first); run it longer
-with `go test -fuzz=FuzzSanitize ./internal/messagecontent`.
+Like `search.BodyText`, the sanitizer reads tokens. It writes every token
+again itself, so a browser reads the copy as the same tokens. A fuzz test
+checks that every copy parses into allowed elements only, that its CSS has
+no comment, at-rule but `@media`, or `url()` it may not load, that
+bluemonday's `UGCPolicy`, widened only by the extras mail needs, would
+remove nothing from it, and that sanitizing a copy without inline parts
+changes nothing (a second copy drops the relative part URLs of the
+first); run it longer with
+`go test -fuzz=FuzzSanitize ./internal/messagecontent`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `httpapi`'s `messageBody` builds that response.
@@ -2037,13 +2021,14 @@ as a redeem, starts it over. The link is saved before the send, so a 502
 quote the link. A test message to the same server shows the reply, except
 at sign-in, where it shows only the reply's code.
 
-The link is `AMPLOP_PUBLIC_URL` + `/verify-email#` + a 32-byte random secret
-in unpadded base64url. Browsers never send the part after `#` to a server,
-so the secret stays out of amplop's and its proxy's request logs and out of
-Referer headers. It still sits in the email, in the browser's history, and
-with any service that rewrites links in mail. Only the secret's SHA-256 hash
-is saved, in `email_verification_links`, with the email it was sent to. A
-link expires after 24 hours. Every unexpired link works until one is used.
+The link is `AMPLOP_PUBLIC_URL` + `/verify-email#secret=` + a 32-byte random
+secret in unpadded base64url. Browsers never send the part after `#` to a
+server, so the secret stays out of amplop's and its proxy's request logs and
+out of Referer headers. It still sits in the email, in the browser's
+history, and with any service that rewrites links in mail. Only the secret's
+SHA-256 hash is saved, in `email_verification_links`, with the email it was
+sent to. A link expires after 24 hours. Every unexpired link works until one
+is used.
 
 `POST /api/v0/email-verifications/redeem` takes the secret, needs no session,
 and signs no one in. It marks the account verified, records an
@@ -2169,9 +2154,9 @@ visitors can register now; paused answers `false`.
 `{"status": "requested"}` whatever happens to that email:
 
 - an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#` + a secret, made and stored like an
-  [email verification](#email-verification) link (only its SHA-256 hash is
-  saved, in `registration_links`), which expires after 24 hours;
+  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a secret, made and stored
+  like an [email verification](#email-verification) link (only its SHA-256
+  hash is saved, in `registration_links`), which expires after 24 hours;
 - an email with an account gets a notice instead: someone tried to register
   it, and here is the sign-in page. A deactivated account gets it too, since
   the answer must not depend on the account's state;
@@ -2323,10 +2308,10 @@ account, if any, and decides:
   out. The email limits count `linked_at`, the time the link was saved,
   which can come later than the request.
 
-Then it mails the link to `<public URL>/reset-password#<secret>`. The secret
-exists only in memory and the email; the message is `Private`, so a failed
-send's log, and the job's error, leave out the server's reply. A failed
-send keeps its link, and the job retries with a new one. No requested
+Then it mails the link to `<public URL>/reset-password#secret=<secret>`. The
+secret exists only in memory and the email; the message is `Private`, so a
+failed send's log, and the job's error, leave out the server's reply. A
+failed send keeps its link, and the job retries with a new one. No requested
 email is kept: the attempt holds the client, and the account as `user_id`
 only once it got a link, and the job's input holds IDs. The hourly [cleanup](#scheduled-cleanup) deletes
 attempts whose request and link times are both over 24 hours old, an hour
@@ -3198,8 +3183,7 @@ read re-reads its stored body text too.
   takes the sanitized HTML.
 - `search.BodyText` turns each group into a field's text: plain text as
   it is, and the text of HTML that a reader sees, as the HTML Standard's
-  default rendering decides it, read token by token and never parsed into
-  a tree with `html.Parse` (`htmlText`'s comment says why), in order, cut
+  default rendering decides it, read token by token, in order, cut
   at a word to at most 64 KiB. The shown text becomes `BodyText`, the
   rest `AltText`, so a stub such as "View in browser" never stands in for
   HTML a reader sees, and the words of an HTML message that is only images
@@ -3394,9 +3378,8 @@ and pick a member's index.
 ## Logs and request IDs
 
 `serve` writes text logs to stderr, one line per request with its method,
-path, status, and duration. The query string is never logged because it may
-carry secrets. Server errors (5xx) log at `ERROR` level, except a 503, which
-is temporary and logs at `WARN`. A handler panic
+path, status, and duration. Server errors (5xx) log at `ERROR` level,
+except a 503, which is temporary and logs at `WARN`. A handler panic
 returns a 500 Problem Details response and logs `msg=panic` with its stack
 trace; the panic value never reaches the client.
 
@@ -3408,27 +3391,21 @@ request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 
 `cmd/amplop` builds one root logger with `logging.New` and passes it to every
 service and to `httpapi`. A line gets `request_id` when it is logged with
-the request's context, e.g. `logger.WarnContext(ctx, ...)`.
+the request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
+the `*gin.Context` itself serves.
 
 ## Checks
 
-From `backend`, check the code:
-
-```sh
-go test ./...
-go vet ./...
-go tool -modfile=tools.mod testifylint ./...
-```
-
-[testifylint](https://github.com/Antonboom/testifylint) checks tests
-against testify's usage rules, e.g. expected value first; `--fix`
-corrects most of them.
+[`.golangci.yml`](.golangci.yml) sets the Go linters, and
+[`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
+which; `make lint` runs both. `make fix-backend` applies the fixes
+[testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
 own [Google emulator](#google-emulator), and the `s3` package's tests
-their own SeaweedFS, so Docker must be running; without it they fail
-rather than skip. They never touch the Compose services.
+their own SeaweedFS, so Docker must be running; without it they fail.
+They never touch the Compose services.
 
 ## Writing tests
 
@@ -3437,19 +3414,13 @@ Tests check results with testify's `require` and `assert`
 from testify is used. Both report a failure; they differ in what
 happens next:
 
-- `require` stops the test. Use it for errors and for any value a later
-  line depends on, e.g. a decoded body read by the next check.
+- `require` stops the test. Use it for any value a later line depends
+  on, e.g. a decoded body read by the next check.
 - `assert` lets the test go on. Use it for checks that stand alone, so
   one run reports every mismatch.
 
-Put the expected value first, with the same type as the actual one:
-`assert.Equal(t, int64(42), total)`; an untyped `42` is an `int` and
-never equals an `int64`. `require` must not run in a goroutine the test
-started; it can only stop the test's own goroutine.
-
 A JSON number decoded into `any` is a `float64`. Check it with
-`assert.InDelta(t, 404, body["status"], 0)`, which is exact. Not
-`assert.EqualValues`: it converts `500.5` to the int `500` and passes.
+`assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
@@ -3561,44 +3532,13 @@ e.g. gcc. Its first run builds it, which takes about a minute.
 
 The Go code in `backend/internal` has one package per feature for its
 rules, and one package per technology that connects those rules to the
-outside world. An arrow means "imports":
-
-```text
-httpapi --> systememail <-- repository/postgres
-                        <-- smtp
-httpapi --> emailverification <-- repository/postgres
-            emailverification --> systememail
-httpapi --> registration <-- repository/postgres
-            registration --> systememail, account
-httpapi --> passwordreset <-- repository/postgres
-            passwordreset --> systememail, account
-httpapi --> connectedaccount <-- repository/postgres
-                             <-- google
-            outgoingmessage <-- repository/postgres
-                            <-- google
-httpapi --> mailsync <-- repository/postgres
-            mailsync --> connectedaccount
-                     <-- google
-httpapi --> conversation <-- repository/postgres
-                         <-- google
-            conversation --> mailsync, connectedaccount
-httpapi --> label <-- repository/postgres
-                  <-- google
-            label --> mailsync, connectedaccount
-httpapi --> search <-- meilisearch
-                   <-- repository/postgres
-            search --> conversation, mailsync, messagecontent
-httpapi --> messagecontent <-- s3
-                           <-- google
-                           <-- repository/postgres
-            messagecontent --> connectedaccount, mailsync
-```
+outside world. [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import
+rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
   rules, its `Service`, and a `Storage` interface listing what it needs
-  saved. It imports no Gin, Huma, pgx, or SQLC, and never imports
-  `httpapi` or `repository/postgres`, so its tests need no server and no
-  database.
+  saved. It reaches a server or a database only through interfaces it
+  declares, so its tests need neither.
 - `httpapi` registers every feature's operations and holds the shared
   middleware and error handling. For each feature it declares an
   interface for what its operations call, e.g. `systemEmailService`, so its
@@ -3611,9 +3551,8 @@ httpapi --> messagecontent <-- s3
   one.
 - `smtp`, like `repository/postgres`, is a technology package: it
   implements the `Sender` interface that `systememail` declares, using the
-  emersion SMTP libraries. A technology package is named for its technology
-  and imports features, never the other way around. `meilisearch`
-  implements `search`'s `Index` the same way.
+  emersion SMTP libraries. A technology package is named for its
+  technology. `meilisearch` implements `search`'s `Index` the same way.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
@@ -3623,8 +3562,7 @@ httpapi --> messagecontent <-- s3
   `msgid` (which msg-ids amplop writes, and how References is trimmed,
   for sync and replies), `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), or `logging` (how loggers are
-  built and tagged with the request). It
-  imports no feature or technology package and is named for its rule.
+  built and tagged with the request). It is named for its rule.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `cmd/amplop`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3646,7 +3584,7 @@ httpapi --> messagecontent <-- s3
   `messagecontent.Received`, the provider-neutral input of
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
-  tests, each with its own seed. Only tests import it.
+  tests, each with its own seed.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
@@ -3656,14 +3594,11 @@ httpapi --> messagecontent <-- s3
   it opens DBOS for the worker, registers and schedules its workflows,
   launches it, and shuts it down. Its steps call features through
   interfaces it declares, in `dbos.Services`, which `cmd/amplop` fills, e.g.
-  with `emailverification.Cleanup`; like other technology packages it may
-  import a feature's plain types, e.g. `account.NoticeOutcome`, while
-  features never import DBOS. Its `Client` saves workflows inside a storage
-  transaction, from `recover-admin`, `serve`, or a worker's own steps: it
-  implements `repository/postgres`'s `Workflows`, and the two meet on
-  pgx's `pgx.Tx`, which DBOS's API takes, without importing each other
-  outside tests. It is the only package besides `repository/postgres`
-  that imports the DBOS SDK, whose package is also named `dbos`.
+  with `emailverification.Cleanup`. Its `Client` saves workflows inside
+  a storage transaction, from `recover-admin`, `serve`, or a worker's own
+  steps: it implements `repository/postgres`'s `Workflows`, and the two
+  meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
+  is also named `dbos`.
 - `cmd/amplop` builds each feature's `Service` and hands it to `httpapi`
   in `httpapi.Services`, and loads `webapp`'s build for `ServeWebApp`.
 
@@ -3727,11 +3662,11 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
-- Steps call plain feature methods. Feature packages never import DBOS;
-  `internal/dbos` declares a small interface for what it calls and a field
-  for it in `dbos.Services`, which `cmd/amplop/worker.go` fills, as `serve`
-  fills `httpapi.Services`. `dbos.NewWorker` registers every workflow and
-  schedule, as `httpapi.New` registers every operation.
+- Steps call plain feature methods. `internal/dbos` declares a small
+  interface for what it calls and a field for it in `dbos.Services`, which
+  `cmd/amplop/worker.go` fills, as `serve` fills `httpapi.Services`.
+  `dbos.NewWorker` registers every workflow and schedule, as
+  `httpapi.New` registers every operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with

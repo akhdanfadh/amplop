@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import Linkify from "linkify-react";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { linkOptions } from "./links";
 
 // TextBody shows a plain-text body as text, keeping its line breaks and
@@ -12,7 +12,7 @@ export function TextBody({ text }: { text: string }): ReactElement {
     <Linkify
       as="div"
       dir="auto"
-      options={{ ...linkOptions, className: textLink }}
+      options={{ ...linkOptions, className: textLinkClass }}
       className="text-message wrap-break-word whitespace-pre-wrap"
     >
       {text}

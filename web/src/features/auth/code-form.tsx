@@ -7,7 +7,7 @@ import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
-import { smallTarget } from "@/components/link-style";
+import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
@@ -150,7 +150,7 @@ export function CodeForm({
                   <Button
                     type="button"
                     variant="link"
-                    className={cn(smallTarget, "p-0 font-normal whitespace-normal")}
+                    className={cn(smallTargetClass, "p-0 font-normal whitespace-normal")}
                     isDisabled={create.isPending}
                     onPress={changeKind}
                   >

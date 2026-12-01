@@ -278,6 +278,7 @@ func registerOutgoingMessageSend(api huma.API, handler outgoingMessageHandler) {
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     outgoingMessageSendResponses(api),
+		Extensions:    idempotent(),
 	}, handler.handleSendMessage)
 }
 
@@ -417,6 +418,7 @@ func registerReplyToMessage(api huma.API, handler outgoingMessageHandler) {
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     replyResponses(api),
+		Extensions:    idempotent(),
 	}, handler.handleReplyToMessage)
 }
 
@@ -574,6 +576,7 @@ func registerSendAgain(api huma.API, handler outgoingMessageHandler) {
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     sendAgainResponses(api),
+		Extensions:    idempotent(),
 	}, handler.handleSendMessageAgain)
 }
 
@@ -648,9 +651,10 @@ func registerOutgoingMessageDismissal(api huma.API, handler outgoingMessageHandl
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. " +
 			"It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: dismissResponses(api),
+		Metadata:   map[string]any{accessKey: session.AccessMember},
+		Security:   []map[string][]string{{sessionSecuritySchemeName: {}}},
+		Responses:  dismissResponses(api),
+		Extensions: idempotent(),
 	}, handler.handleDismissOutgoingMessage)
 }
 

@@ -1,11 +1,4 @@
-// The HTML body's frame: what it may do, and how it shows its body.
-
-// sandbox is the frame's sandbox, which the body's own
-// Content-Security-Policy repeats. Without allow-scripts nothing in the
-// body runs; allow-same-origin lets its inline images load with the
-// session cookie and lets this page read its height; links open in a new
-// tab, outside the sandbox.
-export const sandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+// The HTML body's frame: how it shows its body.
 
 // What a frame is doing with its body.
 export type FrameState = "loading" | "shown" | "failed";

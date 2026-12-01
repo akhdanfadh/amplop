@@ -7,7 +7,7 @@ import {
   getSendMessageMutationOptions,
 } from "./generated/amplop";
 import type { ProblemType } from "./generated/model";
-import { repeatableWriteRetry, retryOptions } from "./retry";
+import { retryOptions } from "./retry";
 
 const serviceBusyType: ProblemType = "/api/v0/problems/service-busy";
 const clients: QueryClient[] = [];
@@ -322,7 +322,7 @@ describe("read retries", () => {
   });
 });
 
-describe("repeatable write retries", () => {
+describe("idempotent write retries", () => {
   it("sends Send Message again with the same key and body after a lost answer", async () => {
     const sent: { key: string | null; body: unknown }[] = [];
     const fetch = vi
@@ -339,10 +339,7 @@ describe("repeatable write retries", () => {
     const key = '"8e03978e-40d5-43e8-bc93-6894a57f9324"';
     const mutation = new MutationObserver(
       client(),
-      getSendMessageMutationOptions({
-        mutation: repeatableWriteRetry,
-        request: { headers: { "Idempotency-Key": key } },
-      }),
+      getSendMessageMutationOptions({ request: { headers: { "Idempotency-Key": key } } }),
     );
     const data = {
       connectedAccountId: 1,
@@ -367,10 +364,7 @@ describe("repeatable write retries", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValue(new Response("Unavailable", { status: httpStatus.unavailable }));
     vi.stubGlobal("fetch", fetch);
-    const mutation = new MutationObserver(
-      client(),
-      getSendMessageAgainMutationOptions({ mutation: repeatableWriteRetry }),
-    );
+    const mutation = new MutationObserver(client(), getSendMessageAgainMutationOptions());
     const result = mutation
       .mutate({ id: "0b9f3a52-5f1d-4a8e-9a43-5f0c2b6b1c11" })
       .catch((err: unknown) => err);
@@ -382,10 +376,7 @@ describe("repeatable write retries", () => {
 
   it("never repeats a refusal, e.g. a reused key", async () => {
     const attempts = respond(httpStatus.unprocessable);
-    const mutation = new MutationObserver(
-      client(),
-      getSendMessageMutationOptions({ mutation: repeatableWriteRetry }),
-    );
+    const mutation = new MutationObserver(client(), getSendMessageMutationOptions());
     const data = {
       connectedAccountId: 1,
       to: ["ana@example.com"],

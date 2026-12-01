@@ -60,7 +60,7 @@ function placeLabel(place: Place, labels: readonly Label[]): string {
 // hover, in the text colour, so they read as the parts to change. Each
 // keeps to one line, cut short with an ellipsis: a long address or label
 // would otherwise stand as a block of its own and break the sentence.
-const phrase =
+const phraseClass =
   "inline-block max-w-full truncate align-bottom cursor-default rounded-sm font-medium text-foreground underline decoration-muted-foreground decoration-dotted underline-offset-4 transition-colors outline-none data-focus-visible:focus-ring data-hovered:decoration-foreground data-hovered:decoration-solid data-pressed:decoration-solid pointer-coarse:py-2.5";
 
 // Phrase is one of the sentence's menu words, text; cut short, it shows
@@ -70,7 +70,7 @@ function Phrase({ children: text }: { children: string }): ReactElement {
   const [ref, cut] = useOverflow(text);
   return (
     <TooltipTrigger isDisabled={!cut}>
-      <AriaButton ref={ref} className={phrase}>
+      <AriaButton ref={ref} className={phraseClass}>
         {text}
       </AriaButton>
       <Tooltip>{text}</Tooltip>

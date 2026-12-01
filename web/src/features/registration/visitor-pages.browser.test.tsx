@@ -13,7 +13,7 @@ const notFound = 404;
 
 const redeemPath = "/api/v0/registration/links/redeem";
 
-// open shows the app at address, e.g. "/register/complete#secret" for a
+// open shows the app at address, e.g. "/register/complete#secret=abc" for a
 // link with a secret, over server, and returns the router.
 async function open(address: string, server: Server) {
   const router = await appRouter(address, server);
@@ -37,7 +37,7 @@ describe("registration's visitor pages", () => {
         detail: "This link has expired, was already used, or is not valid. Ask for a new one.",
       }),
     );
-    const router = await open("/register/complete#old", server);
+    const router = await open("/register/complete#secret=old", server);
     await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
     await userEvent.type(page.getByLabelText("Password", { exact: true }), "a long new password");
     await userEvent.type(
@@ -49,7 +49,7 @@ describe("registration's visitor pages", () => {
       .element(page.getByRole("heading", { name: "This link no longer works" }))
       .toBeVisible();
 
-    await router.navigate({ to: "/register/complete", hash: "fresh" });
+    await router.navigate({ to: "/register/complete", hash: "secret=fresh" });
 
     await expect.element(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
     expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(1);

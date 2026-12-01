@@ -116,7 +116,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 	defer cancel()
 	tx, err := f.conn.Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(t.Context())
+	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
 	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", f.state.UserID)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, "UPDATE user_totp SET confirmed_at=now(), last_step=1 WHERE user_id=$1", f.state.UserID)

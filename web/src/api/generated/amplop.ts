@@ -97,6 +97,7 @@ import type {
 
 import { transport } from '../transport';
 import type { ErrorType } from '../transport';
+import { writeOptions } from '../write-options';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
@@ -168,10 +169,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/account/email-verification` }, { operationId: 'requestEmailVerification', operationName: 'requestEmailVerification' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RequestEmailVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof requestEmailVerification>>>
 
@@ -347,10 +348,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/connected-accounts/google` }, { operationId: 'connectGmail', operationName: 'connectGmail' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ConnectGmailMutationResult = NonNullable<Awaited<ReturnType<typeof connectGmail>>>
 
@@ -526,10 +527,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/connected-accounts/{id}` }, { operationId: 'disconnectConnectedAccount', operationName: 'disconnectConnectedAccount' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DisconnectConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectConnectedAccount>>>
 
@@ -617,10 +618,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/connected-accounts/{id}` }, { operationId: 'renameConnectedAccount', operationName: 'renameConnectedAccount' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RenameConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof renameConnectedAccount>>>
     export type RenameConnectedAccountMutationBody = AccountRenameInputBody
@@ -693,10 +694,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/connected-accounts/{id}/reconnect` }, { operationId: 'reconnectConnectedAccount', operationName: 'reconnectConnectedAccount' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ReconnectConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof reconnectConnectedAccount>>>
 
@@ -769,10 +770,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/connected-accounts/{id}/sync` }, { operationId: 'syncConnectedAccount', operationName: 'syncConnectedAccount' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SyncConnectedAccountMutationResult = NonNullable<Awaited<ReturnType<typeof syncConnectedAccount>>>
 
@@ -969,10 +970,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/conversations/actions` }, { operationId: 'applyConversationAction', operationName: 'applyConversationAction' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ApplyConversationActionMutationResult = NonNullable<Awaited<ReturnType<typeof applyConversationAction>>>
     export type ApplyConversationActionMutationBody = ConversationActionBody
@@ -1059,10 +1060,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/conversations/changes` }, { operationId: 'changeConversations', operationName: 'changeConversations' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ChangeConversationsMutationResult = NonNullable<Awaited<ReturnType<typeof changeConversations>>>
     export type ChangeConversationsMutationBody = ConversationChangesBody
@@ -1480,10 +1481,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/email-verifications/redeem` }, { operationId: 'redeemEmailVerification', operationName: 'redeemEmailVerification' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RedeemEmailVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof redeemEmailVerification>>>
     export type RedeemEmailVerificationMutationBody = EmailVerificationSecret
@@ -1673,10 +1674,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/labels` }, { operationId: 'createLabel', operationName: 'createLabel' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CreateLabelMutationResult = NonNullable<Awaited<ReturnType<typeof createLabel>>>
     export type CreateLabelMutationBody = LabelCreateInputBody
@@ -1749,10 +1750,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/labels/{id}` }, { operationId: 'deleteLabel', operationName: 'deleteLabel' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DeleteLabelMutationResult = NonNullable<Awaited<ReturnType<typeof deleteLabel>>>
 
@@ -1840,10 +1841,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/labels/{id}` }, { operationId: 'editLabel', operationName: 'editLabel' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type EditLabelMutationResult = NonNullable<Awaited<ReturnType<typeof editLabel>>>
     export type EditLabelMutationBody = LabelEditInputBody
@@ -2019,10 +2020,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/members/{id}/deactivate` }, { operationId: 'deactivateMember', operationName: 'deactivateMember' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DeactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof deactivateMember>>>
 
@@ -2095,10 +2096,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/members/{id}/reactivate` }, { operationId: 'reactivateMember', operationName: 'reactivateMember' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ReactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof reactivateMember>>>
 
@@ -2289,10 +2290,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/messages/{id}/replies` }, { operationId: 'replyToMessage', operationName: 'replyToMessage' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ReplyToMessageMutationResult = NonNullable<Awaited<ReturnType<typeof replyToMessage>>>
     export type ReplyToMessageMutationBody = NewReply
@@ -2482,10 +2483,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/outgoing-messages` }, { operationId: 'sendMessage', operationName: 'sendMessage' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SendMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendMessage>>>
     export type SendMessageMutationBody = NewOutgoingMessage
@@ -2661,10 +2662,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/outgoing-messages/{id}/dismiss` }, { operationId: 'dismissOutgoingMessage', operationName: 'dismissOutgoingMessage' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DismissOutgoingMessageMutationResult = NonNullable<Awaited<ReturnType<typeof dismissOutgoingMessage>>>
 
@@ -2752,10 +2753,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/outgoing-messages/{id}/send-again` }, { operationId: 'sendMessageAgain', operationName: 'sendMessageAgain' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SendMessageAgainMutationResult = NonNullable<Awaited<ReturnType<typeof sendMessageAgain>>>
     export type SendMessageAgainMutationBody = MessageEdits | undefined
@@ -2842,10 +2843,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/password-reset/links` }, { operationId: 'requestPasswordResetLink', operationName: 'requestPasswordResetLink' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RequestPasswordResetLinkMutationResult = NonNullable<Awaited<ReturnType<typeof requestPasswordResetLink>>>
     export type RequestPasswordResetLinkMutationBody = NewPasswordResetRequest
@@ -2932,10 +2933,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/password-reset/links/redeem` }, { operationId: 'redeemPasswordResetLink', operationName: 'redeemPasswordResetLink' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RedeemPasswordResetLinkMutationResult = NonNullable<Awaited<ReturnType<typeof redeemPasswordResetLink>>>
     export type RedeemPasswordResetLinkMutationBody = NewPasswordFromLink
@@ -3228,10 +3229,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/registration/links` }, { operationId: 'requestRegistrationLink', operationName: 'requestRegistrationLink' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RequestRegistrationLinkMutationResult = NonNullable<Awaited<ReturnType<typeof requestRegistrationLink>>>
     export type RequestRegistrationLinkMutationBody = NewRegistrationRequest
@@ -3318,10 +3319,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/registration/links/redeem` }, { operationId: 'redeemRegistrationLink', operationName: 'redeemRegistrationLink' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type RedeemRegistrationLinkMutationResult = NonNullable<Awaited<ReturnType<typeof redeemRegistrationLink>>>
     export type RedeemRegistrationLinkMutationBody = NewMember
@@ -3510,10 +3511,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/registration/settings` }, { operationId: 'saveRegistrationSettings', operationName: 'saveRegistrationSettings' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SaveRegistrationSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof saveRegistrationSettings>>>
     export type SaveRegistrationSettingsMutationBody = NewRegistrationSettings
@@ -3703,10 +3704,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/sessions` }, { operationId: 'createSession', operationName: 'createSession' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CreateSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createSession>>>
     export type CreateSessionMutationBody = NewSession
@@ -3778,10 +3779,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/sessions/current` }, { operationId: 'deleteCurrentSession', operationName: 'deleteCurrentSession' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DeleteCurrentSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCurrentSession>>>
 
@@ -3957,10 +3958,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/sessions/others` }, { operationId: 'deleteOtherSessions', operationName: 'deleteOtherSessions' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DeleteOtherSessionsMutationResult = NonNullable<Awaited<ReturnType<typeof deleteOtherSessions>>>
 
@@ -4047,10 +4048,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/sessions/totp` }, { operationId: 'createSessionWithCode', operationName: 'createSessionWithCode' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CreateSessionWithCodeMutationResult = NonNullable<Awaited<ReturnType<typeof createSessionWithCode>>>
     export type CreateSessionWithCodeMutationBody = NewCodeSession
@@ -4123,10 +4124,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/sessions/{id}` }, { operationId: 'deleteSession', operationName: 'deleteSession' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DeleteSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSession>>>
 
@@ -4316,10 +4317,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/setup` }, { operationId: 'createFirstAdmin', operationName: 'createFirstAdmin' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CreateFirstAdminMutationResult = NonNullable<Awaited<ReturnType<typeof createFirstAdmin>>>
     export type CreateFirstAdminMutationBody = NewSetup
@@ -4509,10 +4510,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/system-email` }, { operationId: 'saveSystemEmail', operationName: 'saveSystemEmail' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SaveSystemEmailMutationResult = NonNullable<Awaited<ReturnType<typeof saveSystemEmail>>>
     export type SaveSystemEmailMutationBody = NewSystemEmailSettings
@@ -4599,10 +4600,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/system-email/test-message` }, { operationId: 'sendSystemEmailTestMessage', operationName: 'sendSystemEmailTestMessage' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type SendSystemEmailTestMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendSystemEmailTestMessage>>>
     export type SendSystemEmailTestMessageMutationBody = SystemEmailTestMessageRecipient
@@ -4791,10 +4792,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp` }, { operationId: 'startTOTPEnrollment', operationName: 'startTOTPEnrollment' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type StartTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof startTOTPEnrollment>>>
     export type StartTOTPEnrollmentMutationBody = PasswordProof
@@ -4881,10 +4882,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/backup-codes` }, { operationId: 'replaceTOTPBackupCodes', operationName: 'replaceTOTPBackupCodes' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ReplaceTOTPBackupCodesMutationResult = NonNullable<Awaited<ReturnType<typeof replaceTOTPBackupCodes>>>
     export type ReplaceTOTPBackupCodesMutationBody = TotpReplacementCode
@@ -4971,10 +4972,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/backup-codes/finish` }, { operationId: 'finishTOTPBackupCodeReplacement', operationName: 'finishTOTPBackupCodeReplacement' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type FinishTOTPBackupCodeReplacementMutationResult = NonNullable<Awaited<ReturnType<typeof finishTOTPBackupCodeReplacement>>>
     export type FinishTOTPBackupCodeReplacementMutationBody = BackupCodesToken
@@ -5061,10 +5062,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/backup-codes/waiting` }, { operationId: 'showWaitingTOTPBackupCodes', operationName: 'showWaitingTOTPBackupCodes' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type ShowWaitingTOTPBackupCodesMutationResult = NonNullable<Awaited<ReturnType<typeof showWaitingTOTPBackupCodes>>>
     export type ShowWaitingTOTPBackupCodesMutationBody = PasswordProof
@@ -5151,10 +5152,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/disable` }, { operationId: 'disableTOTP', operationName: 'disableTOTP' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type DisableTOTPMutationResult = NonNullable<Awaited<ReturnType<typeof disableTOTP>>>
     export type DisableTOTPMutationBody = TotpDisableCode
@@ -5227,10 +5228,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/enrollment` }, { operationId: 'cancelTOTPEnrollment', operationName: 'cancelTOTPEnrollment' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CancelTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof cancelTOTPEnrollment>>>
 
@@ -5317,10 +5318,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/enrollment/code` }, { operationId: 'checkTOTPEnrollmentCode', operationName: 'checkTOTPEnrollmentCode' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type CheckTOTPEnrollmentCodeMutationResult = NonNullable<Awaited<ReturnType<typeof checkTOTPEnrollmentCode>>>
     export type CheckTOTPEnrollmentCodeMutationBody = TotpEnrollmentCode
@@ -5407,10 +5408,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/totp/enrollment/finish` }, { operationId: 'finishTOTPEnrollment', operationName: 'finishTOTPEnrollment' });
 
 
-
-  return  { mutationFn, ...mutationOptions }}
+  return  customOptions}
 
     export type FinishTOTPEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof finishTOTPEnrollment>>>
     export type FinishTOTPEnrollmentMutationBody = BackupCodesToken

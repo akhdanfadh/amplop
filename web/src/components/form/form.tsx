@@ -52,6 +52,7 @@ export function Form({
   if (crash) throw crash.error;
 
   return (
+    // oxlint-disable-next-line react/forbid-elements -- the form kit's own <form>.
     <form
       ref={ref}
       className={cn("flex flex-col gap-6", className)}

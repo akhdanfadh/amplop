@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { forgetLinkSecret, linkSecret } from "@/lib/link-secret";
+import { forgetLinkSecret, linkSecret, secretIn } from "@/lib/link-secret";
 
 // useLinkSecret returns the secret of the emailed link that opened path, or
-// "" when the page opened without one. Call it only in path's page, and
-// pass path to captureLinkSecret too.
+// "" when the page opened without one. Call it only in path's page.
 export function useLinkSecret(path: string): string {
   const navigate = useNavigate();
-  const hash = useLocation({ select: (location) => location.hash });
+  const pasted = useLocation({ select: (location) => secretIn(location.hash) });
   // getRouter took the opening link's secret out of the address at start; a
   // link pasted into this tab later changes only the hash, which wins.
-  const [secret, setSecret] = useState(() => hash || linkSecret(path));
-  if (hash && hash !== secret) setSecret(hash);
+  const [secret, setSecret] = useState(() => pasted || linkSecret(path));
+  if (pasted && pasted !== secret) setSecret(pasted);
 
   // A later visit without a link must not reuse this one.
   useEffect(() => {
@@ -21,8 +20,8 @@ export function useLinkSecret(path: string): string {
   // Replacing the entry keeps a pasted link's secret out of the address bar,
   // Back, and copied URLs.
   useEffect(() => {
-    if (hash) void navigate({ to: path, replace: true });
-  }, [hash, navigate, path]);
+    if (pasted) void navigate({ to: path, replace: true });
+  }, [pasted, navigate, path]);
 
   return secret;
 }

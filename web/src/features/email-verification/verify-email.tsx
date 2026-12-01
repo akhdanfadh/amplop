@@ -17,10 +17,10 @@ import { linkInvalid, redeemErrorMessage } from "./text";
 const unauthorized = 401;
 const title = "Verify your email address";
 
-// VerifyEmail is the page that verifies an email address with secret, the
-// text after # in an emailed link, when the visitor selects Verify email;
-// an empty secret shows how to get a link instead. It works signed in or
-// out, and reads the session only to word the result.
+// VerifyEmail is the page that verifies an email address with secret, from
+// an emailed link, when the visitor selects Verify email; an empty secret
+// shows how to get a link instead. It works signed in or out, and reads the
+// session only to word the result.
 export function VerifyEmail({ secret }: { secret: string }): ReactElement {
   const client = useQueryClient();
   // Signed out is a normal state here: a 401 only means no account to show.

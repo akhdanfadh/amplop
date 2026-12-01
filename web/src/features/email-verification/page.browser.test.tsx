@@ -14,7 +14,7 @@ const fault = 500;
 
 const verified: EmailVerificationResult = { status: "verified" };
 
-// open shows the app at address, e.g. "/verify-email#secret" for a link
+// open shows the app at address, e.g. "/verify-email#secret=abc" for a link
 // with a secret, over server, a visitor's when left out, and returns the
 // router.
 async function open(address: string, server?: Server) {
@@ -64,7 +64,7 @@ describe("the verify-email page", () => {
     it("lead home after verifying", async () => {
       const server = brokenSessionRead();
       server.on("POST", "/api/v0/email-verifications/redeem", () => data(verified));
-      await open("/verify-email#secret", server);
+      await open("/verify-email#secret=secret", server);
 
       await userEvent.click(page.getByRole("button", { name: "Verify email" }));
 
@@ -83,7 +83,7 @@ describe("the verify-email page", () => {
           detail: "This link has expired, was already used, or is not valid.",
         }),
       );
-      await open("/verify-email#secret", server);
+      await open("/verify-email#secret=secret", server);
 
       await userEvent.click(page.getByRole("button", { name: "Verify email" }));
 

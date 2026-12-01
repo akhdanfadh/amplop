@@ -12,6 +12,8 @@ import (
 // retrying.
 type Outcome string
 
+// How a password reset email job can end: sent, skipped, or failed for
+// good.
 const (
 	OutcomeSent          Outcome = "sent"
 	OutcomeNotEligible   Outcome = "skipped: no account, or one that may not reset or is over its limits"

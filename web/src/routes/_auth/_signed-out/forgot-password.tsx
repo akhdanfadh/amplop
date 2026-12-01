@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequestForm } from "@/features/password-reset/request-form";
 import { requested } from "@/features/password-reset/text";
 import { cn } from "@/lib/cn";
-import { lineLink } from "@/components/link-style";
+import { lineLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 
@@ -22,7 +22,7 @@ function ForgotPassword(): ReactElement {
   const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
   const back = (
     // On a line of its own, so 44 px tall (DESIGN.md "Links").
-    <Link to="/sign-in" className={cn(lineLink, "self-center text-sm")}>
+    <Link to="/sign-in" className={cn(lineLinkClass, "self-center text-sm")}>
       Back to sign in
     </Link>
   );

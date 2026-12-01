@@ -9,6 +9,7 @@ import (
 // Role is an account's assigned role, separate from its current access.
 type Role string
 
+// The two roles an account can have.
 const (
 	RoleMember Role = "member"
 	RoleAdmin  Role = "admin"

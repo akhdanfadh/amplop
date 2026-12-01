@@ -30,11 +30,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { endTabAccount, onAccountEndedElsewhere } from "@/features/auth/session-cache";
-import { localStore } from "@/lib/local-store";
-
-// The localStorage key that holds whether the sidebar is open, "true" or
-// "false"; absent means open.
-const openKey = "amplop-sidebar-open";
+import { localStore, sidebarOpenKey } from "@/lib/local-store";
 
 // The logo is a link to the start page, as in most apps; as tall as the
 // header's buttons beside it.
@@ -86,7 +82,7 @@ export function Frame({
 }): ReactElement {
   // The member's choice for the full layout, kept for the next visit; the
   // sidebar keeps the rail's and the drawer's itself.
-  const [open, setOpen] = useState(() => localStore.getItem(openKey) !== "false");
+  const [open, setOpen] = useState(() => localStore.getItem(sidebarOpenKey) !== "false");
   // Another tab signed out, or another member signed in there: this tab's
   // member data may belong to no one now, so the page loads again, and its
   // guard reads whose session the browser holds.
@@ -97,7 +93,7 @@ export function Frame({
   );
   const store = useCallback((value: boolean) => {
     setOpen(value);
-    localStore.setItem(openKey, String(value));
+    localStore.setItem(sidebarOpenKey, String(value));
   }, []);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   // The page is a landmark React Aria knows, so F6 goes from it to the

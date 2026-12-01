@@ -5,10 +5,9 @@ import {
   getListConnectedAccountsQueryKey,
   getListOutgoingMessagesQueryKey,
 } from "@/api/generated/amplop";
-import { repeatableWriteRetry } from "@/api/retry";
 import type { ApiError } from "@/api/transport";
 import { withFieldGroup } from "@/components/form/app-form";
-import { lineLink } from "@/components/link-style";
+import { lineLinkClass } from "@/components/link-style";
 import type { Typing } from "@/components/recipient-input";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,7 @@ import {
 
 // The options a generated send hook takes, e.g. useSendMessage's.
 type SendOptions = {
-  mutation: typeof repeatableWriteRetry & {
+  mutation: {
     onError: (err: ApiError) => void;
     onSettled: () => Promise<void>;
   };
@@ -62,7 +61,6 @@ export function useEditorSend(): EditorSend {
   return {
     options: {
       mutation: {
-        ...repeatableWriteRetry,
         onError: (err) => {
           // The account's status has changed since the list was read.
           if (needsReconnect(err))
@@ -281,14 +279,14 @@ export function SendFailure({
       {/* A new tab lets the member check without losing the text here. */}
       {keyReused(error) && (
         <p>
-          <Link to="/mail/outbox" target="_blank" className={lineLink}>
+          <Link to="/mail/outbox" target="_blank" className={lineLinkClass}>
             Open the Outbox in a new tab
           </Link>
         </p>
       )}
       {needsReconnect(error) && (
         <p>
-          <Link to="/settings/connected-accounts" className={lineLink}>
+          <Link to="/settings/connected-accounts" className={lineLinkClass}>
             Open Connected accounts
           </Link>
         </p>

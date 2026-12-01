@@ -139,6 +139,7 @@ async function send(url: string, init: RequestInit & { schema?: ZodType }): Prom
   let text: string;
   try {
     // fetch resolves for HTTP errors too; a rejected call has no response facts.
+    // oxlint-disable-next-line no-restricted-globals -- the transport is where every request is made.
     res = await fetch(url, { ...rest, signal });
 
     // Headers arrive before the body finishes. Save them now so a later read

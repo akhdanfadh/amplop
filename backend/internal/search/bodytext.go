@@ -28,6 +28,7 @@ const maxBodyText = 64 << 10
 // TextFormat is the media type of a text part.
 type TextFormat int
 
+// The text formats a part can have; zero is none.
 const (
 	FormatPlain TextFormat = iota + 1 // text/plain
 	FormatHTML                        // text/html

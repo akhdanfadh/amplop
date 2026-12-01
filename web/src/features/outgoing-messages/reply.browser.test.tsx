@@ -2,6 +2,8 @@ import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
+import { retryDelay } from "@/api/retry";
+import { ApiError } from "@/api/transport";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
 import { pressInDialog } from "@/test/dialog";
@@ -15,6 +17,7 @@ import { editNote } from "./text";
 
 const created = 201;
 const notFound = 404;
+const badGateway = 502;
 
 const studio: ListedAccount = listedAccount(7, "studio@example.com", 1);
 const personal: ListedAccount = listedAccount(8, "me@example.org", 1);
@@ -223,6 +226,27 @@ describe("ConversationReply", () => {
     });
     await expect.element(page.getByRole("form")).not.toBeInTheDocument();
     await expect.element(page.getByRole("link", { name: "Open in Outbox" })).toBeVisible();
+  });
+
+  // A proxy's 502 saved nothing, and the key makes a repeat safe.
+  it("repeats a reply by itself after a proxy's busy answer, with the same key", async () => {
+    const clock = fakeClock();
+    let tries = 0;
+    const server = serve({
+      reply: () => (tries++ === 0 ? problem(badGateway) : data(saved("waiting"), created)),
+    });
+    const { client } = await show();
+    await userEvent.click(page.getByRole("button", { name: "Reply", exact: true }));
+
+    await userEvent.keyboard("Noon works.{Control>}{Enter}{/Control}");
+    // The wait runs once the send counts its failure.
+    await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
+    await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
+
+    await expect.element(page.getByRole("form")).not.toBeInTheDocument();
+    const [first, second] = posts(server);
+    expect(posts(server)).toHaveLength(2);
+    expect(second.headers.get("Idempotency-Key")).toBe(first.headers.get("Idempotency-Key"));
   });
 
   it("names the send shortcut in Send's tooltip, which describes the button", async () => {

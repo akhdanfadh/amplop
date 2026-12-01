@@ -102,7 +102,7 @@ func sentLink(userID int64, age time.Duration) Link {
 func secretOf(t *testing.T, body string) string {
 	t.Helper()
 
-	_, after, ok := strings.Cut(body, "https://mail.example.com/verify-email#")
+	_, after, ok := strings.Cut(body, "https://mail.example.com/verify-email#secret=")
 	require.True(t, ok, "the body has a link")
 	secret, _, _ := strings.Cut(after, "\n")
 	return secret

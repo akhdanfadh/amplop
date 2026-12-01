@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports -- the form kit wraps TanStack Form.
 import { createFormHook } from "@tanstack/react-form";
 import {
   ChoiceField,

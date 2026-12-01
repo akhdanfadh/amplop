@@ -81,8 +81,6 @@ export function TestMessageForm({
     const button = ref.current?.querySelector<HTMLButtonElement>('[type="submit"]');
     button?.focus();
     button?.form?.requestSubmit(button);
-    // Only for a new request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sendRequests]);
 
   return (

@@ -10,6 +10,7 @@ describe("EditorCard", () => {
       order.push("submit");
     });
     await render(
+      // oxlint-disable-next-line react/forbid-elements -- the editor's own test: a plain form receives the submit it asks for.
       <form aria-label="Message">
         <EditorCard send={<button type="submit">Send</button>}>
           <input

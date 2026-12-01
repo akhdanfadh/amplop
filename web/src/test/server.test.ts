@@ -56,8 +56,7 @@ describe("fakeServer", () => {
 
     const statuses = [];
     for (let i = 0; i < 3; i++) {
-      // One request after another, as the order is what is tested.
-      // oxlint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop -- one request after another, as the order is what is tested.
       statuses.push((await server.fetch(`${origin}/api/v0/places`)).status);
     }
 
@@ -142,7 +141,9 @@ describe("expectAllAnswered", () => {
     await fetch(`${origin}/api/v0/labels`, { method: "POST" });
 
     expect(expectAllAnswered).toThrow(
-      new Error("Requests without an answer: GET /api/v0/places?x=1, POST /api/v0/labels"),
+      new Error(
+        "Requests without an answer: GET /api/v0/places?x=1, POST /api/v0/labels. Give each a route that answers as the server would.",
+      ),
     );
     // The servers are forgotten, so the next test starts clean.
     expect(expectAllAnswered).not.toThrow();

@@ -54,7 +54,7 @@ func Migrate(ctx context.Context, url string, logger *slog.Logger) (err error) {
 	}
 
 	db := stdlib.OpenDB(*cfg.ConnConfig)
-	defer db.Close()
+	defer db.Close() //nolint:errcheck // Only releases the connection; the migration reports its own result.
 
 	// 2. Take the migration lock, held until both migrations finish.
 	unlock, err := lockMigrations(ctx, db)

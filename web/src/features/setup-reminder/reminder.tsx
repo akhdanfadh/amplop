@@ -3,7 +3,7 @@ import { Link, useMatchRoute } from "@tanstack/react-router";
 import { MailWarningIcon, ShieldAlertIcon, type LucideIcon } from "lucide-react";
 import { useGetCurrentSession, useGetSystemEmail } from "@/api/generated/amplop";
 import { Banner } from "@/components/banner";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { loadedFreshMs } from "@/api/cached-read";
 import { systemEmailState } from "@/features/system-email/state";
 import { reminderText, remindersLabel } from "./text";
@@ -75,7 +75,7 @@ function StepBanner({ step }: { step: Step }): ReactElement {
       {!here && (
         <>
           {" "}
-          <Link to={to} className={textLink}>
+          <Link to={to} className={textLinkClass}>
             {reminderText[step].link}
           </Link>
           .

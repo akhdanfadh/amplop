@@ -36,7 +36,8 @@ const (
 	MaxLimit     = 100
 )
 
-// EveryAccount, as a query's account, lists the member's every account.
+// EveryAccount is the account a query names to list every account of the
+// member.
 const EveryAccount int64 = 0
 
 // View is one of the places every account has, by its name in URLs.

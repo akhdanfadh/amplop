@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
-import { sandbox, watch, type FrameState } from "./frame";
+import { watch, type FrameState } from "./frame";
 import { MessageLoading } from "./loading";
 import { bodyFailed } from "./text";
 
@@ -54,7 +54,15 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
         ref={frame}
         src={url}
         title={title}
-        sandbox={sandbox}
+        // The body's own Content-Security-Policy repeats this sandbox.
+        // Without allow-scripts nothing in the body runs; allow-same-origin
+        // lets its inline images load with the session cookie and lets this
+        // page read its height; links open in a new tab, outside the
+        // sandbox.
+        // NOTE: a plain string attribute, since lint reads only that form
+        // when it refuses allow-scripts with allow-same-origin, with which
+        // a body could remove its own sandbox.
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         // Mail is written for a white page, whatever the app's theme.
         className={

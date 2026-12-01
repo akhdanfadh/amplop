@@ -46,7 +46,7 @@ func linksSent(n int, age time.Duration) []requestAttempt {
 func secretOf(t *testing.T, body string) string {
 	t.Helper()
 
-	_, after, ok := strings.Cut(body, "https://mail.example.com/reset-password#")
+	_, after, ok := strings.Cut(body, "https://mail.example.com/reset-password#secret=")
 	require.True(t, ok, "the body has a link")
 	secret, _, _ := strings.Cut(after, "\n")
 	return secret

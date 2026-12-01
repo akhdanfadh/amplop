@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useGetRegistration } from "@/api/generated/amplop";
 import { userMessage } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -30,7 +30,7 @@ function Register(): ReactElement {
   const signIn = (
     <p className="text-center text-sm text-muted-foreground">
       Already have an account?{" "}
-      <Link to="/sign-in" className={textLink}>
+      <Link to="/sign-in" className={textLinkClass}>
         Sign in
       </Link>
     </p>

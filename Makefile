@@ -1,10 +1,6 @@
 # Development commands. Run from the repository root; `make` alone lists
 # them. CONTRIBUTING.md, backend/README.md, and web/README.md explain
 # what each command does and needs.
-#
-# Naming: when `make <verb>` exists, its parts are `<verb>-backend` and
-# `<verb>-web`, e.g. `make check` runs `check-backend` and `check-web`.
-# A command for one part only is `<part>-<verb>`, e.g. `db-migrate`.
 
 # Settings for the Docker services, Go, and Goose; copied from .env.example
 # on first use. Another file runs a second copy beside yours, e.g. on other
@@ -23,8 +19,16 @@ WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 
 GOOSE := go -C backend tool -modfile=tools.mod goose
 
-# Checks tests against testify's usage rules, e.g. require for errors.
-TESTIFYLINT := go -C backend tool -modfile=tools.mod testifylint
+# Go linters, set in backend/.golangci.yml. Built from golangci-lint's own
+# module, with its own dependency versions, by the Go that builds amplop;
+# not in tools.mod, where its dependencies would mix with the other
+# tools'. A new Go minor version may need a newer golangci-lint.
+GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+# Which package may import which, set in backend/.go-arch-lint.yml.
+# Built from its own module, like golangci-lint, so its dependencies stay
+# out of tools.mod. It colours its output even when no terminal reads it.
+GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
 
 .DEFAULT_GOAL := help
 
@@ -33,7 +37,9 @@ TESTIFYLINT := go -C backend tool -modfile=tools.mod testifylint
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-web check-deploy test test-backend test-web \
+	check check-backend check-web check-deploy lint lint-backend lint-web \
+	fresh-backend fresh-web \
+	test test-backend test-web \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -159,24 +165,39 @@ FRESH := scripts/check-fresh.sh
 # not stop.
 WEB_TESTS := timeout -k 10s 5m pnpm -C web test
 
-check: check-backend check-web check-deploy ## Everything a commit must pass
+# Fresh generated code, then lint, then the tests: stale code makes lint,
+# vet, and the type check fail with confusing errors, and a broken rule
+# fails in seconds.
+check: fresh-backend fresh-web lint check-backend check-web check-deploy ## Everything a commit must pass
 
-# Fresh SQLC code first: stale code makes vet fail with confusing errors.
-check-backend: ## Format, generated code, vet, lint, dependencies, and tests
-	gofmt -d backend
+lint: lint-backend lint-web ## Linters alone, in seconds
+
+lint-backend: ## Go linters and import rules
+	$(GOLANGCI_LINT) run ./...
+	$(GO_ARCH_LINT) check
+
+fresh-backend:
 	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
 	$(FRESH) $(OPENAPI) $(MAKE) generate-api
+
+check-backend: fresh-backend lint-backend ## Generated code, lint, format, vet, dependencies, and tests
+	gofmt -d backend
 	go -C backend vet ./...
-	$(TESTIFYLINT) ./...
 	go -C backend mod tidy -diff
 	go -C backend test ./...
 
+lint-web: ## Web lint rules and types, without formatting
+	pnpm -C web lint
+
 # web-build also regenerates the route tree.
-check-web: ## Generated code, build, format, lint, types, and tests
+fresh-web:
 	$(FRESH) web/src/api/generated $(MAKE) generate-web
 	$(FRESH) web/src/lib/generated/cn-tables.ts $(MAKE) generate-web
 	$(FRESH) web/src/routeTree.gen.ts $(MAKE) web-build
-	pnpm -C web check
+
+# lint-web and the format check are what `pnpm check` runs.
+check-web: fresh-web lint-web ## Generated code, build, format, lint, types, and tests
+	pnpm -C web exec vp fmt --check
 	$(WEB_TESTS)
 
 # A fake docker stands in for Docker, so it runs without Docker; npx
@@ -196,8 +217,10 @@ test-web: ## Web unit and browser tests (browser tests need Playwright's Chromiu
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 
-fix-backend: ## Format Go files and fix test lint
-	$(TESTIFYLINT) --fix ./...
+# A finding lint cannot fix is listed and does not stop the formatting
+# and the web's fixes.
+fix-backend: ## Format Go files and fix what lint can fix
+	$(GOLANGCI_LINT) run --fix --issues-exit-code=0 ./...
 	gofmt -w backend
 
 fix-web: ## Format and fix lint in web

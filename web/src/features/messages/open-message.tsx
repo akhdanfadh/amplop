@@ -10,7 +10,7 @@ import {
 import { ChevronDownIcon, ChevronUpIcon, ReplyIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AccountMark, type AccountColor } from "@/components/account-mark";
-import { inlineLinkButton } from "@/components/link-style";
+import { inlineLinkButtonClass } from "@/components/link-style";
 import { Button } from "@/components/ui/button";
 import type { MailAddress } from "@/features/outgoing-messages/reply-defaults";
 import { listDate } from "@/features/mail/dates";
@@ -338,7 +338,7 @@ function AddressField({
           <Button
             variant="link"
             size="sm"
-            className={inlineLinkButton}
+            className={inlineLinkButtonClass}
             onPress={() => {
               revealed.current = true;
               setAll(true);

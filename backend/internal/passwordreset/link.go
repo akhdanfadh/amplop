@@ -131,7 +131,9 @@ func (l *Links) linkBody(secret string) string {
 	link.Path = resetPath
 	// The secret goes in the fragment, which browsers never send to a
 	// server, so it stays out of request logs, proxies, and Referer headers.
-	link.Fragment = secret
+	// The web app finds it by the name secret= and takes it out of the
+	// address at start, leaving any other fragment.
+	link.Fragment = "secret=" + secret
 	return "Someone asked to reset the password of your amplop account at " + l.publicURL.String() + ".\n\n" +
 		"To choose a new password, open this link:\n\n" +
 		link.String() + "\n\n" +

@@ -9,6 +9,8 @@ import (
 	"amplop/internal/systememail"
 )
 
+// ErrRecoveryForbidden means the account to recover is not an
+// administrator.
 var ErrRecoveryForbidden = errors.New("recovery requires an administrator")
 
 // RecoveryResult contains only counts of removed authentication data.
@@ -40,6 +42,8 @@ type Recovery struct {
 	storage recoveryStore
 }
 
+// NewRecovery returns a Recovery that reads and changes accounts through
+// storage.
 func NewRecovery(storage recoveryStore) *Recovery {
 	return &Recovery{storage: storage}
 }

@@ -26,6 +26,7 @@ type Member struct {
 // account, and the one [MemberStorage.UpdateMember] saves.
 type MemberAction int
 
+// The status changes, each with what it saves.
 const (
 	MemberKeep       MemberAction = iota // nothing is saved
 	MemberDeactivate                     // the member is deactivated at [MemberChange.At]
