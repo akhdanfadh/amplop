@@ -49,6 +49,12 @@ linters:
             EqualValues converts its arguments, so a decoded JSON number
             500.5 equals 500: use Equal with matching types, or
             InDelta(t, want, got, 0) for a JSON number.
+        - pattern: ^connectedaccount\.NewAccessToken$
+          pkg: ^amplop/internal/connectedaccount$
+          msg: >-
+            Get an account's access token from connectedaccount.Access: a
+            token NewAccessToken makes has no Access to hear Google refuse
+            it, so nothing trades the refresh token again.
 
     nolintlint:
       require-explanation: true
@@ -72,14 +78,19 @@ linters:
       - path: _test\.go
         linters: [errcheck]
         text: "Error return value of `[^`]+\\.Close` is not checked"
-      # The Host and html.Parse rules hold for amplop's own code: tests
-      # read Host to build an Origin header and parse HTML to check what
-      # the sanitizer wrote.
-      # NOTE: forbidigo has one list of rules, so this finds the two by
+      # The Host, html.Parse and NewAccessToken rules hold for amplop's own
+      # code: tests read Host to build an Origin header, parse HTML to check
+      # what the sanitizer wrote, and make access tokens for fake providers.
+      # NOTE: forbidigo has one list of rules, so this finds the three by
       # the start of their messages; a reworded message ends the scope.
       - path: _test\.go
         linters: [forbidigo]
-        text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer)"
+        text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer|Get an account's access token)"
+      # The Google connector builds an access token from each answer of
+      # Google's token endpoint; Access.Token keeps the one it trades for.
+      - path: internal/google/
+        linters: [forbidigo]
+        text: "because \"Get an account's access token"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.
