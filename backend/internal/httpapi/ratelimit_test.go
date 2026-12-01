@@ -149,10 +149,8 @@ func TestRateLimitedOperations(t *testing.T) {
 // testAPI returns an API with the test-only write whose rate limit reads
 // a clock the test moves.
 func testAPI() (*API, *testClock) {
-	api := newTestWriteAPI(discard, &testWrites{})
 	clock := &testClock{now: time.Now()}
-	api.limiter.now = clock.read
-	return api, clock
+	return newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read}), clock
 }
 
 // sendEmpty posts an empty object to path from peer, with forwardedFor in

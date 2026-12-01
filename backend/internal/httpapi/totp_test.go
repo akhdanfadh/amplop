@@ -397,13 +397,13 @@ func (f *fakeEnrollment) Finish(_ context.Context, current session.Authenticated
 func TestFinishTOTPEnrollment(t *testing.T) {
 	sessions := enrollingSessions()
 	sessions.reference = checkedReference(t)
-	expires := time.Now().Add(2 * time.Hour)
+	expires := cookieTime.Add(2 * time.Hour)
 	service := &fakeEnrollment{issued: session.Finished{
 		Issued:          session.Issued{Secret: "replacement-cookie-secret", State: session.State{ExpiresAt: expires}},
 		BackupCodesLeft: 10,
 	}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: sessions, Enrollment: service})
+	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: sessions, Enrollment: service, Now: cookieClock})
 
 	response := postTOTP(api, "/enrollment/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -423,7 +423,7 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 	assert.True(t, cookie.Secure)
 	assert.True(t, cookie.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
-	assert.InDelta(t, int((2*time.Hour)/time.Second), cookie.MaxAge, 2)
+	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
 	for _, secret := range []string{"one-time-token", "session-secret", service.issued.Secret} {
 		assert.NotContains(t, logs.String(), secret)
 	}

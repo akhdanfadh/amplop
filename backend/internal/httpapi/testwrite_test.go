@@ -41,7 +41,12 @@ type testWrites struct {
 // [testWritePath] that calls writes, so middleware and error tests run
 // through every layer a real write passes without depending on a feature.
 func newTestWriteAPI(logger *slog.Logger, writes *testWrites) *API {
-	a := New(logger, Services{})
+	return newTestWriteAPIWith(logger, writes, Services{})
+}
+
+// newTestWriteAPIWith is [newTestWriteAPI] built on services.
+func newTestWriteAPIWith(logger *slog.Logger, writes *testWrites, services Services) *API {
+	a := New(logger, services)
 	huma.Register(a.api, huma.Operation{
 		OperationID:   "createTestWrite",
 		Metadata:      map[string]any{accessKey: session.AccessPublic},

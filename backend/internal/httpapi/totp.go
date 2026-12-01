@@ -54,14 +54,16 @@ type totpHandler struct {
 	enrollment enrollmentService
 	backups    backupService
 	disabler   disableService
+	now        func() time.Time // counts the session cookie's lifetime
 }
 
-func registerTOTP(api huma.API, service totpService, enrollment enrollmentService, backups backupService, disabler disableService) {
+func registerTOTP(api huma.API, service totpService, enrollment enrollmentService, backups backupService, disabler disableService, now func() time.Time) {
 	handler := totpHandler{
 		service:    service,
 		enrollment: enrollment,
 		backups:    backups,
 		disabler:   disabler,
+		now:        now,
 	}
 
 	registerTOTPStatus(api, handler)
@@ -410,7 +412,7 @@ func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFin
 
 	// Finish returns only after the factor, backup codes, and session commit.
 	return &totpFinishOutput{
-		SetCookie: sessionCookie(finished.Secret, int(time.Until(finished.State.ExpiresAt)/time.Second)),
+		SetCookie: sessionCookie(finished.Secret, int(finished.State.ExpiresAt.Sub(h.now())/time.Second)),
 		Body:      respondData(totpStatus{Status: totp.StateOn, BackupCodesLeft: finished.BackupCodesLeft}).Body,
 	}, nil
 }

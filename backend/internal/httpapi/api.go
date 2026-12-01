@@ -20,9 +20,8 @@ const apiPrefix = "/api/v0"
 
 // API serves amplop's HTTP operations and describes them as OpenAPI.
 type API struct {
-	router  *gin.Engine
-	api     huma.API
-	limiter *rateLimiter // kept so tests can move its clock
+	router *gin.Engine
+	api    huma.API
 }
 
 // Services holds what each feature's operations call. Fields may be nil
@@ -62,6 +61,9 @@ type Services struct {
 	// Labels is nil when no Google client is configured, and label changes
 	// then refuse with a 409.
 	Labels labelService
+	// Now is the clock httpapi counts cookie lifetimes and rate limits by;
+	// pass the one the services count by. Nil is [time.Now].
+	Now func() time.Time
 }
 
 // New registers operations; logger receives one line per request. Build it
@@ -129,16 +131,20 @@ func newAPI(logger *slog.Logger, services Services, timeout time.Duration) *API 
 	}}
 
 	api = humagin.NewWithGroup(router, group, config)
+	now := services.Now
+	if now == nil {
+		now = time.Now
+	}
 	// Floods are refused before the access check and body parsing, and a
 	// request of a kind the operation does not answer, e.g. an image,
 	// before the access check reads its session.
-	limiter := newRateLimiter(time.Now)
+	limiter := newRateLimiter(now)
 	api.UseMiddleware(withRateLimit(limiter), withFetchDest(), withAccess(api, services.Session))
 
 	registerHealth(api)
-	registerAccount(api, services.Account, services.Throttle, services.FirstAdminSignIn)
-	registerSession(api, services.Session, services.CodeSignIn)
-	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler)
+	registerAccount(api, services.Account, services.Throttle, services.FirstAdminSignIn, now)
+	registerSession(api, services.Session, services.CodeSignIn, now)
+	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
 	registerSystemEmail(api, services.SystemEmail, services.TestMessages)
 	registerEmailVerification(api, services.EmailVerification)
 	registerMembers(api, services.Members)
@@ -157,7 +163,7 @@ func newAPI(logger *slog.Logger, services Services, timeout time.Duration) *API 
 	documentEnrollmentAccess(api)
 	registerProblemTypes(api)
 
-	return &API{router: router, api: api, limiter: limiter}
+	return &API{router: router, api: api}
 }
 
 // SetTrustedProxies sets which peers may supply forwarded client addresses.

@@ -177,6 +177,13 @@ func sendSessionRequest(api *API, method, path string) *httptest.ResponseRecorde
 	return response
 }
 
+// cookieTime is the time of the tests that read a cookie's lifetime, years
+// from the real clock, so a lifetime counted by the real clock shows.
+var cookieTime = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// cookieClock is the clock that reads [cookieTime].
+func cookieClock() time.Time { return cookieTime }
+
 func postSession(api *API, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
@@ -195,10 +202,10 @@ func postSession(api *API, body string) *httptest.ResponseRecorder {
 func TestCreateSession(t *testing.T) {
 	service := &fakeSessions{issued: session.SignedIn{
 		Step:   session.SignInStepComplete,
-		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: time.Now().Add(2 * time.Hour),
+		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: cookieTime.Add(2 * time.Hour),
 	}}
 
-	response := postSession(New(discard, Services{Session: service}), signInHTTPBody)
+	response := postSession(New(discard, Services{Session: service, Now: cookieClock}), signInHTTPBody)
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"step":"complete"}}`, response.Body.String())
@@ -217,7 +224,7 @@ func TestCreateSession(t *testing.T) {
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	assert.Equal(t, "/", cookie.Path)
 	assert.Empty(t, cookie.Domain)
-	assert.InDelta(t, int((2*time.Hour)/time.Second), cookie.MaxAge, 2)
+	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
 	assert.NotContains(t, response.Body.String(), service.issued.Secret)
 }
 

@@ -70,7 +70,7 @@ func postSetupSignIn(logger *slog.Logger, accounts *fakeAccounts, signIn *fakeFi
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "amplop-setup-test/1.0")
 	response := httptest.NewRecorder()
-	New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn}).Handler().ServeHTTP(response, request)
+	New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn, Now: cookieClock}).Handler().ServeHTTP(response, request)
 	return response
 }
 
@@ -88,7 +88,7 @@ func (f *fakeFirstAdmin) SignInFirstAdmin(_ context.Context, userID int64, devic
 	if f.err != nil {
 		return session.SignedIn{}, f.err
 	}
-	return session.SignedIn{Step: session.SignInStepComplete, Secret: "first-admin-session", ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+	return session.SignedIn{Step: session.SignInStepComplete, Secret: "first-admin-session", ExpiresAt: cookieTime.Add(15 * time.Minute)}, nil
 }
 
 // ========================
@@ -134,7 +134,7 @@ func TestCreateFirstAdmin(t *testing.T) {
 	assert.Equal(t, "first-admin-session", cookies[0].Value)
 	assert.True(t, cookies[0].HttpOnly)
 	assert.True(t, cookies[0].Secure)
-	assert.InDelta(t, int((15*time.Minute)/time.Second), cookies[0].MaxAge, 2)
+	assert.Equal(t, int((15*time.Minute)/time.Second), cookies[0].MaxAge)
 	assert.Equal(t, challengeCookieName, cookies[1].Name)
 	assert.Negative(t, cookies[1].MaxAge)
 }
