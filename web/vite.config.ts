@@ -34,6 +34,12 @@ const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
   message: requestMessage,
 }));
 
+// HTML set through the DOM would show a message body under the app's
+// policy, as srcDoc would.
+const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"].map(
+  (property) => ({ property, message: "Load a message body from its own address, in its frame." }),
+);
+
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
 const formMessage = "Build a form with the form kit, src/components/form.";
@@ -238,9 +244,25 @@ export default defineConfig({
           ],
         },
       ],
-      // Storage and requests on any object, e.g. one taken apart from
+      // Storage, requests and HTML on any object, e.g. one taken apart from
       // window.
-      "no-restricted-properties": ["error", ...storageProperties, ...requestProperties],
+      "no-restricted-properties": [
+        "error",
+        ...storageProperties,
+        ...requestProperties,
+        ...htmlProperties,
+      ],
+      // A message body in srcDoc or set as HTML would run under the app's
+      // policy instead of its own. react/iframe-missing-sandbox, in
+      // suspicious, refuses a frame allowed both scripts and its origin,
+      // which could remove its own sandbox.
+      "react/no-danger": "error",
+      "react/forbid-dom-props": [
+        "error",
+        {
+          forbid: [{ propName: "srcDoc", message: "Load a message body from its own address." }],
+        },
+      ],
       // A plain <form> would skip the kit too.
       "react/forbid-elements": [
         "error",
@@ -279,7 +301,7 @@ export default defineConfig({
         files: storageHelpers,
         rules: {
           "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
-          "no-restricted-properties": ["error", ...requestProperties],
+          "no-restricted-properties": ["error", ...requestProperties, ...htmlProperties],
         },
       },
       // Tests and their kit read what the app stored, clear it, and send

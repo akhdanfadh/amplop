@@ -1084,11 +1084,11 @@ view remembers the URLs the member allowed, not a switch.
 An HTML body is an iframe whose `src` is the body's URL on amplop's
 origin. The server sends it sanitized, with a Content-Security-Policy of
 its own ([Showing HTML](../backend/README.md#showing-html)). The frame's
-`sandbox` (`frame.ts`) repeats that policy's: no script runs, links open
-in a new tab, and the body keeps amplop's origin, so inline images load
-with the session cookie and the page can read the body's height. Never
-give the frame `allow-scripts`: together with `allow-same-origin`, a
-body could remove its own sandbox. Never show a body through `srcdoc` or
+`sandbox` (`html-body.tsx`) repeats that policy's: no script runs, links
+open in a new tab, and the body keeps amplop's origin, so inline images
+load with the session cookie and the page can read the body's height.
+Never give the frame `allow-scripts`: together with `allow-same-origin`,
+a body could remove its own sandbox. Never show a body through `srcdoc` or
 `innerHTML`: it would take the app's policy, which refuses the message's
 CSS, and in the app's own page its HTML would no longer be isolated.
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { messagePath, sessionCookie } from "@/test/message-server";
-import { sandbox, watch, type FrameState } from "./frame";
+import { watch, type FrameState } from "./frame";
 
 // The frames a test made, with what stops watching each.
 const mounted: { frame: HTMLIFrameElement; stop: () => void }[] = [];
@@ -12,11 +12,12 @@ afterEach(() => {
   }
 });
 
-// show watches a frame width pixels wide showing the test body name, as
-// the message view does, and returns it with the states it reported.
+// show watches a frame width pixels wide showing the test body name, and
+// returns it with the states it reported.
 function show(name: string, width = 480) {
+  // No sandbox attribute: the body's own Content-Security-Policy header,
+  // which the fake server sends as the real one does, sandboxes it.
   const frame = document.createElement("iframe");
-  frame.sandbox.value = sandbox;
   frame.style.width = `${width}px`;
   frame.style.border = "0";
   frame.style.display = "block";

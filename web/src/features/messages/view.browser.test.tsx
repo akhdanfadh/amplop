@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { ApiError } from "@/api/transport";
-import { messagePath } from "@/test/message-server";
+import { bodySandbox, messagePath } from "@/test/message-server";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageContentView, type MessageContent } from "./view";
@@ -326,5 +326,13 @@ describe("HtmlBody", () => {
 
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).toHaveFocus();
+  });
+
+  // A change to the frame's or the fake server's sandbox fails here by
+  // name, rather than as a body that never shows.
+  it("repeats the body's own sandbox on its frame", async () => {
+    await render(<HtmlBody url={`${messagePath}fluid`} title="Message body" />);
+
+    await expect.element(page.getByTitle("Message body")).toHaveAttribute("sandbox", bodySandbox);
   });
 });
