@@ -88,13 +88,22 @@ var (
 
 // Config holds settings for amplop serve.
 type Config struct {
+	DatabaseURL    string              // PostgreSQL connection URL
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
 	HTTPAddr       string              // host:port to listen on, e.g. 0.0.0.0:8080
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
 	S3             S3                  // where message content is kept
+	Search         Search              // where Meilisearch answers
 	SetupToken     string              // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
+}
+
+// Search names the Meilisearch server members search and the key amplop
+// signs in with.
+type Search struct {
+	URL string // the server's origin, without a trailing slash
+	Key string // Meilisearch's master key
 }
 
 // Google holds the OAuth client members connect Gmail accounts with.
@@ -115,8 +124,9 @@ type S3 struct {
 	SecretAccessKey string
 }
 
-// Load reads the environment. Encryption keys, the public URL, and the
-// object store are required; optional settings use defaults.
+// Load reads the environment. Encryption keys, the public URL, the object
+// store, the database, and the search index are required; optional
+// settings use defaults.
 func Load() (Config, error) {
 	addr, err := HTTPAddr()
 	if err != nil {
@@ -165,6 +175,16 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.S3 = store
+
+	cfg.DatabaseURL, err = DatabaseURL()
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.Search.URL, cfg.Search.Key, err = SearchIndex()
+	if err != nil {
+		return Config{}, err
+	}
 
 	return cfg, nil
 }

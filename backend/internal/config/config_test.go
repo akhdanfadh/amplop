@@ -16,6 +16,10 @@ const (
 	testS3Endpoint        = "http://seaweedfs:8333"
 	testS3AccessKeyID     = "test-key-id"
 	testS3SecretAccessKey = "test-secret-access-key"
+
+	testDatabaseURL = "postgres://u:p@db:5432/amplop"
+	testSearchURL   = "http://meilisearch:7700"
+	testSearchKey   = "a-test-master-key"
 )
 
 // TestMain clears every amplop setting the shell passed in, e.g. from a
@@ -31,8 +35,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// setS3 sets valid S3 settings for one test, so a test
-// of another setting can call [Load].
+// setS3 sets valid S3 settings for one test.
 func setS3(t *testing.T) {
 	t.Helper()
 	t.Setenv(envS3Endpoint, testS3Endpoint)
@@ -40,8 +43,18 @@ func setS3(t *testing.T) {
 	t.Setenv(envS3SecretAccessKey, testS3SecretAccessKey)
 }
 
-func TestLoadDefault(t *testing.T) {
+// setStores sets valid S3, database, and search index settings for one
+// test, so a test of another setting can call [Load].
+func setStores(t *testing.T) {
+	t.Helper()
 	setS3(t)
+	t.Setenv(envDatabaseURL, testDatabaseURL)
+	t.Setenv(envSearchURL, testSearchURL)
+	t.Setenv(envSearchKey, testSearchKey)
+}
+
+func TestLoadDefault(t *testing.T) {
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	t.Setenv(envHTTPAddr, "")
@@ -56,7 +69,7 @@ func TestLoadDefault(t *testing.T) {
 }
 
 func TestLoadAddr(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	t.Setenv(envHTTPAddr, "0.0.0.0:9090")
@@ -70,7 +83,7 @@ func TestLoadAddr(t *testing.T) {
 }
 
 func TestLoadBadAddr(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	t.Setenv(envHTTPAddr, "localhost")
@@ -131,7 +144,7 @@ func TestHTTPAddrBad(t *testing.T) {
 }
 
 func TestLoadTrustedProxiesUnset(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	t.Setenv(envHTTPAddr, "")
@@ -146,7 +159,7 @@ func TestLoadTrustedProxiesUnset(t *testing.T) {
 }
 
 func TestLoadTrustedProxies(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	cases := []struct {
@@ -174,7 +187,7 @@ func TestLoadTrustedProxies(t *testing.T) {
 }
 
 func TestLoadBadTrustedProxies(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	for _, value := range []string{"localhost", "127.0.0.1", "10.0.0.0/33", "::1/129", "10.0.0.0/8,", ",10.0.0.0/8", "10.0.0.0/8, ,::1/128"} {
@@ -191,7 +204,7 @@ func TestLoadBadTrustedProxies(t *testing.T) {
 }
 
 func TestLoadSetupTokenUnset(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	t.Setenv(envHTTPAddr, "")
@@ -206,7 +219,7 @@ func TestLoadSetupTokenUnset(t *testing.T) {
 }
 
 func TestLoadSetupToken(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	cases := []struct {
@@ -235,7 +248,7 @@ func TestLoadSetupToken(t *testing.T) {
 }
 
 func TestLoadShortSetupToken(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 	cases := []struct {
@@ -279,8 +292,40 @@ func TestDatabaseURLRequired(t *testing.T) {
 	require.ErrorIs(t, err, errNoDatabaseURL)
 }
 
+// Load reads the database and the search index with serve's other
+// settings.
+func TestLoadDatabaseAndSearch(t *testing.T) {
+	setStores(t)
+	t.Setenv(envEncryptionKeys, testEncryptionKeys)
+	t.Setenv(envPublicURL, testPublicURL)
+	t.Setenv(envSearchURL, "http://meilisearch:7700/")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, testDatabaseURL, cfg.DatabaseURL)
+	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: testSearchKey}, cfg.Search)
+}
+
+// Load stops without the database or the search index, naming the
+// missing setting.
+func TestLoadDatabaseAndSearchRequired(t *testing.T) {
+	for _, name := range []string{envDatabaseURL, envSearchURL, envSearchKey} {
+		t.Run(name, func(t *testing.T) {
+			setStores(t)
+			t.Setenv(envEncryptionKeys, testEncryptionKeys)
+			t.Setenv(envPublicURL, testPublicURL)
+			t.Setenv(name, "")
+
+			_, err := Load()
+
+			require.ErrorContains(t, err, name)
+		})
+	}
+}
+
 func TestLoadEncryptionKeys(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	for _, value := range []string{"", "invalid-private-key", "1:bad-base64"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv(envHTTPAddr, "")
@@ -312,7 +357,7 @@ func TestLoadEncryptionKeys(t *testing.T) {
 }
 
 func TestLoadPublicURL(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envHTTPAddr, "")
 	t.Setenv(envSetupToken, "")
@@ -346,7 +391,7 @@ func TestLoadPublicURL(t *testing.T) {
 }
 
 func TestLoadBadPublicURL(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envHTTPAddr, "")
 	t.Setenv(envSetupToken, "")
@@ -417,7 +462,7 @@ func setGoogle(t *testing.T, id, secret, base string) {
 	t.Setenv(envGoogleClientID, id)
 	t.Setenv(envGoogleClientSecret, secret)
 	t.Setenv(envGoogleBaseURL, base)
-	setS3(t)
+	setStores(t)
 }
 
 func TestLoadGoogleUnset(t *testing.T) {
@@ -559,7 +604,7 @@ func TestSearchIndex(t *testing.T) {
 }
 
 func TestLoadS3(t *testing.T) {
-	setS3(t)
+	setStores(t)
 	t.Setenv(envEncryptionKeys, testEncryptionKeys)
 	t.Setenv(envPublicURL, testPublicURL)
 
