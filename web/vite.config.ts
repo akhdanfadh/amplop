@@ -9,6 +9,20 @@ import { defaultViewport } from "./src/test/viewport";
 // Written by the router plugin; it asks to be left unformatted and unlinted.
 const generated = ["src/routeTree.gen.ts"];
 
+// Browser storage, reached only through its helpers, which survive a
+// browser refusing it.
+const storageHelpers = ["src/lib/theme.ts", "src/lib/local-store.ts", "src/features/mail/folds.ts"];
+const storageMessage =
+  "Reach browser storage only in the files storageHelpers names (vite.config.ts).";
+// Every browser API that keeps data, as a global and on any object, e.g.
+// window.localStorage or one taken apart from window. storage, a name too
+// common to ban on any object, only on navigator.
+const storageApis = ["localStorage", "sessionStorage", "indexedDB", "caches", "cookieStore"];
+const storageProperties = [
+  ...[...storageApis, "cookie"].map((property) => ({ property, message: storageMessage })),
+  { object: "navigator", property: "storage", message: storageMessage },
+];
+
 // Every way a script makes a request. Requests go through the transport
 // (src/api/transport.ts), which ends the session on a 401, times out,
 // and reads problems.
@@ -170,6 +184,20 @@ export default defineConfig({
             },
             { name: "react-aria-components", importNames: ["Form"], message: formMessage },
             { name: "react-aria-components/Form", message: formMessage },
+            // A collection on browser storage, and TanStack DB's IndexedDB
+            // helpers, store what they hold there. @tanstack/react-db
+            // exports them too.
+            ...["@tanstack/db", "@tanstack/react-db"].map((name) => ({
+              name,
+              importNames: [
+                "localStorageCollectionOptions",
+                "indexedDBCollectionOptions",
+                "createIndexedDB",
+                "openDatabase",
+                "deleteDatabase",
+              ],
+              message: storageMessage,
+            })),
           ],
           patterns: [
             // A second library would also need its own exceptions to the
@@ -199,11 +227,20 @@ export default defineConfig({
           ],
         },
       ],
-      // A bare fetch and the like; on an object, the property bans below
-      // hold them.
-      "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
-      // Requests on any object, e.g. one taken apart from window.
-      "no-restricted-properties": ["error", ...requestProperties],
+      // A bare localStorage, fetch and the like; on an object, the
+      // property bans below hold them.
+      "no-restricted-globals": [
+        "error",
+        {
+          globals: [
+            ...globalBans(storageApis, storageMessage),
+            ...globalBans(requestApis, requestMessage),
+          ],
+        },
+      ],
+      // Storage and requests on any object, e.g. one taken apart from
+      // window.
+      "no-restricted-properties": ["error", ...storageProperties, ...requestProperties],
       // A plain <form> would skip the kit too.
       "react/forbid-elements": [
         "error",
@@ -237,7 +274,16 @@ export default defineConfig({
         files: ["src/lib/generated/**"],
         rules: { "typescript/no-unnecessary-type-assertion": "off" },
       },
-      // Tests and their kit send the fake server requests.
+      // The storage helpers keep the other bans.
+      {
+        files: storageHelpers,
+        rules: {
+          "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
+          "no-restricted-properties": ["error", ...requestProperties],
+        },
+      },
+      // Tests and their kit read what the app stored, clear it, and send
+      // the fake server requests.
       {
         files: [...tests, "src/test/**"],
         rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },

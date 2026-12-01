@@ -2028,6 +2028,10 @@ from scripts. First, what may be kept
   until it knows the signed-in member wrote it.
 
 Then the way to keep it, by the value's shape. Keys start with `amplop-`.
+The app reaches storage only in the files `storageHelpers` names in
+`vite.config.ts`, which handle a browser refusing it. Lint refuses every
+browser storage API in any other file but the tests and their kit, so a
+new way below joins that list.
 
 - Read before the first paint: a plain key that the root route's head
   script reads, in its own module, as `lib/theme.ts` does.

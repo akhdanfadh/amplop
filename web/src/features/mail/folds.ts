@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+// oxlint-disable-next-line no-restricted-imports -- a storage helper: the folds keep their rows in this tab's sessionStorage.
 import { createCollection, localStorageCollectionOptions } from "@tanstack/db";
 import { useLiveQuery } from "@tanstack/react-db";
 import { onAccountCacheClear } from "@/features/auth/session-cache";
