@@ -343,7 +343,7 @@ function QrStep({
             settings page, where it nearly fills the width (@max-lg, below
             512 px of page, as sections stack). A wide settings page keeps
             the left edge of the text around it. */}
-        <div className="w-fit rounded-md border bg-white p-1 in-data-[slot=card]:self-center @max-lg:self-center">
+        <div className="w-fit rounded-md border bg-qr p-1 in-data-[slot=card]:self-center @max-lg:self-center">
           <QRCodeSVG
             value={enrollment.uri}
             title={qrText.image}

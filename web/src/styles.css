@@ -9,6 +9,11 @@
 /* Tokens: the values are in web/DESIGN.md "Tokens", where each pair's
  * contrast is recorded; change both together. */
 @theme inline {
+  /* Only the theme's own colours exist: Tailwind's palette (text-gray-600,
+   * bg-white) builds no CSS, since it would skip the dark theme. First, as
+   * it removes every colour defined before it. */
+  --color-*: initial;
+
   --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
 
@@ -60,6 +65,8 @@
   --color-account-7: var(--account-7);
   --color-account-8: var(--account-8);
 
+  --color-qr: var(--qr);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -99,6 +106,9 @@
   --popover: #ffffff;
   --sheet: #ffffff;
   --sheet-foreground: #0a0a0a;
+  /* The QR code's frame: scanners need dark squares on a light ground, so
+   * the dark theme keeps it. */
+  --qr: #ffffff;
   --primary: #2557d6;
   --primary-foreground: #ffffff;
   /* The logo's letters, the logo only: primary 35% into foreground, a

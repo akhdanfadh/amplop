@@ -26,7 +26,7 @@ what to do; the reasons sit beside the rules that need one.
 Tokens are the CSS variables in `src/styles.css`, mapped for Tailwind in
 `@theme inline` ([shadcn theming](https://ui.shadcn.com/docs/theming)).
 Components use token classes (`bg-primary`, `text-muted-foreground`),
-never raw colours or Tailwind palette classes (`text-gray-600`).
+never raw colours.
 
 ### Colour
 
@@ -56,6 +56,7 @@ formula; never assume a grey pair passes.
 | `info` (new)                     | = `primary`           | = `primary`           | Same tint rule                                                                                    |
 | `highlight` (new)                | `#fff3b0`             | `#5c4a00`             | Search matches; text on it uses `foreground`                                                      |
 | `ring`                           | = `primary`           | = `primary`           | Focus ring                                                                                        |
+| `qr` (new)                       | `#ffffff`             | `#ffffff`             | The QR code's frame, white in both themes for scanners                                            |
 
 **Account colours** (`account-1` ... `account-8`), handed out in the order
 accounts are connected and stored with the account. Each new account takes
