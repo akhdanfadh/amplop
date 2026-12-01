@@ -78,6 +78,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       // input-otp skips its own inline copy when it finds the id; the
       // comment in src/components/ui/input-otp.tsx says why it sits here.
       { rel: "stylesheet", href: inputOtpCss, id: "input-otp-style" },
+      // The ICO first, for browsers without SVG icons; a browser with them
+      // takes the SVG, whose colour follows the browser's theme. Each href
+      // starts with BASE_URL, so the demo under /demo/ finds the files too.
+      { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.ico`, sizes: "32x32" },
+      { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.svg`, type: "image/svg+xml" },
     ],
     // In the prerendered shell's head, so the page never shows the wrong
     // theme first. The server's Content-Security-Policy allows the shell's

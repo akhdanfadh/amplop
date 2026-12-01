@@ -23,6 +23,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-hover: var(--primary-hover);
+  --color-logo-ink: var(--logo-ink);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -100,6 +101,9 @@
   --sheet-foreground: #0a0a0a;
   --primary: #2557d6;
   --primary-foreground: #ffffff;
+  /* The logo's letters, the logo only: primary 35% into foreground, a
+   * navy that ties the letters to the blue "a". */
+  --logo-ink: color-mix(in srgb, var(--primary) 35%, var(--foreground));
   /* primary at 90% over background, solid, so nothing shows through a
    * hovered button floating over content. */
   --primary-hover: #3a67da;
@@ -143,6 +147,7 @@
   --popover: #262626;
   --primary: #86a8ff;
   --primary-foreground: #1c1c1c;
+  --logo-ink: var(--foreground);
   --primary-hover: #7b9ae8;
   --secondary: #161616;
   --muted: #161616;

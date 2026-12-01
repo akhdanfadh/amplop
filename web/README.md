@@ -219,7 +219,7 @@ which uses the cached session when a page has read it:
 | `_app/_mail`           | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                 |
 | `_app/settings`        | `/settings/<page>`                          | None; the settings frame                                                                                                                              |
 | `_app/settings/_admin` | Members, Registration, System email         | A member gets Page not found                                                                                                                          |
-| `_auth`                | Signed-out pages                            | None; the wordmark over one column                                                                                                                    |
+| `_auth`                | Signed-out pages                            | None; the logo over one column                                                                                                                        |
 | `_auth/_signed-out`    | Sign-in, Forgot password, Register          | A signed-in member goes to `/`; a failed check shows the page                                                                                         |
 
 `/mail/search` is the place route's page with "search" as its place: a

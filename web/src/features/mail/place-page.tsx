@@ -213,7 +213,7 @@ export function PlacePage({
     { unless: rowAsked || boxFocused },
   );
   // On a phone the open conversation has its own bar, so the place's
-  // header leaves the top bar to the wordmark.
+  // header leaves the top bar to the logo.
   const phone = useLayout() === "phone";
   const hidden = phone && pane === "reader";
 

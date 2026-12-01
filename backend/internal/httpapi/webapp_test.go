@@ -43,7 +43,7 @@ func TestWebApp(t *testing.T) {
 	}{
 		{"/security", http.StatusOK},
 		{"/assets/index-BrBO-kCw.js", http.StatusOK},
-		{"/favicon.ico", http.StatusNotFound},
+		{"/missing.png", http.StatusNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {
@@ -102,7 +102,7 @@ func TestWebAppMethods(t *testing.T) {
 	}{
 		{http.MethodPost, "/security", http.StatusMethodNotAllowed, "GET, HEAD"},
 		{http.MethodPut, "/assets/index-BrBO-kCw.js", http.StatusMethodNotAllowed, "GET, HEAD"},
-		{http.MethodDelete, "/favicon.ico", http.StatusMethodNotAllowed, "GET, HEAD"},
+		{http.MethodDelete, "/missing.png", http.StatusMethodNotAllowed, "GET, HEAD"},
 		{http.MethodOptions, "/", http.StatusMethodNotAllowed, "GET, HEAD"},
 		{http.MethodPost, "/api/v0/nope", http.StatusNotFound, ""},
 		{http.MethodDelete, "/api/v0/health", http.StatusMethodNotAllowed, "GET"},

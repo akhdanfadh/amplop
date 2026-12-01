@@ -22,18 +22,21 @@ from `favicon.svg` and `social-preview.svg`, e.g. with Inkscape.
 
 ## Colours
 
-The files take the colours of the app's themes
-([web/src/styles.css](../web/src/styles.css)): the icon is `primary`;
-the other letters are a navy mixed from `primary` and `foreground` in
-the light theme, and `foreground` in the dark.
+The icon is `primary`; the other letters are `logo-ink`, a colour only
+the logo uses ([web/DESIGN.md](../web/DESIGN.md#colour)).
 `logo-dark.svg`'s hole is 3% larger than the others': light shapes on a
 dark background look larger than they are, which would make the hole
 look smaller.
 
 ## Copies
 
-A change here is copied by hand to the repository's social preview,
-uploaded in GitHub's settings.
+The web app's container image is built from `backend/` and `web/` alone,
+so the web app serves its own copies, and a change here is copied by
+hand to:
+
+- `web/public/favicon.svg`, `web/public/favicon.ico`
+- `web/src/components/logo.svg`
+- the repository's social preview, uploaded in GitHub's settings
 
 ## Lettering
 
