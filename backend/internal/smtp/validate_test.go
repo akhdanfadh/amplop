@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/smtptest"
 	"amplop/internal/systememail"
 )
 
@@ -29,8 +30,8 @@ func TestSendUnsafeInput(t *testing.T) {
 		{"security", func(s *systememail.Server, _ *string, _ *systememail.Message) { s.Security = "ssl" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			fake := &fakeServer{security: systememail.SecurityTLS}
-			server, password, message := fake.start(t), testPassword, testMessage()
+			fake := &smtptest.Server{Security: systememail.SecurityTLS}
+			server, password, message := fake.Start(t), testPassword, testMessage()
 			c.change(&server, &password, &message)
 
 			err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, password, message)
@@ -38,7 +39,7 @@ func TestSendUnsafeInput(t *testing.T) {
 
 			var failed *systememail.SendError
 			assert.NotErrorAs(t, err, &failed)
-			assert.Empty(t, fake.messages())
+			assert.Empty(t, fake.Messages())
 		})
 	}
 }

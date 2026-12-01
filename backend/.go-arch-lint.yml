@@ -100,6 +100,7 @@ components:
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
+  smtptest:            { in: internal/smtptest }
   tlstest:             { in: internal/tlstest }
 
 # Any package may import a leaf.
@@ -271,5 +272,8 @@ deps:
   searchtest:
     mayDependOn: [search]
     canUse: [testify]
+  smtptest:
+    mayDependOn: [systememail, tlstest]
+    canUse: [go-sasl, go-smtp, testify]
   tlstest:
     canUse: [testcerts, testify]

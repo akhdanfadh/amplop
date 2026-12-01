@@ -3451,6 +3451,14 @@ rather than matching the waiting query's text, and its own checks show
 what the overlap changed, e.g. that the second request saw the first
 one's result.
 
+A test that sends mail starts a mail server of its own with `smtptest`:
+`smtptest.Server` records the messages it accepts and refuses a step on
+request, and `smtptest.Scripted` answers from a script, for replies no
+real server sends, e.g. a garbled one. A server behind TLS presents a
+certificate from the test program's own authority, which
+`tlstest.TrustCA`, called from `TestMain`, makes the program's only
+trusted one, so a client built as amplop builds it trusts the server.
+
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
 
@@ -3614,8 +3622,9 @@ rules.
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed.
-- `tlstest` gives a test program its own certificate authority, trusted
-  in place of the system's, and a server certificate it signs.
+- `smtptest` runs mail servers for tests that send system email, and
+  `tlstest` gives a test program the certificate authority those
+  servers' certificates chain to.
 - `postgrestest` gives each test its own PostgreSQL database, and waits
   for a query blocked on a lock.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
