@@ -23,9 +23,17 @@ import (
 
 var discard = slog.New(slog.DiscardHandler)
 
-// TestMain starts PostgreSQL for the package's tests, though only
-// [TestServe] takes a database.
+// runMainEnv names the variable that makes the test program run [main]
+// instead of the tests, so a test can start amplop as its own process.
+const runMainEnv = "AMPLOP_TEST_RUN_MAIN"
+
+// TestMain runs [main] when [runMainEnv] is set, and otherwise starts
+// PostgreSQL for the package's tests, though only some take a database.
 func TestMain(m *testing.M) {
+	if os.Getenv(runMainEnv) != "" {
+		main()
+		os.Exit(0)
+	}
 	postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate})
 }
 
@@ -65,28 +73,39 @@ func TestServe(t *testing.T) {
 // cleanly once the test ends.
 func startServe(t *testing.T, addr string) {
 	t.Helper()
+	startCommand(t, "serve", addr)
+}
+
+// startCommand runs the command, serve or worker, until the test ends, and
+// fails the test if it stops before it answers health checks at addr, with
+// its error, or does not stop cleanly once the test ends.
+func startCommand(t *testing.T, command, addr string) {
+	t.Helper()
 	done := make(chan error, 1)
 	// The test's context ends just before its cleanups run.
-	go func() { done <- run(t.Context(), []string{"serve"}, discard) }()
+	go func() { done <- run(t.Context(), []string{command}, discard) }()
 	stopped := false
 	t.Cleanup(func() {
 		if stopped {
 			return
 		}
-		// serve gives in-flight requests 5 seconds to finish.
+		// serve gives in-flight requests 5 seconds to finish; the worker
+		// gives DBOS up to 7 more.
 		select {
 		case err := <-done:
-			assert.NoError(t, err, "serve did not stop cleanly")
-		case <-time.After(10 * time.Second):
-			t.Error("serve did not stop")
+			assert.NoError(t, err, "%s did not stop cleanly", command)
+		case <-time.After(15 * time.Second):
+			t.Errorf("%s did not stop", command)
 		}
 	})
 
-	for range 50 {
+	// The worker answers once DBOS has launched, which takes longer than
+	// serve's start.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		select {
 		case err := <-done:
 			stopped = true
-			require.FailNow(t, "serve stopped before it answered", "%v", err)
+			require.FailNow(t, command+" stopped before it answered", "%v", err)
 		default:
 		}
 		response, err := http.Get("http://" + addr + "/api/v0/health")
@@ -96,7 +115,7 @@ func startServe(t *testing.T, addr string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	require.FailNow(t, "serve did not answer")
+	require.FailNow(t, command+" did not answer")
 }
 
 // setServeEnv sets every setting serve reads, for a server at addr on the

@@ -2,9 +2,23 @@ package main
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
+	"time"
+	// The test program runs as amplop in [TestWorkerTimeZone], in a zone
+	// that must exist on any machine: this embeds the zone database.
+	_ "time/tzdata"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // worker names a missing or bad setting before opening a database.
@@ -63,4 +77,93 @@ func TestWorkerSearchDown(t *testing.T) {
 	err := run(context.Background(), []string{"worker"}, discard)
 
 	require.ErrorContains(t, err, "list search indexes")
+}
+
+// The worker, as the program runs it, answers health checks on its address
+// and runs a job serve saved: the reset link a request asked for.
+func TestWorker(t *testing.T) {
+	// Given serve and the worker running on one migrated database, and a
+	// password reset link asked for through serve, as the web app asks.
+	url, outside := postgrestest.Migrated(t), searchAndStore(t)
+	serveAddr, workerAddr := freeAddr(t), freeAddr(t)
+	setServeEnv(t, serveAddr, url)
+	t.Setenv("AMPLOP_MEILISEARCH_URL", outside)
+	t.Setenv("AMPLOP_S3_ENDPOINT", outside)
+	t.Setenv("AMPLOP_WORKER_ID", "")
+	startServe(t, serveAddr)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+serveAddr+"/api/v0/password-reset/links", strings.NewReader(`{"email":"alex@example.com"}`))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Sec-Fetch-Site", "same-origin")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	response.Body.Close()
+	require.Equal(t, http.StatusAccepted, response.StatusCode)
+
+	// When the worker starts.
+	t.Setenv("AMPLOP_HTTP_ADDR", workerAddr)
+	startCommand(t, "worker", workerAddr)
+
+	// Then it runs the link's job to its end.
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	// The worker's hourly cleanup may start a run of its own.
+	var status string
+	for deadline := time.Now().Add(10 * time.Second); status != "SUCCESS" && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		err := conn.QueryRow(t.Context(), "SELECT status FROM dbos.workflow_status WHERE name = 'amplop.password-reset-link'").Scan(&status)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, "SUCCESS", status)
+}
+
+// searchAndStore starts a stand-in for Meilisearch and the object store
+// that answers what a worker asks at its start, and returns its address:
+// a list holding one index that is not amplop's, and the creation of
+// amplop's bucket. A worker that touched the other index would fail.
+func searchAndStore(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/indexes":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"results":[{"uid":"another_app"}],"offset":0,"limit":100,"total":1}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/amplop":
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// The worker counts time in UTC whatever the machine's zone, as its log
+// times show: DBOS names each scheduled run after its time in the
+// process's zone, so workers in different zones would run one hour's
+// cleanup twice.
+func TestWorkerTimeZone(t *testing.T) {
+	// Given amplop started as its own process in a zone 7 hours east of
+	// UTC, as amplop worker, with a search index that does not answer.
+	command := exec.CommandContext(t.Context(), os.Args[0], "worker")
+	command.Env = []string{
+		runMainEnv + "=1",
+		"TZ=Asia/Jakarta",
+		"AMPLOP_HTTP_ADDR=127.0.0.1:0",
+		"AMPLOP_DATABASE_URL=postgres://u:p@127.0.0.1:1/amplop",
+		"AMPLOP_PUBLIC_URL=https://mail.example.com",
+		"AMPLOP_ENCRYPTION_KEYS=1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AMPLOP_MEILISEARCH_URL=http://127.0.0.1:1",
+		"AMPLOP_MEILISEARCH_KEY=a-test-master-key",
+		"AMPLOP_S3_ENDPOINT=http://127.0.0.1:1",
+		"AMPLOP_S3_ACCESS_KEY_ID=test-key-id",
+		"AMPLOP_S3_SECRET_ACCESS_KEY=test-secret-access-key",
+	}
+
+	// When it stops there.
+	output, err := command.CombinedOutput()
+
+	// Then the line saying why carries a UTC time.
+	require.Error(t, err, "worker did not fail: %s", output)
+	assert.Regexp(t, `(?m)^time=\S+Z level=ERROR msg="amplop failed"`, string(output))
 }
