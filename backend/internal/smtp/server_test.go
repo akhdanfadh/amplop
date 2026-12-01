@@ -1,15 +1,9 @@
 package smtp
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"io"
 	"log"
-	"math/big"
 	"net"
 	"net/textproto"
 	"strconv"
@@ -23,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/systememail"
+	"amplop/internal/tlstest"
 )
 
 const (
@@ -54,7 +49,7 @@ type received struct {
 }
 
 // start serves on a free local port and returns the settings that reach it.
-func (f *fakeServer) start(t *testing.T, certificate tls.Certificate) systememail.Server {
+func (f *fakeServer) start(t *testing.T) systememail.Server {
 	t.Helper()
 
 	// go-smtp creates the session at the greeting, so the name is known.
@@ -63,15 +58,14 @@ func (f *fakeServer) start(t *testing.T, certificate tls.Certificate) systememai
 	}))
 	server.Domain = "localhost"
 	server.ErrorLog = log.New(io.Discard, "", 0) // refused handshakes are expected
-	config := &tls.Config{Certificates: []tls.Certificate{certificate}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	switch f.security {
 	case systememail.SecurityTLS:
-		listener = tls.NewListener(listener, config)
+		listener = tls.NewListener(listener, tlsConfig(t))
 	case systememail.SecuritySTARTTLS:
 		if !f.noSTARTTLS {
-			server.TLSConfig = config
+			server.TLSConfig = tlsConfig(t)
 		}
 	}
 	go server.Serve(listener) //nolint:errcheck // Serve returns nil after Close; one that stops early fails the test on the greeting.
@@ -79,6 +73,13 @@ func (f *fakeServer) start(t *testing.T, certificate tls.Certificate) systememai
 
 	port := listener.Addr().(*net.TCPAddr).Port
 	return systememail.Server{Host: "127.0.0.1", Port: port, Security: f.security, Username: testUsername}
+}
+
+// tlsConfig returns a server configuration with the program's certificate.
+func tlsConfig(t testing.TB) *tls.Config {
+	t.Helper()
+
+	return &tls.Config{Certificates: []tls.Certificate{tlstest.Certificate(t)}}
 }
 
 func (f *fakeServer) messages() []received {
@@ -174,32 +175,6 @@ func (l *loginServer) Next(response []byte) ([]byte, bool, error) {
 	return nil, true, l.check(l.username, string(response))
 }
 
-// testCertificate is a self-signed certificate for 127.0.0.1 and a pool that trusts it.
-func testCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "amplop test SMTP"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	require.NoError(t, err)
-	parsed, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-	pool := x509.NewCertPool()
-	pool.AddCert(parsed)
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pool
-}
-
 func testMessage() systememail.Message {
 	return systememail.Message{
 		FromAddress: "amplop@example.com",
@@ -272,13 +247,13 @@ func scriptedServer(t *testing.T, script func(*textproto.Conn)) systememail.Serv
 	return scriptedOver(t, func(conn net.Conn) net.Conn { return conn }, script)
 }
 
-// scriptedTLSServer is [scriptedServer] behind implicit TLS with certificate.
-func scriptedTLSServer(t *testing.T, certificate tls.Certificate, script func(*textproto.Conn)) systememail.Server {
+// scriptedTLSServer is [scriptedServer] behind implicit TLS, with the
+// program's certificate.
+func scriptedTLSServer(t *testing.T, script func(*textproto.Conn)) systememail.Server {
 	t.Helper()
 
-	server := scriptedOver(t, func(conn net.Conn) net.Conn {
-		return tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}})
-	}, script)
+	config := tlsConfig(t)
+	server := scriptedOver(t, func(conn net.Conn) net.Conn { return tls.Server(conn, config) }, script)
 	server.Security = systememail.SecurityTLS
 	return server
 }

@@ -19,7 +19,6 @@ import (
 // recipient's address, in any letter case, becomes [recipient]. A refusal
 // keeps its reason and whether it is permanent.
 func TestSendRedactsReplies(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	plain := encode("\x00" + testUsername + "\x00" + testPassword)
 	plainSignIn := func(conn *textproto.Conn) {
@@ -77,14 +76,14 @@ func TestSendRedactsReplies(t *testing.T) {
 		}, systememail.ReasonSender, "SMTP error 554: message for [recipient] rejected", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
+			server := scriptedTLSServer(t, func(conn *textproto.Conn) {
 				reply(conn, "220 localhost")
 				expect(conn, "EHLO")
 				c.signIn(conn)
 				c.after(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 

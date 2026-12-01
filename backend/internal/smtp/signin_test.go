@@ -19,12 +19,11 @@ import (
 
 // A refused password is an auth failure, and the error never repeats it.
 func TestSendWrongPassword(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	fake := &fakeServer{security: systememail.SecurityTLS}
-	server := fake.start(t, certificate)
+	server := fake.start(t)
 	const wrong = "wrong password 91ad"
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, wrong, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, wrong, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	assert.NotContains(t, err.Error(), wrong)
@@ -67,7 +66,6 @@ func TestSendCleartextSignIn(t *testing.T) {
 // amplop's, go-sasl's, and Go's own errors keep their fixed text, and any
 // other reply becomes [errUnexpectedReply].
 func TestSendSignInReply(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	// The credentials amplop sends with AUTH PLAIN, as a server could quote them.
 	credentials := base64.StdEncoding.EncodeToString([]byte("\x00" + testUsername + "\x00" + testPassword))
 	refuse := func(line string) func(*textproto.Conn) {
@@ -100,7 +98,7 @@ func TestSendSignInReply(t *testing.T) {
 			systememail.ReasonConnect, io.EOF.Error(), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
+			server := scriptedTLSServer(t, func(conn *textproto.Conn) {
 				reply(conn, "220 localhost")
 				expect(conn, "EHLO")
 				reply(conn, "250-localhost", "250 AUTH PLAIN")
@@ -108,7 +106,7 @@ func TestSendSignInReply(t *testing.T) {
 				c.answer(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 
@@ -151,15 +149,14 @@ func TestEnhancedCode(t *testing.T) {
 
 // amplop's own sign-in errors keep their text: no server wrote it.
 func TestSendSignInOwnError(t *testing.T) {
-	certificate, roots := testCertificate(t)
-	server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
+	server := scriptedTLSServer(t, func(conn *textproto.Conn) {
 		reply(conn, "220 localhost")
 		expect(conn, "EHLO")
 		reply(conn, "250-localhost", "250 AUTH CRAM-MD5")
 	})
 	server.Username = testUsername
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errNoSignIn)

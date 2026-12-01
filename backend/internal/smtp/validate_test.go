@@ -12,7 +12,6 @@ import (
 // Input that would change the SMTP commands, or cannot be dialed, is refused
 // before connecting, and is not reported as the server's refusal.
 func TestSendUnsafeInput(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	for _, c := range []struct {
 		name   string
 		change func(*systememail.Server, *string, *systememail.Message)
@@ -31,10 +30,10 @@ func TestSendUnsafeInput(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fake := &fakeServer{security: systememail.SecurityTLS}
-			server, password, message := fake.start(t, certificate), testPassword, testMessage()
+			server, password, message := fake.start(t), testPassword, testMessage()
 			c.change(&server, &password, &message)
 
-			err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, password, message)
+			err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, password, message)
 			require.ErrorIs(t, err, errUnsafeInput)
 
 			var failed *systememail.SendError

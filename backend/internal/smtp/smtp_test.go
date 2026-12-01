@@ -3,7 +3,6 @@ package smtp
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"io"
 	"net"
@@ -21,7 +20,6 @@ import (
 )
 
 func TestSendAccepted(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	for _, c := range []struct {
 		security   systememail.Security
 		mechanisms []string
@@ -35,11 +33,11 @@ func TestSendAccepted(t *testing.T) {
 	} {
 		t.Run(string(c.security)+" "+strings.Join(c.mechanisms, ""), func(t *testing.T) {
 			fake := &fakeServer{security: c.security, mechanisms: c.mechanisms}
-			server := fake.start(t, certificate)
+			server := fake.start(t)
 			if !c.signIn {
 				server.Username = ""
 			}
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 			require.NoError(t, err)
@@ -69,7 +67,7 @@ func TestNewSenderHello(t *testing.T) {
 	} {
 		t.Run(c.host, func(t *testing.T) {
 			fake := &fakeServer{security: systememail.SecurityNone}
-			server := fake.start(t, tls.Certificate{})
+			server := fake.start(t)
 			server.Username = ""
 			sender := NewSender(c.host)
 
@@ -83,14 +81,30 @@ func TestNewSenderHello(t *testing.T) {
 	}
 }
 
+// A sender built as serve builds it, trusting the system's certificates,
+// reaches a server behind TLS: TestMain makes the test authority that signs
+// the server's certificate the system's only one.
+func TestNewSenderSystemCertificates(t *testing.T) {
+	for _, security := range []systememail.Security{systememail.SecurityTLS, systememail.SecuritySTARTTLS} {
+		t.Run(string(security), func(t *testing.T) {
+			fake := &fakeServer{security: security}
+			server := fake.start(t)
+
+			err := NewSender("amplop.example.com").Send(t.Context(), server, testPassword, testMessage())
+			require.NoError(t, err)
+
+			assert.Len(t, fake.messages(), 1)
+		})
+	}
+}
+
 func TestSendMessage(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	fake := &fakeServer{security: systememail.SecuritySTARTTLS}
-	server := fake.start(t, certificate)
+	server := fake.start(t)
 	message := testMessage()
 	message.FromName = "amplop, Mail Ünit"
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, message)
+	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, message)
 	require.NoError(t, err)
 
 	got := fake.messages()
@@ -124,7 +138,6 @@ func TestSendMessage(t *testing.T) {
 }
 
 func TestSendFailure(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	for _, c := range []struct {
 		name   string
 		fake   *fakeServer
@@ -150,8 +163,8 @@ func TestSendFailure(t *testing.T) {
 		{"message refused", &fakeServer{security: systememail.SecurityTLS, rejectData: true}, nil, systememail.ReasonSender},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			server := c.fake.start(t, certificate)
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			server := c.fake.start(t)
+			sender := &Sender{timeout: testTimeout, hello: testHello}
 			if c.change != nil {
 				c.change(&server, sender)
 			}
@@ -168,11 +181,10 @@ func TestSendFailure(t *testing.T) {
 // A server that does not offer STARTTLS is a tls failure. [Sender.Send] detects
 // it by go-smtp's error text, so this fails if an upgrade changes that text.
 func TestSendSTARTTLSMissing(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	fake := &fakeServer{security: systememail.SecuritySTARTTLS, noSTARTTLS: true}
-	server := fake.start(t, certificate)
+	server := fake.start(t)
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonTLS, failure(t, err), "STARTTLS is required, never skipped")
 	assert.Empty(t, fake.messages())
@@ -378,8 +390,7 @@ func TestSendPermanent(t *testing.T) {
 // answers a refused sign-in with "*" and waits, and a server that stays
 // silent turns the send into a timeout.
 func TestSendPermanentTimeout(t *testing.T) {
-	certificate, roots := testCertificate(t)
-	server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
+	server := scriptedTLSServer(t, func(conn *textproto.Conn) {
 		reply(conn, "220 localhost")
 		expect(conn, "EHLO")
 		reply(conn, "250-localhost", "250 AUTH PLAIN")
@@ -390,7 +401,7 @@ func TestSendPermanentTimeout(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{roots: roots, timeout: 500 * time.Millisecond, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: 500 * time.Millisecond, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
 
 	var failed *systememail.SendError
 	require.ErrorAs(t, err, &failed)
