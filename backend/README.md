@@ -1311,12 +1311,25 @@ uses a small `httptest` stub instead:
 - An empty mailbox's history ID is `0`, every ID token carries an `hd`
   claim from the address's domain, and every response allows any origin.
 
-Go tests start their own emulator per test with `internal/googleemulator`,
-from the same Dockerfile, tagged `amplop-google-emulator:test` rather than
-Compose's `:local`. The first test in a run builds it, never taking an
-existing image as found, so a test cannot run a stale emulator. Docker
-answers from its cache unless `google-emulator/` changed; the first build
-needs network access for the npm registry.
+Go tests start an emulator of their own with `googleemulator.Start` and
+the test's seed. A test program runs one container of the image, from
+the same Dockerfile, tagged `amplop-google-emulator:test` rather than
+Compose's `:local`, and started by the program's first `Start`. It runs
+`google-emulator/control.mjs` instead of the image's entrypoint: a small
+server that starts and stops one emulator per test inside the container
+and passes each request to the emulator it names. Testcontainers' reaper
+removes the container when the program ends; with the reaper turned off
+(`TESTCONTAINERS_RYUK_DISABLED`), the container keeps running until
+removed by hand. Each `Start` also runs a proxy on this machine in front
+of its emulator; the proxy's address is the emulator's base URL and its
+ID tokens' issuer. Every emulator in a program signs its ID tokens with
+the same key, which amplop never checks: the token comes straight from
+Google's token endpoint.
+
+The first `Start` in a run builds the image, never taking an existing
+image as found, so a test cannot run a stale emulator. Docker answers
+from its cache unless `google-emulator/` changed; the first build needs
+network access for the npm registry.
 
 ## Reverse proxies
 
@@ -3418,14 +3431,14 @@ which; `make lint` runs both. `make fix-backend` applies the fixes
 [testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
-([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
-own [Google emulator](#google-emulator), and the `s3` package's tests
-their own SeaweedFS, so Docker must be running; without it they fail.
-They never touch the Compose services. PostgreSQL, Meilisearch, and
-SeaweedFS run in the images `deploy/compose.yaml` pins. Go's test cache
-does not see files outside `backend`, such as `deploy/compose.yaml` or
-`google-emulator/`: after changing one, run `go test -count=1 ./...` so
-cached results are not reused.
+([Testcontainers](https://golang.testcontainers.org)), Gmail tests one
+[Google emulator](#google-emulator) container per test program, and the
+`s3` package's tests their own SeaweedFS, so Docker must be running;
+without it they fail. They never touch the Compose services. PostgreSQL,
+Meilisearch, and SeaweedFS run in the images `deploy/compose.yaml` pins.
+Go's test cache does not see files outside `backend`, such as
+`deploy/compose.yaml` or `google-emulator/`: after changing one, run
+`go test -count=1 ./...` so cached results are not reused.
 
 ## Writing tests
 
@@ -3458,6 +3471,8 @@ real server sends, e.g. a garbled one. A server behind TLS presents a
 certificate from the test program's own authority, which
 `tlstest.TrustCA`, called from `TestMain`, makes the program's only
 trusted one, so a client built as amplop builds it trusts the server.
+A test that needs Gmail starts its own [Google emulator](#google-emulator)
+with `googleemulator.Start`.
 
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
