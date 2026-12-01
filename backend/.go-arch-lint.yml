@@ -43,6 +43,7 @@ vendors:
   pgx:             { in: [github.com/jackc/pgx/v5, github.com/jackc/pgx/v5/**] }
   rate:            { in: golang.org/x/time/rate }
   term:            { in: golang.org/x/term }
+  testcerts:       { in: github.com/madflojo/testcerts }
   testcontainers:  { in: [github.com/testcontainers/testcontainers-go, github.com/testcontainers/testcontainers-go/**] }
   testify:         { in: github.com/stretchr/testify/** }
   useragent:       { in: github.com/medama-io/go-useragent }
@@ -99,6 +100,7 @@ components:
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
+  tlstest:             { in: internal/tlstest }
 
 # Any package may import a leaf.
 commonComponents:
@@ -269,3 +271,5 @@ deps:
   searchtest:
     mayDependOn: [search]
     canUse: [testify]
+  tlstest:
+    canUse: [testcerts, testify]

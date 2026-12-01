@@ -3614,6 +3614,8 @@ rules.
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed.
+- `tlstest` gives a test program its own certificate authority, trusted
+  in place of the system's, and a server certificate it signs.
 - `postgrestest` gives each test its own PostgreSQL database, and waits
   for a query blocked on a lock.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
