@@ -17,7 +17,10 @@ const storageMessage =
   "Reach browser storage only in the files storageHelpers names (vite.config.ts).";
 // Every browser API that keeps data, as a global and on any object, e.g.
 // window.localStorage or one taken apart from window. storage, a name too
-// common to ban on any object, only on navigator.
+// common to ban on any object, only on navigator. Not seen: a library
+// that stores by itself, which joins only through review of
+// package.json. Refused too: any object's own property named cookie,
+// caches or indexedDB.
 const storageApis = ["localStorage", "sessionStorage", "indexedDB", "caches", "cookieStore"];
 const storageProperties = [
   ...[...storageApis, "cookie"].map((property) => ({ property, message: storageMessage })),
@@ -26,7 +29,8 @@ const storageProperties = [
 
 // Every way a script makes a request. Requests go through the transport
 // (src/api/transport.ts), which ends the session on a 401, times out,
-// and reads problems.
+// and reads problems. Not seen: a library that requests by itself.
+// Refused too: any object's own method named fetch, e.g. server.fetch().
 const requestMessage =
   "Request through the generated client, which goes through src/api/transport.ts.";
 const requestApis = ["fetch", "XMLHttpRequest", "EventSource", "WebSocket"];
@@ -53,11 +57,12 @@ const zodEmail = {
 const formMessage = "Build a form with the form kit, src/components/form.";
 
 // Every file named as a test, in either project. Kept under src/:
-// .vitest/attachments has folders named after tests.
+// .vitest/attachments has folders named after tests. A test file outside
+// src/ runs in neither project, and the test rules below skip it.
 const tests = ["src/**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
 // The browser project's tests, which run on a page; the unit project
-// takes every other test, so a misnamed test fails instead of never
-// running.
+// takes every other test under src/, so a misnamed test fails instead of
+// never running.
 const browserTests = ["src/**/*.browser.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
 
 // Go server address for the dev proxy; override when it runs elsewhere.
@@ -176,7 +181,7 @@ export default defineConfig({
         // column's meta.cellClassName, and an array's item are not read.
         selectors: {
           extends: [
-            { kind: "attribute", name: "^\\w+Class(Name)?$" },
+            { kind: "attribute", name: "^\\w+Class(es|Name)?$" },
             { kind: "variable", name: "^\\w+Class(es|Name)?$" },
           ],
         },
@@ -249,6 +254,8 @@ export default defineConfig({
           patterns: [
             // A second library would also need its own exceptions to the
             // security headers, which only the production build sends.
+            // These are the libraries shadcn's registry brings; any other
+            // joins only through review of package.json.
             {
               group: [
                 "@base-ui/**",
@@ -265,7 +272,9 @@ export default defineConfig({
             },
             // A page's test opens the app's own routes through appRouter,
             // so it tests them as they are. Any import with a routes
-            // segment, e.g. @/routes/_app or ../routes/_app.
+            // segment, e.g. @/routes/_app or ../routes/_app, so another
+            // folder named routes is refused too. Not refused: the route
+            // tree, @/routeTree.gen, which appRouter builds the router from.
             {
               group: ["**/routes", "**/routes/**"],
               message:
@@ -299,7 +308,8 @@ export default defineConfig({
       // the app's page its HTML would no longer be isolated.
       // react/iframe-missing-sandbox, in suspicious, refuses a frame
       // allowed both scripts and its origin, which could remove its own
-      // sandbox.
+      // sandbox. Not seen: a sandbox value from a variable, and HTML or a
+      // sandbox set through setAttribute.
       "react/no-danger": "error",
       "react/forbid-dom-props": [
         "error",
@@ -313,7 +323,9 @@ export default defineConfig({
         },
       ],
       // The same on any component, whatever its name, but a one-time
-      // code's InputOTP, whose length is the code's.
+      // code's InputOTP, whose length is the code's. The rule reads the
+      // name as written, so InputOTP imported under another name is
+      // refused.
       "react/forbid-component-props": [
         "error",
         {
