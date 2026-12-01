@@ -146,6 +146,12 @@ Some settings live in Cloudflare, not in this repository:
 - No HSTS header: browsers already reach every `.dev` host over HTTPS
   only, as the whole `.dev` domain is on their HSTS preload list.
 
+One lives in GitHub: the Cloudflare Workers and Pages app, among the
+account's installed GitHub Apps, needs access to this repository.
+Without it no push reaches Cloudflare, and nothing builds. A build that
+ran shows as a check on its commit, e.g. "Workers Builds:
+amplop-landing".
+
 Two paths on the host are reserved, and neither Worker serves anything
 there today: `/api/`, which the demo's fake answers inside the browser
 and nothing answers on the network, and `/docs/`, kept for a docs site
