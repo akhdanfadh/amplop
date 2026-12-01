@@ -143,7 +143,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 			return errors.New("cannot read terminal settings")
 		}
 		// Restore echo even if a signal cancels a blocked password read.
-		defer term.Restore(fd, state) //nolint:errcheck // At exit nothing more can restore echo; `stty sane` does.
+		defer term.Restore(fd, state) //nolint:errcheck // A failure leaves only echo off, which `stty sane` turns back on.
 		console.readPassword = func() ([]byte, error) { return term.ReadPassword(fd) }
 	}
 
