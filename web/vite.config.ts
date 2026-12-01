@@ -161,7 +161,27 @@ export default defineConfig({
     // react-perf flags idiomatic inline handlers; import adds little over
     // TypeScript at these categories.
     plugins: ["eslint", "typescript", "unicorn", "oxc", "react", "jsx-a11y", "vitest"],
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    jsPlugins: [
+      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+      // Reads class names against the theme in src/styles.css.
+      { name: "better-tailwindcss", specifier: "eslint-plugin-better-tailwindcss" },
+    ],
+    settings: {
+      "better-tailwindcss": {
+        entryPoint: "src/styles.css",
+        // Besides className, cn(...) and cva(...): the plugin reads a string
+        // only where its place says it holds classes, so a class string is
+        // kept under a name ending in Class, Classes, or ClassName, e.g.
+        // buttonClass or containerClassName. An object's value, e.g. a
+        // column's meta.cellClassName, and an array's item are not read.
+        selectors: {
+          extends: [
+            { kind: "attribute", name: "^\\w+Class(Name)?$" },
+            { kind: "variable", name: "^\\w+Class(es|Name)?$" },
+          ],
+        },
+      },
+    },
     // Bug-finding categories fail the check. pedantic and style are
     // taste; restriction and nursery are opt-in or unstable.
     categories: { correctness: "error", suspicious: "error", perf: "error" },
@@ -315,6 +335,18 @@ export default defineConfig({
       ],
       // An exception names the rule it lifts.
       "unicorn/no-abusive-eslint-disable": "error",
+      // A class Tailwind does not build styles nothing, e.g. a typo or a
+      // palette colour, which the theme resets. `dark` is the theme's own
+      // class (src/lib/theme.ts): on an element, it darkens what is inside.
+      "better-tailwindcss/no-unknown-classes": ["error", { ignore: ["^dark$"] }],
+      // Two classes that set the same property leave the stylesheet's order
+      // to pick, e.g. p-2 p-4.
+      "better-tailwindcss/no-conflicting-classes": "error",
+      // A Tailwind 3 name, e.g. flex-shrink-0, which the message replaces.
+      "better-tailwindcss/no-deprecated-classes": "error",
+      // Tailwind builds only the class names written out whole, so one
+      // pieced together, e.g. `text-${size}`, builds nothing.
+      "better-tailwindcss/no-concatenated-classes": "error",
     },
     overrides: [
       // Orval's generated code breaks three rules by design: it casts its

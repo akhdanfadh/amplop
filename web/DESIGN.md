@@ -26,7 +26,10 @@ what to do; the reasons sit beside the rules that need one.
 Tokens are the CSS variables in `src/styles.css`, mapped for Tailwind in
 `@theme inline` ([shadcn theming](https://ui.shadcn.com/docs/theming)).
 Components use token classes (`bg-primary`, `text-muted-foreground`),
-never raw colours.
+never raw colours, e.g. `bg-[#fff]`. A colour outside a class, e.g. in a
+`style`, an SVG's `fill` or `stroke`, or a CSS rule, is a token's
+variable too, e.g. `var(--primary)`, which follows a part of the page
+kept dark (`dark` on an element).
 
 ### Colour
 
