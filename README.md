@@ -8,6 +8,10 @@
 A self-hosted webmail client that brings your Gmail accounts into one
 inbox, on your own server.
 
+[Try the demo](https://amplop.akhdan.dev/demo/) in your browser, with
+made-up mail, or read about amplop at
+[amplop.akhdan.dev](https://amplop.akhdan.dev/).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/inbox-dark.png">
   <img alt="amplop's inbox: mail from two Gmail accounts in one list, with a conversation open beside it" src=".github/screenshots/inbox-light.png">
@@ -162,7 +166,7 @@ Each links to the section that holds the details.
   configuration, jobs, and storage.
 - [Web app](web/README.md) and its [design rules](web/DESIGN.md).
 - [Public site](site/README.md): the landing page and the in-browser
-  demo at amplop.akhdan.dev.
+  demo at [amplop.akhdan.dev](https://amplop.akhdan.dev/).
 - [Icon and logo](brand/README.md): the masters and where they are
   copied.
 - Every installation serves its API reference at `/api/v0/docs`; see
