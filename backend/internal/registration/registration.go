@@ -11,6 +11,7 @@ import (
 // State is whether an administrator has opened registration.
 type State string
 
+// The two states an administrator can choose.
 const (
 	StateClosed State = "closed"
 	StateOpen   State = "open"
@@ -19,6 +20,7 @@ const (
 // Status is whether visitors can register now.
 type Status string
 
+// The statuses registration can have.
 const (
 	StatusClosed Status = "closed"
 	StatusOpen   Status = "open"
@@ -30,6 +32,7 @@ const (
 // Action is a change an administrator can ask of registration.
 type Action string
 
+// The actions; [Actions] lists them all.
 const (
 	ActionOpen  Action = "open"
 	ActionClose Action = "close"

@@ -13,6 +13,8 @@ import (
 // SetupStatus describes whether the first administrator can be created.
 type SetupStatus string
 
+// The setup statuses: unconfigured without a setup token, open with one,
+// and done once an administrator exists.
 const (
 	SetupUnconfigured SetupStatus = "unconfigured"
 	SetupOpen         SetupStatus = "open"

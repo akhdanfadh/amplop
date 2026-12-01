@@ -28,9 +28,11 @@ type CodeSignInState struct {
 	Deactivated bool
 }
 
-// CodeAction selects a committed counter update, deletion, or session issuance.
+// CodeAction is what a sign-in code check commits.
 type CodeAction int
 
+// The code actions: count a failed attempt, delete the challenge, or
+// issue the session.
 const (
 	CodeActionFail CodeAction = iota
 	CodeActionDelete

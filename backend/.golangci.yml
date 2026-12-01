@@ -8,6 +8,7 @@ linters:
     - forbidigo
     - ineffassign
     - nolintlint
+    - revive
     - sloglint
     - testifylint
 
@@ -59,6 +60,15 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+
+    revive:
+      rules:
+        # Every exported name has a doc comment, as Go's doc comment guide
+        # asks; a group of constants can share one. A name repeating its
+        # package, e.g. account.AccountX, is left to review.
+        - name: exported
+          arguments:
+            - disableStutteringCheck
 
     sloglint:
       # Every log call takes a context, so a line logged while serving a

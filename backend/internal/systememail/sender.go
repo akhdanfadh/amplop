@@ -32,6 +32,7 @@ type Message struct {
 // (5xx) is [SendError.Permanent].
 type Reason string
 
+// The reasons, each with the step of the send that failed.
 const (
 	ReasonConnect   Reason = "connect"   // No connection, or the server refused to talk.
 	ReasonTLS       Reason = "tls"       // The connection could not be protected.

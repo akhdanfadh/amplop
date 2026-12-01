@@ -53,6 +53,7 @@ var (
 // Outcome is what an accepted registration request sent.
 type Outcome string
 
+// The outcomes, each with what was sent and to whom.
 const (
 	OutcomeLink    Outcome = "link"    // a registration link, to an email without an account
 	OutcomeNotice  Outcome = "notice"  // a notice, to an email that has an account

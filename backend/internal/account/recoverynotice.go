@@ -16,6 +16,7 @@ import (
 // retrying. It names no address, so logs and workflow records may hold it.
 type NoticeOutcome string
 
+// How a recovery notice can end: sent, skipped, or failed for good.
 const (
 	NoticeSent          NoticeOutcome = "sent"
 	NoticeNoRecipient   NoticeOutcome = "skipped: the account is missing or deactivated"

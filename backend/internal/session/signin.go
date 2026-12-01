@@ -14,6 +14,8 @@ import (
 // SignInStep identifies whether password proof completes sign-in.
 type SignInStep string
 
+// The steps after a password: sign-in is complete, or a TOTP code is
+// still needed.
 const (
 	SignInStepComplete SignInStep = "complete"
 	SignInStepTOTP     SignInStep = "totp"

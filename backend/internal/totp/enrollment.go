@@ -16,6 +16,7 @@ import (
 // time, or confirmed.
 type State string
 
+// The factor states; expired is a pending one past its enrollment time.
 const (
 	StateOff     State = "off"
 	StatePending State = "pending"

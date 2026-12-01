@@ -9,10 +9,11 @@ import (
 	"amplop/internal/randomsecret"
 )
 
-// Access is a request's allowed or required level, ordered by privilege.
-// AccessEnrollment allows only setting up two-factor authentication.
+// Access is a request's allowed or required level.
 type Access int
 
+// The access levels, from the least privilege to the most.
+// AccessEnrollment allows only setting up two-factor authentication.
 const (
 	AccessPublic Access = iota
 	AccessEnrollment

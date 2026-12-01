@@ -29,6 +29,7 @@ const (
 // (Content-Disposition, RFC 2183).
 type Disposition string
 
+// The dispositions; none means the sender asked for neither.
 const (
 	DispositionNone       Disposition = ""
 	DispositionInline     Disposition = "inline"
