@@ -42,6 +42,13 @@ const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"
 
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
+// Zod's email() refuses addresses the server takes.
+const zodEmail = {
+  object: "z",
+  property: "email",
+  message: "Check an address with emailAddress (src/api/validation.ts), as the server does.",
+};
+
 const formMessage = "Build a form with the form kit, src/components/form.";
 
 const tests = ["src/**/*.test.ts", "src/**/*.test.tsx"];
@@ -161,7 +168,9 @@ export default defineConfig({
       // as copied from plain-Vite docs; Vite+ wants `vite-plus` instead.
       "vite-plus/prefer-vite-plus-imports": "error",
       // A deprecated API still works but will go, e.g. Zod's isInt; the
-      // message names the replacement.
+      // message names the replacement. It also refuses
+      // z.string().email(), whose check refuses addresses the server
+      // takes.
       "typescript/no-deprecated": "error",
       "no-restricted-imports": [
         "error",
@@ -244,10 +253,11 @@ export default defineConfig({
           ],
         },
       ],
-      // Storage, requests and HTML on any object, e.g. one taken apart from
-      // window.
+      // Zod's email(); storage, requests and HTML on any object, e.g. one
+      // taken apart from window.
       "no-restricted-properties": [
         "error",
+        zodEmail,
         ...storageProperties,
         ...requestProperties,
         ...htmlProperties,
@@ -260,7 +270,26 @@ export default defineConfig({
       "react/forbid-dom-props": [
         "error",
         {
-          forbid: [{ propName: "srcDoc", message: "Load a message body from its own address." }],
+          forbid: [
+            { propName: "srcDoc", message: "Load a message body from its own address." },
+            // A length limit cuts a pasted value without a word; the
+            // field's error says the limit instead.
+            { propName: "maxLength", message: "Let the field's error say the length limit." },
+          ],
+        },
+      ],
+      // The same on any component, whatever its name, but a one-time
+      // code's InputOTP, whose length is the code's.
+      "react/forbid-component-props": [
+        "error",
+        {
+          forbid: [
+            {
+              propName: "maxLength",
+              allowedFor: ["InputOTP"],
+              message: "Let the field's error say the length limit.",
+            },
+          ],
         },
       ],
       // A plain <form> would skip the kit too.
@@ -301,14 +330,17 @@ export default defineConfig({
         files: storageHelpers,
         rules: {
           "no-restricted-globals": ["error", { globals: globalBans(requestApis, requestMessage) }],
-          "no-restricted-properties": ["error", ...requestProperties, ...htmlProperties],
+          "no-restricted-properties": ["error", zodEmail, ...requestProperties, ...htmlProperties],
         },
       },
       // Tests and their kit read what the app stored, clear it, and send
-      // the fake server requests.
+      // the fake server requests. The z.email ban stays.
       {
         files: [...tests, "src/test/**"],
-        rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
+        rules: {
+          "no-restricted-globals": "off",
+          "no-restricted-properties": ["error", zodEmail],
+        },
       },
     ],
     ignorePatterns: generated,

@@ -91,7 +91,7 @@ describe("the account name form", () => {
   it("says a name is too long instead of cutting it", async () => {
     await open();
 
-    // DESIGN.md "Forms": no maxlength, which would cut a paste unseen.
+    // A maxlength would cut a paste unseen; the length error says it.
     await expect.element(field()).not.toHaveAttribute("maxlength");
     await userEvent.fill(field(), "W".repeat(65));
     await userEvent.click(save());

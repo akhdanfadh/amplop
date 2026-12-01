@@ -1151,9 +1151,8 @@ pull-to-refresh, which would reload the app, never starts.
   `src/api/validation.ts`. An email field takes what the
   server takes, an @ with text on both sides (`emailAddress`), never Zod's
   stricter `email()`; a refused address reads "Enter an email address,
-  like name@example.com.", from the web and the server alike. Fields set
-  no `maxLength`, which would cut a pasted value without a word; the
-  length error says it instead. Forms set `noValidate`.
+  like name@example.com.", from the web and the server alike. A
+  too-long value stays as typed; the field's error says the limit.
 - Label above (the message editor's rows put it on the left); description
   before the control; error under it, with an icon and words. "(optional)"
   marks optional fields; required ones are unmarked. A link or button about
