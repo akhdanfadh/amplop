@@ -144,7 +144,7 @@ func isBrowserRoute(urlPath string) bool {
 	// A missing asset is an old or mistyped build file, not a page.
 	case urlPath+"/" == assets, strings.HasPrefix(urlPath, assets):
 		return false
-	// Browser routes have no extension; /favicon.ico is a missing file.
+	// Browser routes have no extension; /missing.png is a missing file.
 	case path.Ext(urlPath) != "":
 		return false
 	case isHidden(urlPath):

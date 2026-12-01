@@ -77,7 +77,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(bar.getByRole("button", { name: "Check for new mail" })).toBeVisible();
     // The list's bold rows show what is unread; the drawer has the counts.
     expect(bar.getByText(/unread/).elements()).toHaveLength(0);
-    // The wordmark gives way to the place's own bar.
+    // The logo gives way to the place's own bar.
     expect(bar.getByRole("link", { name: "amplop" }).elements()).toHaveLength(0);
   });
 
@@ -125,7 +125,7 @@ describe("the top bar, where the sidebar is a drawer", () => {
     await expect.element(bar.getByText("ana@example.com")).toBeVisible();
   });
 
-  it("leaves the bar to the wordmark while a conversation is open on a phone", async () => {
+  it("leaves the bar to the logo while a conversation is open on a phone", async () => {
     await open(390, { pane: "reader" });
 
     const bar = page.getByRole("banner");

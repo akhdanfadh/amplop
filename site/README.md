@@ -11,7 +11,8 @@ its docs live in the rest of the repository.
 site/
   landing/          the landing page: an Astro project, in TypeScript
     src/            the page, its sections, styles, scripts, and images
-    public/         files served as they are: _headers, _redirects
+    public/         files served as they are: _headers, _redirects, the
+                    favicons, and the link preview's image
     wrangler.jsonc  the amplop-landing Worker, serving the build in dist/
   demo/             the in-browser demo, served at /demo/
     wrangler.jsonc  the amplop-demo Worker
@@ -81,7 +82,11 @@ app (`src/components/ui/Icon.astro`), and GitHub's mark is from
 `@primer/octicons`. A browser without the Popover API, which the phone
 menu uses, loads `@oddbird/popover-polyfill` from here too
 (`src/scripts/menu.ts`). `src/images/menu-photo.jpg` is a copy of the
-demo's made-up photo, so this Worker serves it itself. `_headers` sets a
+demo's made-up photo, so this Worker serves it itself. The logo
+(`src/images/logo.svg`, drawn by `src/components/Logo.astro`), the
+favicons, and the link preview's image in `public/` are copies of
+[brand/](../brand/README.md#copies); `Base.astro` links the favicons and
+names the image in the page's Open Graph tags. `_headers` sets a
 Content-Security-Policy that allows only this origin, the demo's frame
 included.
 

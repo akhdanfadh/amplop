@@ -771,7 +771,7 @@ For a GET or HEAD outside `/api`:
 - Any other path gets `_shell.html` with 200, e.g. `/security`, and the
   browser renders the route.
 - A path under `/assets/`, a path with a file extension, e.g.
-  `/favicon.ico`, and a path with a segment starting with `.` get the
+  `/missing.png`, and a path with a segment starting with `.` get the
   API's Problem Details 404 (see Errors) instead: a browser that asks for
   a script never receives the page.
 

@@ -13,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useLandmark } from "react-aria/useLandmark";
 import { cn } from "@/lib/cn";
+import { Logo } from "@/components/logo";
 import { MemberMenu } from "@/components/member-menu";
 import { OfflineBanner } from "@/components/offline-banner";
 import { SessionEndedBanner } from "@/features/auth/session-ended-banner";
@@ -35,9 +36,10 @@ import { localStore } from "@/lib/local-store";
 // "false"; absent means open.
 const openKey = "amplop-sidebar-open";
 
-// The wordmark is a link to the start page, as in most apps.
-const wordmarkClass =
-  "truncate rounded-md text-lg font-semibold outline-none focus-visible:focus-ring";
+// The logo is a link to the start page, as in most apps; as tall as the
+// header's buttons beside it.
+const logoLinkClass =
+  "-mx-1 flex h-8 shrink-0 items-center rounded-md px-1 outline-none focus-visible:focus-ring pointer-coarse:h-11";
 
 // TopBarSlot is where a page's own bar goes: shown says whether the frame
 // has a top bar, and box is the top bar's box for it, null until the top
@@ -109,8 +111,8 @@ export function Frame({
       <Sidebar label={label}>
         <SidebarHeader className="flex-row items-center gap-2">
           <SidebarTrigger />
-          <Link to="/" className={cn(wordmarkClass, "group-data-[collapsible=icon]:hidden")}>
-            amplop
+          <Link to="/" className={cn(logoLinkClass, "group-data-[collapsible=icon]:hidden")}>
+            <Logo className="h-5" />
           </Link>
         </SidebarHeader>
         <SidebarContent>{nav}</SidebarContent>
@@ -143,8 +145,8 @@ export function Frame({
 
 // TopBar holds the drawer's button where the sidebar is a drawer, and is
 // absent elsewhere. After the button, a page's own bar, which slotRef
-// receives the box of, takes the wordmark's place; a page without one
-// shows the wordmark. A picking bar takes the button's place too.
+// receives the box of, takes the logo's place; a page without one shows
+// the logo. A picking bar takes the button's place too.
 function TopBar({ slotRef }: { slotRef: (box: HTMLElement | null) => void }): ReactElement | null {
   const { isDrawer } = useSidebar();
   if (!isDrawer) return null;
@@ -159,11 +161,11 @@ function TopBar({ slotRef }: { slotRef: (box: HTMLElement | null) => void }): Re
       <Link
         to="/"
         className={cn(
-          wordmarkClass,
+          logoLinkClass,
           "group-has-[[data-slot=top-bar-slot]:not(:empty)]/top-bar:hidden",
         )}
       >
-        amplop
+        <Logo className="h-5" />
       </Link>
       <div
         ref={slotRef}

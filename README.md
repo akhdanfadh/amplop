@@ -1,4 +1,9 @@
-# amplop
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg">
+    <img alt="amplop" src="brand/logo-light.svg" height="44">
+  </picture>
+</h1>
 
 A self-hosted webmail client that brings your Gmail accounts into one
 inbox, on your own server.
@@ -158,6 +163,8 @@ Each links to the section that holds the details.
 - [Web app](web/README.md) and its [design rules](web/DESIGN.md).
 - [Public site](site/README.md): the landing page and the in-browser
   demo at amplop.akhdan.dev.
+- [Icon and logo](brand/README.md): the masters and where they are
+  copied.
 - Every installation serves its API reference at `/api/v0/docs`; see
   [Security headers](backend/README.md#security-headers) for what that
   page loads.

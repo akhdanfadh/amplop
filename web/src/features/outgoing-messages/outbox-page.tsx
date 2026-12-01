@@ -63,7 +63,7 @@ export function OutboxPage({
   // the reading pane shows takes focus itself.
   useFocusOnOpen(headingRef, pane === "list" && placed ? "outbox" : null);
   // On a phone the open message has its own bar, so the heading leaves the
-  // top bar to the wordmark.
+  // top bar to the logo.
   const hidden = useLayout() === "phone" && pane === "reader";
   const heading = (
     <h1

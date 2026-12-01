@@ -47,6 +47,7 @@ formula; never assume a grey pair passes.
 | `input`                          | `#848484`             | `#808080`             | Field outlines (3:1, WCAG 1.4.11)                                                                 |
 | `accent`                         | `#ececec`             | `#2e2e2e`             | Hover surface (shadcn's name; not a brand colour)                                                 |
 | `primary` / `primary-foreground` | `#2557d6` / `#ffffff` | `#86a8ff` / `#1c1c1c` | Primary buttons, links, the focus ring                                                            |
+| `logo-ink` (new)                 | `#132551`             | = `foreground`        | The logo's letters, the logo only                                                                 |
 | `primary-hover` (new)            | `#3a67da`             | `#7b9ae8`             | A hovered primary button: primary at 90% over `background`, solid, so content never shows through |
 | `selection` (new)                | `#e5eaf6`             | `#272a33`             | The open row, the current nav item                                                                |
 | `destructive`                    | `#a8000a`             | `#ffa3a5`             | Text and icons on its 8% tint (12% in dark)                                                       |
@@ -97,6 +98,7 @@ surface changes.
 | `info` on its tint          | 4.5   | 4.57 (selection)      | 4.69 (accent)        |
 | `input` (field outlines)    | 3     | 3.10 (selection)      | 3.44 (accent)        |
 | `ring`                      | 3     | 5.11 (selection)      | 5.86 (accent)        |
+| `logo-ink` (logo letters)   | 4.5   | 13.29 (sidebar)       | 16.33 (background)   |
 | `account-1` ... `account-8` | 3     | 3.06 (2 on selection) | 3.21 (3 on accent)   |
 
 ### Type
@@ -283,7 +285,7 @@ the same component.
 | Under 780      | One pane at a time: the list or the conversation                              |
 
 The sidebar collapses with its button (always at the far left of its
-header, the wordmark after it) or Ctrl/Cmd+B; its collapsed state is
+header, the logo after it) or Ctrl/Cmd+B; its collapsed state is
 saved per browser. The list grows with the window from 300 px to 440 px,
 so the reading pane keeps at least 480 px down to 780 px. No divider to
 drag: it would need a way to resize without dragging, a handle visible at
@@ -1049,7 +1051,7 @@ then search, whose icon turns the bar into the box (a Back arrow, then
 the box) until the member leaves the search; no unread count, as in
 phone mail apps: the list's bold rows show what is unread, and the
 drawer has the counts. It stays in
-place, and an open conversation leaves it to the wordmark. While picking
+place, and an open conversation leaves it to the logo. While picking
 it is the picking bar, the menu turned into an arrow, "Stop picking", and
 the bar is the phone's way to the picked rows' actions; picking closes
 an open search box. From 780 px
@@ -1131,7 +1133,7 @@ pull-to-refresh, which would reload the app, never starts.
 - Below 1024 px the settings sidebar is a drawer, as mail's is.
 - Signed-out pages (sign-in, setup, registration, password reset, email
   verification): the `muted` surface with one column about 400 px wide,
-  centred both ways. The wordmark sits above a `card` holding a centred
+  centred both ways. The logo sits above a `card` holding a centred
   page title, a one-line lead, then the form or message; a link out of the
   flow, e.g. "No account yet? Create an account", sits under the card
   (`SignedOutPage`). "Forgot password?" sits beside the Password label.

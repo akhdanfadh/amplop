@@ -147,7 +147,7 @@ function SidebarProvider({
   const lastFocused = React.useRef<Element | null>(null);
 
   // A layout change can take away the focused part, e.g. the drawer, a top
-  // bar's button past 1024 px, the wordmark the rail hides, or a part of
+  // bar's button past 1024 px, the logo the rail hides, or a part of
   // the page that draws differently at the new width. Focus would fall to
   // the page, which a screen reader does not announce, and Tab would go on
   // from where the part was: for the drawer, drawn at the page's end, that
@@ -183,7 +183,7 @@ function SidebarProvider({
     onOpenChange(false);
   }, [onOpenChange]);
 
-  // Focus on a part the rail hides, e.g. the wordmark, would fall to the
+  // Focus on a part the rail hides, e.g. the logo, would fall to the
   // page, and Tab would start again from its top; it goes to the sidebar's
   // own button instead.
   React.useLayoutEffect(() => {

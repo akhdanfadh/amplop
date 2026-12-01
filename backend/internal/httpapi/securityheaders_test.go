@@ -20,7 +20,7 @@ func TestSecurityHeaders(t *testing.T) {
 		{http.MethodGet, "/api/v0/docs", false},
 		{http.MethodGet, "/security", false},
 		{http.MethodGet, "/assets/index-BrBO-kCw.js", false},
-		{http.MethodGet, "/favicon.ico", false},
+		{http.MethodGet, "/missing.png", false},
 		// Refused by the cross-origin check, which runs before routing.
 		{http.MethodPost, "/api/v0/sessions", false},
 		{http.MethodPost, "/security", false},

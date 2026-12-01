@@ -29,6 +29,9 @@
   --primary: light-dark(#2557d6, #86a8ff);
   --primary-foreground: light-dark(#ffffff, #1c1c1c);
   --primary-hover: light-dark(#3a67da, #7b9ae8);
+  /* The logo's letters, the logo only: primary 35% into foreground in
+   * light, foreground in dark. */
+  --logo-ink: light-dark(color-mix(in srgb, var(--primary) 35%, var(--foreground)), var(--foreground));
   --muted: light-dark(#f2f2f2, #161616);
   --muted-foreground: light-dark(#666666, #a3a3a3);
   --read-foreground: light-dark(#3d3d3d, #bdbdbd);
@@ -448,11 +451,22 @@ a.btn {
   gap: 12px;
   min-height: 60px;
 }
-.wordmark {
-  color: var(--foreground);
-  font-size: 1.25rem;
-  font-weight: 600;
-  text-decoration: none;
+/* The logo (components/Logo.astro), drawn from src/images/logo.svg in
+ * the theme's colours: the icon in primary, the other letters in
+ * logo-ink. Its height sizes it. */
+.logo {
+  display: inline-flex;
+}
+.logo svg {
+  display: block;
+  width: auto;
+  height: 1.375rem;
+}
+.logo-icon {
+  fill: var(--primary);
+}
+.logo-letters {
+  fill: var(--logo-ink);
 }
 .nav {
   display: flex;
@@ -1681,7 +1695,7 @@ h2 {
   font-size: 0.875rem;
 }
 
-/* One band of two rows: the wordmark and byline on the left and the
+/* One band of two rows: the logo and byline on the left and the
  * links on the right, centred on one line, then the privacy line across
  * the band. On a phone each stacks. */
 .foot {
@@ -1704,8 +1718,8 @@ h2 {
   align-items: center;
   gap: 4px 16px;
 }
-.foot .wordmark {
-  font-size: 1.125rem;
+.foot .logo svg {
+  height: 1.25rem;
 }
 .foot-links {
   display: flex;
@@ -1750,7 +1764,7 @@ h2 {
 /* link-style.ts lineLink: a link on a line of its own is 44 px tall on
  * a touch screen; one inside a sentence keeps its line. */
 @media (pointer: coarse) {
-  .wordmark,
+  .logo,
   .more a,
   .links-2 a,
   .foot a {

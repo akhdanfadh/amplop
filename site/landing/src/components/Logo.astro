@@ -1,0 +1,16 @@
+---
+// A copy of brand/logo.svg. Always a file, never a data: URL: <use>
+// needs a file, and _headers refuses data: images.
+import logoUrl from "../images/logo.svg?url&no-inline";
+
+// Logo draws amplop's logo from logo.svg in the theme's colours
+// (global.css, .logo-icon and .logo-letters). The drawing is hidden from
+// screen readers, which read "amplop" instead.
+---
+
+{/* logo.svg's viewBox: <use> brings only its paths. They have no fill,
+    so each takes its <use>'s. */}
+<svg viewBox="0 0 698 189" aria-hidden="true">
+  <use href={`${logoUrl}#logo-icon`} class="logo-icon" />
+  <use href={`${logoUrl}#logo-letters`} class="logo-letters" />
+</svg><span class="sr-only">amplop</span>

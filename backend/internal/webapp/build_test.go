@@ -94,7 +94,7 @@ func TestBuildNotFound(t *testing.T) {
 		"/assets/security-OLD.js",
 		"/assets/",
 		"/assets",
-		"/favicon.ico",
+		"/missing.png",
 		"/index.html",
 		"/.gitkeep",
 	} {
