@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { messageServer } from "./src/test/message-server";
 import { defaultViewport } from "./src/test/viewport";
+import { fakedTimers } from "./src/test/faked-timers";
 
 // Written by the router plugin; it asks to be left unformatted and unlinted.
 const generated = ["src/routeTree.gen.ts"];
@@ -52,6 +53,8 @@ const zodEmail = {
 const formMessage = "Build a form with the form kit, src/components/form.";
 
 const tests = ["src/**/*.test.ts", "src/**/*.test.tsx"];
+// The browser project's tests, which run on a page.
+const browserTests = ["src/**/*.browser.test.tsx"];
 
 // Go server address for the dev proxy; override when it runs elsewhere.
 // Unset or empty uses the default, as in the Go config.
@@ -116,7 +119,10 @@ export default defineConfig({
         define: { "process.env.VIRT_ON": JSON.stringify("1") },
         test: {
           name: "browser",
-          include: ["src/**/*.browser.test.tsx"],
+          include: browserTests,
+          // A plain vi.useFakeTimers() fakes what fakeClock does, so the
+          // page's frames stay real and it keeps drawing.
+          fakeTimers: { toFake: [...fakedTimers] },
           // In this order: browser-setup.ts's cleanup after each test
           // must run before setup.ts's checks, and the later file's
           // afterEach runs first.
@@ -340,6 +346,34 @@ export default defineConfig({
         rules: {
           "no-restricted-globals": "off",
           "no-restricted-properties": ["error", zodEmail],
+        },
+      },
+      // A browser test moves fake time only with fakeClock()'s advance
+      // (src/test/clock.ts), which waits for the page to draw what the
+      // timers changed; Vitest's own moves return before it has.
+      {
+        files: browserTests,
+        rules: {
+          "vitest/no-restricted-vi-methods": [
+            "error",
+            Object.fromEntries(
+              [
+                "advanceTimersByTime",
+                "advanceTimersByTimeAsync",
+                "advanceTimersToNextFrame",
+                "advanceTimersToNextTimer",
+                "advanceTimersToNextTimerAsync",
+                "runAllTimers",
+                "runAllTimersAsync",
+                "runOnlyPendingTimers",
+                "runOnlyPendingTimersAsync",
+                "setTimerTickMode",
+              ].map((method) => [
+                method,
+                "Move fake time with fakeClock()'s advance, which waits for the page to draw.",
+              ]),
+            ),
+          ],
         },
       },
     ],

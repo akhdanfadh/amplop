@@ -1510,11 +1510,11 @@ a browser test or a unit test, and leaves frames
 React and React Aria draw on those. Time then stands still until the
 test moves it. `clock.advance(ms)` runs each timer that comes due, in
 order, and returns once the page has drawn what they changed. The setup
-puts the real clock back after each test. Only two kinds of test call
-`vi.useFakeTimers` themselves: the transport's unit tests
-(`src/api/retry.test.ts`, `retry-after.test.ts`, `timeout.test.ts`,
-`offline.test.ts`), and `src/features/messages/frame.browser.test.tsx`,
-which fakes only the date, with its reason beside the call.
+puts the real clock back after each test. In a browser test a plain
+`vi.useFakeTimers()` fakes the same timers (the browser project's
+`fakeTimers` in `vite.config.ts`), so the page keeps drawing; a test
+moves time only by `clock.advance`, which lint holds, since Vitest's own
+moves return before the page has drawn.
 
 A wait that proves nothing happened moves the clock past where it would
 have happened, then checks with a plain `expect`, as the last two lines

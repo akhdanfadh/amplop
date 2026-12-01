@@ -1,4 +1,5 @@
 import { vi } from "vite-plus/test";
+import { fakedTimers } from "./faked-timers";
 
 // Clock moves the running test's fake clock. advance moves it by ms,
 // running every timer that comes due on the way, in order, and returns
@@ -23,8 +24,8 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 // refetchInterval is a setInterval and its retry delay a setTimeout. It
 // leaves the frame clock (requestAnimationFrame), performance.now, and
 // microtasks real: React, React Aria's virtualized lists and transitions
-// draw on those, and under a plain `vi.useFakeTimers()` a frame never
-// comes until the test moves the clock.
+// draw on those, and under Vitest's default set a frame never comes until
+// the test moves the clock.
 //
 // What a test author must know, each checked on Vitest 5.1 by a test
 // that read Date.now() around the call, and in @vitest/browser's
@@ -68,9 +69,7 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 //     fails as a timeout. A fake server's handler that waits with
 //     setTimeout waits on this clock too.
 export function fakeClock(): Clock {
-  vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
-  });
+  vi.useFakeTimers({ toFake: [...fakedTimers] });
   return {
     advance: async (ms) => {
       await vi.advanceTimersByTimeAsync(ms);
