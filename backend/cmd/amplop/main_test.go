@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -100,7 +102,9 @@ func startCommand(t *testing.T, command, addr string) {
 	})
 
 	// The worker answers once DBOS has launched, which takes longer than
-	// serve's start.
+	// serve's start. The port is taken before that, so a check connects
+	// and then waits: each gives up after a second.
+	client := &http.Client{Timeout: time.Second}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		select {
 		case err := <-done:
@@ -108,7 +112,7 @@ func startCommand(t *testing.T, command, addr string) {
 			require.FailNow(t, command+" stopped before it answered", "%v", err)
 		default:
 		}
-		response, err := http.Get("http://" + addr + "/api/v0/health")
+		response, err := client.Get("http://" + addr + "/api/v0/health")
 		if err == nil {
 			response.Body.Close()
 			return
@@ -290,4 +294,19 @@ func TestServePublicURL(t *testing.T) {
 			require.ErrorContains(t, err, "AMPLOP_PUBLIC_URL")
 		})
 	}
+}
+
+// serve fails on a busy address before it opens the database or logs a
+// start.
+func TestServeBusyPort(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { listener.Close() })
+	setServeEnv(t, listener.Addr().String(), "postgres://u:p@127.0.0.1:1/amplop")
+	var out bytes.Buffer
+
+	err = run(t.Context(), []string{"serve"}, slog.New(slog.NewTextHandler(&out, nil)))
+
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.Empty(t, out.String())
 }

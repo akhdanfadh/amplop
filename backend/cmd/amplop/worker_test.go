@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	// The test program runs as amplop in [TestWorkerTimeZone], in a zone
@@ -63,7 +67,8 @@ func TestWorkerSettings(t *testing.T) {
 // A search index that does not answer stops the worker before it opens
 // the database.
 func TestWorkerSearchDown(t *testing.T) {
-	t.Setenv("AMPLOP_HTTP_ADDR", "")
+	// A port of its own: the worker takes it before asking the index.
+	t.Setenv("AMPLOP_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("AMPLOP_DATABASE_URL", "postgres://u:p@127.0.0.1:1/amplop")
 	t.Setenv("AMPLOP_WORKER_ID", "")
 	t.Setenv("AMPLOP_PUBLIC_URL", "https://mail.example.com")
@@ -166,4 +171,31 @@ func TestWorkerTimeZone(t *testing.T) {
 	// Then the line saying why carries a UTC time.
 	require.Error(t, err, "worker did not fail: %s", output)
 	assert.Regexp(t, `(?m)^time=\S+Z level=ERROR msg="amplop failed"`, string(output))
+}
+
+// The worker fails on a busy address before it opens the database or
+// logs a start.
+func TestWorkerBusyPort(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { listener.Close() })
+	setWorkerEnv(t, listener.Addr().String(), "postgres://u:p@127.0.0.1:1/amplop", "")
+	var out bytes.Buffer
+
+	err = run(t.Context(), []string{"worker"}, slog.New(slog.NewTextHandler(&out, nil)))
+
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.Empty(t, out.String())
+}
+
+// setWorkerEnv sets every setting the worker reads, for a worker with id,
+// "" for the default, answering at addr on the database at url, with a
+// stand-in for Meilisearch and the object store.
+func setWorkerEnv(t *testing.T, addr, url, id string) {
+	t.Helper()
+	outside := searchAndStore(t)
+	setServeEnv(t, addr, url)
+	t.Setenv("AMPLOP_MEILISEARCH_URL", outside)
+	t.Setenv("AMPLOP_S3_ENDPOINT", outside)
+	t.Setenv("AMPLOP_WORKER_ID", id)
 }

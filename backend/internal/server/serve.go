@@ -1,10 +1,20 @@
-package main
+// Package server runs amplop's two processes: [Serve] answers the API and
+// serves the web app, and [RunWorker] runs background work.
+//
+// DESIGN: Each takes its settings, clock, logger, and listener as values,
+// and amplop's code under it reads the process's environment only to
+// refuse DBOS's own DBOS__APPVERSION and DBOS__VMID, so a test can start
+// either on its own database with its own clock, and start each more than
+// once in one process. Libraries still read their own variables, e.g.
+// Gin's GIN_MODE and the DBOS SDK's DBOS__ ones.
+package server
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"time"
 
@@ -33,19 +43,16 @@ import (
 	"amplop/internal/webapp"
 )
 
-// serve connects to the database in cfg and opens a DBOS client for the jobs
-// requests save, then serves the API on cfg's address until ctx is
+// Serve connects to the database in cfg and opens a DBOS client for the
+// jobs requests save, then serves the API on listener until ctx is
 // cancelled. The services and httpapi count expiries and limits by now;
 // durations and network deadlines stay on the real clock. logger receives
-// every service's lines and one per request. It returns the error that
-// stopped it, joined with any error closing the DBOS client.
-//
-// DESIGN: serve takes its settings and clock as values, and no amplop code
-// under it reads the process's environment, so a test can start the
-// server on its own database with its own clock, and start it twice.
-// Libraries still read their own variables, e.g. Gin's GIN_MODE and the
-// DBOS SDK's DBOS__ ones.
-func serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger) (err error) {
+// every service's lines and one per request. Serve closes listener, also
+// when it fails before serving. It returns the error that stopped it,
+// joined with any error closing the DBOS client.
+func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
+
 	// 1. Open the database.
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -144,7 +151,7 @@ func serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	}
 
 	// 6. Serve until ctx is cancelled.
-	return listen(ctx, cfg.HTTPAddr, api.Handler(), logger)
+	return listen(ctx, listener, api.Handler(), logger)
 }
 
 // googleClient returns the Google client for settings, sending members back

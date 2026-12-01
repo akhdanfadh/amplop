@@ -1,7 +1,6 @@
-package main
+package server
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"net"
@@ -9,25 +8,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/httpapi"
 )
 
+var discard = slog.New(slog.DiscardHandler)
+
 // Cancelling the context, as SIGINT or SIGTERM does, stops the server
 // cleanly.
 func TestListenShutdown(t *testing.T) {
 	// Given a server started in the background and answering.
-	addr := freeAddr(t)
-
+	listener := newListener(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- listen(ctx, addr, httpapi.New(discard, httpapi.Services{}).Handler(), discard)
+		done <- listen(ctx, listener, httpapi.New(discard, httpapi.Services{}).Handler(), discard)
 	}()
 
-	url := "http://" + addr + "/api/v0/health"
+	url := "http://" + listener.Addr().String() + "/api/v0/health"
 	require.True(t, waitUp(url), "server did not start")
 
 	// When its context is cancelled.
@@ -45,17 +44,14 @@ func TestListenShutdown(t *testing.T) {
 	require.Error(t, err, "server still accepts requests after shutdown")
 }
 
-// A busy port fails listen without claiming the server started.
-func TestListenBusyPort(t *testing.T) {
+// newListener returns a listener on a loopback port of its own, closed
+// when the test ends unless the code under test closed it first.
+func newListener(t *testing.T) net.Listener {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
-
-	var out bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&out, nil))
-	err = listen(context.Background(), listener.Addr().String(), httpapi.New(discard, httpapi.Services{}).Handler(), logger)
-	require.Error(t, err)
-	assert.Empty(t, out.String(), "listen logged before failing")
+	t.Cleanup(func() { listener.Close() })
+	return listener
 }
 
 func waitUp(url string) bool {

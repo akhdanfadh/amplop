@@ -1,10 +1,12 @@
-package main
+package server
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"time"
 
 	"amplop/internal/account"
@@ -40,24 +42,24 @@ const backgroundSendTimeout = 5 * time.Minute
 // again.
 const prepareSearchTimeout = time.Minute
 
-// worker runs background work with the settings serve reads until ctx is
-// cancelled. Once it runs, it answers health checks on AMPLOP_HTTP_ADDR, so
-// the image's amplop health checks it as it checks serve. It returns the
-// first error, joined with any error stopping DBOS.
-func worker(ctx context.Context, logger *slog.Logger) (err error) {
-	// 1. Read the settings, failing before anything starts.
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
+// RunWorker runs background work with the settings in cfg until ctx is
+// cancelled, waiting and retrying as jobs says. Its services count
+// expiries by now; DBOS's schedules, durable sleeps, and retries stay on
+// the real clock. Once it runs, it answers health checks on listener, so
+// the image's amplop health checks it as it checks serve. logger receives
+// every line. RunWorker closes listener, also when it fails before
+// serving. It returns the first error, joined with any error stopping
+// DBOS.
+func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
-	// 2. Count time in UTC. DBOS names each scheduled run after its time in
-	// the process's local zone, offset included, so workers in different zones would name one
-	// hour's run twice and run it twice. Every worker counts in UTC; its
-	// log times are UTC too. The image is UTC already.
+	// 1. Count time in UTC. DBOS names each scheduled run after its time in
+	// the process's local zone, offset included, so workers in different
+	// zones would name one hour's run twice and run it twice. Every worker
+	// counts in UTC; its log times are UTC too. The image is UTC already.
 	time.Local = time.UTC
 
-	// 3. Apply the search index's settings before any job writes to it. The
+	// 2. Apply the search index's settings before any job writes to it. The
 	// worker does so, not serve: it is the index's writer, and a search
 	// index that is down then stops no one signing in.
 	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix)
@@ -68,7 +70,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 		return err
 	}
 
-	// 4. Open the store for message content, creating its bucket if missing.
+	// 3. Open the store for message content, creating its bucket if missing.
 	// The worker does so, not serve: it writes most content, and a store
 	// that is down then stops no one signing in; serve connects without
 	// asking.
@@ -77,11 +79,11 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 		return fmt.Errorf("open object store: %w", err)
 	}
 
-	// 5. Open the database and build the services the workflows call. A
+	// 4. Open the database and build the services the workflows call. A
 	// sync write saves jobs in its transaction, e.g. the deletion of
 	// deleted messages' content, through a DBOS client: DBOS refuses a
 	// workflow's own context in a caller's transaction. Not ctx: it ends
-	// at the shutdown signal, while running steps still unwind; step 7
+	// at the shutdown signal, while running steps still unwind; step 6
 	// closes the client after them.
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -99,16 +101,16 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	sender := smtp.NewSender(cfg.PublicURL.Hostname()).WithTimeout(backgroundSendTimeout)
 	mailer := systememail.NewMailer(db, cfg.Encryption, sender, logger)
 	services := dbos.Services{
-		EmailVerificationCleanup:    emailverification.NewCleanup(db, time.Now),
-		RegistrationCleanup:         registration.NewCleanup(db, time.Now),
-		PasswordResetCleanup:        passwordreset.NewCleanup(db, time.Now),
-		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, time.Now),
-		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, time.Now),
+		EmailVerificationCleanup:    emailverification.NewCleanup(db, now),
+		RegistrationCleanup:         registration.NewCleanup(db, now),
+		PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
+		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
+		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, now),
 		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, cfg.PublicURL),
-		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, time.Now),
+		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, now),
 		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, cfg.PublicURL),
 		MessageContent:              content,
-		MessageContentCleanup:       messagecontent.NewCleanup(content, db, time.Now),
+		MessageContentCleanup:       messagecontent.NewCleanup(content, db, now),
 	}
 	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
 	services.SearchIndex = indexer
@@ -121,22 +123,22 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 			ClientID:     cfg.Google.ClientID,
 			ClientSecret: cfg.Google.ClientSecret,
 			BaseURL:      cfg.Google.BaseURL,
-		}, time.Now)
+		}, now)
 		services.AccountRemovals = connectedaccount.NewRemovals(db, cfg.Encryption, client)
-		access := connectedaccount.NewAccess(db, cfg.Encryption, client, time.Now)
-		services.OutgoingMessages = outgoingmessage.NewSending(db, access, client, time.Now)
-		services.FullSyncs = mailsync.NewFullSync(db, client, access, time.Now)
-		services.Polls = mailsync.NewPoll(db, client, access, time.Now)
-		services.SyncSchedule = mailsync.NewSchedule(db, client, access, time.Now)
-		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, time.Now, logger)
+		access := connectedaccount.NewAccess(db, cfg.Encryption, client, now)
+		services.OutgoingMessages = outgoingmessage.NewSending(db, access, client, now)
+		services.FullSyncs = mailsync.NewFullSync(db, client, access, now)
+		services.Polls = mailsync.NewPoll(db, client, access, now)
+		services.SyncSchedule = mailsync.NewSchedule(db, client, access, now)
+		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, now, logger)
 	}
-	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, dbos.DefaultJobs(), logger)
+	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, jobs, logger)
 	if err != nil {
 		db.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
 
-	// 6. Launch DBOS: it resumes this worker's unfinished runs, then takes
+	// 5. Launch DBOS: it resumes this worker's unfinished runs, then takes
 	// queued and scheduled ones. Launch shuts DBOS down itself when it
 	// fails.
 	if err := w.Launch(); err != nil {
@@ -144,7 +146,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 		return errors.Join(fmt.Errorf("launch DBOS: %w", err), client.Close())
 	}
 
-	// 7. Once step 8 returns, stop DBOS, which leaves unfinished runs
+	// 6. Once step 7 returns, stop DBOS, which leaves unfinished runs
 	// pending for the next start, then the client its steps save jobs
 	// through.
 	defer func() {
@@ -158,8 +160,15 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 		err = errors.Join(err, shutdownErr)
 	}()
 
-	// 8. Answer health checks until ctx is cancelled.
-	return listen(ctx, cfg.WorkerHTTPAddr, workerHealth(), logger)
+	// 7. Answer health checks until ctx is cancelled.
+	return listen(ctx, listener, workerHealth(), logger)
+}
+
+// workerHealth returns a handler answering every request with 200 and no
+// body, including the one amplop health sends.
+func workerHealth() http.Handler {
+	// The listener exists only for health checks, so nothing needs routing.
+	return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 }
 
 // s3Settings returns the s3 package's settings for the store in cfg.

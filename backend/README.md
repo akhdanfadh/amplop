@@ -1001,7 +1001,8 @@ machine.
 
 `serve` and the worker read their settings together, so a value only one
 of them uses still stops both when it is unusable, e.g. a malformed
-`AMPLOP_WORKER_ID`.
+`AMPLOP_WORKER_ID`. Each then takes its port, and only after that opens
+the database, so a busy port stops it before anything starts.
 
 ### Message content store
 
@@ -3395,10 +3396,11 @@ serving it, e.g. a failed email send. Quote it when reporting a failed
 request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 `$request_id`, is reused unchanged; any other value is replaced.
 
-`cmd/amplop` builds one root logger with `logging.New` and passes it to every
-service and to `httpapi`. A line gets `request_id` when it is logged with
-the request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
-the `*gin.Context` itself serves.
+`cmd/amplop` builds one root logger with `logging.New`, and `server`
+passes it to every service and to `httpapi`. A line gets `request_id` when
+it is logged with the request's context, e.g.
+`logger.WarnContext(ctx, ...)`; in middleware, the `*gin.Context` itself
+serves.
 
 ## Checks
 
@@ -3583,7 +3585,7 @@ rules.
   (which addresses count as one client), or `logging` (how loggers are
   built and tagged with the request). It is named for its rule.
 - A feature can use another feature through an interface it declares:
-  `emailverification` sends through a `mailer` interface, which `cmd/amplop`
+  `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
   rules directly: `registration` uses `account.ValidatePassword` and
   `account.User`.
@@ -3615,17 +3617,24 @@ rules.
 - `dbos` is the technology package for [Background work](#background-work):
   it opens DBOS for the worker, registers and schedules its workflows,
   launches it, and shuts it down. Its steps call features through
-  interfaces it declares, in `dbos.Services`, which `cmd/amplop` fills, e.g.
+  interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
   with `emailverification.Cleanup`. Its `Client` saves workflows inside
   a storage transaction, from `recover-admin`, `serve`, or a worker's own
   steps: it implements `repository/postgres`'s `Workflows`, and the two
   meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
   is also named `dbos`.
+- `server` runs amplop's two processes. `Serve` builds each feature's
+  `Service`, hands it to `httpapi` in `httpapi.Services`, loads
+  `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
+  fills `dbos.Services` and runs the worker with the waits and retries
+  it is given, `dbos.DefaultJobs` in production. Each takes its settings,
+  clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket.
-- `cmd/amplop` builds each feature's `Service` and hands it to `httpapi`
-  in `httpapi.Services`, and loads `webapp`'s build for `ServeWebApp`.
+- `cmd/amplop` is the command line: it reads the settings, takes the
+  port, and calls `server` for `serve` and `worker`; `migrate`, `health`,
+  `export`, `recover-admin`, and `search rebuild` live there.
 
 ### Files and sections
 
@@ -3670,7 +3679,7 @@ To add a feature, e.g. `account`:
    Test the operations with fake services. Add an `Account` field to
    `Services` and call `registerAccount` in `New`, before
    `registerProblemTypes`, which lists the problem types registered so far.
-5. `cmd/amplop/serve.go`: set `Account` in `serve`'s `Services`.
+5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
@@ -3689,7 +3698,7 @@ resumes at the first step without one. The rules every job follows:
   copy, and record why in a comment on the step.
 - Steps call plain feature methods. `internal/dbos` declares a small
   interface for what it calls and a field for it in `dbos.Services`, which
-  `cmd/amplop/worker.go` fills, as `serve` fills `httpapi.Services`.
+  `internal/server/worker.go` fills, as `Serve` fills `httpapi.Services`.
   `dbos.NewWorker` registers every workflow and schedule, as
   `httpapi.New` registers every operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
@@ -3716,7 +3725,7 @@ rows of a new table, as password reset's links and attempts were added:
    PostgreSQL, as `DeleteExpiredEmailVerificationLinks` is.
 3. `internal/dbos`: a field in `Services`, and its entry at the end of
    `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
-4. `cmd/amplop/worker.go`: set the field to the feature's `Cleanup`.
+4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
 
 For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
 workflow under a fixed name and save its schedule with
@@ -3736,7 +3745,7 @@ For a job that runs once per request, follow the recovery notice
    `amplop.google`, and one a member waits for on Gmail, a send, on
    `amplop.google-send` (`queue.go`), so it never waits behind long
    background runs; another kind of job adds its own queue there.
-3. `cmd/amplop/worker.go`: set that field.
+3. `internal/server/worker.go`: set that field.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    `repository/postgres` implementation calls a method of the
@@ -3801,7 +3810,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   that must not act for an account gone since, e.g. one sending mail,
   checks again where it acts.
 
-Build `Access` in `cmd/amplop/worker.go` only when a Google client is
+Build `Access` in `internal/server/worker.go` only when a Google client is
 configured, as `connectedaccount.Removals` is, so the job's field in
 `dbos.Services` stays nil otherwise: a nil `*Access` stored in it would
 pass the worker's nil check.

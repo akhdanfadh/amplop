@@ -52,9 +52,9 @@ var errShutdownBudget = errors.New("DBOS did not shut down in time; unfinished w
 // application version and executor ID set in its configuration.
 var overrides = []string{"DBOS__APPVERSION", "DBOS__VMID"}
 
-// Services holds the feature operations amplop's workflows call; cmd/amplop
-// fills it, as it fills httpapi.Services. A nil field leaves its part of a
-// workflow out, e.g. in tests.
+// Services holds the feature operations amplop's workflows call; package
+// server fills it, as it fills httpapi.Services. A nil field leaves its
+// part of a workflow out, e.g. in tests.
 type Services struct {
 	EmailVerificationCleanup    expired
 	RegistrationCleanup         expired

@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -25,10 +25,11 @@ const (
 	shutdownTimeout = 5 * time.Second
 )
 
-// listen serves handler on addr until ctx is cancelled, then lets in-flight
-// requests finish. It returns the error that stopped serving, or the
-// shutdown's error, such as the context's when requests outlast the timeout.
-func listen(ctx context.Context, addr string, handler http.Handler, logger *slog.Logger) error {
+// listen serves handler on listener until ctx is cancelled, then lets
+// in-flight requests finish. It closes listener. It returns the error that
+// stopped serving, or the shutdown's error, such as the context's when
+// requests outlast the timeout.
+func listen(ctx context.Context, listener net.Listener, handler http.Handler, logger *slog.Logger) error {
 	// ErrorLog routes net/http's internal errors, e.g. a failed TLS
 	// handshake, into the same log.
 	server := http.Server{
@@ -40,13 +41,7 @@ func listen(ctx context.Context, addr string, handler http.Handler, logger *slog
 		IdleTimeout:       idleTimeout,
 	}
 
-	// 1. Bind before logging, so a busy port never logs a false start.
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-
-	// 2. Serve until ctx is cancelled or serving fails.
+	// 1. Serve until ctx is cancelled or serving fails.
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
 	logger.InfoContext(ctx, "starting HTTP server", "addr", listener.Addr().String())
@@ -57,7 +52,7 @@ func listen(ctx context.Context, addr string, handler http.Handler, logger *slog
 	case <-ctx.Done():
 	}
 
-	// 3. Stop taking requests and let in-flight ones finish.
+	// 2. Stop taking requests and let in-flight ones finish.
 	logger.InfoContext(ctx, "shutting down HTTP server")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()

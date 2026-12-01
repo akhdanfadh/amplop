@@ -49,9 +49,10 @@ vendors:
   yaml:            { in: go.yaml.in/yaml/v3 }
 
 components:
-  # The command, which builds every Service and wires it into httpapi,
-  # and the settings it reads.
+  # The command; the processes it runs, where server builds every Service
+  # and wires it into httpapi; and the settings they read.
   cmd:                 { in: cmd/amplop }
+  server:              { in: internal/server }
   config:              { in: internal/config }
 
   # Features: a feature's rules, its Service and its Storage interface.
@@ -115,6 +116,15 @@ deps:
     mayDependOn:
       - account
       - config
+      - dbos
+      - httpapi
+      - postgres
+      - server
+    canUse: [term]
+  server:
+    mayDependOn:
+      - account
+      - config
       - connectedaccount
       - conversation
       - dbos
@@ -136,7 +146,6 @@ deps:
       - systememail
       - totp
       - webapp
-    canUse: [term]
   config:
     canUse: [idna]
 
