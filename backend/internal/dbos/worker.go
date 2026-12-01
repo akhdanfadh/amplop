@@ -86,11 +86,13 @@ type Services struct {
 // Worker runs amplop's workflows and schedules.
 type Worker struct {
 	ctx    dbos.Context
+	jobs   Jobs
 	logger *slog.Logger
 }
 
 // NewWorker opens DBOS on the database at url as the executor id, without
-// migrating it, registers amplop's workflows calling services, and saves their
+// migrating it, registers amplop's workflows calling services, waiting and
+// retrying as jobs says, registers the queues they run on, and saves their
 // schedules. It logs to logger. Only [Worker.Shutdown] stops it. It returns an
 // error if the workflow tables are missing or older than the SDK needs, which
 // amplop migrate fixes, if url is malformed, if DBOS__APPVERSION or DBOS__VMID
@@ -100,7 +102,7 @@ type Worker struct {
 // executor with the same id launches. A replaced or restarted worker keeps
 // its id, so it resumes its predecessor's work; two workers running at
 // once need different ids, or each would resume the other's.
-func NewWorker(url, id string, services Services, logger *slog.Logger) (*Worker, error) {
+func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
 	for _, name := range overrides {
@@ -133,7 +135,7 @@ func NewWorker(url, id string, services Services, logger *slog.Logger) (*Worker,
 	}
 
 	// 4. Register every workflow and queue, which DBOS needs before Launch.
-	w := &Worker{ctx: dbosCtx, logger: logger}
+	w := &Worker{ctx: dbosCtx, jobs: jobs, logger: logger}
 	if err := w.registerCleanup(w.cleanups(services)); err != nil {
 		return nil, errors.Join(fmt.Errorf("schedule cleanup: %w", err), w.Shutdown())
 	}

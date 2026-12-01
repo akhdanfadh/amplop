@@ -46,7 +46,7 @@ func (e *expiredRows) DeleteExpired(context.Context) (int, bool, error) {
 func cleanupWorker(t *testing.T, url string, services Services) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", services, discard)
+	worker, err := NewWorker(url, "worker", services, DefaultJobs(), discard)
 	require.NoError(t, err)
 	// A run firing on the hour during a test would race with triggerCleanup.
 	require.NoError(t, dbos.PauseSchedule(worker.ctx, cleanupSchedule))

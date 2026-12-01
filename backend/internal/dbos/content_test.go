@@ -60,10 +60,10 @@ func (f *fakeContent) state() ([]messagecontent.Ref, []int64, int) {
 }
 
 // contentWorker launches a worker on url deleting content from store,
-// without Google settings.
-func contentWorker(t *testing.T, url string, store contentStore) *Worker {
+// retrying as jobs says, without Google settings.
+func contentWorker(t *testing.T, url string, store contentStore, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{MessageContent: store}, discard)
+	worker, err := NewWorker(url, "worker", Services{MessageContent: store}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -72,7 +72,7 @@ func contentWorker(t *testing.T, url string, store contentStore) *Worker {
 
 func TestContentDeletion(t *testing.T) {
 	store := &fakeContent{}
-	worker := contentWorker(t, postgrestest.Migrated(t), store)
+	worker := contentWorker(t, postgrestest.Migrated(t), store, DefaultJobs())
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 
 	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: ids})
@@ -88,9 +88,10 @@ func TestContentDeletion(t *testing.T) {
 // A store that keeps failing is retried with its policy, and the run
 // fails, leaving the content for the sweep.
 func TestContentDeletionGivesUp(t *testing.T) {
-	quickRetries(t, &contentRetries)
+	jobs := DefaultJobs()
+	jobs.ContentRetries = quick(jobs.ContentRetries)
 	store := &fakeContent{err: errors.New("store down")}
-	worker := contentWorker(t, postgrestest.Migrated(t), store)
+	worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
 
 	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: []uuid.UUID{uuid.New()}})
 	require.NoError(t, err)
@@ -104,18 +105,19 @@ func TestContentDeletionGivesUp(t *testing.T) {
 // Content deletions are retried 5 more times, waiting 1, 2, 4, 8, then 15
 // minutes, as the docs promise.
 func TestContentRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 5, base: time.Minute, ceiling: 15 * time.Minute}, contentRetries)
+	assert.Equal(t, Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().ContentRetries)
 }
 
 // A disconnected account's content is deleted by prefix; a store that
 // keeps failing is retried with its policy, and the run fails, leaving
 // the content for the sweep.
 func TestAccountContentDeletion(t *testing.T) {
-	quickRetries(t, &contentRetries)
+	jobs := DefaultJobs()
+	jobs.ContentRetries = quick(jobs.ContentRetries)
 	for name, storeErr := range map[string]error{"deleted": nil, "store down": errors.New("store down")} {
 		t.Run(name, func(t *testing.T) {
 			store := &fakeContent{err: storeErr}
-			worker := contentWorker(t, postgrestest.Migrated(t), store)
+			worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
 
 			handle, err := dbos.Enqueue[struct{}](worker.ctx, contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
 			require.NoError(t, err)
@@ -144,7 +146,7 @@ func TestClientAccountContent(t *testing.T) {
 	require.NoError(t, err)
 
 	store := &fakeContent{}
-	contentWorker(t, s.url, store)
+	contentWorker(t, s.url, store, DefaultJobs())
 	require.Eventually(t, func() bool { _, accounts, _ := store.state(); return len(accounts) == 1 }, wait, 50*time.Millisecond)
 	_, accounts, _ := store.state()
 	assert.Equal(t, []int64{s.account}, accounts)
@@ -217,7 +219,7 @@ func TestClientContentDeletion(t *testing.T) {
 
 	assert.Equal(t, []string{"ENQUEUED"}, contentDeletions(t, s.conn))
 	store := &fakeContent{}
-	contentWorker(t, s.url, store)
+	contentWorker(t, s.url, store, DefaultJobs())
 	require.Eventually(t, func() bool { refs, _, _ := store.state(); return len(refs) == 2 }, wait, 50*time.Millisecond)
 	refs, _, _ := store.state()
 	assert.ElementsMatch(t, []messagecontent.Ref{{Account: s.account, ID: s.blobs[0]}, {Account: s.account, ID: s.blobs[1]}}, refs)

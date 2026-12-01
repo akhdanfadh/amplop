@@ -105,16 +105,17 @@ func (f *fakeNotices) calls() (int, []int64) {
 }
 
 // The list is retried 10 more times within about 5 minutes; the docs
-// promise it. The send uses [noticeRetries].
+// promise it. The send uses [Jobs.NoticeRetries].
 func TestRecoveryNoticeRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 10, base: time.Second, ceiling: time.Minute}, listRetries)
+	assert.Equal(t, Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute}, DefaultJobs().ListRetries)
 }
 
-// noticeWorker launches a worker on url sending notices with notices.
-func noticeWorker(t *testing.T, url string, notices recoveryNotices) *Worker {
+// noticeWorker launches a worker on url sending notices with notices,
+// retrying as jobs says.
+func noticeWorker(t *testing.T, url string, notices recoveryNotices, jobs Jobs) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{RecoveryNotices: notices}, discard)
+	worker, err := NewWorker(url, "worker", Services{RecoveryNotices: notices}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -137,7 +138,7 @@ func TestRecoveryNoticeSent(t *testing.T) {
 		admins:  []int64{firstAdmin, recoveredID, lastAdmin},
 		results: map[int64][]sendResult{lastAdmin: {{outcome: account.NoticeNoRecipient}}},
 	}
-	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -162,13 +163,15 @@ func TestRecoveryNoticeSent(t *testing.T) {
 // A send that fails is retried, the same step running again, until it
 // passes.
 func TestRecoveryNoticeRetries(t *testing.T) {
-	quickRetries(t, &listRetries, &noticeRetries)
+	jobs := DefaultJobs()
+	jobs.ListRetries = quick(jobs.ListRetries)
+	jobs.NoticeRetries = quick(jobs.NoticeRetries)
 	failed := sendResult{err: errors.New("connection refused")}
 	notices := &fakeNotices{
 		admins:  []int64{recoveredID},
 		results: map[int64][]sendResult{recoveredID: {failed, failed, {outcome: account.NoticeSent}}},
 	}
-	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -182,12 +185,14 @@ func TestRecoveryNoticeRetries(t *testing.T) {
 // A send that keeps failing gives up after its retries; the others still
 // go out, and the run fails with its error.
 func TestRecoveryNoticeGivesUp(t *testing.T) {
-	quickRetries(t, &listRetries, &noticeRetries)
+	jobs := DefaultJobs()
+	jobs.ListRetries = quick(jobs.ListRetries)
+	jobs.NoticeRetries = quick(jobs.NoticeRetries)
 	notices := &fakeNotices{
 		admins:  []int64{recoveredID, lastAdmin},
 		results: map[int64][]sendResult{recoveredID: {{err: errors.New("connection refused")}}},
 	}
-	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	_, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -207,7 +212,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	admins := []int64{firstAdmin, recoveredID, lastAdmin}
 	interrupted := &fakeNotices{admins: admins, blockOn: firstAdmin, sendBlocked: make(chan struct{}, 1)}
-	first := noticeWorker(t, url, interrupted)
+	first := noticeWorker(t, url, interrupted, DefaultJobs())
 	handle := enqueueNotice(t, first)
 	receive(t, interrupted.sendBlocked, "first worker's second send started")
 	require.NoError(t, first.Shutdown())
@@ -215,7 +220,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 
 	// When the next worker with the same ID starts, its sends able to pass.
 	resumed := &fakeNotices{admins: admins}
-	second := noticeWorker(t, url, resumed)
+	second := noticeWorker(t, url, resumed, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then the notice reaches everyone, the list made and the first send
@@ -239,7 +244,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 // With no active administrator, the run sends nothing and succeeds.
 func TestRecoveryNoticeNoAdministrators(t *testing.T) {
 	notices := &fakeNotices{}
-	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -253,9 +258,11 @@ func TestRecoveryNoticeNoAdministrators(t *testing.T) {
 // A list that keeps failing gives up after its retries; the run fails and
 // sends nothing.
 func TestRecoveryNoticeListGivesUp(t *testing.T) {
-	quickRetries(t, &listRetries, &noticeRetries)
+	jobs := DefaultJobs()
+	jobs.ListRetries = quick(jobs.ListRetries)
+	jobs.NoticeRetries = quick(jobs.NoticeRetries)
 	notices := &fakeNotices{admins: []int64{recoveredID}, listErr: errors.New("connection refused")}
-	worker := noticeWorker(t, postgrestest.Migrated(t), notices)
+	worker := noticeWorker(t, postgrestest.Migrated(t), notices, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	_, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -272,7 +279,7 @@ func TestRecoveryNoticeResumeList(t *testing.T) {
 	// Given a worker stopped while its list waits.
 	url := postgrestest.Migrated(t)
 	interrupted := &fakeNotices{blockList: true, listBlocked: make(chan struct{}, 1)}
-	first := noticeWorker(t, url, interrupted)
+	first := noticeWorker(t, url, interrupted, DefaultJobs())
 	handle := enqueueNotice(t, first)
 	receive(t, interrupted.listBlocked, "first worker's list started")
 	require.NoError(t, first.Shutdown())
@@ -280,7 +287,7 @@ func TestRecoveryNoticeResumeList(t *testing.T) {
 
 	// When the next worker with the same ID starts.
 	resumed := &fakeNotices{admins: []int64{recoveredID}}
-	second := noticeWorker(t, url, resumed)
+	second := noticeWorker(t, url, resumed, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it lists and sends.

@@ -36,10 +36,6 @@ type contentStore interface {
 	DeleteAccount(ctx context.Context, account int64) error
 }
 
-// contentRetries spans about half an hour, like [noticeRetries]: enough
-// for the store's restart, and the sweep deletes what is left.
-var contentRetries = noticeRetries
-
 // registerContentDeletion registers the workflow that deletes content
 // from store, or nothing when store is nil.
 func (w *Worker) registerContentDeletion(store contentStore) {
@@ -47,19 +43,19 @@ func (w *Worker) registerContentDeletion(store contentStore) {
 		return
 	}
 	run := func(ctx dbos.Context, input ContentDeletionInput) (int, error) {
-		return runContentDeletion(ctx, store, input, w.logger)
+		return runContentDeletion(ctx, store, input, w.jobs.ContentRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(contentDeletionWorkflow))
 }
 
-// runContentDeletion deletes input's content from store and returns how
-// many it deleted. When the store keeps failing past the retries, it logs
-// to logger and returns the store's error.
+// runContentDeletion deletes input's content from store, retrying as retries
+// says, and returns how many it deleted. When the store keeps failing past
+// the retries, it logs to logger and returns the store's error.
 //
 // DESIGN: Content no part names is also what the scheduled cleanup's sweep
 // deletes a day later, so a run that gives up leaves the content only that
 // long.
-func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDeletionInput, logger *slog.Logger) (int, error) {
+func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDeletionInput, retries Retries, logger *slog.Logger) (int, error) {
 	refs := make([]messagecontent.Ref, len(input.BlobIDs))
 	for i, id := range input.BlobIDs {
 		refs[i] = messagecontent.Ref{Account: input.AccountID, ID: id}
@@ -67,7 +63,7 @@ func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDelet
 	// Deleting is repeat-safe: content already gone is no error.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.Delete(stepCtx, refs)
-	}, append(contentRetries.options(), dbos.WithStepName("delete content"))...)
+	}, append(retries.options(), dbos.WithStepName("delete content"))...)
 	if err != nil {
 		if ctx.Err() == nil {
 			logger.WarnContext(ctx, "content deletion failed", "account_id", input.AccountID, "err", err)
@@ -88,20 +84,20 @@ func (w *Worker) registerAccountContentDeletion(store contentStore) {
 		return
 	}
 	run := func(ctx dbos.Context, input AccountContentDeletionInput) (struct{}, error) {
-		return struct{}{}, runAccountContentDeletion(ctx, store, input, w.logger)
+		return struct{}{}, runAccountContentDeletion(ctx, store, input, w.jobs.ContentRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(accountContentDeletionWorkflow))
 }
 
 // runAccountContentDeletion deletes all of input's account's content from
-// store. When the store keeps failing past the retries, it logs to logger
-// and returns the store's error; the sweep deletes the content a day
-// later, as no part names it any more.
-func runAccountContentDeletion(ctx dbos.Context, store contentStore, input AccountContentDeletionInput, logger *slog.Logger) error {
+// store, retrying as retries says. When the store keeps failing past the
+// retries, it logs to logger and returns the store's error; the sweep deletes
+// the content a day later, as no part names it any more.
+func runAccountContentDeletion(ctx dbos.Context, store contentStore, input AccountContentDeletionInput, retries Retries, logger *slog.Logger) error {
 	// Deleting is repeat-safe: an empty prefix deletes nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.DeleteAccount(stepCtx, input.AccountID)
-	}, append(contentRetries.options(), dbos.WithStepName("delete account content"))...)
+	}, append(retries.options(), dbos.WithStepName("delete account content"))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "account content deletion failed", "account_id", input.AccountID, "err", err)
 	}

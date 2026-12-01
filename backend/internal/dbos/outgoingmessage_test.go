@@ -99,10 +99,11 @@ func (f *fakeSends) GiveUp(context.Context, uuid.UUID) (outgoingmessage.Status, 
 	return f.gaveUp, nil
 }
 
-// sendWorker launches a worker with id on url sending with sends.
-func sendWorker(t *testing.T, url, id string, sends outgoingMessages) *Worker {
+// sendWorker launches a worker with id on url sending with sends, waiting
+// and retrying as jobs says.
+func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, id, Services{OutgoingMessages: sends}, discard)
+	worker, err := NewWorker(url, id, Services{OutgoingMessages: sends}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -119,17 +120,9 @@ func enqueueSend(t *testing.T, worker *Worker) dbos.WorkflowHandle[outgoingmessa
 	return handle
 }
 
-// noCheckDelay makes the wait before a check short for one test.
-func noCheckDelay(t *testing.T) {
-	t.Helper()
-	saved := checkDelay
-	checkDelay = time.Millisecond
-	t.Cleanup(func() { checkDelay = saved })
-}
-
 func TestOutgoingMessage(t *testing.T) {
 	sends := newFakeSends()
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -145,7 +138,7 @@ func TestOutgoingMessage(t *testing.T) {
 func TestOutgoingMessageEnded(t *testing.T) {
 	sends := newFakeSends()
 	sends.prepared = outgoingmessage.Preparation{Status: outgoingmessage.StatusFailed}
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -158,10 +151,11 @@ func TestOutgoingMessageEnded(t *testing.T) {
 // An unanswered send is checked from the position noted before it, after
 // the delay, and never sent again.
 func TestOutgoingMessageUnanswered(t *testing.T) {
-	noCheckDelay(t)
+	jobs := DefaultJobs()
+	jobs.CheckDelay = time.Millisecond
 	sends := newFakeSends()
 	sends.sent = outgoingmessage.StatusSending
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -191,11 +185,13 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.step, func(t *testing.T) {
-			quickRetries(t, &sendRetries, &checkRetries)
-			noCheckDelay(t)
+			jobs := DefaultJobs()
+			jobs.SendRetries = quick(jobs.SendRetries)
+			jobs.CheckRetries = quick(jobs.CheckRetries)
+			jobs.CheckDelay = time.Millisecond
 			sends := newFakeSends()
 			c.set(sends)
-			worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
+			worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, jobs)
 			t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 			status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -211,14 +207,13 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 // Giving up that keeps failing, e.g. with the database down, is tried again
 // after a wait until it is saved, so the message never stays waiting.
 func TestOutgoingGiveUpFails(t *testing.T) {
-	quickRetries(t, &sendRetries)
-	saved := giveUpDelay
-	giveUpDelay = time.Millisecond
-	t.Cleanup(func() { giveUpDelay = saved })
+	jobs := DefaultJobs()
+	jobs.SendRetries = quick(jobs.SendRetries)
+	jobs.GiveUpDelay = time.Millisecond
 	sends := newFakeSends()
 	sends.prepareErr = errors.New("google unavailable")
 	sends.giveUpFails = 8
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends)
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -232,13 +227,14 @@ func TestOutgoingGiveUpFails(t *testing.T) {
 // worker with its ID resumes at the check, never sending again.
 func TestOutgoingMessageResume(t *testing.T) {
 	// Given a worker stopped while the check of an unanswered send runs.
-	noCheckDelay(t)
+	jobs := DefaultJobs()
+	jobs.CheckDelay = time.Millisecond
 	url := postgrestest.Migrated(t)
 	sends := newFakeSends()
 	sends.sent = outgoingmessage.StatusSending
 	sends.checkStarted = make(chan struct{}, 2)
 	sends.checkGate = make(chan struct{})
-	first := sendWorker(t, url, "worker", sends)
+	first := sendWorker(t, url, "worker", sends, jobs)
 	handle := enqueueSend(t, first)
 	receive(t, sends.checkStarted, "check started")
 	require.NoError(t, first.Shutdown())
@@ -246,7 +242,7 @@ func TestOutgoingMessageResume(t *testing.T) {
 
 	// When another worker with the same ID launches.
 	close(sends.checkGate)
-	second := sendWorker(t, url, "worker", sends)
+	second := sendWorker(t, url, "worker", sends, jobs)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then the send ends from the check, sent once.
@@ -265,10 +261,10 @@ func TestOutgoingMessageResume(t *testing.T) {
 // minutes; giving up that keeps failing waits 15 minutes between rounds, as
 // the backend README promises.
 func TestSendRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 5, base: 2 * time.Second, ceiling: 30 * time.Second}, sendRetries)
-	assert.Equal(t, retries{attempts: 3, base: 30 * time.Second, ceiling: 2 * time.Minute}, checkRetries)
-	assert.Equal(t, 2*time.Minute, checkDelay)
-	assert.Equal(t, 15*time.Minute, giveUpDelay)
+	assert.Equal(t, Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultJobs().SendRetries)
+	assert.Equal(t, Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultJobs().CheckRetries)
+	assert.Equal(t, 2*time.Minute, DefaultJobs().CheckDelay)
+	assert.Equal(t, 15*time.Minute, DefaultJobs().GiveUpDelay)
 }
 
 // A save that fails at commit, after the job was saved in its transaction,

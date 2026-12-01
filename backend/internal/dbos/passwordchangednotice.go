@@ -36,21 +36,21 @@ func (w *Worker) registerPasswordChangedNotice(notices passwordChangedNotices) {
 		return
 	}
 	run := func(ctx dbos.Context, input PasswordChangedNoticeInput) (passwordreset.Outcome, error) {
-		return runPasswordChangedNotice(ctx, notices, input, w.logger)
+		return runPasswordChangedNotice(ctx, notices, input, w.jobs.NoticeRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(passwordChangedNoticeWorkflow))
 }
 
-// runPasswordChangedNotice sends the notice of input's change, logs the
-// outcome to logger by user ID, adding no address itself, and returns it,
-// or the send's error once its retries run out.
-func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, input PasswordChangedNoticeInput, logger *slog.Logger) (passwordreset.Outcome, error) {
+// runPasswordChangedNotice sends the notice of input's change, retrying as
+// retries says, logs the outcome to logger by user ID, adding no address
+// itself, and returns it, or the send's error once its retries run out.
+func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, input PasswordChangedNoticeInput, retries Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
 	// A send is not repeat-safe: one that succeeded just before a crash runs
 	// again, as does an unconfirmed one, which is retried on purpose; a
 	// second copy of this notice costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
 		return notices.Send(stepCtx, input.UserID, input.ChangedAt)
-	}, append(noticeRetries.options(), dbos.WithStepName("send notice"))...)
+	}, append(retries.options(), dbos.WithStepName("send notice"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()

@@ -130,7 +130,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 		services.SyncSchedule = mailsync.NewSchedule(db, client, access, time.Now)
 		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, time.Now, logger)
 	}
-	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, logger)
+	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, dbos.DefaultJobs(), logger)
 	if err != nil {
 		db.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())

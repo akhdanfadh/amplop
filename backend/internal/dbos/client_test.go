@@ -71,7 +71,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(),
 		"SELECT target_user_id, occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&admin, &occurredAt))
 	notices := &fakeNotices{admins: []int64{admin}}
-	worker := noticeWorker(t, url, notices)
+	worker := noticeWorker(t, url, notices, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	require.Eventually(t, func() bool {
 		_, sends := notices.calls()
@@ -200,7 +200,7 @@ func TestClientPasswordResetLink(t *testing.T) {
 	attempts, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	require.NoError(t, err)
 	links := &fakeLinks{}
-	linkWorker(t, url, links)
+	linkWorker(t, url, links, DefaultJobs())
 	require.Eventually(t, func() bool { return len(links.sends()) == 2 }, wait, 50*time.Millisecond)
 	assert.ElementsMatch(t, []PasswordResetLinkInput{
 		{AttemptID: attempts[0], UserID: admin},
@@ -266,7 +266,7 @@ func TestClientPasswordChangedNotice(t *testing.T) {
 	assert.Contains(t, string(decoded), `"UserID"`)
 	assert.NotContains(t, string(decoded), "@")
 	notices := &fakeChangedNotices{}
-	changedNoticeWorker(t, url, notices)
+	changedNoticeWorker(t, url, notices, DefaultJobs())
 	require.Eventually(t, func() bool { return len(notices.sends()) == 1 }, wait, 50*time.Millisecond)
 	sent := notices.sends()[0]
 	assert.Equal(t, admin, sent.UserID)
