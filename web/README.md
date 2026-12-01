@@ -2102,8 +2102,8 @@ const form = useAppForm({
   `width="short"` for a number that names something, e.g. a port; the
   form keeps it as typed and the schema turns it into the number the API
   takes. `autoComplete="off"`, for a value that is not the member's own,
-  e.g. a mail server's username and password, also keeps password
-  managers out.
+  e.g. a mail server's username and password, also asks password
+  managers to stay out; `fields.tsx` says which do.
 - **Several submit buttons**, e.g. "Save and send test" and "Save only",
   each name an `action`; `onSubmit` gets the pressed one's as
   `meta.action`, with `onSubmitMeta` as the default, and Enter in a field

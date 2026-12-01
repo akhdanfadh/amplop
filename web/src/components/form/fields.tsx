@@ -36,14 +36,15 @@ type FieldProps = {
   labelAction?: ReactNode;
 };
 
-// ignoredByManagers holds the props that keep password managers out of a
-// field whose autoComplete is "off", a value that is not the member's own,
-// e.g. a mail server's username and password: a manager would fill in the
-// member's amplop sign-in there, which amplop would then send to that
-// server, or offer to save the field as one. Managers each read their own
-// attribute to leave a field alone (1Password, LastPass, Bitwarden,
-// Dashlane, in that order). Browsers' own managers have none: they may
-// still offer to save what is sent.
+// ignoredByManagers holds the props that ask password managers to leave
+// alone a field whose autoComplete is "off", a value that is not the
+// member's own, e.g. a mail server's username and password: a manager
+// could fill in the member's amplop sign-in there, which amplop would then
+// send to that server, or offer to save the field as one. Each manager
+// reads its own attribute (1Password, LastPass, Bitwarden, Dashlane, in
+// that order), but Bitwarden reads its one only where the member turned
+// that on, off by default since bitwarden/clients#22620. Browsers' own
+// managers read none: they may still offer to fill or save what is sent.
 const ignoredByManagers = {
   "data-1p-ignore": true,
   "data-lpignore": "true",
@@ -135,7 +136,8 @@ export function EmailField({
 // PasswordField is the current field as a password input with a button that
 // shows it. autoComplete is "current-password" to sign in, "new-password" to
 // choose one, "one-time-code" for a code issued elsewhere, e.g. the setup
-// token, which browsers then read as a code rather than a password, or
+// token, which Chrome and Safari then read as a code rather than a
+// password (Firefox may still fill a saved password there), or
 // "off" for a password that is not the member's own, e.g. a mail server's.
 // toggle names the password in the button's label, e.g. "Show new password
 // confirmation"; it defaults to the label in lowercase.
@@ -149,7 +151,8 @@ export function PasswordField({
 }): ReactElement {
   // Browsers ignore "off" on a password (MDN, "autocomplete": preventing
   // autofilling), so another service's is sent as "new-password", which
-  // they never fill, and password managers are told to leave it alone.
+  // they do not fill with a saved password, though they may offer a new
+  // one, and password managers are asked to leave it alone.
   const ignored = autoComplete === "off";
   return (
     <FieldFrame {...text}>

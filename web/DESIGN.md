@@ -1160,10 +1160,10 @@ pull-to-refresh, which would reload the app, never starts.
   keyboard (`inputMode="numeric"`), short; `type="number"` is for amounts,
   since its arrow keys and wheel change the value.
 - A value that is not the member's own, e.g. a mail server's username
-  and password, keeps password managers out (`autoComplete="off"`), so
-  they neither fill in the member's amplop sign-in nor save these as one.
-  Browsers' own managers have no such switch and may still offer to save
-  them.
+  and password, asks password managers to stay out (`autoComplete="off"`),
+  so they neither fill in the member's amplop sign-in nor save these as
+  one. Not every manager does: Bitwarden by default, and browsers' own
+  managers, may still offer to fill or save them.
 - Errors appear after the first submit, then update live. Focus moves to
   the first invalid field. A server refusal stays while its field holds
   the refused value, returns if the member types that value again, and
