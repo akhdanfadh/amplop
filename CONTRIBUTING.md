@@ -86,8 +86,12 @@ The `Makefile` runs every command in these files from the repository
 root. Run `make` to list them, e.g. `make services-start`,
 `make db-migrate`, then `make dev` for the Go server, its background
 worker, and the web app together. `make check` runs what a commit must
-pass; `make check-backend` and `make check-web` run one half, and
-`make check-deploy` tests `deploy/upgrade.sh`'s order and rollbacks with
+pass. `make check-backend` and `make check-web` run the Go half and the
+web half of it, each without its linters; `make check-backend-race` runs
+`check-backend` with the Go tests under Go's race detector, which reports
+two goroutines touching the same memory, and `make check` leaves it out
+because it makes the tests much slower. `make check-deploy` tests
+`deploy/upgrade.sh`'s order and rollbacks with
 [bats](https://github.com/bats-core/bats-core), which `npx` fetches on
 a machine's first run. `make lint` runs the linters alone; its first run
 builds golangci-lint and go-arch-lint. `make test-backend-race` runs the

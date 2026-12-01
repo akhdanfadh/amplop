@@ -42,14 +42,14 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-web check-deploy lint lint-backend lint-web \
+	check check-backend check-backend-race check-web check-deploy lint lint-backend lint-web \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
 help: ## List commands
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-16s %s\n", $$1, $$2 }' \
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-20s %s\n", $$1, $$2 }' \
 		$(MAKEFILE_LIST)
 
 $(ENV_FILE):
@@ -185,11 +185,22 @@ fresh-backend:
 	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
 	$(FRESH) $(OPENAPI) $(MAKE) generate-api
 
-check-backend: fresh-backend lint-backend ## Generated code, lint, format, vet, dependencies, and tests
-	gofmt -d backend
-	go -C backend vet ./...
-	go -C backend mod tidy -diff
+# What check-backend and check-backend-race run before the tests.
+define GO_CHECKS
+gofmt -d backend
+go -C backend vet ./...
+go -C backend mod tidy -diff
+endef
+
+check-backend: fresh-backend ## Generated code, format, vet, dependencies, and tests
+	$(GO_CHECKS)
 	go -C backend test ./...
+
+# Not in check: the race detector made the tests 2.4 to 2.6 times slower
+# (176 s against 417 to 461 s on an Apple M1 Max, 10 cores, November 2026).
+check-backend-race: fresh-backend ## check-backend with the Go tests under the race detector
+	$(GO_CHECKS)
+	go -C backend test -race ./...
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
@@ -200,8 +211,8 @@ fresh-web:
 	$(FRESH) web/src/lib/generated/cn-tables.ts $(MAKE) generate-web
 	$(FRESH) web/src/routeTree.gen.ts $(MAKE) web-build
 
-# lint-web and the format check are what `pnpm check` runs.
-check-web: fresh-web lint-web ## Generated code, build, format, lint, types, and tests
+# `pnpm check` is lint-web and this format check together.
+check-web: fresh-web ## Generated code, build, format, and tests
 	cd web && pnpm exec vp fmt --check
 	$(WEB_TESTS)
 
