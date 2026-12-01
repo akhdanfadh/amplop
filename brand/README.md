@@ -1,0 +1,45 @@
+# Icon and logo
+
+amplop's icon is a lowercase "a" shaped like a puddle, with a falling
+drop as its hole. The logo uses the icon as its first letter, followed
+by "mplop" ([how to write the name](../CONTRIBUTING.md#the-name)).
+
+These files are the masters. The SVG files hold plain paths, with no
+fonts or editor data, so any vector editor opens them.
+
+| File | What it is | For |
+| --- | --- | --- |
+| `icon.svg` | The icon in `currentColor`, on a square | The drawing the favicons are coloured from, and other sizes later |
+| `favicon.svg` | The icon in the light theme's `primary`, the dark theme's when the browser is dark | The favicon of the web app and the landing page |
+| `favicon.ico` | The icon in the light theme's `primary`, rendered small | Browsers without SVG favicons |
+| `logo.svg` | The logo in `currentColor`; its paths' ids are `logo-icon` and `logo-letters`, so a page can draw each with `<use>` in its own colour | The web app and the landing page |
+| `logo-light.svg`, `logo-dark.svg` | The logo in the light and the dark theme's colours | The README's header |
+| `social-preview.png` | The light logo on the light `background`, at the size GitHub recommends for a social preview | The repository's social preview and the landing page's link preview |
+| `social-preview.svg` | The drawing `social-preview.png` is rendered from | Rebuilding `social-preview.png` |
+
+`favicon.ico` (16 and 32 pixels) and `social-preview.png` are rendered
+from `favicon.svg` and `social-preview.svg`, e.g. with Inkscape.
+
+## Colours
+
+The files take the colours of the app's themes
+([web/src/styles.css](../web/src/styles.css)): the icon is `primary`;
+the other letters are a navy mixed from `primary` and `foreground` in
+the light theme, and `foreground` in the dark.
+`logo-dark.svg`'s hole is 3% larger than the others': light shapes on a
+dark background look larger than they are, which would make the hole
+look smaller.
+
+## Copies
+
+A change here is copied by hand to the repository's social preview,
+uploaded in GitHub's settings.
+
+## Lettering
+
+"mplop" is set in
+[Fredoka](https://fonts.google.com/specimen/Fredoka) by Milena Brandão
+and Hafontia, at weight 600, and turned into outlines. Fredoka is under
+the [SIL Open Font License 1.1](https://openfontlicense.org/), which
+allows making logos from it ([OFL FAQ 1.1](https://openfontlicense.org/ofl-faq/));
+artwork made with an OFL font is not itself under the OFL (FAQ 1.13).

@@ -11,6 +11,7 @@ the area you change before editing it:
 - Setup, Make commands, an API change, or an issue or pull request:
   `CONTRIBUTING.md`.
 - The public site (landing page and demo): `site/README.md`.
+- The icon, the logo, and their copies: `brand/README.md`.
 
 ## Done
 
