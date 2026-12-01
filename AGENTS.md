@@ -21,11 +21,7 @@ the area you change before editing it:
   emulator tests; the emulator's first build also needs the npm registry.
   The web's browser tests need Playwright's Chromium, installed once with
   `pnpm -C web exec playwright install chromium`.
-- Generated code comes from `make generate`, committed with the change
-  that caused it. Its generators own these paths:
-  `backend/internal/repository/postgres/sqlc`, `api/generated`,
-  `web/src/api/generated`, `web/src/routeTree.gen.ts`,
-  `web/src/lib/generated/cn-tables.ts`.
+- Generated code is committed with the change that caused it.
 
 ## Running things
 
@@ -33,8 +29,6 @@ the area you change before editing it:
   the repo, set other ports and a `COMPOSE_PROJECT_NAME`, and pass it as
   `ENV_FILE`, e.g. `make services-start dev ENV_FILE=/tmp/trial.env`. The
   default `.env` stack holds the developer's own data.
-- New migrations come from `make db-migration NAME=add_x`, which puts
-  the file in the migrations folder.
 
 ## Go
 
@@ -47,8 +41,6 @@ the area you change before editing it:
   and input messages contain no rejected values or causes.
 - A throttle's refusal is an `*attemptlimit.Error` carrying its wait; map
   it with `retryAfterProblem`, which adds `Retry-After`.
-- A write with public access gets `withRateLimit`'s per-client limit and
-  its documented 429 automatically; add nothing by hand.
 - An operation answers only the web app's `fetch()` calls, and one tagged
   Redirects only a page load, through `withFetchDest`. One a browser
   loads another way, e.g. a message body in a frame or an image, lists
@@ -78,14 +70,15 @@ the area you change before editing it:
 
 Rules live in the server, for every client (this web app, a phone app, an
 agent). The server enforces every rule, and a refusal names its reason with
-a stable problem type. A client decides what to offer only from the API,
-the contract's limits and enums or a response such as `allowedActions`,
-never from its own copy of a rule; its words may still explain one. An
-item lists `allowedActions` only where the server refuses some actions on
-some items, e.g. members (an administrator can't be deactivated) and
-registration (`open` needs tested system email); which allowed action fits
-the screen is the client's choice, e.g. mail's toolbar from a
-conversation's flags.
+a stable problem type; a reason a client acts on differently, e.g. a second
+409 on one operation, gets its own. A client decides what to offer only
+from the API, the contract's limits and enums or a response such as
+`allowedActions`, never from its own copy of a rule; its words may still
+explain one. An item lists `allowedActions` only where the server refuses
+some actions on some items, e.g. members (an administrator can't be
+deactivated) and registration (`open` needs tested system email); which
+allowed action fits the screen is the client's choice, e.g. mail's toolbar
+from a conversation's flags.
 
 The web app reads these from the contract; keep them stable:
 
@@ -95,21 +88,18 @@ The web app reads these from the contract; keep them stable:
   failure of it as "Enter an email address, like name@example.com."
   (`invalidEmailMessage`), and the web's `emailAddress` check says the
   same; length limits keep their own text.
-- Field limits (`minimum`, `maximum`, `minLength`, `maxLength`) are the
-  web's error messages, so changing one is a contract change.
+- Field limits (`minimum`, `maximum`, `minLength`, `maxLength`,
+  `maxItems`) are the web's error messages, so changing one is a
+  contract change.
 - A 422's `errors[].location` is `body.<field>`, e.g.
   `body.items[3].tags`; only that marks the field in a form.
-- Received Problem Details can omit members and use relative URI references.
-  Parse them with `web/src/api/received-problem.ts`.
 - amplop problems require `type`, `status`, `title`, and `detail`. Types use
   versioned URI references, e.g. `/api/v0/problems/validation-error`.
   `instance` is initially omitted. Tracing uses `X-Request-ID`.
-- A second 409 meaning on one operation needs its own `type` URI so the
-  web can tell them apart.
-- The contract's `ProblemType`, and the API overview's Problem types
-  table, list every type an operation shows as a response example, plus
-  the shared ones. Give each type the web compares a
-  response example, and type the web's constant with `ProblemType`.
+- Give each problem type the web compares a response example, unless it
+  is a shared one (`sharedProblems`), and type the web's constant with
+  `ProblemType`, which lists only the shared types and those an example
+  shows.
 - A write a client may repeat by itself, e.g. one that takes an
   `Idempotency-Key`, sets `Extensions: idempotent()`; its doc comment
   (`httpapi/idempotent.go`) says which writes qualify.
@@ -137,9 +127,7 @@ The web app reads these from the contract; keep them stable:
 - A page never handles a 401 itself: `transport` tells the one
   session-end rule (`watchSessionEnd`, web/README.md "Routes"). A read's
   401 is left out of what the page shows; a write the member pressed
-  says why it failed, as any failure does. A `LeaveWarning` says with
-  `onSessionEnd` whether its work stays on screen, to copy, when the
-  session ends.
+  says why it failed, as any failure does.
 - `ApiError.status` is the actual HTTP status. Its optional `problem` is
   received data; use `status` for request decisions and preserve missing
   problems as missing.
@@ -164,11 +152,9 @@ The web app reads these from the contract; keep them stable:
   message says what to do instead, and a comment beside it says why. No
   doc restates it.
 - `README.md` says what amplop is and does, how to run it, what it cannot
-  do, and where the docs are. It copies no version, number, limit,
-  schedule, or implementation detail that the code or `backend/README.md`,
-  `web/README.md`, or `deploy/README.md` holds; it links there. It may
-  name the technologies and standards a design decision chose, and keeps
-  the quick start's commands and steps, which a self-hoster needs first.
+  do, and where the docs are. It may name the technologies and standards a
+  design decision chose, and keeps the quick start's commands and steps,
+  which a self-hoster needs first.
 - A doc that changes with the code changes in the same commit.
 
 ## Comments
@@ -195,10 +181,9 @@ The web app reads these from the contract; keep them stable:
   number someone picked. A comment that restates the check adds nothing.
 - `NOTE:` marks only a surprise a reader must know: a tool's unexpected
   behaviour, a workaround, a dependency on undocumented behaviour.
-- Number each step whose order is a decision the code cannot show: a step
-  that relies on what an earlier one did (a lock held, a row written, a
-  refusal before a costly or irreversible step), however few steps there
-  are: `// 2. Lock the system email settings. <reason>`, after a blank
-  line unless it opens a block. The doc comment keeps to what, inputs,
-  and returns. An interface method's doc comment states the order
-  instead, as the contract an implementation must meet.
+- When the order of steps matters for a reason the code cannot show (a
+  lock held, a row written first, a refusal before a costly step), number
+  those steps and give the reason: `// 2. Lock the system email settings.
+  <reason>`. Do not number steps whose order is obvious. An interface
+  method's doc comment states the order instead, as the contract an
+  implementation must meet.

@@ -816,11 +816,13 @@ Cross-site protection always allows these methods; use write methods for actions
 
 Access checks use Huma middleware because it can read the matched operation's
 `Metadata["access"]`. Declare `session.AccessPublic` for public operations,
-`session.AccessMember` for any valid session, or `session.AccessAdmin` for
-administrators with confirmed TOTP. Missing or invalid metadata requires admin
-access. This metadata is shared endpoint configuration. Each request's context
-holds the checked session reference and user's identity. Handlers pass the
-reference to session operations without reading its hash.
+`session.AccessEnrollment` for those an administrator still setting up
+two-factor authentication may use too (reading the session, signing out,
+the setup itself), `session.AccessMember` for any valid session, or
+`session.AccessAdmin` for administrators with confirmed TOTP. Missing or
+invalid metadata requires admin access. This metadata is shared endpoint
+configuration. Each request's context holds the checked session reference
+and user's identity.
 
 Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
 caches do not retain account data or reuse stale authentication responses.
@@ -851,23 +853,14 @@ which the sanitizer keeps only as an absolute URL once the member loads
 remote content, would otherwise send that GET with the member's cookie;
 a GET still changes nothing.
 
-JSON success responses put their payload in `data`. Response schemas live
-only in the OpenAPI document: responses carry no `$schema` field or `Link`
-header. Operation IDs use camelCase. Each operation lists one tag from
-`tags.go`, which groups it in the API reference, and a summary that is a
-Title Case title of at most five words, e.g. `Sign In with Code`; what it
-does in detail goes in `Description`. `TestTags` and
-`TestOperationSummaries` check both. Handlers build success bodies with
-`respondData`. Schema names come from Go type names, e.g.
-`ResponseHealthStatus`, and become the generated client's type names, so
-renaming a payload type is a breaking change.
+JSON success responses put their payload in `data`. Operation IDs use
+camelCase. Handlers build success bodies with `respondData`.
 
 Huma's operation metadata and Go response types define the API contract.
 Each operation's response helper calls `problemResponses(api, statuses...)`,
 then sets its failure descriptions and examples. Pass that map as `Responses`
 when registering the operation. The shared helper includes a `default`
-Problem response for shared errors. Avoid `Operation.Errors`: Huma adds
-separate 422 and 500 entries to that list.
+Problem response for shared errors.
 The API overview explains shared errors, shows a field-error example, and
 lists every problem type in a table that `registerProblemTypes` builds from
 the operations' examples and `sharedProblems`.
@@ -887,12 +880,6 @@ go run ./cmd/amplop export ../api/generated/openapi.json
 ```
 
 ## Errors
-
-Error responses use `application/problem+json`. They require `type`,
-`status`, `title`, and `detail`. The body status equals the HTTP status;
-the type identifies the condition, e.g. `/api/v0/problems/setup-done`.
-These versioned paths work on each installation's own origin. `instance`
-is initially omitted; tracing uses the `X-Request-ID` header.
 
 Handlers map known service errors with `newProblem`, choosing safe public
 text and a stable type. This includes expected 5xx failures: an explicitly
@@ -945,10 +932,6 @@ operation's body schema to the rejected field. Ordinary object and array paths
 can combine both limits, e.g. "Use 1 to 40 characters." Unsupported paths,
 combined schemas, and extra numeric rules retain the individual correction.
 Identical location/message pairs appear once, even when several rules fail.
-
-Create all APIs and finish registering operations before serving requests.
-Schema preparation populates the message lookup at startup; request handling
-only reads it. Tests follow this order while sending requests concurrently.
 
 Input failures retain their meanings: malformed requests use 400, body-read
 timeouts 408, body limits 413, unsupported content types 415, and schema
@@ -1159,12 +1142,11 @@ digits, and hyphens; amplop lowercases them and converts an internationalized
 domain to its `xn--` form. The example value in `.env.example` is for
 development; a deployed server needs its own `https` origin.
 
-Links in amplop's emails start with this value, never with a request's `Host`
-header, which a client chooses, so a client cannot point an emailed link at
-another server. When moving to another domain, keep the old one for 24
-hours, until links sent before the move expire: whoever holds it receives
-their secrets. The host is also the name amplop gives mail servers in SMTP's
-`EHLO` greeting; an IP address is sent in brackets, e.g. `[192.0.2.10]`.
+Links in amplop's emails start with this value. When moving to another domain,
+keep the old one for 24 hours, until links sent before the move expire:
+whoever holds it receives their secrets. The host is also the name amplop
+gives mail servers in SMTP's `EHLO` greeting; an IP address is sent in
+brackets, e.g. `[192.0.2.10]`.
 
 ### Encryption keys
 
@@ -3684,23 +3666,6 @@ resumes at the first step without one. The rules every job follows:
   the rest. A step's output holds what later steps need to resume, e.g.
   the recovery notice's list of administrator IDs, and never a secret or
   personal data a later step can read itself.
-
-To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
-rows of a new table, as password reset's links and attempts were added:
-
-1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
-   batch and returns how many and whether more may remain, tested with an
-   in-memory storage, as `internal/emailverification/cleanup.go` does.
-2. `repository/postgres`: a query deleting up to a batch of expired rows
-   with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
-   PostgreSQL, as `DeleteExpiredEmailVerificationLinks` is.
-3. `internal/dbos`: a field in `Services`, and its entry at the end of
-   `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
-4. `cmd/amplop/worker.go`: set the field to the feature's `Cleanup`.
-
-For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
-workflow under a fixed name and save its schedule with
-`dbos.ApplySchedules`, both called from `NewWorker`.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):

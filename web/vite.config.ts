@@ -97,8 +97,8 @@ export default defineConfig({
     // Before each test, in both projects: a global a test stubbed
     // (vi.stubGlobal), e.g. fetch, is the real one again, and a method a
     // test spied on (vi.spyOn) is the original. So a stub or spy belongs
-    // in the test or a beforeEach; one made for a whole file would last
-    // only until its first test.
+    // in the test or a beforeEach; one made for a whole file is undone
+    // before its first test.
     unstubGlobals: true,
     restoreMocks: true,
     projects: [

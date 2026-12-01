@@ -13,6 +13,11 @@ import (
 
 // problemResponses keeps shared errors under default, without Huma's
 // automatic 422 and 500 entries from [huma.Operation.Errors].
+//
+// NOTE: never set [huma.Operation.Errors]: once it lists anything, Huma
+// adds a 500, and a 422 for an operation with a body or path parameters,
+// and writes a bare response for each status listed, replacing the
+// response this helper set for it.
 func problemResponses(api huma.API, statuses ...int) map[string]*huma.Response {
 	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[problem](), true, "")
 	responses := map[string]*huma.Response{

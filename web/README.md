@@ -58,7 +58,7 @@ development server sends none. When a change touches any of these, run
 browser console logs no Content Security Policy violation:
 
 - Scripts: only the build's own files and the shell's inline scripts run.
-  No `eval`, `new Function`, or inline event attributes such as `onclick`.
+  No inline event attributes such as `onclick`.
   A `script` in the root route's `head` (`src/routes/__root.tsx`) lands
   in the shell and is allowed automatically; one in any other route's
   `head` is added in the browser and blocked.
@@ -79,14 +79,6 @@ browser console logs no Content Security Policy violation:
   frame. A page may frame amplop's own URLs; the message view frames a
   message body, whose response allows it (see
   [Message view](#message-view)).
-
-Zod's compiled checks need `new Function`, so `src/zod-config.ts` turns
-them off with `z.config({ jitless: true })`. Zod reads that setting when a
-schema is created, and schemas are created as their modules load, so
-`src/router.tsx` imports it first. `vite.config.ts` sets Rolldown's
-`strictExecutionOrder` so the bundle keeps that order. input-otp's own
-`<style>` is kept out by a workaround explained in
-`src/components/ui/input-otp.tsx`.
 
 ## Vite+
 
@@ -206,7 +198,7 @@ what the folder already says, e.g. `features/setup/form.tsx` exports
 
 Each file in `src/routes` is one route. `pnpm dev` and `pnpm build`
 regenerate `src/routeTree.gen.ts` from them. That file is committed so
-type checking works on a fresh clone; never edit it by hand.
+type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing
 to the address. Each guard runs in `beforeLoad`, before anything draws,
@@ -368,9 +360,7 @@ TanStack Router's options, written with its `linkOptions`, e.g.
 `href={linkOptions({ to: "/mail/outbox/$id", params: { id } })}`, which
 TypeScript checks against the routes, params included; a bare object
 misses a param left out. Its `routerOptions`, e.g. `replace`, reach the
-router, and a path written as a string is a type error. Only a link that
-leaves the app, a `#fragment`, or a file the server sends (`/api/...`) is
-a string.
+router.
 
 The signed-in pages sit in a frame (`components/frame.tsx`) that fills
 the window at every width ([DESIGN.md](DESIGN.md#panes-and-widths)):
@@ -1230,8 +1220,8 @@ time after a row's action (`mail/press-guard.ts`), so a double press
 acts once.
 
 A conversation takes actions only while its account's `allowedActions`
-from the server include `change-mail` (`changersOf` in `mail/rules.ts`),
-never by the page's own copy of the rule. `actionsFor` and `targetsOf`
+from the server include `change-mail` (`changersOf` in `mail/rules.ts`).
+`actionsFor` and `targetsOf`
 leave the others out, so the toolbar, the picking bar, a hovered row,
 Move to, and Labels follow from them, as does marking read on open; the
 label chips drop their ×, a row's star becomes a plain mark, and More
@@ -1297,21 +1287,13 @@ pnpm exec vp test run src/lib/theme.browser.test.tsx
 
 ### A browser test
 
-A browser test renders with `render` from `vitest-browser-react`, finds
-elements with `page`, and interacts with `userEvent` from
-`vite-plus/test/browser/context`, which send real browser input.
+A browser test acts with `userEvent` from
+`vite-plus/test/browser/context`, which sends real browser input.
 `src/test/browser-setup.ts` loads the app's stylesheet first, so
 components lay out, hide, and show as they do in the app, and then the
 app's font: it is declared `font-display: swap`, so text would otherwise
 draw in a fallback font first and change width when the font arrives,
 part-way through a test that measures.
-
-Every browser test starts 1440 px wide and 900 high (`defaultViewport`
-in `src/test/viewport.ts`), the wide layout with the sidebar beside the
-content: the browser project's `browser.viewport` opens the page at that
-size and `browser-setup.ts` sets it again before each test. A test about
-another width sets it with `page.viewport`, with the numbers it means,
-and puts nothing back afterwards.
 
 React Aria's Virtualizer stops virtualizing, and keeps lists at their
 top, when `NODE_ENV` is `test`, as Vitest sets it, unless `VIRT_ON` is
@@ -1389,13 +1371,10 @@ server.on("POST", "/api/v0/connected-accounts/{id}/sync", ({ params }) =>
 const router = await appRouter("/mail/inbox", server);
 ```
 
-- `on` answers a method at a path from then on. The path is the
-  contract's, with its `{id}` parameters, and its type comes from
-  `api/generated/openapi.json`, so a path or method the API does not have
-  is a type error. Of two routes that match, the one with fewer
-  parameters answers, then the later one, so a test replaces a route by
-  adding it again. To answer once, register with `once`: the earlier
-  route answers again afterwards.
+- `on` answers a method at a path from then on. Of two routes that match,
+  the one with fewer parameters answers, then the later one, so a test
+  replaces a route by adding it again. To answer once, register with
+  `once`: the earlier route answers again afterwards.
 - A handler gets the request (`url`, `params`, the parsed JSON `body`,
   `headers`) and returns a `Response`, built with `data(value, status)`
   for the API's `{ data }` or `problem(status, type, more)` for Problem
@@ -1437,27 +1416,12 @@ conversation), and `outgoingMessage()`. `api.messages[row.id] =
 content answers as `noContent`, nothing to show, unless the test adds
 its own route.
 
-Without a fake server installed, a browser test's `fetch` refuses a
-request for `/api/` as a lost connection, so no test reaches a real
-server through the dev proxy. Such a request comes from work a test left
-running, e.g. a navigation whose loader had yet to run when the test
-ended.
-
 ### Setup and cleanup
 
 Cleanup is central. Before each test Vitest puts back every stubbed
 global and every spied method (`unstubGlobals` and `restoreMocks` in
 `vite.config.ts`), and after each test `src/test/setup.ts` puts back the
-real timers and checks the fake server's unanswered requests. So a test
-file calls none of `vi.unstubAllGlobals()`,
-`vi.restoreAllMocks()`, or `vi.useRealTimers()`, and makes its stubs and
-spies in the test or a `beforeEach`: one made once for the file lasts
-only until its first test. The three exceptions put the real thing back
-before their test ends, because something reads it before the next
-test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears
-the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
-browser's language), and `src/features/mail/folds.browser.test.tsx`
-(the page gets its real `sessionStorage` back before the test goes on).
+real timers and checks the fake server's unanswered requests.
 
 After each browser test `src/test/browser-setup.ts` also, in this order:
 unmounts what the test rendered; ends the member's data in every query
@@ -1467,20 +1431,16 @@ and cancels the reads still running (`endQueryClients` in
 `src/test/query-client.ts`); closes the toasts; sets the connection
 back online; and clears `localStorage` and `sessionStorage`. The harness
 knows the clients `testQueryClient()` made and the client of
-`appRouter`'s router. So a test file adds no cleanup for rendering,
-query clients, toasts, the connection, or storage, and its own
-`afterEach` holds only what no other file needs, e.g. a class it put on
-`<html>` or its own module's state. Vitest runs the hooks after a test
+`appRouter`'s router. Vitest runs the hooks after a test
 in reverse order of registration: the file's own, then
 `browser-setup.ts`'s, then `setup.ts`'s, so the page is gone and its
 reads are cancelled before the unanswered requests are checked.
 
 ### Time
 
-A test never waits out one of the app's timers in real time: a poll, a
-delay, a press guard, a timeout. It fakes the clock with `fakeClock()`
-(`src/test/clock.ts`) and moves it by the app's own constant, never a
-copied number:
+A test never sleeps or waits out one of the app's timers in real time: a
+poll, a delay, a press guard, a timeout. It fakes the clock with
+`fakeClock()` (`src/test/clock.ts`) and moves it:
 
 ```ts
 const clock = fakeClock();
@@ -1566,11 +1526,12 @@ A test checks what a member sees or what the server got, so it still
 passes after a change no member could notice.
 
 - A test finds an element the way a member would: by role and name, by
-  label, or by text. `querySelector`, `data-slot`, a class, or
-  `.parentElement` needs its reason in a comment, e.g. the element is
-  inside a message's frame, is a `<mark>` or a `<bdi>`, or has no role.
-- A test reads the query cache, a collection, or a hook's result only
-  where no screen shows the same fact, and says so in a comment.
+  label, or by text. A CSS selector is only for something none of these
+  finds, e.g. a scroll container or an element inside a message's frame.
+- A test asserts what the screen shows. It reads the query cache, a
+  collection, a hook's result, a class, or a library's `data-*` state
+  only where nothing visible says the same fact, e.g. the theme's `dark`
+  class on the page.
 - A request count is asserted only where the request is the outcome: a
   write the server must get once, an `Idempotency-Key`, a read that must
   not repeat. The test names the README rule it protects when there is
@@ -1580,11 +1541,6 @@ passes after a change no member could notice.
   is 240 px, its rail 56 px.` A number with no such rule becomes a
   relation: inside, left of, not wider than, as far above the Undo bar
   as above the window's edge.
-- A class name, or a `data-*` state a library sets for its own use, is
-  asserted only when it is amplop's own public styling hook and nothing
-  visible says the same. The theme's `dark` class on the page is such a
-  hook; React Aria's `data-hovered` beside a style that shows the hover
-  is not.
 - A test's name says the behaviour, not the mechanism: "shows the focus
   ring after the keyboard, not after a click", not "sets
   data-focus-visible".
@@ -1689,8 +1645,7 @@ from the registry here:
   scrolling box uses as `scroll-pb-(--toast-space)`, so focus never lands
   under a toast (the list and the reading pane do);
   `showError` shows a failure until the member closes it, and not again
-  while it shows; `closeToasts` closes all, e.g. on sign-out. It is React
-  Aria's alpha toast (`UNSTABLE_`), so recheck it after an upgrade.
+  while it shows; `closeToasts` closes all, e.g. on sign-out.
 - No `drawer`: shadcn's `drawer` is a swipeable panel, usually from the
   bottom, and the React Aria registry's still builds it on Base UI, a
   second component library. The sidebar's drawer is shadcn's `sheet`, a
@@ -1709,9 +1664,7 @@ from the registry here:
   theme, a popover's outline) gets a `forced-colors:` variant that keeps
   it in Windows' contrast themes, which drop both.
 
-React Aria components take React Aria props: `isDisabled`, not `disabled`;
-`onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or
-switch. A disabled button leaves the tab order, so on a page whose
+A disabled button leaves the tab order, so on a page whose
 confirmation closes at once (all but Members and Registration, which use
 `ConfirmDialog` below), the button that opened it gets `isPending` while the
 write it started runs: it keeps focus, so focus has a place when the dialog
@@ -1764,10 +1717,7 @@ helper is `@/lib/cn`, the `cn` package's engine with merge tables that
 `src/lib/generated/cn-tables.ts`. The package's own `cn` knows only
 Tailwind's scales: it takes `text-snippet` for a colour and drops it beside
 `text-muted-foreground`, and keeps both of `text-sm` and `text-snippet`,
-leaving the stylesheet's order to pick. An import of `cn` from
-`@/lib/utils` fails the type check: change it to `@/lib/cn`.
-After changing the theme, run `make generate`; `make check` fails while
-the tables are older than the theme.
+leaving the stylesheet's order to pick.
 
 ## API client
 
@@ -1780,7 +1730,7 @@ pnpm generate
 pnpm check
 ```
 
-`pnpm generate` rewrites `src/api/generated`; commit it, never edit it.
+`pnpm generate` rewrites `src/api/generated`.
 `amplop.ts` holds one function per operation, named by its operation ID,
 except operations tagged `Redirects`: another site sends the browser
 there, e.g. Google's return after its consent page, and a call from the
@@ -1830,12 +1780,11 @@ and local fallback text if neither is usable. A 429 adds when to try again,
 from its `Retry-After` and the response's `receivedAt`, as a local clock time
 rounded up to the minute: "Try again after 14:32.", or "Try again after 14:32
 on Tuesday." on another day. Without a usable header, or for a wait over
-six days, it says "Try again later.". Unfamiliar problem types still show their safe text. Different
-business failures can share a status, so use their type when adding
-different recovery actions. Type the constant you
-compare with the generated `ProblemType`, e.g.
-`const setupDoneType: ProblemType = "/api/v0/problems/setup-done"`, so a type
-the contract no longer lists fails type-checking.
+six days, it says "Try again later.". Unfamiliar problem types still show
+their safe text. Tell apart failures that share a status by their problem
+type, compared with a constant typed `ProblemType`, e.g.
+`const setupDoneType: ProblemType = "/api/v0/problems/setup-done"`, so a
+type the contract drops fails the type check.
 
 For writes, a missing response or HTTP 5xx cannot confirm whether the change
 took effect. The message keeps any safe server explanation and asks the user
@@ -2012,7 +1961,8 @@ from scripts. First, what may be kept
   itself in each tab that hears the session end, and shows nothing
   until it knows the signed-in member wrote it.
 
-Then the way to keep it, by the value's shape. Keys start with `amplop-`.
+Then the way to keep it, by the value's shape. Keys start with `amplop-`,
+which is how sign-out finds them (below).
 
 - Read before the first paint: a plain key that the root route's head
   script reads, in its own module, as `lib/theme.ts` does.

@@ -276,8 +276,7 @@ React Aria's [GridList](https://react-aria.adobe.com/GridList) inside its
 `disallowTypeAhead`. Rows navigate through `href` and React Aria's
 `RouterProvider` wired to TanStack Router (click opens, Ctrl/Cmd-click
 opens a new tab). The list scrolls its
-own box on every screen size. It is the only GridList; search results use
-the same component.
+own box on every screen size.
 
 ## Layout
 
@@ -317,10 +316,6 @@ entry. Guarded layout routes check access in `beforeLoad` before anything
 draws: `_app` the session, and sends an administrator without two-factor
 authentication to `/two-factor-setup`; `_app/settings/_admin` the role;
 `_auth/_signed-out` that a signed-in member skips sign-in.
-The addresses the server puts in emails and redirects (`/sign-in`,
-`/verify-email`, `/reset-password`, `/register/complete`, `/security`,
-`/connected-accounts`) always open their page, or old emails break; the
-last two redirect into settings, so settings can move without the server.
 
 ### Sidebar
 
@@ -1153,22 +1148,12 @@ pull-to-refresh, which would reload the app, never starts.
   password, plus the form and its submit button; a new kind joins with its
   first form). They own the label, description, error, `aria-describedby`,
   and the lock while the form sends; the form owns focus after a submit.
-- Schemas extend the generated Zod schemas; messages come from
-  `src/api/validation.ts`. An email field takes what the
+- Schemas extend the generated Zod schemas. An email field takes what the
   server takes, an @ with text on both sides (`emailAddress`); a refused
   address reads "Enter an email address, like name@example.com.", from
   the web and the server alike.
-- Label above (the message editor's rows put it on the left); description
-  before the control; error under it, with an icon and words. "(optional)"
-  marks optional fields; required ones are unmarked. A link or button about
-  the field sits at the end of the label's line in small text, e.g. "Forgot
-  password?" or "Use a backup code", and comes after the control in Tab
-  order, so Tab from one field reaches the next, not the action.
 - A one-time code is one box per character in two halves; it takes a
   paste and the browser's one-time-code fill.
-- A number that names something, e.g. a port, is a text box with a number
-  keyboard (`inputMode="numeric"`), short; `type="number"` is for amounts,
-  since its arrow keys and wheel change the value.
 - A value that is not the member's own, e.g. a mail server's username
   and password, keeps password managers out (`autoComplete="off"`), so
   they neither fill in the member's amplop sign-in nor save these as one.
@@ -1317,8 +1302,7 @@ outcome.
 - **A failed action** rolls back and shows an error toast that stays until
   dismissed, with the fix: a reconnect sends the member to Connected
   accounts.
-- **Toasts** report failures, and stay until closed; an action's Undo is
-  the Undo bar's, not a toast's. Form
+- **Toasts:** an action's Undo is the Undo bar's, not a toast's. Form
   results stay inline. Nothing important lives only in a toast.
 - **Banners** for conditions that last (`Banner`: an icon, a sentence, and,
   where something fixes it, a link to it, tinted, with a line in its tone
@@ -1351,27 +1335,23 @@ outcome.
   email step reflects the last test, not whether mail sent since arrives:
   the server records only tests (Not now). Signed-out pages show only
   offline.
-- Every mail action has its words once, in `features/mail/words.ts`
-  (label, icon, failure, and for an action that moves a conversation its
-  result and where it went), a `Record` over the API's actions, so a new
-  one fails the build until it has words; `perform` runs an action with
-  its guess, counts, Undo bar, and error toast; toolbars, menus, the
-  picked-rows bar, the Undo bar, and toasts read from them.
+- `perform` runs a mail action with its guess, counts, Undo bar, and
+  error toast; toolbars, menus, the picked-rows bar, the Undo bar, and
+  toasts read its words from `features/mail/words.ts`.
 
 ### States
 
-- **Loading:** routes load data in `loader` with the query client's
-  `query` (`ensureQueryData` is deprecated), every one through
-  `cachedRead`: a cached read serves until the member's own change marks
-  it out of date, and a visit back then waits for that reread instead of
-  drawing the page as it was (web/README.md "Routes"); a page visited
-  offline draws what it has under the offline banner. The page's own read
-  then refreshes older data in place. `pendingComponent` appears after
-  300 ms and stays at least 500 ms (on the first load it is not held, so a
-  quick one shows nothing): a list's own as placeholder rows shaped like
-  real ones, any other page's the router's default, a spinner with
-  "Loading...". Background re-reads show nothing. Hovering or focusing a
-  row preloads its conversation, and the reading pane starts from the list
+- **Loading:** routes load data in `loader` through `cachedRead`: a cached
+  read serves until the member's own change marks it out of date, and a
+  visit back then waits for that reread instead of drawing the page as it
+  was (web/README.md "Routes"); a page visited offline draws what it has
+  under the offline banner. The page's own read then refreshes older data
+  in place. A load that takes over 300 ms shows a pending view: a list its
+  own placeholder rows, shaped like real ones; any other page the router's
+  default, a spinner with "Loading...", which then stays at least 500 ms,
+  except on the first load, so it never flashes. A quicker load shows
+  nothing. Background re-reads show nothing. Hovering or focusing a row
+  preloads its conversation, and the reading pane starts from the list
   row's data.
 - **Empty:** words only, the cause and one next step: "Connect your first
   account" with Connect Gmail, or, with no Google client, "Gmail can't be
@@ -1403,9 +1383,9 @@ outcome.
 
 ### Status badges
 
-One `badge`, a soft tint, always an icon and a word: `StatusBadge`
-(`src/components/status-badge.tsx`) takes the tone, the icon, and the word.
-The tone says what the status asks of the member:
+A status shows with `StatusBadge` (`src/components/status-badge.tsx`), or
+`StatusWord` in a line with no room for a pill. Its tone says what it asks
+of the member:
 
 | Tone        | Asks         | Used for                                                                                                            |
 | ----------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -1450,20 +1430,15 @@ the real API:
   newest page; the built-in `refetchInterval` re-reads every loaded page.
 - Apply the "N new conversations" cut-off when drawing, never in the query.
 - One live query per view, each with an explicit key; no joins in paged
-  lists (look account details up instead); a conversation's views are
-  boolean flags, and a label list tests `labelIds`
-  (`inArray(label, labelIds)`), so rows keep it.
+  lists (look account details up instead).
 - Each page asks for one row more than it shows, so the next load of that
   date's ties needs no request; "older than a date" is asked as the date
   alone, without an ID.
-- A list never reads its whole place: the data layer refuses it, and
-  TanStack DB is patched so a row leaving a list before its first page
-  answers costs a page read again. A
-  list that cannot read its rows in order says so, with Try again, never
-  that its place is empty.
-- Action handlers store the rows the server returns (`writeUpsert`) instead
-  of refetching; an action whose guess changes nothing sends its request
-  itself, since TanStack DB skips a transaction without changes. A list
+- A mail list that cannot read its rows in order says so, with Try
+  again, never that its place is empty.
+- Action handlers store the rows the server returns (`writeUpsert`). An
+  action whose guess changes no row sends its request itself, since
+  TanStack DB sends nothing for an unchanged row. A list
   read in flight never lands over those rows: TanStack DB keeps a direct
   write over a read that started before it.
 - Which places a conversation is in comes from one table of flags
@@ -1495,10 +1470,9 @@ the real API:
   exclamation marks.
 - Full sentences end with a period; labels, buttons, headings, and badges
   do not.
-- Only characters a keyboard types: no em dashes or curly quotes.
+- No em dashes or curly quotes.
 - Digits, with a comma for thousands ("2,140 messages").
 - Placeholders show a format ("name@example.com"), never instructions.
-- Interface text lives in each feature's `text.ts`.
 
 | Use                       | Means                                          | Not              |
 | ------------------------- | ---------------------------------------------- | ---------------- |
