@@ -8,9 +8,6 @@ import { NotFound, RouteError, RoutePending, pendingAfterMs } from "@/components
 import { sessionFreshMs } from "@/features/auth/session";
 import { watchSessionEnd } from "@/features/auth/session-end";
 import { ComposeStore } from "@/features/outgoing-messages/compose-store";
-import { verifyEmailPath } from "@/features/email-verification/path";
-import { resetPath } from "@/features/password-reset/path";
-import { completePath } from "@/features/registration/path";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
 
@@ -23,7 +20,7 @@ const pendingAtLeastMs = 500;
 export function getRouter(): Router<typeof routeTree> {
   // Before the router reads the address or any request starts, so a failed
   // request cannot leave a link's secret in the address bar.
-  captureLinkSecret([verifyEmailPath, completePath, resetPath]);
+  captureLinkSecret();
   return buildRouter();
 }
 

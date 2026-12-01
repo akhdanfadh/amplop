@@ -16,9 +16,9 @@ const requested: PasswordResetRequestResult = { status: "requested" };
 
 const redeemPath = "/api/v0/password-reset/links/redeem";
 
-// open shows the app at address, e.g. "/reset-password#secret" for a link
-// with a secret, over server, a visitor's when left out, and returns the
-// router.
+// open shows the app at address, e.g. "/reset-password#secret=abc" for a
+// link with a secret, over server, a visitor's when left out, and returns
+// the router.
 async function open(address: string, server?: Server) {
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
@@ -78,7 +78,7 @@ describe("password reset pages", () => {
   });
 
   it("end a page whose link no longer works, with a way to a new one", async () => {
-    await open("/reset-password#secret", linkGone());
+    await open("/reset-password#secret=secret", linkGone());
 
     await resetWith("a long new password");
 
@@ -92,13 +92,13 @@ describe("password reset pages", () => {
 
   it("start afresh with a new link pasted after one ended", async () => {
     const server = linkGone();
-    const router = await open("/reset-password#old", server);
+    const router = await open("/reset-password#secret=old", server);
     await resetWith("a long new password");
     await expect
       .element(page.getByRole("heading", { name: "This link no longer works" }))
       .toBeVisible();
 
-    await router.navigate({ to: "/reset-password", hash: "fresh" });
+    await router.navigate({ to: "/reset-password", hash: "secret=fresh" });
     await expect
       .element(page.getByRole("heading", { name: "Choose a new password" }))
       .toBeVisible();

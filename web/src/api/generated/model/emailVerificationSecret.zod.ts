@@ -7,7 +7,7 @@
 import * as zod from 'zod';
 
 export const EmailVerificationSecret = zod.object({
-  "secret": zod.string().describe('The text after # in the emailed link.')
+  "secret": zod.string().describe('The secret= value after # in the emailed link.')
 })
 
 export type EmailVerificationSecret = zod.input<typeof EmailVerificationSecret>;

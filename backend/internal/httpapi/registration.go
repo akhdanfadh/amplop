@@ -306,7 +306,7 @@ const (
 
 // newMember is the completion request body.
 type newMember struct {
-	Secret   string `json:"secret" writeOnly:"true" doc:"The text after # in the emailed link."`
+	Secret   string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
 	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"The email the link was sent to, typed by the person using it. Letters A to Z match in either case."`
 	Password string `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
 }

@@ -101,7 +101,7 @@ func attempts(n int, address, client string, outcome Outcome, age time.Duration)
 func secretOf(t *testing.T, body string) string {
 	t.Helper()
 
-	_, after, ok := strings.Cut(body, "https://mail.example.com/register/complete#")
+	_, after, ok := strings.Cut(body, "https://mail.example.com/register/complete#secret=")
 	require.True(t, ok, "the body has a link")
 	secret, _, _ := strings.Cut(after, "\n")
 	return secret

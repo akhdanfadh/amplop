@@ -2036,13 +2036,14 @@ as a redeem, starts it over. The link is saved before the send, so a 502
 quote the link. A test message to the same server shows the reply, except
 at sign-in, where it shows only the reply's code.
 
-The link is `AMPLOP_PUBLIC_URL` + `/verify-email#` + a 32-byte random secret
-in unpadded base64url. Browsers never send the part after `#` to a server,
-so the secret stays out of amplop's and its proxy's request logs and out of
-Referer headers. It still sits in the email, in the browser's history, and
-with any service that rewrites links in mail. Only the secret's SHA-256 hash
-is saved, in `email_verification_links`, with the email it was sent to. A
-link expires after 24 hours. Every unexpired link works until one is used.
+The link is `AMPLOP_PUBLIC_URL` + `/verify-email#secret=` + a 32-byte random
+secret in unpadded base64url. Browsers never send the part after `#` to a
+server, so the secret stays out of amplop's and its proxy's request logs and
+out of Referer headers. It still sits in the email, in the browser's
+history, and with any service that rewrites links in mail. Only the secret's
+SHA-256 hash is saved, in `email_verification_links`, with the email it was
+sent to. A link expires after 24 hours. Every unexpired link works until one
+is used.
 
 `POST /api/v0/email-verifications/redeem` takes the secret, needs no session,
 and signs no one in. It marks the account verified, records an
@@ -2168,9 +2169,9 @@ visitors can register now; paused answers `false`.
 `{"status": "requested"}` whatever happens to that email:
 
 - an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#` + a secret, made and stored like an
-  [email verification](#email-verification) link (only its SHA-256 hash is
-  saved, in `registration_links`), which expires after 24 hours;
+  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a secret, made and stored
+  like an [email verification](#email-verification) link (only its SHA-256
+  hash is saved, in `registration_links`), which expires after 24 hours;
 - an email with an account gets a notice instead: someone tried to register
   it, and here is the sign-in page. A deactivated account gets it too, since
   the answer must not depend on the account's state;
@@ -2322,10 +2323,10 @@ account, if any, and decides:
   out. The email limits count `linked_at`, the time the link was saved,
   which can come later than the request.
 
-Then it mails the link to `<public URL>/reset-password#<secret>`. The secret
-exists only in memory and the email; the message is `Private`, so a failed
-send's log, and the job's error, leave out the server's reply. A failed
-send keeps its link, and the job retries with a new one. No requested
+Then it mails the link to `<public URL>/reset-password#secret=<secret>`. The
+secret exists only in memory and the email; the message is `Private`, so a
+failed send's log, and the job's error, leave out the server's reply. A
+failed send keeps its link, and the job retries with a new one. No requested
 email is kept: the attempt holds the client, and the account as `user_id`
 only once it got a link, and the job's input holds IDs. The hourly [cleanup](#scheduled-cleanup) deletes
 attempts whose request and link times are both over 24 hours old, an hour

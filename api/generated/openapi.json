@@ -741,7 +741,7 @@
         "additionalProperties": false,
         "properties": {
           "secret": {
-            "description": "The text after # in the emailed link.",
+            "description": "The secret= value after # in the emailed link.",
             "type": "string",
             "writeOnly": true
           }
@@ -1322,7 +1322,7 @@
             "writeOnly": true
           },
           "secret": {
-            "description": "The text after # in the emailed link.",
+            "description": "The secret= value after # in the emailed link.",
             "type": "string",
             "writeOnly": true
           }
@@ -1409,7 +1409,7 @@
             "writeOnly": true
           },
           "secret": {
-            "description": "The text after # in the emailed link.",
+            "description": "The secret= value after # in the emailed link.",
             "type": "string",
             "writeOnly": true
           }

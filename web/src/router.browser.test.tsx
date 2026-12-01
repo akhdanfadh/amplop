@@ -57,7 +57,7 @@ describe("getRouter", () => {
   it.each([verifyEmailPath, completePath, resetPath])(
     "takes the secret of an emailed link to %s out of the address",
     (path) => {
-      startAt(`${path}?from=mail#abc_123`);
+      startAt(`${path}?from=mail#secret=abc_123`);
 
       expect(location.pathname + location.search + location.hash).toBe(`${path}?from=mail`);
       expect(linkSecret(path)).toBe("abc_123");

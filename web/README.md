@@ -581,21 +581,22 @@ be reset by email until the address is verified, since the reset page's
 answer cannot say why nothing arrived. "Send verification link" is pending,
 not disabled, while it sends, so focus stays on it.
 
-The link opens `/verify-email`, which works signed in or out. The secret after
-`#` never reaches the server with the page request. `getRouter` calls
-`captureLinkSecret` (`lib/link-secret.ts`) with every page an emailed link
-opens, before anything renders or fetches: it keeps the secret in memory and
-removes it from the address, so the address bar and a copied URL lose it even
-if the setup status check fails, and Back or Forward to the page finds no
-link. The browser's history list still holds the full link. Reloading after
-that asks for the emailed link again. Leaving a link page, or reloading it,
-loses what was typed and this tab's copy of the link, without a warning:
-the email's link still opens the page, within its lifetime, and the page
-without it says to open it (web/DESIGN.md "Forms"). The page reads its
-secret with `useLinkSecret` (`hooks/use-link-secret.ts`), which drops the
-kept copy from memory and also removes the secret of a link pasted into
-the tab later. A page for a new kind of link exports its path from its
-feature, adds it to the list in `getRouter`, and calls the hook.
+The link opens `/verify-email#secret=<secret>`, which works signed in or out.
+The secret after `#` never reaches the server with the page request.
+`getRouter` calls `captureLinkSecret` (`lib/link-secret.ts`) before anything
+renders or fetches: it keeps the fragment's `secret` in memory, with the page
+it opened, and removes the fragment from the address, so the address bar and a
+copied URL lose it even if the setup status check fails, and Back or Forward
+to the page finds no link. A fragment without a `secret` stays. The browser's
+history list still holds the full link. Reloading after that asks for the
+emailed link again. Leaving a link page, or reloading it, loses what was typed
+and this tab's copy of the link, without a warning: the email's link still
+opens the page, within its lifetime, and the page without it says to open it
+(web/DESIGN.md "Forms"). The page reads its secret with `useLinkSecret`
+(`hooks/use-link-secret.ts`), which drops the kept copy from memory and also
+removes the secret of a link pasted into the tab later. A page for a new kind
+of link calls the hook, and the server writes its link's secret after
+`#secret=`.
 
 "Verify email" sends the secret. A link that is expired, used, unknown, or
 sent to an old address cannot be retried; if the signed-in account is
