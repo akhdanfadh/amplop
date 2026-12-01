@@ -2,27 +2,23 @@
 // and the Gmail API, built from google-emulator/ in the repository. A test
 // program runs one container of it. Each [Start] starts an emulator of the
 // test's own in that container, from the test's seed, so tests never share
-// accounts or tokens, and puts a proxy of its own in front, whose address
-// the emulator names as its own. Docker must be running; without it the
-// tests fail rather than skip.
+// accounts or tokens, and puts a proxy of its own in front, where
+// [Emulator.Hold] keeps a reply from reaching the client. Docker must be
+// running; without it the tests fail rather than skip.
 package googleemulator
 
 import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
-
-// emulatorHeader names, for the control server, the emulator a request is
-// for.
-const emulatorHeader = "Emulator-Instance"
 
 // requestTimeout bounds each request this package makes: to the control
 // server, and Consent's and Revoke's.
@@ -130,6 +126,9 @@ type Emulator struct {
 	// BaseURL is the emulator's origin, e.g. http://127.0.0.1:41234: the
 	// value for AMPLOP_GOOGLE_BASE_URL and the ID token's issuer.
 	BaseURL *url.URL
+
+	mu    sync.Mutex
+	holds []*HeldReply // the holds no request has matched yet, oldest first
 }
 
 // Start starts an emulator with seed and stops it when the test ends. The
@@ -170,17 +169,6 @@ func Start(t testing.TB, seed Seed) *Emulator {
 	proxy.Start()
 	t.Cleanup(proxy.Close)
 	return e
-}
-
-// proxy returns the handler that passes each request to the emulator with
-// id behind control.
-func (e *Emulator) proxy(control *url.URL, id string) http.Handler {
-	return &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(control)
-			r.Out.Header.Set(emulatorHeader, id)
-		},
-	}
 }
 
 // Consent does what a person does on Google's consent page for authURL, an

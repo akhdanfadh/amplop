@@ -1296,8 +1296,9 @@ uses a small `httptest` stub instead:
   sets one.
 - `messages.send` keeps the `Message-ID` a client sets, where Gmail
   replaces it with its own (tested 2026-11-09), and it never times out
-  or drops a send, so the [send job](#sending-a-message)'s answers and
-  its check are tested with stubs too.
+  or drops a send by itself, so the [send job](#sending-a-message)'s
+  answers and its check are tested with stubs too. A test can make the
+  emulator's answer go missing with `Hold`, below.
 - It ignores `access_type` and `prompt` and always returns a refresh
   token.
 - It takes a label name over 255 bytes, which Gmail fails with a 500;
@@ -1325,6 +1326,13 @@ of its emulator; the proxy's address is the emulator's base URL and its
 ID tokens' issuer. Every emulator in a program signs its ID tokens with
 the same key, which amplop never checks: the token comes straight from
 Google's token endpoint.
+
+`Emulator.Hold` forces a failure at Gmail's edge through that proxy: it
+holds the reply to the next request with a given method and path, after
+the emulator has acted on it. `Accepted` waits until the reply is held,
+`Release` sends it on, and `Drop` closes the client's connection instead,
+as when Gmail sent a message and its answer never reached amplop. A reply
+still held when the test ends is dropped.
 
 The first `Start` in a run builds the image, never taking an existing
 image as found, so a test cannot run a stale emulator. Docker answers
@@ -3636,7 +3644,7 @@ rules.
   `messagecontent.Received`, the provider-neutral input of
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
-  tests, each with its own seed.
+  tests, each with its own seed, and holds a reply on a test's word.
 - `smtptest` runs mail servers for tests that send system email, and
   `tlstest` gives a test program the certificate authority those
   servers' certificates chain to.
