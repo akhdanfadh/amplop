@@ -854,7 +854,10 @@ remote content, would otherwise send that GET with the member's cookie;
 a GET still changes nothing.
 
 JSON success responses put their payload in `data`. Operation IDs use
-camelCase. Handlers build success bodies with `respondData`.
+camelCase. Handlers build success bodies with `respondData`. Schema names
+come from Go type names, e.g. `ResponseHealthStatus`, and become the
+generated client's type names, so renaming a payload type is a breaking
+change.
 
 Huma's operation metadata and Go response types define the API contract.
 Each operation's response helper calls `problemResponses(api, statuses...)`,
@@ -3406,6 +3409,16 @@ They never touch the Compose services.
 
 ## Writing tests
 
+Tests check results with testify's `require` and `assert`
+([docs](https://pkg.go.dev/github.com/stretchr/testify)); nothing else
+from testify is used. Both report a failure; they differ in what
+happens next:
+
+- `require` stops the test. Use it for any value a later line depends
+  on, e.g. a decoded body read by the next check.
+- `assert` lets the test go on. Use it for checks that stand alone, so
+  one run reports every mismatch.
+
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
@@ -3666,6 +3679,23 @@ resumes at the first step without one. The rules every job follows:
   the rest. A step's output holds what later steps need to resume, e.g.
   the recovery notice's list of administrator IDs, and never a secret or
   personal data a later step can read itself.
+
+To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
+rows of a new table, as password reset's links and attempts were added:
+
+1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
+   batch and returns how many and whether more may remain, tested with an
+   in-memory storage, as `internal/emailverification/cleanup.go` does.
+2. `repository/postgres`: a query deleting up to a batch of expired rows
+   with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
+   PostgreSQL, as `DeleteExpiredEmailVerificationLinks` is.
+3. `internal/dbos`: a field in `Services`, and its entry at the end of
+   `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
+4. `cmd/amplop/worker.go`: set the field to the feature's `Cleanup`.
+
+For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
+workflow under a fixed name and save its schedule with
+`dbos.ApplySchedules`, both called from `NewWorker`.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):

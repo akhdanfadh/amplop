@@ -1152,8 +1152,13 @@ pull-to-refresh, which would reload the app, never starts.
   server takes, an @ with text on both sides (`emailAddress`); a refused
   address reads "Enter an email address, like name@example.com.", from
   the web and the server alike.
+- "(optional)" marks optional fields (`optional` on the field); required
+  ones are unmarked.
 - A one-time code is one box per character in two halves; it takes a
   paste and the browser's one-time-code fill.
+- A number that names something, e.g. a port, is a text box with a number
+  keyboard (`inputMode="numeric"`), short; `type="number"` is for amounts,
+  since its arrow keys and wheel change the value.
 - A value that is not the member's own, e.g. a mail server's username
   and password, keeps password managers out (`autoComplete="off"`), so
   they neither fill in the member's amplop sign-in nor save these as one.

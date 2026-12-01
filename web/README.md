@@ -1077,6 +1077,11 @@ its own ([Showing HTML](../backend/README.md#showing-html)). The frame's
 `sandbox` (`html-body.tsx`) repeats that policy's: no script runs, links
 open in a new tab, and the body keeps amplop's origin, so inline images
 load with the session cookie and the page can read the body's height.
+Never give the frame `allow-scripts`: together with `allow-same-origin`,
+a body could remove its own sandbox. Never show a body through `srcdoc`
+or `innerHTML`: it would take the app's policy, which refuses the
+message's CSS, and in the app's own page its HTML would no longer be
+isolated.
 
 The frame is as tall as its body, so the page scrolls the message.
 `watch` (`frame.ts`) shows the body as soon as its document has been
@@ -1287,7 +1292,8 @@ pnpm exec vp test run src/lib/theme.browser.test.tsx
 
 ### A browser test
 
-A browser test acts with `userEvent` from
+A browser test renders with `render` from `vitest-browser-react`, finds
+elements with `page`, and acts with `userEvent` from
 `vite-plus/test/browser/context`, which sends real browser input.
 `src/test/browser-setup.ts` loads the app's stylesheet first, so
 components lay out, hide, and show as they do in the app, and then the
@@ -1421,7 +1427,16 @@ its own route.
 Cleanup is central. Before each test Vitest puts back every stubbed
 global and every spied method (`unstubGlobals` and `restoreMocks` in
 `vite.config.ts`), and after each test `src/test/setup.ts` puts back the
-real timers and checks the fake server's unanswered requests.
+real timers and checks the fake server's unanswered requests. So a test
+file calls none of `vi.unstubAllGlobals()`,
+`vi.restoreAllMocks()`, or `vi.useRealTimers()`, and makes its stubs and
+spies in the test or a `beforeEach`: one made once for the file lasts
+only until its first test. The three exceptions put the real thing back
+before their test ends, because something reads it before the next
+test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears
+the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
+browser's language), and `src/features/mail/folds.browser.test.tsx`
+(the page gets its real `sessionStorage` back before the test goes on).
 
 After each browser test `src/test/browser-setup.ts` also, in this order:
 unmounts what the test rendered; ends the member's data in every query
@@ -1431,7 +1446,10 @@ and cancels the reads still running (`endQueryClients` in
 `src/test/query-client.ts`); closes the toasts; sets the connection
 back online; and clears `localStorage` and `sessionStorage`. The harness
 knows the clients `testQueryClient()` made and the client of
-`appRouter`'s router. Vitest runs the hooks after a test
+`appRouter`'s router. So a test file adds no cleanup for rendering,
+query clients, toasts, the connection, or storage, and its own
+`afterEach` holds only what no other file needs, e.g. a class it put on
+`<html>` or its own module's state. Vitest runs the hooks after a test
 in reverse order of registration: the file's own, then
 `browser-setup.ts`'s, then `setup.ts`'s, so the page is gone and its
 reads are cancelled before the unanswered requests are checked.
@@ -1461,7 +1479,11 @@ a browser test or a unit test, and leaves frames
 React and React Aria draw on those. Time then stands still until the
 test moves it. `clock.advance(ms)` runs each timer that comes due, in
 order, and returns once the page has drawn what they changed. The setup
-puts the real clock back after each test.
+puts the real clock back after each test. Only two kinds of test call
+`vi.useFakeTimers` themselves: the transport's unit tests
+(`src/api/retry.test.ts`, `retry-after.test.ts`, `timeout.test.ts`,
+`offline.test.ts`), and `src/features/messages/frame.browser.test.tsx`,
+which fakes only the date, with its reason beside the call.
 
 A wait that proves nothing happened moves the clock past where it would
 have happened, then checks with a plain `expect`, as the last two lines
@@ -1664,7 +1686,9 @@ from the registry here:
   theme, a popover's outline) gets a `forced-colors:` variant that keeps
   it in Windows' contrast themes, which drop both.
 
-A disabled button leaves the tab order, so on a page whose
+React Aria components take React Aria props: `isDisabled`, not `disabled`;
+`onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or
+switch. A disabled button leaves the tab order, so on a page whose
 confirmation closes at once (all but Members and Registration, which use
 `ConfirmDialog` below), the button that opened it gets `isPending` while the
 write it started runs: it keeps focus, so focus has a place when the dialog
