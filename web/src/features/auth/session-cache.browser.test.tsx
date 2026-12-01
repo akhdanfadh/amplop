@@ -13,3 +13,23 @@ it("closes every toast, so the next member sees none of the last one's", async (
   clearAccountCache(testQueryClient());
   await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 });
+
+it("keeps the browser's own values: its theme and whether the sidebar is open", () => {
+  localStorage.setItem("amplop-theme", "dark");
+  localStorage.setItem("amplop-sidebar-open", "false");
+
+  clearAccountCache(testQueryClient());
+
+  expect(localStorage.getItem("amplop-theme")).toBe("dark");
+  expect(localStorage.getItem("amplop-sidebar-open")).toBe("false");
+});
+
+// A page beside the app on its origin, e.g. the public site's landing
+// page, keeps keys of its own.
+it("leaves what other pages on the origin kept", () => {
+  localStorage.setItem("site-banner-closed", "true");
+
+  clearAccountCache(testQueryClient());
+
+  expect(localStorage.getItem("site-banner-closed")).toBe("true");
+});
