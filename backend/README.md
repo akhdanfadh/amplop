@@ -71,7 +71,8 @@ runs it once without restarts. The worker needs the workflow tables that
 version than its DBOS needs, it stops with an error saying the system
 database is at a lower schema version, and `migrate` fixes it.
 
-The worker reads these environment variables:
+The worker reads the settings listed under
+[Configuration](#configuration). It uses these:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -84,6 +85,7 @@ The worker reads these environment variables:
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | As for `serve`: points that client at the [Google emulator](#google-emulator). |
 | `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. Serve [searches](#searching) it; the worker applies the [search index](#search-index)'s settings when it starts and keeps the index in step. |
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
+| `AMPLOP_S3_ENDPOINT`, `AMPLOP_S3_ACCESS_KEY_ID`, `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | As for `serve`: the [message content store](#message-content-store), whose bucket the worker creates when it starts. |
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the ID that decide which work a worker resumes (see below), so the
@@ -996,6 +998,10 @@ its request.
 
 `export` reads none of them, so the committed document is the same on every
 machine.
+
+`serve` and the worker read their settings together, so a value only one
+of them uses still stops both when it is unusable, e.g. a malformed
+`AMPLOP_WORKER_ID`.
 
 ### Message content store
 
@@ -3439,7 +3445,7 @@ A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
 
 ```go
-cfg, err := Load()
+cfg, err := Parse(validEnv().get)
 require.NoError(t, err)
 
 assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
@@ -3615,6 +3621,9 @@ rules.
   steps: it implements `repository/postgres`'s `Workflows`, and the two
   meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
   is also named `dbos`.
+- `config` reads the settings from environment variables, or from any
+  lookup a test passes to `config.Parse`. It fills the settings no
+  variable sets with amplop's values, e.g. the content bucket.
 - `cmd/amplop` builds each feature's `Service` and hands it to `httpapi`
   in `httpapi.Services`, and loads `webapp`'s build for `ServeWebApp`.
 

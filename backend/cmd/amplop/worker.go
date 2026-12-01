@@ -40,44 +40,13 @@ const backgroundSendTimeout = 5 * time.Minute
 // again.
 const prepareSearchTimeout = time.Minute
 
-// worker runs background work until ctx is cancelled. Once it runs, it
-// answers health checks on AMPLOP_HTTP_ADDR, so the image's amplop health
-// checks it as it checks serve. It returns the first error, joined with
-// any error stopping DBOS.
+// worker runs background work with the settings serve reads until ctx is
+// cancelled. Once it runs, it answers health checks on AMPLOP_HTTP_ADDR, so
+// the image's amplop health checks it as it checks serve. It returns the
+// first error, joined with any error stopping DBOS.
 func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	// 1. Read the settings, failing before anything starts.
-	url, err := config.DatabaseURL()
-	if err != nil {
-		return err
-	}
-	addr, err := config.WorkerHTTPAddr()
-	if err != nil {
-		return err
-	}
-	id, err := config.WorkerID()
-	if err != nil {
-		return err
-	}
-	// The mailer decrypts the saved SMTP password, and the public URL starts
-	// the notice's links and names amplop to mail servers.
-	publicURL, err := config.PublicURL()
-	if err != nil {
-		return err
-	}
-	keys, err := config.EncryptionKeys()
-	if err != nil {
-		return err
-	}
-	// The Google client revokes disconnected accounts' tokens.
-	googleSettings, err := config.GoogleSettings()
-	if err != nil {
-		return err
-	}
-	searchURL, searchKey, err := config.SearchIndex()
-	if err != nil {
-		return err
-	}
-	store, err := config.S3Settings()
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -91,7 +60,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	// 3. Apply the search index's settings before any job writes to it. The
 	// worker does so, not serve: it is the index's writer, and a search
 	// index that is down then stops no one signing in.
-	index := meilisearch.New(searchURL, searchKey)
+	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix)
 	prepareCtx, cancel := context.WithTimeout(ctx, prepareSearchTimeout)
 	err = index.Prepare(prepareCtx)
 	cancel()
@@ -103,7 +72,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	// The worker does so, not serve: it writes most content, and a store
 	// that is down then stops no one signing in; serve connects without
 	// asking.
-	content, err := s3.Open(ctx, s3Settings(store))
+	content, err := s3.Open(ctx, s3Settings(cfg.S3))
 	if err != nil {
 		return fmt.Errorf("open object store: %w", err)
 	}
@@ -114,52 +83,54 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	// workflow's own context in a caller's transaction. Not ctx: it ends
 	// at the shutdown signal, while running steps still unwind; step 7
 	// closes the client after them.
-	db, err := postgres.Open(ctx, url)
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	client, err := dbos.NewClient(context.WithoutCancel(ctx), url, logger)
+	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL, logger)
 	if err != nil {
 		db.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	db = db.WithWorkflows(client)
 
-	sender := smtp.NewSender(publicURL.Hostname()).WithTimeout(backgroundSendTimeout)
-	mailer := systememail.NewMailer(db, keys, sender, logger)
+	// The mailer decrypts the saved SMTP password, and the public URL starts
+	// the notices' links and names amplop to mail servers.
+	sender := smtp.NewSender(cfg.PublicURL.Hostname()).WithTimeout(backgroundSendTimeout)
+	mailer := systememail.NewMailer(db, cfg.Encryption, sender, logger)
 	services := dbos.Services{
 		EmailVerificationCleanup:    emailverification.NewCleanup(db, time.Now),
 		RegistrationCleanup:         registration.NewCleanup(db, time.Now),
 		PasswordResetCleanup:        passwordreset.NewCleanup(db, time.Now),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, time.Now),
 		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, time.Now),
-		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, publicURL),
-		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, publicURL, time.Now),
-		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, publicURL),
+		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, cfg.PublicURL),
+		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, time.Now),
+		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, cfg.PublicURL),
 		MessageContent:              content,
 		MessageContentCleanup:       messagecontent.NewCleanup(content, db, time.Now),
 	}
 	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
 	services.SearchIndex = indexer
 	services.SearchRebuild = search.NewRebuild(index, db, indexer)
-	if googleSettings != nil {
+	if cfg.Google != nil {
 		// Only when configured, so the interface stays nil: removals saved
 		// while a client was configured then wait for one. Revoking and
 		// refreshing send no redirect URI, so the worker's client has none.
 		client := google.New(google.Settings{
-			ClientID:     googleSettings.ClientID,
-			ClientSecret: googleSettings.ClientSecret,
-			BaseURL:      googleSettings.BaseURL,
+			ClientID:     cfg.Google.ClientID,
+			ClientSecret: cfg.Google.ClientSecret,
+			BaseURL:      cfg.Google.BaseURL,
 		}, time.Now)
-		services.AccountRemovals = connectedaccount.NewRemovals(db, keys, client)
-		access := connectedaccount.NewAccess(db, keys, client, time.Now)
+		services.AccountRemovals = connectedaccount.NewRemovals(db, cfg.Encryption, client)
+		access := connectedaccount.NewAccess(db, cfg.Encryption, client, time.Now)
 		services.OutgoingMessages = outgoingmessage.NewSending(db, access, client, time.Now)
 		services.FullSyncs = mailsync.NewFullSync(db, client, access, time.Now)
 		services.Polls = mailsync.NewPoll(db, client, access, time.Now)
 		services.SyncSchedule = mailsync.NewSchedule(db, client, access, time.Now)
 		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, time.Now, logger)
 	}
-	w, err := dbos.NewWorker(url, id, services, logger)
+	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, logger)
 	if err != nil {
 		db.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
@@ -188,7 +159,7 @@ func worker(ctx context.Context, logger *slog.Logger) (err error) {
 	}()
 
 	// 8. Answer health checks until ctx is cancelled.
-	return listen(ctx, addr, workerHealth(), logger)
+	return listen(ctx, cfg.WorkerHTTPAddr, workerHealth(), logger)
 }
 
 // s3Settings returns the s3 package's settings for the store in cfg.
@@ -197,5 +168,6 @@ func s3Settings(cfg config.S3) s3.Settings {
 		Endpoint:        cfg.Endpoint,
 		AccessKeyID:     cfg.AccessKeyID,
 		SecretAccessKey: cfg.SecretAccessKey,
+		Bucket:          cfg.Bucket,
 	}
 }

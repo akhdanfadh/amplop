@@ -60,10 +60,14 @@ func TestMain(m *testing.M) {
 func newIndex(t *testing.T) *Index {
 	t.Helper()
 
-	index := New(address, masterKey)
-	index.prefix = "test_" + strings.ToLower(rand.Text()) + "_"
+	index := New(address, masterKey, newPrefix())
 	require.NoError(t, index.Prepare(t.Context()))
 	return index
+}
+
+// newPrefix returns a prefix of index names no other test uses.
+func newPrefix() string {
+	return "test_" + strings.ToLower(rand.Text()) + "_"
 }
 
 // member returns the client for owner's Meilisearch index, to read or

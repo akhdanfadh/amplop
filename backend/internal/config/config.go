@@ -1,4 +1,5 @@
-// Package config reads process settings from environment variables.
+// Package config reads process settings from environment variables,
+// through [os.Getenv] or any lookup a test passes to [Parse].
 package config
 
 import (
@@ -50,6 +51,13 @@ const (
 	// any text as an executor ID.
 	maxWorkerID = 64
 
+	// bucket holds all of amplop's message content; the worker creates it.
+	bucket = "amplop"
+
+	// indexPrefix starts the name of each member's search index, which
+	// ends with the member's user ID, e.g. messages_42.
+	indexPrefix = "messages_"
+
 	envGoogleClientID     = "AMPLOP_GOOGLE_CLIENT_ID"
 	envGoogleClientSecret = "AMPLOP_GOOGLE_CLIENT_SECRET"
 	envGoogleBaseURL      = "AMPLOP_GOOGLE_BASE_URL"
@@ -86,24 +94,27 @@ var (
 	errOriginShape  = errors.New("not an origin")
 )
 
-// Config holds settings for amplop serve.
+// Config holds the settings of amplop serve and amplop worker.
 type Config struct {
 	DatabaseURL    string              // PostgreSQL connection URL
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
-	HTTPAddr       string              // host:port to listen on, e.g. 0.0.0.0:8080
+	HTTPAddr       string              // host:port serve listens on, e.g. 0.0.0.0:8080
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
 	S3             S3                  // where message content is kept
 	Search         Search              // where Meilisearch answers
 	SetupToken     string              // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
+	WorkerHTTPAddr string              // host:port the worker answers health checks on
+	WorkerID       string              // the name the worker resumes its unfinished work under
 }
 
 // Search names the Meilisearch server members search and the key amplop
 // signs in with.
 type Search struct {
-	URL string // the server's origin, without a trailing slash
-	Key string // Meilisearch's master key
+	URL         string // the server's origin, without a trailing slash
+	Key         string // Meilisearch's master key
+	IndexPrefix string // starts each member's index name; no variable sets it
 }
 
 // Google holds the OAuth client members connect Gmail accounts with.
@@ -122,19 +133,33 @@ type S3 struct {
 	Endpoint        *url.URL // scheme, host, and port only, e.g. http://seaweedfs:8333
 	AccessKeyID     string
 	SecretAccessKey string
+	Bucket          string // holds all of amplop's content; no variable sets it
 }
 
-// Load reads the environment. Encryption keys, the public URL, the object
-// store, the database, and the search index are required; optional
-// settings use defaults.
+// Load reads the settings from the process's environment, as [Parse] does.
 func Load() (Config, error) {
-	addr, err := HTTPAddr()
+	return Parse(os.Getenv)
+}
+
+// Parse reads the settings from getenv, which returns a variable's value,
+// e.g. [os.Getenv]. Encryption keys, the public URL, the object store, the
+// database, and the search index are required; optional settings use
+// defaults, and the settings no variable sets take amplop's values. It
+// returns an error naming the first setting that is missing or unusable,
+// without its value.
+func Parse(getenv func(string) string) (Config, error) {
+	addr, err := httpAddr(getenv, defaultHTTPAddr)
+	if err != nil {
+		return Config{}, err
+	}
+	workerAddr, err := httpAddr(getenv, defaultWorkerHTTPAddr)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg := Config{
-		HTTPAddr:   addr,
-		SetupToken: os.Getenv(envSetupToken),
+		HTTPAddr:       addr,
+		WorkerHTTPAddr: workerAddr,
+		SetupToken:     getenv(envSetupToken),
 	}
 
 	// Count characters, not bytes, and keep the token out of errors.
@@ -142,7 +167,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("%s must be at least %d characters", envSetupToken, minSetupTokenLength)
 	}
 
-	if value := strings.TrimSpace(os.Getenv(envTrustedProxies)); value != "" {
+	if value := strings.TrimSpace(getenv(envTrustedProxies)); value != "" {
 		for entry := range strings.SplitSeq(value, ",") {
 			cidr := strings.TrimSpace(entry)
 			if _, _, err := net.ParseCIDR(cidr); err != nil {
@@ -152,36 +177,37 @@ func Load() (Config, error) {
 		}
 	}
 
-	publicURL, err := PublicURL()
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.PublicURL = publicURL
-
-	google, err := GoogleSettings()
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.Google = google
-
-	keys, err := EncryptionKeys()
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.Encryption = keys
-
-	store, err := S3Settings()
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.S3 = store
-
-	cfg.DatabaseURL, err = DatabaseURL()
+	cfg.PublicURL, err = parsePublicURL(getenv(envPublicURL))
 	if err != nil {
 		return Config{}, err
 	}
 
-	cfg.Search.URL, cfg.Search.Key, err = SearchIndex()
+	cfg.Google, err = googleSettings(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.Encryption, err = encryptionKeys(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.S3, err = s3Settings(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.DatabaseURL, err = databaseURL(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.Search, err = searchIndex(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.WorkerID, err = workerID(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -189,18 +215,19 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// S3Settings reads the S3 service that holds message content, which has
-// no default. Returns an error naming the setting, without its value, if
-// one is missing or the endpoint is not an origin.
-func S3Settings() (S3, error) {
-	endpoint, err := parseS3Endpoint(os.Getenv(envS3Endpoint))
+// s3Settings reads the S3 service that holds message content from getenv,
+// which has no default. Returns an error naming the setting, without its
+// value, if one is missing or the endpoint is not an origin.
+func s3Settings(getenv func(string) string) (S3, error) {
+	endpoint, err := parseS3Endpoint(getenv(envS3Endpoint))
 	if err != nil {
 		return S3{}, err
 	}
 	store := S3{
 		Endpoint:        endpoint,
-		AccessKeyID:     os.Getenv(envS3AccessKeyID),
-		SecretAccessKey: os.Getenv(envS3SecretAccessKey),
+		AccessKeyID:     getenv(envS3AccessKeyID),
+		SecretAccessKey: getenv(envS3SecretAccessKey),
+		Bucket:          bucket,
 	}
 	// Taken as they are otherwise: a space may belong to the key.
 	if strings.TrimSpace(store.AccessKeyID) == "" {
@@ -233,17 +260,11 @@ func parseS3Endpoint(value string) (*url.URL, error) {
 	return origin, nil
 }
 
-// PublicURL reads the address users open amplop at, which has no default.
-// Returns an error naming the setting if it is missing or not an origin.
-func PublicURL() (*url.URL, error) {
-	return parsePublicURL(os.Getenv(envPublicURL))
-}
-
-// EncryptionKeys reads the keys for stored secrets, which have no default.
-// Returns an error naming the setting, without key material, if they are
-// missing or malformed.
-func EncryptionKeys() (*encryption.Keyring, error) {
-	value := os.Getenv(envEncryptionKeys)
+// encryptionKeys reads the keys for stored secrets from getenv, which have
+// no default. Returns an error naming the setting, without key material, if
+// they are missing or malformed.
+func encryptionKeys(getenv func(string) string) (*encryption.Keyring, error) {
+	value := getenv(envEncryptionKeys)
 	if strings.TrimSpace(value) == "" {
 		return nil, fmt.Errorf("%s is required", envEncryptionKeys)
 	}
@@ -254,23 +275,18 @@ func EncryptionKeys() (*encryption.Keyring, error) {
 	return keys, nil
 }
 
-// HTTPAddr reads the host:port serve listens on, or its default. Returns an
-// error naming the setting if the value is not host:port.
-func HTTPAddr() (string, error) {
-	return httpAddr(defaultHTTPAddr)
-}
-
-// WorkerHTTPAddr reads the host:port the worker answers health checks on,
-// or the worker's default. Returns an error naming the setting if the
-// value is not host:port.
-func WorkerHTTPAddr() (string, error) {
-	return httpAddr(defaultWorkerHTTPAddr)
-}
-
-// httpAddr reads AMPLOP_HTTP_ADDR, or returns fallback when it is empty.
+// HTTPAddr reads the host:port serve listens on from the process's
+// environment, or its default, for a command that needs no other setting.
 // Returns an error naming the setting if the value is not host:port.
-func httpAddr(fallback string) (string, error) {
-	addr := os.Getenv(envHTTPAddr)
+func HTTPAddr() (string, error) {
+	return httpAddr(os.Getenv, defaultHTTPAddr)
+}
+
+// httpAddr reads AMPLOP_HTTP_ADDR from getenv, or returns fallback when it
+// is empty. Returns an error naming the setting if the value is not
+// host:port.
+func httpAddr(getenv func(string) string, fallback string) (string, error) {
+	addr := getenv(envHTTPAddr)
 	if addr == "" {
 		addr = fallback
 	}
@@ -281,9 +297,17 @@ func httpAddr(fallback string) (string, error) {
 	return addr, nil
 }
 
-// DatabaseURL reads the PostgreSQL connection URL, which has no default.
+// DatabaseURL reads the PostgreSQL connection URL from the process's
+// environment, for a command that needs no other setting. It has no
+// default.
 func DatabaseURL() (string, error) {
-	url := os.Getenv(envDatabaseURL)
+	return databaseURL(os.Getenv)
+}
+
+// databaseURL reads the PostgreSQL connection URL from getenv, which has
+// no default.
+func databaseURL(getenv func(string) string) (string, error) {
+	url := getenv(envDatabaseURL)
 	if url == "" {
 		return "", errNoDatabaseURL
 	}
@@ -297,36 +321,37 @@ var (
 	errNoSearchKey = errors.New(envSearchKey + " is required: Meilisearch's master key")
 )
 
-// SearchIndex reads where Meilisearch answers and its master key, which
-// have no defaults. Returns an error naming the setting, without the key,
-// if either is missing or the URL is not a server's address.
-func SearchIndex() (address, key string, err error) {
-	address = strings.TrimSpace(os.Getenv(envSearchURL))
+// searchIndex reads where Meilisearch answers and its master key from
+// getenv, which have no defaults. Returns an error naming the setting,
+// without the key, if either is missing or the URL is not a server's
+// address.
+func searchIndex(getenv func(string) string) (Search, error) {
+	address := strings.TrimSpace(getenv(envSearchURL))
 	if address == "" {
-		return "", "", errNoSearchURL
+		return Search{}, errNoSearchURL
 	}
 	// The client adds each API path to the address, so it must be the
 	// server's origin alone, apart from one trailing slash.
 	parsed, err := url.Parse(address)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
 		strings.TrimSuffix(address, "/") != parsed.Scheme+"://"+parsed.Host {
-		return "", "", errSearchURL
+		return Search{}, errSearchURL
 	}
-	key = os.Getenv(envSearchKey)
+	key := getenv(envSearchKey)
 	if key == "" {
-		return "", "", errNoSearchKey
+		return Search{}, errNoSearchKey
 	}
-	return strings.TrimSuffix(address, "/"), key, nil
+	return Search{URL: strings.TrimSuffix(address, "/"), Key: key, IndexPrefix: indexPrefix}, nil
 }
 
 // errWorkerID does not include the value.
 var errWorkerID = fmt.Errorf("%s must be 1 to %d letters, digits, dots, hyphens, or underscores", envWorkerID, maxWorkerID)
 
-// WorkerID reads the name the worker resumes its unfinished work under, or
-// its default. Returns an error naming the setting if the value is too
-// long or has other characters.
-func WorkerID() (string, error) {
-	id := os.Getenv(envWorkerID)
+// workerID reads the name the worker resumes its unfinished work under
+// from getenv, or its default. Returns an error naming the setting if the
+// value is too long or has other characters.
+func workerID(getenv func(string) string) (string, error) {
+	id := getenv(envWorkerID)
 	if id == "" {
 		return defaultWorkerID, nil
 	}
@@ -370,16 +395,16 @@ func parsePublicURL(value string) (*url.URL, error) {
 	return origin, nil
 }
 
-// GoogleSettings reads the Google OAuth client members connect Gmail
-// accounts with. It returns nil when all three Google settings are empty,
-// and an error naming the setting, without its value, when only one client
-// setting is set, the base URL is set without a client, or the base URL is
-// not an origin on this machine.
-func GoogleSettings() (*Google, error) {
+// googleSettings reads the Google OAuth client members connect Gmail
+// accounts with from getenv. It returns nil when all three Google settings
+// are empty, and an error naming the setting, without its value, when only
+// one client setting is set, the base URL is set without a client, or the
+// base URL is not an origin on this machine.
+func googleSettings(getenv func(string) string) (*Google, error) {
 	// A value pasted from Google's console can carry a trailing newline.
-	id := strings.TrimSpace(os.Getenv(envGoogleClientID))
-	secret := strings.TrimSpace(os.Getenv(envGoogleClientSecret))
-	base := strings.TrimSpace(os.Getenv(envGoogleBaseURL))
+	id := strings.TrimSpace(getenv(envGoogleClientID))
+	secret := strings.TrimSpace(getenv(envGoogleClientSecret))
+	base := strings.TrimSpace(getenv(envGoogleBaseURL))
 	switch {
 	case id == "" && secret == "" && base == "":
 		return nil, nil

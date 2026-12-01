@@ -107,7 +107,7 @@ func serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		Conversations:           conversation.NewService(db, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.
-		Search: search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key), db),
+		Search: search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix), db),
 		Now:    now,
 	}
 	// Without the bucket check of the worker's s3.Open: a store that is

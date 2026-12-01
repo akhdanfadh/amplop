@@ -36,7 +36,7 @@ func TestDeadline(t *testing.T) {
 
 // A refused request names Meilisearch's code, not its message.
 func TestRefusedKey(t *testing.T) {
-	index := New(address, "not-the-master-key")
+	index := New(address, "not-the-master-key", newPrefix())
 
 	_, err := index.Search(t.Context(), owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
 

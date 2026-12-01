@@ -68,17 +68,18 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// testSettings returns settings for the test container.
+// testSettings returns settings for the test container, with a bucket no
+// other test uses, so a test sees only its own objects.
 func testSettings() Settings {
 	return Settings{
 		Endpoint:        testEndpoint,
 		AccessKeyID:     testAccessKeyID,
 		SecretAccessKey: testSecretAccessKey,
+		Bucket:          newBucketName(),
 	}
 }
 
-// newBucketName returns a bucket name no other test uses, so a test sees
-// only its own objects.
+// newBucketName returns a bucket name no other test uses.
 func newBucketName() string {
 	return "test-" + strings.ToLower(rand.Text())
 }
@@ -87,7 +88,7 @@ func newBucketName() string {
 // error.
 func openStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := open(t.Context(), testSettings(), newBucketName())
+	store, err := Open(t.Context(), testSettings())
 	require.NoError(t, err)
 	return store
 }

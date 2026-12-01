@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -22,146 +21,83 @@ const (
 	testSearchKey   = "a-test-master-key"
 )
 
-// TestMain clears every amplop setting the shell passed in, e.g. from a
-// sourced .env, so each test sees only what it sets.
-func TestMain(m *testing.M) {
-	for _, entry := range os.Environ() {
-		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "AMPLOP_") {
-			if err := os.Unsetenv(name); err != nil {
-				panic(err)
-			}
-		}
+// env is an environment for [Parse]: a variable it lacks reads as empty.
+type env map[string]string
+
+// get returns the variable name's value, as [os.Getenv] does.
+func (e env) get(name string) string {
+	return e[name]
+}
+
+// validEnv returns every setting [Parse] requires, each valid, so a test
+// sets only the one it checks.
+func validEnv() env {
+	return env{
+		envEncryptionKeys:    testEncryptionKeys,
+		envPublicURL:         testPublicURL,
+		envS3Endpoint:        testS3Endpoint,
+		envS3AccessKeyID:     testS3AccessKeyID,
+		envS3SecretAccessKey: testS3SecretAccessKey,
+		envDatabaseURL:       testDatabaseURL,
+		envSearchURL:         testSearchURL,
+		envSearchKey:         testSearchKey,
 	}
-	os.Exit(m.Run())
 }
 
-// setS3 sets valid S3 settings for one test.
-func setS3(t *testing.T) {
-	t.Helper()
-	t.Setenv(envS3Endpoint, testS3Endpoint)
-	t.Setenv(envS3AccessKeyID, testS3AccessKeyID)
-	t.Setenv(envS3SecretAccessKey, testS3SecretAccessKey)
-}
-
-// setStores sets valid S3, database, and search index settings for one
-// test, so a test of another setting can call [Load].
-func setStores(t *testing.T) {
-	t.Helper()
-	setS3(t)
-	t.Setenv(envDatabaseURL, testDatabaseURL)
-	t.Setenv(envSearchURL, testSearchURL)
-	t.Setenv(envSearchKey, testSearchKey)
-}
-
-func TestLoadDefault(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
-
-	cfg, err := Load()
+func TestParseDefault(t *testing.T) {
+	cfg, err := Parse(validEnv().get)
 	require.NoError(t, err)
 
 	assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
+	assert.Equal(t, "127.0.0.1:8081", cfg.WorkerHTTPAddr)
+	assert.Equal(t, "worker", cfg.WorkerID)
 	assert.Empty(t, cfg.TrustedProxies)
+	assert.Empty(t, cfg.SetupToken)
 }
 
-func TestLoadAddr(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "0.0.0.0:9090")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
+// The settings no variable sets take amplop's values.
+func TestParseFixed(t *testing.T) {
+	cfg, err := Parse(validEnv().get)
+	require.NoError(t, err)
 
-	cfg, err := Load()
+	assert.Equal(t, "amplop", cfg.S3.Bucket)
+	assert.Equal(t, "messages_", cfg.Search.IndexPrefix)
+}
+
+// HTTPAddr reads serve's address alone, as amplop health does, and
+// defaults to the loopback interface.
+func TestHTTPAddrDefault(t *testing.T) {
+	t.Setenv("AMPLOP_HTTP_ADDR", "")
+
+	addr, err := HTTPAddr()
+	require.NoError(t, err)
+
+	assert.Equal(t, "127.0.0.1:8080", addr)
+}
+
+// One address applies to serve and the worker alike; unset, the worker's
+// default differs from serve's, so both run on one machine.
+func TestParseAddr(t *testing.T) {
+	e := validEnv()
+	e[envHTTPAddr] = "0.0.0.0:9090"
+
+	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
 	assert.Equal(t, "0.0.0.0:9090", cfg.HTTPAddr)
+	assert.Equal(t, "0.0.0.0:9090", cfg.WorkerHTTPAddr)
 }
 
-func TestLoadBadAddr(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "localhost")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
+func TestParseBadAddr(t *testing.T) {
+	e := validEnv()
+	e[envHTTPAddr] = "localhost"
 
-	_, err := Load()
+	_, err := Parse(e.get)
 
 	require.ErrorContains(t, err, envHTTPAddr)
 }
 
-// HTTPAddr needs no other setting, e.g. no encryption keys.
-func TestHTTPAddr(t *testing.T) {
-	t.Setenv(envEncryptionKeys, "")
-	cases := map[string]string{"": "127.0.0.1:8080", "0.0.0.0:9090": "0.0.0.0:9090"}
-	for value, want := range cases {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, value)
-
-			got, err := HTTPAddr()
-			require.NoError(t, err)
-
-			assert.Equal(t, want, got)
-		})
-	}
-}
-
-// The worker's default differs from serve's, so both run on one machine;
-// a set value applies to either.
-func TestWorkerHTTPAddr(t *testing.T) {
-	cases := map[string]string{"": "127.0.0.1:8081", "127.0.0.1:9091": "127.0.0.1:9091"}
-	for value, want := range cases {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, value)
-
-			got, err := WorkerHTTPAddr()
-			require.NoError(t, err)
-
-			assert.Equal(t, want, got)
-		})
-	}
-}
-
-func TestWorkerHTTPAddrBad(t *testing.T) {
-	t.Setenv(envHTTPAddr, "localhost")
-
-	_, err := WorkerHTTPAddr()
-
-	require.ErrorContains(t, err, envHTTPAddr)
-}
-
-func TestHTTPAddrBad(t *testing.T) {
-	t.Setenv(envHTTPAddr, "localhost")
-
-	_, err := HTTPAddr()
-
-	require.ErrorContains(t, err, envHTTPAddr)
-}
-
-func TestLoadTrustedProxiesUnset(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
-	require.NoError(t, os.Unsetenv(envTrustedProxies))
-
-	cfg, err := Load()
-	require.NoError(t, err)
-
-	assert.Empty(t, cfg.TrustedProxies)
-}
-
-func TestLoadTrustedProxies(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
+func TestParseTrustedProxies(t *testing.T) {
 	cases := []struct {
 		value string
 		want  []string
@@ -174,11 +110,10 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.value, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, "")
-			t.Setenv(envSetupToken, "")
-			t.Setenv(envTrustedProxies, c.value)
+			e := validEnv()
+			e[envTrustedProxies] = c.value
 
-			cfg, err := Load()
+			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
 			assert.Equal(t, c.want, cfg.TrustedProxies)
@@ -186,42 +121,20 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestLoadBadTrustedProxies(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
+func TestParseBadTrustedProxies(t *testing.T) {
 	for _, value := range []string{"localhost", "127.0.0.1", "10.0.0.0/33", "::1/129", "10.0.0.0/8,", ",10.0.0.0/8", "10.0.0.0/8, ,::1/128"} {
 		t.Run(value, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, "")
-			t.Setenv(envSetupToken, "")
-			t.Setenv(envTrustedProxies, value)
+			e := validEnv()
+			e[envTrustedProxies] = value
 
-			_, err := Load()
+			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, envTrustedProxies)
 		})
 	}
 }
 
-func TestLoadSetupTokenUnset(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
-	require.NoError(t, os.Unsetenv(envSetupToken))
-
-	cfg, err := Load()
-	require.NoError(t, err)
-
-	assert.Empty(t, cfg.SetupToken)
-}
-
-func TestLoadSetupToken(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
+func TestParseSetupToken(t *testing.T) {
 	cases := []struct {
 		name  string
 		token string
@@ -235,11 +148,10 @@ func TestLoadSetupToken(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, "")
-			t.Setenv(envSetupToken, c.token)
-			t.Setenv(envTrustedProxies, "")
+			e := validEnv()
+			e[envSetupToken] = c.token
 
-			cfg, err := Load()
+			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
 			assert.Equal(t, c.token, cfg.SetupToken)
@@ -247,10 +159,7 @@ func TestLoadSetupToken(t *testing.T) {
 	}
 }
 
-func TestLoadShortSetupToken(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
+func TestParseShortSetupToken(t *testing.T) {
 	cases := []struct {
 		name  string
 		token string
@@ -262,11 +171,10 @@ func TestLoadShortSetupToken(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, "")
-			t.Setenv(envSetupToken, c.token)
-			t.Setenv(envTrustedProxies, "")
+			e := validEnv()
+			e[envSetupToken] = c.token
 
-			cfg, err := Load()
+			cfg, err := Parse(e.get)
 
 			require.EqualError(t, err, "AMPLOP_SETUP_TOKEN must be at least 32 characters")
 			assert.Empty(t, cfg.SetupToken)
@@ -275,65 +183,42 @@ func TestLoadShortSetupToken(t *testing.T) {
 	}
 }
 
-func TestDatabaseURL(t *testing.T) {
-	t.Setenv(envDatabaseURL, "postgres://u:p@db:5432/amplop")
+// Parse reads the database and the search index with the other settings.
+func TestParseDatabaseAndSearch(t *testing.T) {
+	e := validEnv()
+	e[envSearchURL] = "http://meilisearch:7700/"
 
-	url, err := DatabaseURL()
-	require.NoError(t, err)
-
-	assert.Equal(t, "postgres://u:p@db:5432/amplop", url)
-}
-
-func TestDatabaseURLRequired(t *testing.T) {
-	t.Setenv(envDatabaseURL, "")
-
-	_, err := DatabaseURL()
-
-	require.ErrorIs(t, err, errNoDatabaseURL)
-}
-
-// Load reads the database and the search index with serve's other
-// settings.
-func TestLoadDatabaseAndSearch(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envSearchURL, "http://meilisearch:7700/")
-
-	cfg, err := Load()
+	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
 	assert.Equal(t, testDatabaseURL, cfg.DatabaseURL)
-	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: testSearchKey}, cfg.Search)
+	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: testSearchKey, IndexPrefix: "messages_"}, cfg.Search)
 }
 
-// Load stops without the database or the search index, naming the
-// missing setting.
-func TestLoadDatabaseAndSearchRequired(t *testing.T) {
+// Parse stops without the database or the search index, naming the
+// missing setting; the database has no default, so a server deployed
+// without it never tries a local one.
+func TestParseDatabaseAndSearchRequired(t *testing.T) {
 	for _, name := range []string{envDatabaseURL, envSearchURL, envSearchKey} {
 		t.Run(name, func(t *testing.T) {
-			setStores(t)
-			t.Setenv(envEncryptionKeys, testEncryptionKeys)
-			t.Setenv(envPublicURL, testPublicURL)
-			t.Setenv(name, "")
+			e := validEnv()
+			delete(e, name)
 
-			_, err := Load()
+			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, name)
 		})
 	}
 }
 
-func TestLoadEncryptionKeys(t *testing.T) {
-	setStores(t)
+func TestParseEncryptionKeys(t *testing.T) {
 	for _, value := range []string{"", "invalid-private-key", "1:bad-base64"} {
 		t.Run(value, func(t *testing.T) {
-			t.Setenv(envHTTPAddr, "")
-			t.Setenv(envSetupToken, "")
-			t.Setenv(envTrustedProxies, "")
-			t.Setenv(envPublicURL, testPublicURL)
-			t.Setenv(envEncryptionKeys, value)
-			cfg, err := Load()
+			e := validEnv()
+			e[envEncryptionKeys] = value
+
+			cfg, err := Parse(e.get)
+
 			require.ErrorContains(t, err, envEncryptionKeys)
 			assert.Nil(t, cfg.Encryption)
 			if value != "" {
@@ -342,13 +227,9 @@ func TestLoadEncryptionKeys(t *testing.T) {
 		})
 	}
 	t.Run("valid", func(t *testing.T) {
-		t.Setenv(envHTTPAddr, "")
-		t.Setenv(envSetupToken, "")
-		t.Setenv(envTrustedProxies, "")
-		t.Setenv(envEncryptionKeys, testEncryptionKeys)
-		t.Setenv(envPublicURL, testPublicURL)
-		cfg, err := Load()
+		cfg, err := Parse(validEnv().get)
 		require.NoError(t, err)
+
 		require.NotNil(t, cfg.Encryption)
 		id, _, err := cfg.Encryption.Seal([]byte("secret"), "totp:1")
 		require.NoError(t, err)
@@ -356,12 +237,7 @@ func TestLoadEncryptionKeys(t *testing.T) {
 	})
 }
 
-func TestLoadPublicURL(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
+func TestParsePublicURL(t *testing.T) {
 	cases := []struct {
 		value string
 		want  string
@@ -379,9 +255,10 @@ func TestLoadPublicURL(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.value, func(t *testing.T) {
-			t.Setenv(envPublicURL, c.value)
+			e := validEnv()
+			e[envPublicURL] = c.value
 
-			cfg, err := Load()
+			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
 			require.NotNil(t, cfg.PublicURL)
@@ -390,12 +267,7 @@ func TestLoadPublicURL(t *testing.T) {
 	}
 }
 
-func TestLoadBadPublicURL(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
+func TestParseBadPublicURL(t *testing.T) {
 	cases := []struct {
 		value string
 		want  string
@@ -439,9 +311,10 @@ func TestLoadBadPublicURL(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.value, func(t *testing.T) {
-			t.Setenv(envPublicURL, c.value)
+			e := validEnv()
+			e[envPublicURL] = c.value
 
-			cfg, err := Load()
+			cfg, err := Parse(e.get)
 			require.ErrorContains(t, err, c.want)
 
 			assert.Nil(t, cfg.PublicURL)
@@ -450,34 +323,24 @@ func TestLoadBadPublicURL(t *testing.T) {
 	}
 }
 
-// setGoogle sets the three Google settings for the test, and the
-// settings [Load] requires.
-func setGoogle(t *testing.T, id, secret, base string) {
-	t.Helper()
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-	t.Setenv(envHTTPAddr, "")
-	t.Setenv(envSetupToken, "")
-	t.Setenv(envTrustedProxies, "")
-	t.Setenv(envGoogleClientID, id)
-	t.Setenv(envGoogleClientSecret, secret)
-	t.Setenv(envGoogleBaseURL, base)
-	setStores(t)
+// googleEnv returns [validEnv] with the three Google settings.
+func googleEnv(id, secret, base string) env {
+	e := validEnv()
+	e[envGoogleClientID] = id
+	e[envGoogleClientSecret] = secret
+	e[envGoogleBaseURL] = base
+	return e
 }
 
-func TestLoadGoogleUnset(t *testing.T) {
-	setGoogle(t, "", " ", "")
-
-	cfg, err := Load()
+func TestParseGoogleUnset(t *testing.T) {
+	cfg, err := Parse(googleEnv("", " ", "").get)
 	require.NoError(t, err)
 
 	assert.Nil(t, cfg.Google)
 }
 
-func TestLoadGoogle(t *testing.T) {
-	setGoogle(t, " amplop.apps.googleusercontent.com\n", "client-secret\n", "")
-
-	cfg, err := Load()
+func TestParseGoogle(t *testing.T) {
+	cfg, err := Parse(googleEnv(" amplop.apps.googleusercontent.com\n", "client-secret\n", "").get)
 	require.NoError(t, err)
 
 	require.NotNil(t, cfg.Google)
@@ -486,7 +349,7 @@ func TestLoadGoogle(t *testing.T) {
 	assert.Nil(t, cfg.Google.BaseURL)
 }
 
-func TestLoadGoogleBaseURL(t *testing.T) {
+func TestParseGoogleBaseURL(t *testing.T) {
 	cases := []struct {
 		value string
 		want  string
@@ -499,9 +362,7 @@ func TestLoadGoogleBaseURL(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.value, func(t *testing.T) {
-			setGoogle(t, "id", "secret", c.value)
-
-			cfg, err := Load()
+			cfg, err := Parse(googleEnv("id", "secret", c.value).get)
 			require.NoError(t, err)
 
 			require.NotNil(t, cfg.Google)
@@ -511,7 +372,7 @@ func TestLoadGoogleBaseURL(t *testing.T) {
 	}
 }
 
-func TestLoadBadGoogle(t *testing.T) {
+func TestParseBadGoogle(t *testing.T) {
 	cases := []struct {
 		name             string
 		id, secret, base string
@@ -537,9 +398,7 @@ func TestLoadBadGoogle(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			setGoogle(t, c.id, c.secret, c.base)
-
-			cfg, err := Load()
+			cfg, err := Parse(googleEnv(c.id, c.secret, c.base).get)
 			require.ErrorContains(t, err, c.want)
 
 			assert.Nil(t, cfg.Google)
@@ -555,35 +414,37 @@ func TestLoadBadGoogle(t *testing.T) {
 
 // Without a setting the worker is "worker", so a replaced worker resumes
 // the work its predecessor left unfinished.
-func TestWorkerID(t *testing.T) {
+func TestParseWorkerID(t *testing.T) {
 	cases := map[string]string{"": "worker", "worker-2": "worker-2", "a.b_C9": "a.b_C9"}
 	for value, want := range cases {
 		t.Run(value, func(t *testing.T) {
-			t.Setenv(envWorkerID, value)
+			e := validEnv()
+			e[envWorkerID] = value
 
-			id, err := WorkerID()
+			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
-			assert.Equal(t, want, id)
+			assert.Equal(t, want, cfg.WorkerID)
 		})
 	}
 }
 
 // An ID that is too long or has other characters stops the worker and names
 // the setting.
-func TestWorkerIDBad(t *testing.T) {
+func TestParseBadWorkerID(t *testing.T) {
 	for _, value := range []string{" ", "worker 2", "w/1", "w\n", strings.Repeat("w", 65)} {
 		t.Run(value, func(t *testing.T) {
-			t.Setenv(envWorkerID, value)
+			e := validEnv()
+			e[envWorkerID] = value
 
-			_, err := WorkerID()
+			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, envWorkerID)
 		})
 	}
 }
 
-func TestSearchIndex(t *testing.T) {
+func TestParseSearchIndex(t *testing.T) {
 	cases := map[string]string{
 		"http://127.0.0.1:7700":      "http://127.0.0.1:7700",
 		" http://meilisearch:7700/ ": "http://meilisearch:7700",
@@ -591,58 +452,20 @@ func TestSearchIndex(t *testing.T) {
 	}
 	for value, want := range cases {
 		t.Run(value, func(t *testing.T) {
-			t.Setenv(envSearchURL, value)
-			t.Setenv(envSearchKey, "a-test-master-key")
+			e := validEnv()
+			e[envSearchURL] = value
 
-			address, key, err := SearchIndex()
+			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
-			assert.Equal(t, want, address)
-			assert.Equal(t, "a-test-master-key", key)
-		})
-	}
-}
-
-func TestLoadS3(t *testing.T) {
-	setStores(t)
-	t.Setenv(envEncryptionKeys, testEncryptionKeys)
-	t.Setenv(envPublicURL, testPublicURL)
-
-	cfg, err := Load()
-	require.NoError(t, err)
-
-	require.NotNil(t, cfg.S3.Endpoint)
-	assert.Equal(t, testS3Endpoint, cfg.S3.Endpoint.String())
-	assert.Equal(t, testS3AccessKeyID, cfg.S3.AccessKeyID)
-	assert.Equal(t, testS3SecretAccessKey, cfg.S3.SecretAccessKey)
-}
-
-// The worker reads the settings without serve's others, e.g. the setup
-// token.
-func TestS3SettingsEndpoint(t *testing.T) {
-	setS3(t)
-	cases := map[string]string{
-		"http://seaweedfs:8333":      "http://seaweedfs:8333",
-		"http://127.0.0.1:8333/":     "http://127.0.0.1:8333",
-		" https://s3.example.com ":   "https://s3.example.com",
-		"HTTP://SeaweedFS:8333":      "http://seaweedfs:8333",
-		"http://[::1]:8333":          "http://[::1]:8333",
-		"https://s3.example.com:443": "https://s3.example.com:443",
-	}
-	for value, want := range cases {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv(envS3Endpoint, value)
-
-			store, err := S3Settings()
-			require.NoError(t, err)
-
-			assert.Equal(t, want, store.Endpoint.String())
+			assert.Equal(t, want, cfg.Search.URL)
+			assert.Equal(t, testSearchKey, cfg.Search.Key)
 		})
 	}
 }
 
 // Neither setting has a default, and an error never shows the key.
-func TestSearchIndexBad(t *testing.T) {
+func TestParseBadSearchIndex(t *testing.T) {
 	const key = "a-test-master-key"
 	cases := map[string]struct{ address, key, want string }{
 		"no address":   {"", key, envSearchURL},
@@ -656,10 +479,11 @@ func TestSearchIndexBad(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(envSearchURL, c.address)
-			t.Setenv(envSearchKey, c.key)
+			e := validEnv()
+			e[envSearchURL] = c.address
+			e[envSearchKey] = c.key
 
-			_, _, err := SearchIndex()
+			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, c.want)
 			assert.NotContains(t, err.Error(), key)
@@ -667,8 +491,39 @@ func TestSearchIndexBad(t *testing.T) {
 	}
 }
 
-func TestS3SettingsBadEndpoint(t *testing.T) {
-	setS3(t)
+func TestParseS3(t *testing.T) {
+	cfg, err := Parse(validEnv().get)
+	require.NoError(t, err)
+
+	require.NotNil(t, cfg.S3.Endpoint)
+	assert.Equal(t, testS3Endpoint, cfg.S3.Endpoint.String())
+	assert.Equal(t, testS3AccessKeyID, cfg.S3.AccessKeyID)
+	assert.Equal(t, testS3SecretAccessKey, cfg.S3.SecretAccessKey)
+}
+
+func TestParseS3Endpoint(t *testing.T) {
+	cases := map[string]string{
+		"http://seaweedfs:8333":      "http://seaweedfs:8333",
+		"http://127.0.0.1:8333/":     "http://127.0.0.1:8333",
+		" https://s3.example.com ":   "https://s3.example.com",
+		"HTTP://SeaweedFS:8333":      "http://seaweedfs:8333",
+		"http://[::1]:8333":          "http://[::1]:8333",
+		"https://s3.example.com:443": "https://s3.example.com:443",
+	}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			e := validEnv()
+			e[envS3Endpoint] = value
+
+			cfg, err := Parse(e.get)
+			require.NoError(t, err)
+
+			assert.Equal(t, want, cfg.S3.Endpoint.String())
+		})
+	}
+}
+
+func TestParseBadS3Endpoint(t *testing.T) {
 	cases := []struct {
 		value string
 		want  string
@@ -690,9 +545,10 @@ func TestS3SettingsBadEndpoint(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.value, func(t *testing.T) {
-			t.Setenv(envS3Endpoint, c.value)
+			e := validEnv()
+			e[envS3Endpoint] = c.value
 
-			_, err := S3Settings()
+			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, c.want)
 			assert.NotContains(t, err.Error(), "secret")
@@ -701,23 +557,23 @@ func TestS3SettingsBadEndpoint(t *testing.T) {
 }
 
 // Keys are taken as they are: a space may be part of a generated secret.
-func TestS3SettingsKeys(t *testing.T) {
-	setS3(t)
-	t.Setenv(envS3SecretAccessKey, " spaced secret ")
+func TestParseS3Keys(t *testing.T) {
+	e := validEnv()
+	e[envS3SecretAccessKey] = " spaced secret "
 
-	store, err := S3Settings()
+	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
-	assert.Equal(t, " spaced secret ", store.SecretAccessKey)
+	assert.Equal(t, " spaced secret ", cfg.S3.SecretAccessKey)
 }
 
-func TestS3SettingsKeysRequired(t *testing.T) {
+func TestParseS3KeysRequired(t *testing.T) {
 	for _, name := range []string{envS3AccessKeyID, envS3SecretAccessKey} {
 		t.Run(name, func(t *testing.T) {
-			setS3(t)
-			t.Setenv(name, "")
+			e := validEnv()
+			delete(e, name)
 
-			_, err := S3Settings()
+			_, err := Parse(e.get)
 
 			require.EqualError(t, err, name+" is required")
 		})
