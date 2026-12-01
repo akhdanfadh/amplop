@@ -25,6 +25,11 @@ GOOSE := go -C backend tool -modfile=tools.mod goose
 # tools'. A new Go minor version may need a newer golangci-lint.
 GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
+# Which package may import which, set in backend/.go-arch-lint.yml.
+# Built from its own module, like golangci-lint, so its dependencies stay
+# out of tools.mod. It colours its output even when no terminal reads it.
+GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
+
 .DEFAULT_GOAL := help
 
 .PHONY: help install image dev dev-backend dev-worker dev-web backend-serve \
@@ -165,8 +170,9 @@ check: fresh-backend lint check-backend check-web check-deploy ## Everything a c
 
 lint: lint-backend ## Linters alone, in seconds
 
-lint-backend: ## Go linters
+lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
+	$(GO_ARCH_LINT) check
 
 fresh-backend:
 	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc

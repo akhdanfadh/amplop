@@ -1,0 +1,254 @@
+version: 3
+
+# Which package may import which. Every package is a component with an
+# allow-list, so a package with no component fails, a component whose
+# folder is gone fails, and a package imports only what its entry under
+# deps lists. The standard library is never checked. README.md, "Package
+# layout", says why.
+
+allow:
+  # A library is imported only where a component's canUse lists it.
+  depOnAnyVendor: false
+  # Only imports count. The deep scan also flags a constructor argument
+  # from a component the receiver may not import, e.g. cmd/amplop handing
+  # postgres's DB to a feature, which is how a feature gets its Storage.
+  deepScan: false
+
+# Only the code that ships: a test may import what its package may not,
+# e.g. dbos's tests save through repository/postgres, and google's start
+# the Google emulator.
+excludeFiles:
+  - _test\.go$
+
+vendors:
+  aws-sdk:         { in: github.com/aws/aws-sdk-go-v2/** }
+  css-parse:       { in: [github.com/tdewolff/parse/v2, github.com/tdewolff/parse/v2/**] }
+  dbos-sdk:        { in: github.com/dbos-inc/dbos-transact-golang/dbos }
+  docker:          { in: github.com/moby/moby/api/** }
+  errgroup:        { in: golang.org/x/sync/errgroup }
+  gin:             { in: github.com/gin-gonic/gin }
+  gmail:           { in: google.golang.org/api/** }
+  go-message:      { in: [github.com/emersion/go-message, github.com/emersion/go-message/**] }
+  go-sasl:         { in: github.com/emersion/go-sasl }
+  go-smtp:         { in: github.com/emersion/go-smtp }
+  goose:           { in: [github.com/pressly/goose/v3, github.com/pressly/goose/v3/**] }
+  huma:            { in: [github.com/danielgtaylor/huma/v2, github.com/danielgtaylor/huma/v2/**] }
+  html:            { in: [golang.org/x/net/html, golang.org/x/net/html/**] }
+  idna:            { in: golang.org/x/net/idna }
+  meilisearch-sdk: { in: github.com/meilisearch/meilisearch-go }
+  oauth2:          { in: [golang.org/x/oauth2, golang.org/x/oauth2/**] }
+  otp:             { in: [github.com/pquerna/otp, github.com/pquerna/otp/**] }
+  password-hash:   { in: [golang.org/x/crypto/argon2, golang.org/x/sync/semaphore] }
+  pgerrcode:       { in: github.com/jackc/pgerrcode }
+  pgx:             { in: [github.com/jackc/pgx/v5, github.com/jackc/pgx/v5/**] }
+  rate:            { in: golang.org/x/time/rate }
+  term:            { in: golang.org/x/term }
+  testcontainers:  { in: [github.com/testcontainers/testcontainers-go, github.com/testcontainers/testcontainers-go/**] }
+  testify:         { in: github.com/stretchr/testify/** }
+  useragent:       { in: github.com/medama-io/go-useragent }
+
+components:
+  # The command, which builds every Service and wires it into httpapi,
+  # and the settings it reads.
+  cmd:                 { in: cmd/amplop }
+  config:              { in: internal/config }
+
+  # Features: a feature's rules, its Service and its Storage interface.
+  account:             { in: internal/account }
+  connectedaccount:    { in: internal/connectedaccount }
+  conversation:        { in: internal/conversation }
+  emailverification:   { in: internal/emailverification }
+  label:               { in: internal/label }
+  mailsync:            { in: internal/mailsync }
+  messagecontent:      { in: internal/messagecontent }
+  outgoingmessage:     { in: internal/outgoingmessage }
+  passwordreset:       { in: internal/passwordreset }
+  registration:        { in: internal/registration }
+  search:              { in: internal/search }
+  session:             { in: internal/session }
+  systememail:         { in: internal/systememail }
+  totp:                { in: internal/totp }
+
+  # Technologies: each connects features to the outside world. sqlc is
+  # postgres's generated queries.
+  dbos:                { in: internal/dbos }
+  google:              { in: internal/google }
+  httpapi:             { in: internal/httpapi }
+  meilisearch:         { in: internal/meilisearch }
+  postgres:            { in: internal/repository/postgres }
+  sqlc:                { in: internal/repository/postgres/sqlc }
+  s3:                  { in: internal/s3 }
+  smtp:                { in: internal/smtp }
+  webapp:              { in: internal/webapp }
+
+  # Leaves: one rule other packages share.
+  attemptlimit:        { in: internal/attemptlimit }
+  clientprefix:        { in: internal/clientprefix }
+  emailaddress:        { in: internal/emailaddress }
+  encryption:          { in: internal/encryption }
+  logging:             { in: internal/logging }
+  msgid:               { in: internal/msgid }
+  passwordhash:        { in: internal/passwordhash }
+  randomsecret:        { in: internal/randomsecret }
+
+  # Test kits: imported only by tests.
+  googleemulator:      { in: internal/googleemulator }
+  messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
+  searchtest:          { in: internal/search/searchtest }
+
+# Any package may import a leaf.
+commonComponents:
+  - attemptlimit
+  - clientprefix
+  - emailaddress
+  - encryption
+  - logging
+  - msgid
+  - passwordhash
+  - randomsecret
+
+deps:
+  cmd:
+    mayDependOn:
+      - account
+      - config
+      - connectedaccount
+      - conversation
+      - dbos
+      - emailverification
+      - google
+      - httpapi
+      - label
+      - mailsync
+      - meilisearch
+      - messagecontent
+      - outgoingmessage
+      - passwordreset
+      - postgres
+      - registration
+      - s3
+      - search
+      - session
+      - smtp
+      - systememail
+      - totp
+      - webapp
+    canUse: [term]
+  config:
+    canUse: [idna]
+
+  # A feature imports no technology package and none of their
+  # libraries: no Gin, Huma, pgx, job library or service client.
+  account:
+    mayDependOn: [systememail]
+  conversation:
+    mayDependOn: [connectedaccount, mailsync]
+    canUse: [errgroup]
+  emailverification:
+    mayDependOn: [systememail]
+  label:
+    mayDependOn: [connectedaccount, mailsync]
+  mailsync:
+    mayDependOn: [connectedaccount]
+  messagecontent:
+    mayDependOn: [connectedaccount, mailsync]
+    canUse: [css-parse, html]
+  outgoingmessage:
+    mayDependOn: [connectedaccount]
+    canUse: [go-message]
+  passwordreset:
+    mayDependOn: [account, systememail]
+  registration:
+    mayDependOn: [account, systememail]
+  search:
+    mayDependOn: [conversation, mailsync, messagecontent]
+    canUse: [html]
+  session:
+    mayDependOn: [account, totp]
+    canUse: [useragent]
+  totp:
+    mayDependOn: [account]
+    canUse: [otp]
+
+  # A technology package imports the features it connects. Only
+  # technology packages use a library for HTTP, SQL, jobs or another
+  # service, each the one its entry lists.
+  dbos:
+    mayDependOn:
+      - account
+      - connectedaccount
+      - mailsync
+      - messagecontent
+      - outgoingmessage
+      - passwordreset
+      - search
+    canUse: [dbos-sdk, pgx]
+  google:
+    mayDependOn:
+      - connectedaccount
+      - conversation
+      - label
+      - mailsync
+      - messagecontent
+      - outgoingmessage
+    canUse: [errgroup, gmail, go-message, oauth2, rate]
+  httpapi:
+    mayDependOn:
+      - account
+      - connectedaccount
+      - conversation
+      - emailverification
+      - label
+      - mailsync
+      - messagecontent
+      - outgoingmessage
+      - passwordreset
+      - registration
+      - search
+      - session
+      - systememail
+      - totp
+    canUse: [gin, huma, rate]
+  meilisearch:
+    mayDependOn: [search]
+    canUse: [meilisearch-sdk]
+  postgres:
+    mayDependOn:
+      - account
+      - connectedaccount
+      - conversation
+      - emailverification
+      - label
+      - mailsync
+      - messagecontent
+      - outgoingmessage
+      - passwordreset
+      - registration
+      - search
+      - session
+      - sqlc
+      - systememail
+      - totp
+    canUse: [dbos-sdk, goose, pgerrcode, pgx]
+  sqlc:
+    canUse: [pgx]
+  s3:
+    mayDependOn: [messagecontent]
+    canUse: [aws-sdk]
+  smtp:
+    mayDependOn: [systememail]
+    canUse: [go-message, go-sasl, go-smtp]
+  webapp:
+    canUse: [html]
+
+  passwordhash:
+    canUse: [password-hash]
+
+  googleemulator:
+    canUse: [docker, testcontainers, testify]
+  messagecontenttest:
+    mayDependOn: [messagecontent]
+    canUse: [testify]
+  searchtest:
+    mayDependOn: [search]
+    canUse: [testify]

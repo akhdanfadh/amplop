@@ -3412,8 +3412,9 @@ the `*gin.Context` itself serves.
 
 ## Checks
 
-[`.golangci.yml`](.golangci.yml) sets the Go linters, which `make lint`
-runs. `make fix-backend` applies the fixes
+[`.golangci.yml`](.golangci.yml) sets the Go linters, and
+[`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
+which; `make lint` runs both. `make fix-backend` applies the fixes
 [testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
@@ -3538,7 +3539,10 @@ e.g. gcc. Its first run builds it, which takes about a minute.
 
 The Go code in `backend/internal` has one package per feature for its
 rules, and one package per technology that connects those rules to the
-outside world. An arrow means "imports":
+outside world. [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import
+rules below: it names every package with the packages and libraries it
+may import, outside tests, and `make lint` fails on any other import
+outside the standard library. An arrow means "imports":
 
 ```text
 httpapi --> systememail <-- repository/postgres
@@ -3678,7 +3682,9 @@ methods are private; operations without dependencies can use plain functions.
 To add a feature, e.g. `account`:
 
 1. `internal/account`: types, rules, `Service`, and `Storage`, tested with
-   an in-memory `Storage`.
+   an in-memory `Storage`. Name it in
+   [`.go-arch-lint.yml`](.go-arch-lint.yml) with what it imports, and
+   add it to what each package below may import.
 2. A migration and `queries/account.sql`; regenerate SQLC.
 3. `repository/postgres/account.go`: the `Storage` methods, tested against
    PostgreSQL.
