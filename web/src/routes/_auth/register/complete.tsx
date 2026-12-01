@@ -4,7 +4,7 @@ import { CompleteForm } from "@/features/registration/complete-form";
 import { completePath } from "@/features/registration/path";
 import type { Ended } from "@/features/registration/visitor-text";
 import { useLinkSecret } from "@/hooks/use-link-secret";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
 import { SignedOutPage } from "@/components/signed-out-page";
 
@@ -59,7 +59,7 @@ function CompleteRegistration(): ReactElement {
       after={
         <p className="text-center text-sm text-muted-foreground">
           Link sent to another address?{" "}
-          <Link to="/register" activeOptions={{ exact: true }} className={textLink}>
+          <Link to="/register" activeOptions={{ exact: true }} className={textLinkClass}>
             Ask for a new link
           </Link>
         </p>

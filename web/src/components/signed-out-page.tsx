@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { stepEnter } from "@/components/step-change";
+import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
 // SignedOutPage is a signed-out page's content (DESIGN.md "Settings and
@@ -57,7 +57,7 @@ export function SignedOutPage({
           // Keyed by title: a step that keeps its title, e.g. a check
           // that finds the form, keeps its header still.
           key={title}
-          className={cn("justify-items-center text-center", retitled && stepEnter)}
+          className={cn("justify-items-center text-center", retitled && stepEnterClass)}
         >
           <h1
             ref={titleRef}
@@ -73,7 +73,7 @@ export function SignedOutPage({
         {children && (
           <CardContent
             key={`${step}-content`}
-            className={cn("flex flex-col gap-6", stepped && stepEnter)}
+            className={cn("flex flex-col gap-6", stepped && stepEnterClass)}
           >
             {children}
           </CardContent>

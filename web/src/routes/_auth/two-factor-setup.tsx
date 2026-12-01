@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteCurrentSession } from "@/api/generated/amplop";
 import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
-import { smallTarget } from "@/components/link-style";
+import { smallTargetClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { readSession } from "@/features/auth/guard";
@@ -129,7 +129,7 @@ function TwoFactorSetup(): ReactElement {
             <Button
               type="button"
               variant="link"
-              className={cn(smallTarget, "p-0 font-normal")}
+              className={cn(smallTargetClass, "p-0 font-normal")}
               // Pending, not disabled: it keeps focus, so a failed sign-out
               // can be tried again with Enter.
               isPending={signOut.isPending}

@@ -33,7 +33,8 @@ const fadePx = 32;
 
 // The header stays at the top of the scroll box with its own bottom edge: a
 // table's borders belong to its rows, which scroll away under it.
-const stickyHead = "sticky top-0 z-20 bg-background shadow-[inset_0_-1px_0_var(--color-border)]";
+const stickyHeadClass =
+  "sticky top-0 z-20 bg-background shadow-[inset_0_-1px_0_var(--color-border)]";
 
 // MemberTable lists every account and deactivates or reactivates members,
 // each change confirmed and held in a dialog until the server answers.
@@ -158,7 +159,7 @@ export function MemberTable({
                   <TableHead
                     key={header.id}
                     scope="col"
-                    className={cn(stickyHead, header.column.columnDef.meta?.headClassName)}
+                    className={cn(stickyHeadClass, header.column.columnDef.meta?.headClassName)}
                   >
                     <table.FlexRender header={header} />
                   </TableHead>

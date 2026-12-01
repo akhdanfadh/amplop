@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { accountDot } from "@/components/account-mark";
-import { stepEnter } from "@/components/step-change";
+import { stepEnterClass } from "@/components/step-change";
 import { formatReceived } from "@/features/messages/text";
 import { cn } from "@/lib/cn";
 import { useCompose } from "./compose-store";
@@ -35,11 +35,11 @@ import {
   sendAgainErrorMessage,
   sentSummary,
 } from "./text";
-import { lineLink } from "@/components/link-style";
+import { lineLinkClass } from "@/components/link-style";
 
 const buttonClass = "w-fit whitespace-normal";
 // A link in the status, at the 14 px of its text and buttons.
-const statusLink = cn(lineLink, "text-sm");
+const statusLink = cn(lineLinkClass, "text-sm");
 
 // MessageStatus shows what happened to message and what the member can do
 // next, as nextSteps works out from accounts, the member's connected
@@ -247,7 +247,7 @@ export function MessageStatus({
             className={cn(
               "flex items-start gap-3 p-4",
               (look !== "pane" || message.status !== opened || dismissed !== openedDismissed) &&
-                stepEnter,
+                stepEnterClass,
             )}
           >
             <MessageStatusMark message={message} />

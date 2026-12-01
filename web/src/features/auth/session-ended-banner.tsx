@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { Banner } from "@/components/banner";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { useCompose } from "@/features/outgoing-messages/compose-store";
 import { useKeptSignedOut } from "./session-end";
 
@@ -61,7 +61,7 @@ export function SessionEndedBanner({ place }: { place: "frame" | "window" }): Re
         <section aria-label={signedOutLabel} className="shrink-0">
           <Banner tone="warning" icon={LogOutIcon}>
             You&apos;re signed out, so changes here can&apos;t be saved. Copy what you need, then{" "}
-            <SignInAgain className={textLink}>sign in</SignInAgain>.
+            <SignInAgain className={textLinkClass}>sign in</SignInAgain>.
           </Banner>
         </section>
       )}

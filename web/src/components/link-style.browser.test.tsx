@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { lineLink, textLink } from "./link-style";
+import { lineLinkClass, textLinkClass } from "./link-style";
 
 describe("link styles", () => {
   it("underlines a link in primary, thicker under the pointer, ringed on focus", async () => {
     await render(
       <>
-        <a href="#text" className={textLink}>
+        <a href="#text" className={textLinkClass}>
           sign in
         </a>
-        <a href="#line" className={lineLink}>
+        <a href="#line" className={lineLinkClass}>
           Back to sign in
         </a>
       </>,

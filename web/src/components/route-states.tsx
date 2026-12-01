@@ -21,7 +21,7 @@ import { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { isSessionEnded } from "@/features/auth/guard";
 import { SignInAgain } from "@/features/auth/session-ended-banner";
 
@@ -197,7 +197,7 @@ export function CrashScreen(): ReactElement {
       </Button>
       <p>
         If it happens again, {/* A page load, not the router, for a fresh start after a crash. */}
-        <a href="/" className={textLink}>
+        <a href="/" className={textLinkClass}>
           open amplop&apos;s start page
         </a>
         .
@@ -228,7 +228,7 @@ export function NotFound(): ReactElement {
     <StatePage title="Page not found">
       <p>
         There&apos;s no page at this address. Check it for typing mistakes, or{" "}
-        <Link to="/" className={textLink}>
+        <Link to="/" className={textLinkClass}>
           open amplop&apos;s start page
         </Link>
         .

@@ -150,7 +150,7 @@ pre {
 }
 
 /* DESIGN.md "Links": primary, underlined, the underline thickening on
- * hover (link-style.ts textLink). */
+ * hover (link-style.ts textLinkClass). */
 a {
   color: var(--primary);
   text-decoration: underline;
@@ -1761,7 +1761,7 @@ h2 {
   line-height: 1.75rem;
 }
 
-/* link-style.ts lineLink: a link on a line of its own is 44 px tall on
+/* link-style.ts lineLinkClass: a link on a line of its own is 44 px tall on
  * a touch screen; one inside a sentence keeps its line. */
 @media (pointer: coarse) {
   .logo,

@@ -4,7 +4,7 @@ import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageLoading } from "./loading";
@@ -124,7 +124,7 @@ function Bodies({
               {body.wholeUrl && (
                 <p className="text-snippet text-muted-foreground">
                   {textClipped}{" "}
-                  <a href={body.wholeUrl} download={textFilename} className={textLink}>
+                  <a href={body.wholeUrl} download={textFilename} className={textLinkClass}>
                     {downloadText}
                   </a>
                 </p>

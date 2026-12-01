@@ -519,7 +519,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 // The open item's bar: 2 px in the text colour at its left edge, so it
 // stands out from a hovered row without bold, which means unread. Forced
 // colours, which blank fills and so the tint, keep it in the text colour.
-const activeBar =
+const activeBarClass =
   "data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-foreground forced-colors:data-active:before:bg-[CanvasText] forced-colors:data-active:before:forced-color-adjust-none";
 
 // Rows are 32 px for a fine pointer, 44 px for a coarse one (DESIGN.md
@@ -531,7 +531,7 @@ const activeBar =
 // The name
 // gives way, cut short with an ellipsis, to what follows it in the row (a
 // SidebarMenuBadge) and to a SidebarMenuAction pinned at the end.
-const sidebarMenuButtonClasses = `group/menu-button relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm font-medium transition-colors outline-none group-has-data-[slot=sidebar-menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-focus-visible:focus-ring pointer-coarse:px-3.5 pointer-coarse:group-data-[collapsible=icon]:size-11! pointer-coarse:group-data-[collapsible=icon]:p-3.5! data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:h-11 data-active:bg-selection data-active:hover:bg-selection data-active:aria-[current=true]:bg-transparent data-active:aria-[current=true]:hover:bg-sidebar-accent ${activeBar} data-active:text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:not([data-slot])]:truncate`;
+const sidebarMenuButtonClasses = `group/menu-button relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm font-medium transition-colors outline-none group-has-data-[slot=sidebar-menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-focus-visible:focus-ring pointer-coarse:px-3.5 pointer-coarse:group-data-[collapsible=icon]:size-11! pointer-coarse:group-data-[collapsible=icon]:p-3.5! data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:h-11 data-active:bg-selection data-active:hover:bg-selection data-active:aria-[current=true]:bg-transparent data-active:aria-[current=true]:hover:bg-sidebar-accent ${activeBarClass} data-active:text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:not([data-slot])]:truncate`;
 
 // SidebarMenuButton is one item: a link when it has an href, else a
 // button. isActive marks a link as the current one: its page, or with
@@ -670,7 +670,7 @@ function SidebarMenuSubButton({
   className?: string;
 }) {
   const classes = cn(
-    `relative flex h-8 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sm font-medium text-sidebar-foreground transition-colors outline-none group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-focus-visible:focus-ring pointer-coarse:h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-active:bg-selection data-active:hover:bg-selection ${activeBar} data-active:text-foreground [&>span:not([data-slot])]:truncate [&>svg]:size-4 [&>svg]:shrink-0`,
+    `relative flex h-8 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sm font-medium text-sidebar-foreground transition-colors outline-none group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-focus-visible:focus-ring pointer-coarse:h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-active:bg-selection data-active:hover:bg-selection ${activeBarClass} data-active:text-foreground [&>span:not([data-slot])]:truncate [&>svg]:size-4 [&>svg]:shrink-0`,
     className,
   );
   const comp =

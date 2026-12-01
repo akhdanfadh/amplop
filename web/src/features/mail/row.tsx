@@ -369,7 +369,8 @@ function RowMarks({
   // 16 px, the meta text's line and the star's icon, so 2 px stay between
   // it and the subject above. A hovered or open row's surface is the
   // chip's own fill, so there it takes the page's, to keep its shape.
-  const chip = "h-4 px-1.5 py-0 in-aria-[current=page]:bg-background in-data-hovered:bg-background";
+  const chipClass =
+    "h-4 px-1.5 py-0 in-aria-[current=page]:bg-background in-data-hovered:bg-background";
   return (
     <span
       // The row's name says them all; the hover's title repeats it.
@@ -379,7 +380,7 @@ function RowMarks({
     >
       <Badge
         variant="secondary"
-        className={cn(chip, "hidden max-w-24 min-w-14 shrink @min-[10rem]:inline-flex")}
+        className={cn(chipClass, "hidden max-w-24 min-w-14 shrink @min-[10rem]:inline-flex")}
       >
         <span dir="auto" translate="no" className="truncate">
           {marks[0].name}
@@ -388,7 +389,7 @@ function RowMarks({
       {most === 2 && marks.length > 1 && (
         <Badge
           variant="secondary"
-          className={cn(chip, "hidden max-w-24 min-w-14 shrink @min-[16.25rem]:inline-flex")}
+          className={cn(chipClass, "hidden max-w-24 min-w-14 shrink @min-[16.25rem]:inline-flex")}
         >
           <span dir="auto" translate="no" className="truncate">
             {marks[1].name}
@@ -398,7 +399,7 @@ function RowMarks({
       {most === 2 && marks.length > 2 && (
         <Badge
           variant="secondary"
-          className={cn(chip, "hidden tabular-nums @min-[16.25rem]:inline-flex")}
+          className={cn(chipClass, "hidden tabular-nums @min-[16.25rem]:inline-flex")}
         >
           {moreMarks(marks.length - 2)}
         </Badge>
@@ -407,7 +408,7 @@ function RowMarks({
         <Badge
           variant="secondary"
           className={cn(
-            chip,
+            chipClass,
             "hidden tabular-nums",
             most === 2 ? "@min-[10rem]:@max-[16.25rem]:inline-flex" : "@min-[10rem]:inline-flex",
           )}

@@ -301,7 +301,7 @@ export function SelectField({
               return (
                 <>
                   {chosen.before}
-                  <span dir="auto" className={optionText}>
+                  <span dir="auto" className={optionTextClass}>
                     {chosen.whole}
                   </span>
                 </>
@@ -321,7 +321,7 @@ export function SelectField({
               style={option.depth ? { paddingLeft: `${0.5 + option.depth * 0.875}rem` } : undefined}
             >
               {option.before}
-              <span dir="auto" className={optionText}>
+              <span dir="auto" className={optionTextClass}>
                 {option.label}
               </span>
             </SelectItem>
@@ -398,20 +398,21 @@ export function CodeField({
 // Each row is a size container: narrower than 24rem, e.g. on a phone or
 // with text at 200%, the label sits above the value, which then has the
 // row's whole width.
-const rowLabel =
+const rowLabelClass =
   "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-[24rem]:h-6 @max-[24rem]:w-auto @max-[24rem]:flex-1";
 // A row's line: the label, the value, and anything after it.
-const rowLine = "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
+const rowLineClass =
+  "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
 // The value of a row whose label sits above it.
-const narrowValue = "@max-[24rem]:order-last @max-[24rem]:basis-full";
+const narrowValueClass = "@max-[24rem]:order-last @max-[24rem]:basis-full";
 // Lines under a row's value, e.g. its error, start where the value does:
 // the row's padding, the label, and the gap.
-const underValue = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
+const underValueClass = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
 
 // An option's words, e.g. an account's address in From or a label in Nest
 // under: cut short in the button, whole in the list, so two long ones alike
 // at the start can be told apart.
-const optionText =
+const optionTextClass =
   "min-w-0 truncate in-data-[slot=select-item]:whitespace-normal in-data-[slot=select-item]:wrap-anywhere";
 
 // What an account option that can't send says after its address.
@@ -454,7 +455,7 @@ export function FromField({
         >
           {/* Narrow, the label takes its own line and the button keeps its
               width, its text in line with the label. */}
-          <Label className={cn(rowLabel, "flex items-center @max-[24rem]:basis-full")}>
+          <Label className={cn(rowLabelClass, "flex items-center @max-[24rem]:basis-full")}>
             {label}
           </Label>
           {/* Quiet until pointed at: no outline at rest, a hover tint, then
@@ -496,11 +497,13 @@ export function FromField({
                 {/* In the button both shrink and end with "..." when the row
                     is too narrow; in the open list they wrap, so every
                     account reads in full. */}
-                <span translate="no" className={optionText}>
+                <span translate="no" className={optionTextClass}>
                   {account.email}
                 </span>
                 {account.name !== null && (
-                  <span className={cn(optionText, "text-muted-foreground")}>{account.name}</span>
+                  <span className={cn(optionTextClass, "text-muted-foreground")}>
+                    {account.name}
+                  </span>
                 )}
                 {account.status !== "usable" && ` ${needsReconnectMark}`}
               </SelectItem>
@@ -525,12 +528,12 @@ export function FixedRow({
 }): ReactElement {
   return (
     <div className="@container border-b">
-      <div className={rowLine}>
-        <span className={cn(rowLabel, "flex items-center text-sm")}>{label}</span>
+      <div className={rowLineClass}>
+        <span className={cn(rowLabelClass, "flex items-center text-sm")}>{label}</span>
         <span
           className={cn(
             "flex min-h-8 min-w-0 flex-1 items-start gap-2 px-1 py-1.5 text-sm wrap-anywhere pointer-coarse:min-h-9 pointer-coarse:py-2",
-            narrowValue,
+            narrowValueClass,
           )}
         >
           {children}
@@ -559,8 +562,8 @@ export function RecipientsField({
   return (
     <RowFrame<string[]>>
       {(control, change) => (
-        <div className={rowLine}>
-          <Label htmlFor={control.id} className={rowLabel}>
+        <div className={rowLineClass}>
+          <Label htmlFor={control.id} className={rowLabelClass}>
             {label}
           </Label>
           <RecipientInput
@@ -575,7 +578,7 @@ export function RecipientsField({
             // Read-only, not disabled: the chips keep their one Tab stop.
             readOnly={control.disabled}
             onTyping={onTyping}
-            className={cn("min-h-8 pointer-coarse:min-h-9", narrowValue)}
+            className={cn("min-h-8 pointer-coarse:min-h-9", narrowValueClass)}
           />
           {after}
         </div>
@@ -590,8 +593,8 @@ export function SubjectField({ label }: { label: string }): ReactElement {
   return (
     <RowFrame<string>>
       {(control, change) => (
-        <div className={rowLine}>
-          <Label htmlFor={control.id} className={cn(rowLabel, "flex items-center")}>
+        <div className={rowLineClass}>
+          <Label htmlFor={control.id} className={cn(rowLabelClass, "flex items-center")}>
             {label}
           </Label>
           <input
@@ -601,7 +604,7 @@ export function SubjectField({ label }: { label: string }): ReactElement {
             autoComplete="off"
             className={cn(
               "h-8 min-w-0 flex-1 bg-transparent px-1 text-base outline-none md:text-sm pointer-coarse:h-9",
-              narrowValue,
+              narrowValueClass,
             )}
           />
         </div>
@@ -703,7 +706,7 @@ function RowFrame<T>({
         // anywhere rather than run past the card.
         <p
           id={descriptionId}
-          className={cn(underValue, "text-snippet wrap-anywhere text-muted-foreground")}
+          className={cn(underValueClass, "text-snippet wrap-anywhere text-muted-foreground")}
         >
           {description}
         </p>
@@ -711,7 +714,7 @@ function RowFrame<T>({
       {invalid && (
         // An error naming a long value, e.g. an address, breaks anywhere
         // rather than run past the card.
-        <div className={cn(underValue, "min-w-0 wrap-anywhere")}>
+        <div className={cn(underValueClass, "min-w-0 wrap-anywhere")}>
           <ErrorLine id={errorId} errors={errors} />
         </div>
       )}

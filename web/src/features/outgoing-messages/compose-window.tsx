@@ -18,7 +18,7 @@ import { getGetOutgoingMessageQueryKey, useListConnectedAccounts } from "@/api/g
 import type { ListedAccount } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { textLink } from "@/components/link-style";
+import { textLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
 import { ChoiceDialog } from "@/components/choice-dialog";
 import { Button } from "@/components/ui/button";
@@ -633,7 +633,7 @@ function WindowState({
   return (
     <p>
       {noAccountText(accounts)}{" "}
-      <Link to="/settings/connected-accounts" className={textLink}>
+      <Link to="/settings/connected-accounts" className={textLinkClass}>
         Open Connected accounts
       </Link>
     </p>

@@ -10,7 +10,7 @@ export function Address({ email, after }: { email: string; after?: string }): Re
   const at = email.lastIndexOf("@");
   const split = at < 0 ? email.length : at;
   // A whole half moves to the next line before it breaks inside.
-  const half = "inline-block max-w-full";
+  const halfClass = "inline-block max-w-full";
   return (
     <span translate="no">
       {/* Chrome joins the parts below with spaces when it names a dialog or
@@ -20,9 +20,9 @@ export function Address({ email, after }: { email: string; after?: string }): Re
         {after}
       </span>
       <span aria-hidden="true" className="wrap-anywhere">
-        <span className={half}>{dotted(email.slice(0, split))}</span>
+        <span className={halfClass}>{dotted(email.slice(0, split))}</span>
         <wbr />
-        <span className={half}>
+        <span className={halfClass}>
           {dotted(email.slice(split))}
           {after}
         </span>

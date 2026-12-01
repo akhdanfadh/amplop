@@ -188,8 +188,9 @@ which brings 400 and 600 close. Unread rows also take 650 there.
 - **Step change:** when a signed-out page, or a settings page holding a
   task of several steps, moves to its next step, e.g. from the password to
   the code, the step's content fades in and rises 4 px over 200 ms
-  (`stepEnter`); the page's first step is there at once, a step that keeps
-  its title keeps its header still, and reduced motion keeps only the fade.
+  (`stepEnterClass`); the page's first step is there at once, a step that
+  keeps its title keeps its header still, and reduced motion keeps only
+  the fade.
 - **Focus:** a 2 px `ring`-coloured outline, 2 px offset, on every
   focusable element, defined once in the components. One exception: the
   message editor's text fields, which have no box, show only the caret,
@@ -206,9 +207,10 @@ which brings 400 and 600 close. Unread rows also take 650 there.
   else; buttons, list rows, and every other control keep the arrow, as in
   desktop apps (Tailwind 4's default for buttons).
 - **Links:** primary colour, underlined; the underline thickens on hover
-  (`textLink` in `src/components/link-style.ts`; `lineLink` for a link on
-  a line of its own, 44 px tall; `smallLink` for one in small text beside
-  a label, 24 px tall, the least WCAG 2.2 allows outside a sentence). An
+  (`textLinkClass` in `src/components/link-style.ts`; `lineLinkClass` for
+  a link on a line of its own, 44 px tall; `smallLinkClass` for one in
+  small text beside a label, 24 px tall, the least WCAG 2.2 allows outside
+  a sentence). An
   action inside a line of muted text that stays on the page, e.g. the
   reading pane's "In reply to", is a muted link: a button drawn as a link
   (`Button variant="link"`) in `muted-foreground`, underlined, with the

@@ -18,7 +18,7 @@ type MemberTableMeta = {
 // it; a hairline marks its edge only while they do (data-scrolled on the
 // scroll box, the group "table"). Its background follows the row's hover,
 // or scrolled cells would show through.
-const pinned =
+const pinnedClass =
   "sticky left-0 bg-background group-hover/row:bg-muted group-data-scrolled/table:shadow-[inset_-1px_0_0_var(--color-border)]";
 
 // features are the table features the member list uses, with its meta types.
@@ -39,7 +39,7 @@ export const columns = column.columns([
       // the columns scroll under it.
       headClassName:
         "left-0 z-30 group-data-scrolled/table:shadow-[inset_-1px_-1px_0_var(--color-border)]",
-      cellClassName: `${pinned} z-10 max-w-64 min-w-36 whitespace-normal @md:min-w-48`,
+      cellClassName: `${pinnedClass} z-10 max-w-64 min-w-36 whitespace-normal @md:min-w-48`,
     },
     cell: ({ row, table }) => (
       <MemberCell

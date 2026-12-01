@@ -18,7 +18,7 @@ import type {
 } from "@/api/generated/model";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
-import { lineLink } from "@/components/link-style";
+import { lineLinkClass } from "@/components/link-style";
 import { ReadError } from "@/components/read-error";
 import { RequestError } from "@/components/request-error";
 import {
@@ -356,7 +356,7 @@ function QrStep({
             settings sections stack (@lg, 512 px of the settings page or the
             signed-out layout): the settings page caps at 720 px, so a wider
             breakpoint would never hide it there. */}
-        <a href={enrollment.uri} className={cn(lineLink, "@lg:pointer-fine:hidden")}>
+        <a href={enrollment.uri} className={cn(lineLinkClass, "@lg:pointer-fine:hidden")}>
           {qrText.addToApp}
         </a>
         <p className="text-sm text-muted-foreground">{qrText.keyLead}</p>
