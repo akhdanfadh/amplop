@@ -56,8 +56,7 @@ describe("fakeServer", () => {
 
     const statuses = [];
     for (let i = 0; i < 3; i++) {
-      // One request after another, as the order is what is tested.
-      // oxlint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop -- one request after another, as the order is what is tested.
       statuses.push((await server.fetch(`${origin}/api/v0/places`)).status);
     }
 

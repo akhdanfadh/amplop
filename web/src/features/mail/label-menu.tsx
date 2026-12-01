@@ -418,9 +418,7 @@ function FilterField(): ReactElement {
   return (
     <SearchField
       aria-label={filterLabels}
-      // A searchable menu opens to its field, as a searchable select does
-      // (select.tsx), so typing filters at once.
-      // oxlint-disable-next-line jsx-a11y/no-autofocus
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- a searchable menu opens to its field, as a searchable select does (select.tsx), so typing filters at once.
       autoFocus={!touch}
       className="group/filter p-1"
     >

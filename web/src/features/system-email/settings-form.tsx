@@ -120,8 +120,7 @@ export function SettingsForm({
 
   useEffect(() => {
     if (focusFirst) ref.current?.querySelector<HTMLElement>("input")?.focus();
-    // Only as the form opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only as the form opens.
   }, []);
 
   return (

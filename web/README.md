@@ -1256,9 +1256,17 @@ pnpm fix
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in the
 `lint` block of `vite.config.ts`; unused code is a lint error, not a type
 error. `pnpm lint`, which `make lint` runs, checks lint rules and types
-without formatting. To format on save and see lint errors while typing,
-install the Oxc extension in your editor (VS Code: `oxc.oxc-vscode`;
-others: <https://viteplus.dev/guide/ide-integration>).
+without formatting. A lint exception names its rule and gives its reason
+on the same line, after `--`:
+
+```ts
+// oxlint-disable-next-line no-await-in-loop -- one page at a time.
+```
+
+An exception that lifts nothing fails lint. To format on save and see
+lint errors while typing, install the Oxc extension in your editor (VS
+Code: `oxc.oxc-vscode`; others:
+<https://viteplus.dev/guide/ide-integration>).
 
 The project uses TypeScript 7. If your VS Code still checks types with
 TypeScript 6, install the `TypeScriptTeam.native-preview` extension.

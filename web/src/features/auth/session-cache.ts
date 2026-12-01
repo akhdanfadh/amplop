@@ -53,7 +53,6 @@ export function onAccountEndedElsewhere(ended: () => void): () => void {
 // clearTabAccountData does, and tells the browser's other amplop tabs.
 // Every sign-in, sign-out, and ended session calls it.
 export function clearAccountCache(client: QueryClient): void {
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no origin; it reaches this site's tabs only.
   otherTabs()?.postMessage("ended");
   clearTabAccountData(client);
 }

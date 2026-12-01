@@ -132,6 +132,8 @@ export default defineConfig({
         "error",
         { paths: [{ name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' }] },
       ],
+      // An exception names the rule it lifts.
+      "unicorn/no-abusive-eslint-disable": "error",
     },
     // Orval's generated code breaks three rules by design: it casts its own
     // types, defines a header helper inside each write function, and turns
@@ -155,7 +157,12 @@ export default defineConfig({
       },
     ],
     ignorePatterns: generated,
-    // Also type-check, so lint is the one check of types too.
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      // Also type-check, so lint is the one check of types too.
+      typeAware: true,
+      typeCheck: true,
+      // An exception that lifts nothing fails, so none outlives its cause.
+      reportUnusedDisableDirectives: "error",
+    },
   },
 });

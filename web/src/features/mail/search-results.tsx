@@ -352,7 +352,6 @@ export function SearchResults({
     const ringed = account === undefined && (accounts?.length ?? 0) > 1;
     const olderFailed = search.isFetchNextPageError;
     body = (
-      // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- notes where a press began, or drops it just after a row's action; the rows are what act.
       <div
         ref={listBox}
         className="flex min-h-0 flex-1 flex-col"

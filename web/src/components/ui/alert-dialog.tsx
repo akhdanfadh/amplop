@@ -177,9 +177,7 @@ function AlertDialogCancel({ className, variant = "outline", ...props }: ButtonP
   return (
     <Button
       slot="close"
-      // The WAI-ARIA alert dialog pattern focuses the least destructive
-      // action when the dialog opens; the dialog itself asks for it.
-      // oxlint-disable-next-line jsx-a11y/no-autofocus
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- the WAI-ARIA alert dialog pattern focuses the least destructive action when the dialog opens; the dialog itself asks for it.
       autoFocus
       data-slot="alert-dialog-cancel"
       className={className}

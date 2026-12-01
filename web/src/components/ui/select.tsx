@@ -161,9 +161,7 @@ function SelectInput({ className, ...props }: SearchFieldProps) {
   return (
     <SearchField
       {...props}
-      // A searchable list opens to its search field, which filters the
-      // options as the member types.
-      // oxlint-disable-next-line jsx-a11y/no-autofocus
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- a searchable list opens to its search field, which filters the options as the member types.
       autoFocus
       data-slot="select-input-wrapper"
       className={cn("p-1 pb-0", className)}
