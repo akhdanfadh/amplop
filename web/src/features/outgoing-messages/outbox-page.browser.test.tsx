@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { getListOutgoingMessagesQueryKey } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
-import { repeatableWriteRetry } from "@/api/retry";
+import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
 import { appRouter } from "@/test/app-router";
 import { type Clock, fakeClock } from "@/test/clock";
@@ -200,9 +200,7 @@ function withOutbox(server: Server): Server {
 // moves clock past the wait before its repeat.
 async function waitOutBusy(client: QueryClient, clock: Clock): Promise<void> {
   await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
-  await clock.advance(
-    repeatableWriteRetry.retryDelay(0, new ApiError("http", { status: badGateway })),
-  );
+  await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
   expect(api.busy).toBe(0);
 }
 

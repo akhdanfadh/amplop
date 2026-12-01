@@ -1878,18 +1878,17 @@ as 422 still prevents retry if reading its body fails. HTTP 500, local timeouts,
 complete replies that break the success contract, and deliberately canceled
 reads do not retry. HTTP 408 and 504 responses are separate from a local timeout
 and remain eligible for retries.
-The default applies to reads; writes have automatic retry explicitly disabled.
-An operation must guarantee safe repetition before opting into write retries.
-Send Message (with its `Idempotency-Key`) and Send Message Again do, and
-opt in with `repeatableWriteRetry` from `src/api/retry.ts`: the same
-failures and waits as a read, each attempt with the same payload and key.
+The default applies to reads. A write's retry comes from its operation,
+in `src/api/write-options.ts`: one the contract marks `x-idempotent`, e.g.
+Send Message with its `Idempotency-Key`, retries the same failures with the
+same waits as a read, each attempt with the same payload and key, if any; any other
+write is sent once.
 
-Writes use `networkMode: "always"` and, unless they opt in as above,
-`retry: false`. Query attempts them even when its browser connectivity
-indicator says offline. That indicator can be wrong about whether a
+Writes use `networkMode: "always"`: Query attempts them even when its browser
+connectivity indicator says offline. That indicator can be wrong about whether a
 self-hosted API is reachable. A failed write reports its communication failure
 instead of waiting for reconnection. Reconnecting never submits it again;
-another attempt, beyond an opted-in write's own retries, requires the user to
+another attempt, beyond an idempotent write's own retries, requires the user to
 submit. The form keeps entered values after a failed attempt.
 
 Normal retry waits are 1 and 2 seconds. On 429 and 503, a usable `Retry-After`
@@ -1915,7 +1914,7 @@ Query owns retries for eligible failures; each new attempt has a fresh timeout.
 The timeout does not bound the complete read operation: earlier attempts,
 retry waits, and offline pauses are separate. Later refetches on focus or
 reconnection are separate operations too. A timeout ends a write's
-submission, an opted-in write's retries included, and leaves the form's
+submission, an idempotent write's retries included, and leaves the form's
 values available with the uncertain-outcome message above.
 
 Mail is the exception: its lists read conversations through a [TanStack

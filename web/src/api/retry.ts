@@ -22,26 +22,17 @@ const maxRetries = 2;
 const baseDelayMs = 1_000;
 const maxDelayMs = 5_000;
 
-// Query owns retries; writes stay disabled unless an operation opts in deliberately.
+// Query owns retries. A generated write gets its own from writeOptions
+// (write-options.ts); these defaults hold any other mutation to the same
+// care: sent once, and never queued until a reconnection.
 export const retryOptions = {
   queries: { retry: shouldRetry, retryDelay },
-  // Retry controls repetition; always also prevents queuing writes until reconnection.
   mutations: { retry: false, networkMode: "always" },
 } satisfies DefaultOptions;
 
-// repeatableWriteRetry is for a write whose operation makes repeating it
-// safe, e.g. Send Message with its Idempotency-Key: it retries the same
-// failures as a read, with the same waits. The mutation must reuse its
-// payload and key on every attempt.
-export const repeatableWriteRetry: {
-  // Typed with ApiError, the generated hooks' error, so spreading these into
-  // a hook's options keeps that error type.
-  retry: (failures: number, err: ApiError) => boolean;
-  retryDelay: (failures: number, err: ApiError) => number;
-} = { retry: shouldRetry, retryDelay };
-
-// Only recognized temporary failures qualify for another read attempt.
-function shouldRetry(failures: number, err: Error): boolean {
+// shouldRetry says whether to try a read, or an idempotent write, again
+// after failures: only recognized temporary failures qualify.
+export function shouldRetry(failures: number, err: unknown): boolean {
   if (failures >= maxRetries || !(err instanceof ApiError)) return false;
   // Repeating the same waiting limit does not help a consistently slow response.
   if (err.kind === "timeout") return false;
@@ -58,8 +49,9 @@ function shouldRetry(failures: number, err: Error): boolean {
   );
 }
 
+// retryDelay returns how long to wait before the next try after failures.
 // Keep normal backoff as a minimum; never shorten the server's requested delay.
-function retryDelay(failures: number, err: Error): number {
+export function retryDelay(failures: number, err: unknown): number {
   const normal = baseDelayMs * 2 ** failures;
   if (!(err instanceof ApiError)) return normal;
   if (err.status !== httpStatus.tooManyRequests && err.status !== httpStatus.unavailable)

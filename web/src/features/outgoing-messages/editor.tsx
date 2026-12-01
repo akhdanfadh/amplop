@@ -5,7 +5,6 @@ import {
   getListConnectedAccountsQueryKey,
   getListOutgoingMessagesQueryKey,
 } from "@/api/generated/amplop";
-import { repeatableWriteRetry } from "@/api/retry";
 import type { ApiError } from "@/api/transport";
 import { withFieldGroup } from "@/components/form/app-form";
 import { lineLinkClass } from "@/components/link-style";
@@ -26,7 +25,7 @@ import {
 
 // The options a generated send hook takes, e.g. useSendMessage's.
 type SendOptions = {
-  mutation: typeof repeatableWriteRetry & {
+  mutation: {
     onError: (err: ApiError) => void;
     onSettled: () => Promise<void>;
   };
@@ -62,7 +61,6 @@ export function useEditorSend(): EditorSend {
   return {
     options: {
       mutation: {
-        ...repeatableWriteRetry,
         onError: (err) => {
           // The account's status has changed since the list was read.
           if (needsReconnect(err))

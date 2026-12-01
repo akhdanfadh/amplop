@@ -44,6 +44,12 @@ A request still waiting when its time runs out, e.g. for a busy resource,
 answers 503 with type service-busy and Retry-After. A write may have taken
 effect before the time ran out.
 
+A write marked x-idempotent may be sent again by the client itself after a
+503 or an answer it never got: the same request, its Idempotency-Key
+included, saves nothing new and answers with what the first saved, as it
+stands now. Repeat no other write by itself, a PUT or DELETE included: its
+repeat may answer differently, e.g. 404 once deleted.
+
 Input errors can include an errors list with field locations and safe
 correction messages. For example, a 422 response from POST /setup:
 

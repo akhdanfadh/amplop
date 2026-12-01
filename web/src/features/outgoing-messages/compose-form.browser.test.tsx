@@ -5,7 +5,7 @@ import {
   getListOutgoingMessagesQueryKey,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
-import { repeatableWriteRetry } from "@/api/retry";
+import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
 import { listedAccount, outgoingMessage } from "@/test/mail-api";
@@ -250,9 +250,7 @@ describe("ComposeForm", () => {
     // is not. The wait runs once the send counts its failure.
     await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
     expect(posts(server)).toHaveLength(1);
-    await clock.advance(
-      repeatableWriteRetry.retryDelay(0, new ApiError("http", { status: badGateway })),
-    );
+    await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
     await expect.poll(() => posts(server)).toHaveLength(2);
     await expect.element(page.getByRole("alert")).toMatchTextContent("Sending again is safe");
     await userEvent.click(page.getByRole("button", { name: "Send" }));

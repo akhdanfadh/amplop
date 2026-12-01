@@ -2,7 +2,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
-import { repeatableWriteRetry } from "@/api/retry";
+import { retryDelay } from "@/api/retry";
 import { ApiError } from "@/api/transport";
 import { shortcutModifier } from "@/lib/shortcut";
 import { fakeClock } from "@/test/clock";
@@ -241,9 +241,7 @@ describe("ConversationReply", () => {
     await userEvent.keyboard("Noon works.{Control>}{Enter}{/Control}");
     // The wait runs once the send counts its failure.
     await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
-    await clock.advance(
-      repeatableWriteRetry.retryDelay(0, new ApiError("http", { status: badGateway })),
-    );
+    await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
 
     await expect.element(page.getByRole("form")).not.toBeInTheDocument();
     const [first, second] = posts(server);

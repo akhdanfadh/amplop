@@ -110,6 +110,9 @@ The web app reads these from the contract; keep them stable:
   table, list every type an operation shows as a response example, plus
   the shared ones. Give each type the web compares a
   response example, and type the web's constant with `ProblemType`.
+- A write a client may repeat by itself, e.g. one that takes an
+  `Idempotency-Key`, sets `Extensions: idempotent()`; its doc comment
+  (`httpapi/idempotent.go`) says which writes qualify.
 - Every operation lists one tag from `httpapi/tags.go` and a summary
   that is a Title Case title of at most five words, e.g. "Sign In with
   Code"; what it does in detail goes in `Description`.

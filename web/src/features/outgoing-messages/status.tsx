@@ -8,7 +8,6 @@ import {
   useSendMessageAgain,
 } from "@/api/generated/amplop";
 import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
-import { repeatableWriteRetry } from "@/api/retry";
 import { RequestError } from "@/components/request-error";
 import {
   AlertDialog,
@@ -84,8 +83,6 @@ export function MessageStatus({
   const [openedDismissed] = useState(dismissed);
   const again = useSendMessageAgain({
     mutation: {
-      // A repeat returns the copy the first saved.
-      ...repeatableWriteRetry,
       // A refusal can mean the status changed; any outcome may have saved a copy.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getGetOutgoingMessageQueryKey(message.id) });
@@ -95,8 +92,6 @@ export function MessageStatus({
   });
   const dismiss = useDismissOutgoingMessage({
     mutation: {
-      // A repeat returns the message unchanged.
-      ...repeatableWriteRetry,
       // Returned, so the button stays pending until the reads show the
       // message dismissed; a refusal can mean the status changed.
       onSettled: () =>
