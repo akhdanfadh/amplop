@@ -3661,7 +3661,7 @@ To add a feature, e.g. `account`:
    Test the operations with fake services. Add an `Account` field to
    `Services` and call `registerAccount` in `New`, before
    `registerProblemTypes`, which lists the problem types registered so far.
-5. `cmd/amplop/main.go`: set `Account` in `serve`'s `Services`.
+5. `cmd/amplop/serve.go`: set `Account` in `serve`'s `Services`.
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
