@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Logo from "../components/Logo.astro";
 
 // The page for any address this Worker has no file for (wrangler.jsonc,
 // not_found_handling), in the words of the app's own Page not found
@@ -9,10 +10,11 @@ import Base from "../layouts/Base.astro";
 <Base
   title="amplop: page not found"
   description="There's no page at this address on amplop's site."
+  path={null}
 >
 <header class="top">
   <div class="wrap bar">
-    <a class="wordmark" href="/">amplop</a>
+    <a class="logo" href="/"><Logo /></a>
   </div>
 </header>
 

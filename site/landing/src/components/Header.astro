@@ -2,6 +2,7 @@
 import octicons from "@primer/octicons";
 import Button from "./ui/Button.astro";
 import Icon from "./ui/Icon.astro";
+import Logo from "./Logo.astro";
 
 // GitHub's mark, from @primer/octicons, hidden from screen readers
 // beside its name.
@@ -19,7 +20,7 @@ const sections = [
 
 <header class="top">
   <div class="wrap bar">
-    <a class="wordmark" href="#top">amplop</a>
+    <a class="logo" href="#top"><Logo /></a>
     {/* One list of links, shown in the bar when it fits and otherwise
         as a popover under the header that Menu opens: the browser
         closes it on Escape or a click outside it and gives focus back

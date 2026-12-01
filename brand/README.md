@@ -31,11 +31,15 @@ look smaller.
 ## Copies
 
 The web app's container image is built from `backend/` and `web/` alone,
-so the web app serves its own copies, and a change here is copied by
-hand to:
+and the landing page deploys only when `site/landing/` changes
+([site/README.md](../site/README.md#deploy)). So each place serves its
+own copy, and a change here is copied by hand to:
 
 - `web/public/favicon.svg`, `web/public/favicon.ico`
 - `web/src/components/logo.svg`
+- `site/landing/public/favicon.svg`, `site/landing/public/favicon.ico`,
+  `site/landing/public/social-preview.png`
+- `site/landing/src/images/logo.svg`
 - the repository's social preview, uploaded in GitHub's settings
 
 ## Lettering

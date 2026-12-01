@@ -1,6 +1,6 @@
 // In-page links are plain anchors: global.css glides them to their
 // section (scroll-behavior, jumping with reduced motion) and stops it
-// under the sticky header (scroll-padding-top). The wordmark's #top goes
+// under the sticky header (scroll-padding-top). The logo's #top goes
 // back to the page's top and leaves its address plain, as the page's own.
 addEventListener("hashchange", () => {
   if (location.hash === "#top") history.replaceState(null, "", location.pathname + location.search);
