@@ -1,4 +1,4 @@
-import { defineConfig, lazyPlugins } from "vite-plus";
+import { configDefaults, defineConfig, lazyPlugins } from "vite-plus";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -52,9 +52,13 @@ const zodEmail = {
 
 const formMessage = "Build a form with the form kit, src/components/form.";
 
-const tests = ["src/**/*.test.ts", "src/**/*.test.tsx"];
-// The browser project's tests, which run on a page.
-const browserTests = ["src/**/*.browser.test.tsx"];
+// Every file named as a test, in either project. Kept under src/:
+// .vitest/attachments has folders named after tests.
+const tests = ["src/**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
+// The browser project's tests, which run on a page; the unit project
+// takes every other test, so a misnamed test fails instead of never
+// running.
+const browserTests = ["src/**/*.browser.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
 
 // Go server address for the dev proxy; override when it runs elsewhere.
 // Unset or empty uses the default, as in the Go config.
@@ -86,10 +90,9 @@ export default defineConfig({
   // `pnpm preview` reuses this rule.
   server: { proxy: { "/api": { target: proxyTarget, changeOrigin: false } } },
 
-  // Two test projects: unit tests run in Node; component tests, named
-  // *.browser.test.tsx, run in a real Chromium that Playwright drives, so
-  // focus, pointer events, and layout behave as in a browser. web/README.md
-  // says how to install that browser.
+  // Two test projects: unit tests run in Node; browser tests run in a real
+  // Chromium that Playwright drives, so focus, pointer events, and layout
+  // behave as in a browser. web/README.md says how to install that browser.
   test: {
     // Before each test, in both projects: a global a test stubbed
     // (vi.stubGlobal), e.g. fetch, is the real one again, and a method a
@@ -103,7 +106,9 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["src/**/*.test.ts"],
+          include: tests,
+          // Setting exclude replaces Vitest's own, so it is kept.
+          exclude: [...configDefaults.exclude, ...browserTests],
           environment: "node",
           setupFiles: ["src/test/setup.ts"],
         },
