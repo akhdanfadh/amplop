@@ -199,7 +199,7 @@ func TestRetryAfterMissing(t *testing.T) {
 }
 
 // The contract documents Retry-After, in whole seconds, on every 429 and
-// every 503.
+// every 503: a client waits that long, and the web words a 429's wait.
 func TestRetryAfterDocumented(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 

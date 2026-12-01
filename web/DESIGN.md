@@ -1149,10 +1149,9 @@ pull-to-refresh, which would reload the app, never starts.
   and the lock while the form sends; the form owns focus after a submit.
 - Schemas extend the generated Zod schemas; messages come from
   `src/api/validation.ts`. An email field takes what the
-  server takes, an @ with text on both sides (`emailAddress`), never Zod's
-  stricter `email()`; a refused address reads "Enter an email address,
-  like name@example.com.", from the web and the server alike. A
-  too-long value stays as typed; the field's error says the limit.
+  server takes, an @ with text on both sides (`emailAddress`); a refused
+  address reads "Enter an email address, like name@example.com.", from
+  the web and the server alike.
 - Label above (the message editor's rows put it on the left); description
   before the control; error under it, with an icon and words. "(optional)"
   marks optional fields; required ones are unmarked. A link or button about

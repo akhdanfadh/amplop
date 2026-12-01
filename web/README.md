@@ -283,8 +283,7 @@ does then.
 **When a session ends on an open page.** One rule, in one place
 (`watchSessionEnd`, `src/features/auth/session-end.ts`), which the router
 starts (`src/router.tsx`). Every request goes through `transport`
-(`src/api/transport.ts`; lint refuses `fetch` and the other request APIs
-elsewhere), which tells it of each 401 before the caller
+(`src/api/transport.ts`), which tells it of each 401 before the caller
 sees the failure (`onUnauthorized`): reads, writes, mail's actions, mail's
 collections, and loaders alike. It acts only while the router shows a
 page that needs a session (`_app`'s pages and `/two-factor-setup`): on a
@@ -1087,10 +1086,6 @@ its own ([Showing HTML](../backend/README.md#showing-html)). The frame's
 `sandbox` (`html-body.tsx`) repeats that policy's: no script runs, links
 open in a new tab, and the body keeps amplop's origin, so inline images
 load with the session cookie and the page can read the body's height.
-Never give the frame `allow-scripts`: together with `allow-same-origin`,
-a body could remove its own sandbox. Never show a body through `srcdoc` or
-`innerHTML`: it would take the app's policy, which refuses the message's
-CSS, and in the app's own page its HTML would no longer be isolated.
 
 The frame is as tall as its body, so the page scrolls the message.
 `watch` (`frame.ts`) shows the body as soon as its document has been
@@ -1257,16 +1252,15 @@ pnpm fix
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
 `vite.config.ts`; unused code is a lint error, not a type error.
 `pnpm lint`, which `make lint` runs, checks lint rules and types without
-formatting. A lint exception names its rule and gives its reason on the
-same line, after `--`:
+formatting. A lint exception gives its reason on the same line, after
+`--`:
 
 ```ts
 // oxlint-disable-next-line no-await-in-loop -- one page at a time.
 ```
 
-An exception that lifts nothing fails lint. To format on save and see
-lint errors while typing, install the Oxc extension in your editor (VS
-Code: `oxc.oxc-vscode`; others:
+To format on save and see lint errors while typing, install the Oxc
+extension in your editor (VS Code: `oxc.oxc-vscode`; others:
 <https://viteplus.dev/guide/ide-integration>).
 
 The project uses TypeScript 7. If your VS Code still checks types with
@@ -1329,8 +1323,8 @@ origin with the headers the Go server's body route sends.
 
 ### Which harness a test uses
 
-No test declares an app route again: its id, path, guard, loader, or a
-component taken from `src/routes`. A page's test opens the page through
+No test declares an app route again: its id, path, guard, or loader. A
+page's test opens the page through
 `appRouter` (`src/test/app-router.ts`), the app's own router, and fakes
 only the server. A component's test renders the component alone, inside
 `stubRouter` when it needs a router around it. Only a test of the
@@ -1510,11 +1504,7 @@ a browser test or a unit test, and leaves frames
 React and React Aria draw on those. Time then stands still until the
 test moves it. `clock.advance(ms)` runs each timer that comes due, in
 order, and returns once the page has drawn what they changed. The setup
-puts the real clock back after each test. In a browser test a plain
-`vi.useFakeTimers()` fakes the same timers (the browser project's
-`fakeTimers` in `vite.config.ts`), so the page keeps drawing; a test
-moves time only by `clock.advance`, which lint holds, since Vitest's own
-moves return before the page has drawn.
+puts the real clock back after each test.
 
 A wait that proves nothing happened moves the clock past where it would
 have happened, then checks with a plain `expect`, as the last two lines
@@ -1777,9 +1767,8 @@ helper is `@/lib/cn`, the `cn` package's engine with merge tables that
 `src/lib/generated/cn-tables.ts`. The package's own `cn` knows only
 Tailwind's scales: it takes `text-snippet` for a colour and drops it beside
 `text-muted-foreground`, and keeps both of `text-sm` and `text-snippet`,
-leaving the stylesheet's order to pick. A lint rule refuses
-`import { cn } from "cn"`, which `shadcn add` writes, and an import from
-`@/lib/utils` fails the type check: change either to `@/lib/cn`.
+leaving the stylesheet's order to pick. An import of `cn` from
+`@/lib/utils` fails the type check: change it to `@/lib/cn`.
 After changing the theme, run `make generate`; `make check` fails while
 the tables are older than the theme.
 
@@ -2028,10 +2017,6 @@ from scripts. First, what may be kept
   until it knows the signed-in member wrote it.
 
 Then the way to keep it, by the value's shape. Keys start with `amplop-`.
-The app reaches storage only in the files `storageHelpers` names in
-`vite.config.ts`, which handle a browser refusing it. Lint refuses every
-browser storage API in any other file but the tests and their kit, so a
-new way below joins that list.
 
 - Read before the first paint: a plain key that the root route's head
   script reads, in its own module, as `lib/theme.ts` does.
@@ -2103,10 +2088,9 @@ const form = useAppForm({
 
 - **Checks.** The schema extends the generated one, e.g. `NewSession`,
   and adds `emailAddress` to an email field: the contract's `idn-email`
-  gets no generated check, and Zod's `email()` refuses addresses the server
-  takes. `revalidateLogic()` runs the check from the first submit, then on
-  every change, so errors appear after a submit and update as the member
-  types.
+  gets no generated check. `revalidateLogic()` runs the check from the
+  first submit, then on every change, so errors appear after a submit and
+  update as the member types.
 - **Sending.** `request.send` awaits the generated mutation hook's
   `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's
   `isSubmitting` lasts as long as the request: the fields lock, the

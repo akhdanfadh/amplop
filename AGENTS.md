@@ -110,8 +110,6 @@ The web app reads these from the contract; keep them stable:
   table, list every type an operation shows as a response example, plus
   the shared ones. Give each type the web compares a
   response example, and type the web's constant with `ProblemType`.
-- Every 429 and 503 sends `Retry-After` in whole seconds; the web words a
-  429's wait.
 - Every operation lists one tag from `httpapi/tags.go` and a summary
   that is a Title Case title of at most five words, e.g. "Sign In with
   Code"; what it does in detail goes in `Description`.
@@ -142,14 +140,13 @@ The web app reads these from the contract; keep them stable:
 - `ApiError.status` is the actual HTTP status. Its optional `problem` is
   received data; use `status` for request decisions and preserve missing
   problems as missing.
-- No test declares an app route again (its id, path, guard, loader, or a
-  component from `src/routes`). A page's test opens it through `appRouter`
+- No test declares an app route again (its id, path, guard, or loader).
+  A page's test opens it through `appRouter`
   (`web/src/test/app-router.ts`), the app's own router, and fakes only the
   server, with `fakeServer` (`web/src/test/server.ts`); a component's test
   renders the component alone; only a test of the router's own machinery
-  (`route-states`, the setup gate, the root) makes up routes. Lint
-  refuses an import from `src/routes`. web/README.md "Checks and tests"
-  has the rest.
+  (`route-states`, the setup gate, the root) makes up routes.
+  web/README.md "Checks and tests" has the rest.
 - `src/components/ui` is our code: edit a component to pass lint. Add
   one with `make web-add-ui NAME=dialog`.
 - Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
@@ -160,6 +157,9 @@ The web app reads these from the contract; keep them stable:
 - The code is the source of truth. A fact lives in one place: in code or
   its comment, or in the technical doc section that owns it. Any other doc
   describes the behaviour and links to that place instead of copying it.
+- A rule a tool holds, e.g. a lint setting or a test, stays with it: its
+  message says what to do instead, and a comment beside it says why. No
+  doc restates it.
 - `README.md` says what amplop is and does, how to run it, what it cannot
   do, and where the docs are. It copies no version, number, limit,
   schedule, or implementation detail that the code or `backend/README.md`,

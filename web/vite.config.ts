@@ -11,7 +11,7 @@ import { fakedTimers } from "./src/test/faked-timers";
 const generated = ["src/routeTree.gen.ts"];
 
 // Browser storage, reached only through its helpers, which survive a
-// browser refusing it.
+// browser refusing it. A new way to keep a value joins this list.
 const storageHelpers = ["src/lib/theme.ts", "src/lib/local-store.ts", "src/features/mail/folds.ts"];
 const storageMessage =
   "Reach browser storage only in the files storageHelpers names (vite.config.ts).";
@@ -182,8 +182,9 @@ export default defineConfig({
         "error",
         {
           paths: [
-            // The package's cn knows only Tailwind's own scales;
-            // src/lib/cn.ts knows the theme's too, e.g. text-snippet.
+            // shadcn add writes this import. The package's cn knows only
+            // Tailwind's own scales; src/lib/cn.ts knows the theme's too,
+            // e.g. text-snippet.
             { name: "cn", message: 'Import cn from "@/lib/cn", which knows the theme.' },
             // A generated mutation hook carries its operation's mutation
             // key, which other code waits on, e.g. useIsMutating.
@@ -269,9 +270,11 @@ export default defineConfig({
         ...htmlProperties,
       ],
       // A message body in srcDoc or set as HTML would run under the app's
-      // policy instead of its own. react/iframe-missing-sandbox, in
-      // suspicious, refuses a frame allowed both scripts and its origin,
-      // which could remove its own sandbox.
+      // policy, which refuses the message's CSS, instead of its own, and in
+      // the app's page its HTML would no longer be isolated.
+      // react/iframe-missing-sandbox, in suspicious, refuses a frame
+      // allowed both scripts and its origin, which could remove its own
+      // sandbox.
       "react/no-danger": "error",
       "react/forbid-dom-props": [
         "error",

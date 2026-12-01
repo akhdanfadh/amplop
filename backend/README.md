@@ -1492,16 +1492,15 @@ The copy:
 
 `Sanitized.Shown` lists the inline parts the HTML showed;
 `Display.Downloads` offers the rest as downloads after the attachments.
-Like `search.BodyText`, the sanitizer reads tokens and never builds a
-tree with `html.Parse`, which a crafted document can make use hundreds
-of megabytes. It writes every token again itself, so a browser reads the
-copy as the same tokens. A fuzz test checks that every copy parses into
-allowed elements only, that its CSS has no comment, at-rule but
-`@media`, or `url()` it may not load, that bluemonday's `UGCPolicy`,
-widened only by the extras mail needs, would remove nothing from it,
-and that sanitizing a copy without inline parts changes nothing (a
-second copy drops the relative part URLs of the first); run it longer
-with `go test -fuzz=FuzzSanitize ./internal/messagecontent`.
+Like `search.BodyText`, the sanitizer reads tokens. It writes every token
+again itself, so a browser reads the copy as the same tokens. A fuzz test
+checks that every copy parses into allowed elements only, that its CSS has
+no comment, at-rule but `@media`, or `url()` it may not load, that
+bluemonday's `UGCPolicy`, widened only by the extras mail needs, would
+remove nothing from it, and that sanitizing a copy without inline parts
+changes nothing (a second copy drops the relative part URLs of the
+first); run it longer with
+`go test -fuzz=FuzzSanitize ./internal/messagecontent`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `httpapi`'s `messageBody` builds that response.
@@ -3198,8 +3197,7 @@ read re-reads its stored body text too.
   takes the sanitized HTML.
 - `search.BodyText` turns each group into a field's text: plain text as
   it is, and the text of HTML that a reader sees, as the HTML Standard's
-  default rendering decides it, read token by token and never parsed into
-  a tree with `html.Parse` (`htmlText`'s comment says why), in order, cut
+  default rendering decides it, read token by token, in order, cut
   at a word to at most 64 KiB. The shown text becomes `BodyText`, the
   rest `AltText`, so a stub such as "View in browser" never stands in for
   HTML a reader sees, and the words of an HTML message that is only images
@@ -3420,14 +3418,13 @@ which; `make lint` runs both. `make fix-backend` applies the fixes
 Database tests start their own throwaway PostgreSQL in Docker
 ([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
 own [Google emulator](#google-emulator), and the `s3` package's tests
-their own SeaweedFS, so Docker must be running; without it they fail
-rather than skip. They never touch the Compose services.
+their own SeaweedFS, so Docker must be running; without it they fail.
+They never touch the Compose services.
 
 ## Writing tests
 
 A JSON number decoded into `any` is a `float64`. Check it with
-`assert.InDelta(t, 404, body["status"], 0)`, which is exact. Not
-`assert.EqualValues`: it converts `500.5` to the int `500` and passes.
+`assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
@@ -3540,46 +3537,12 @@ e.g. gcc. Its first run builds it, which takes about a minute.
 The Go code in `backend/internal` has one package per feature for its
 rules, and one package per technology that connects those rules to the
 outside world. [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import
-rules below: it names every package with the packages and libraries it
-may import, outside tests, and `make lint` fails on any other import
-outside the standard library. An arrow means "imports":
-
-```text
-httpapi --> systememail <-- repository/postgres
-                        <-- smtp
-httpapi --> emailverification <-- repository/postgres
-            emailverification --> systememail
-httpapi --> registration <-- repository/postgres
-            registration --> systememail, account
-httpapi --> passwordreset <-- repository/postgres
-            passwordreset --> systememail, account
-httpapi --> connectedaccount <-- repository/postgres
-                             <-- google
-            outgoingmessage <-- repository/postgres
-                            <-- google
-httpapi --> mailsync <-- repository/postgres
-            mailsync --> connectedaccount
-                     <-- google
-httpapi --> conversation <-- repository/postgres
-                         <-- google
-            conversation --> mailsync, connectedaccount
-httpapi --> label <-- repository/postgres
-                  <-- google
-            label --> mailsync, connectedaccount
-httpapi --> search <-- meilisearch
-                   <-- repository/postgres
-            search --> conversation, mailsync, messagecontent
-httpapi --> messagecontent <-- s3
-                           <-- google
-                           <-- repository/postgres
-            messagecontent --> connectedaccount, mailsync
-```
+rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
   rules, its `Service`, and a `Storage` interface listing what it needs
-  saved. It imports no Gin, Huma, pgx, or SQLC, and never imports
-  `httpapi` or `repository/postgres`, so its tests need no server and no
-  database.
+  saved. It reaches a server or a database only through interfaces it
+  declares, so its tests need neither.
 - `httpapi` registers every feature's operations and holds the shared
   middleware and error handling. For each feature it declares an
   interface for what its operations call, e.g. `systemEmailService`, so its
@@ -3592,9 +3555,8 @@ httpapi --> messagecontent <-- s3
   one.
 - `smtp`, like `repository/postgres`, is a technology package: it
   implements the `Sender` interface that `systememail` declares, using the
-  emersion SMTP libraries. A technology package is named for its technology
-  and imports features, never the other way around. `meilisearch`
-  implements `search`'s `Index` the same way.
+  emersion SMTP libraries. A technology package is named for its
+  technology. `meilisearch` implements `search`'s `Index` the same way.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
@@ -3604,8 +3566,7 @@ httpapi --> messagecontent <-- s3
   `msgid` (which msg-ids amplop writes, and how References is trimmed,
   for sync and replies), `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), or `logging` (how loggers are
-  built and tagged with the request). It
-  imports no feature or technology package and is named for its rule.
+  built and tagged with the request). It is named for its rule.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `cmd/amplop`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3627,7 +3588,7 @@ httpapi --> messagecontent <-- s3
   `messagecontent.Received`, the provider-neutral input of
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
-  tests, each with its own seed. Only tests import it.
+  tests, each with its own seed.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
@@ -3637,14 +3598,11 @@ httpapi --> messagecontent <-- s3
   it opens DBOS for the worker, registers and schedules its workflows,
   launches it, and shuts it down. Its steps call features through
   interfaces it declares, in `dbos.Services`, which `cmd/amplop` fills, e.g.
-  with `emailverification.Cleanup`; like other technology packages it may
-  import a feature's plain types, e.g. `account.NoticeOutcome`, while
-  features never import DBOS. Its `Client` saves workflows inside a storage
-  transaction, from `recover-admin`, `serve`, or a worker's own steps: it
-  implements `repository/postgres`'s `Workflows`, and the two meet on
-  pgx's `pgx.Tx`, which DBOS's API takes, without importing each other
-  outside tests. It is the only package besides `repository/postgres`
-  that imports the DBOS SDK, whose package is also named `dbos`.
+  with `emailverification.Cleanup`. Its `Client` saves workflows inside
+  a storage transaction, from `recover-admin`, `serve`, or a worker's own
+  steps: it implements `repository/postgres`'s `Workflows`, and the two
+  meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
+  is also named `dbos`.
 - `cmd/amplop` builds each feature's `Service` and hands it to `httpapi`
   in `httpapi.Services`, and loads `webapp`'s build for `ServeWebApp`.
 
@@ -3682,9 +3640,7 @@ methods are private; operations without dependencies can use plain functions.
 To add a feature, e.g. `account`:
 
 1. `internal/account`: types, rules, `Service`, and `Storage`, tested with
-   an in-memory `Storage`. Name it in
-   [`.go-arch-lint.yml`](.go-arch-lint.yml) with what it imports, and
-   add it to what each package below may import.
+   an in-memory `Storage`.
 2. A migration and `queries/account.sql`; regenerate SQLC.
 3. `repository/postgres/account.go`: the `Storage` methods, tested against
    PostgreSQL.
@@ -3710,11 +3666,11 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
-- Steps call plain feature methods. Feature packages never import DBOS;
-  `internal/dbos` declares a small interface for what it calls and a field
-  for it in `dbos.Services`, which `cmd/amplop/worker.go` fills, as `serve`
-  fills `httpapi.Services`. `dbos.NewWorker` registers every workflow and
-  schedule, as `httpapi.New` registers every operation.
+- Steps call plain feature methods. `internal/dbos` declares a small
+  interface for what it calls and a field for it in `dbos.Services`, which
+  `cmd/amplop/worker.go` fills, as `serve` fills `httpapi.Services`.
+  `dbos.NewWorker` registers every workflow and schedule, as
+  `httpapi.New` registers every operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
