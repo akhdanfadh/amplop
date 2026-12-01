@@ -36,15 +36,14 @@ type FieldProps = {
   labelAction?: ReactNode;
 };
 
-// Whose credentials a field holds: "ignore" keeps password managers out of
-// a field holding another service's, e.g. a mail server's username and
-// password, so they neither fill in the member's amplop sign-in nor offer
-// to save the field as one.
-type PasswordManagers = "ignore";
-
-// Password managers each read their own attribute to leave a field alone
-// (1Password, LastPass, Bitwarden, Dashlane, in that order). Browsers'
-// own managers have none: they may still offer to save what is sent.
+// ignoredByManagers holds the props that keep password managers out of a
+// field whose autoComplete is "off", a value that is not the member's own,
+// e.g. a mail server's username and password: a manager would fill in the
+// member's amplop sign-in there, which amplop would then send to that
+// server, or offer to save the field as one. Managers each read their own
+// attribute to leave a field alone (1Password, LastPass, Bitwarden,
+// Dashlane, in that order). Browsers' own managers have none: they may
+// still offer to save what is sent.
 const ignoredByManagers = {
   "data-1p-ignore": true,
   "data-lpignore": "true",
@@ -66,32 +65,32 @@ type ControlProps = {
 
 // TextField is the current field as a one-line text input. autoComplete
 // tells the browser what it holds; "off" is for a value that is not the
-// member's own, e.g. a mail server's host, and other values join with the
-// first field that needs one. text "literal" is typed exactly, e.g. a host
-// name, so a phone neither capitalises nor corrects it. inputMode picks a phone's keyboard,
-// e.g. "numeric" for a number that names something, like a port, which
-// arrow keys must not change as they do in type "number" (GOV.UK Design
-// System, "Asking for numbers"). width "short" fits a few characters.
+// member's own, e.g. a mail server's host or username, which password
+// managers then leave alone, and other values join with the first field
+// that needs one. text "literal" is typed exactly, e.g. a host name, so a
+// phone neither capitalises nor corrects it. inputMode picks a phone's
+// keyboard, e.g. "numeric" for a number that names something, like a port,
+// which arrow keys must not change as they do in type "number" (GOV.UK
+// Design System, "Asking for numbers"). width "short" fits a few
+// characters.
 export function TextField({
   autoComplete,
   text = "prose",
   inputMode,
   width = "full",
-  passwordManagers,
   ...frame
 }: FieldProps & {
   autoComplete: "off";
   text?: "prose" | "literal";
   inputMode?: "numeric";
   width?: "full" | "short";
-  passwordManagers?: PasswordManagers;
 }): ReactElement {
   return (
     <FieldFrame {...frame}>
       {(control, change) => (
         <Input
           {...control}
-          {...(passwordManagers === "ignore" && ignoredByManagers)}
+          {...(autoComplete === "off" && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           type="text"
           autoComplete={autoComplete}
@@ -108,7 +107,8 @@ export function TextField({
 // EmailField is the current field as an email address input. autoComplete
 // tells the browser which address it holds: "username" for one that signs
 // in to amplop, so a password manager saves it with the password, "email" for
-// another of the member's own, "off" for anyone else's.
+// another of the member's own, "off" for anyone else's, which password
+// managers then leave alone.
 export function EmailField({
   autoComplete,
   ...text
@@ -118,6 +118,7 @@ export function EmailField({
       {(control, change) => (
         <Input
           {...control}
+          {...(autoComplete === "off" && ignoredByManagers)}
           onChange={(event) => change(event.target.value)}
           // The browser also strips spaces around the value of type "email"
           // (HTML's value sanitization), as the server does.
@@ -133,23 +134,23 @@ export function EmailField({
 
 // PasswordField is the current field as a password input with a button that
 // shows it. autoComplete is "current-password" to sign in, "new-password" to
-// choose one, or "off" for a password that is not the member's own, e.g. a
-// mail server's. toggle names the password in the button's label, e.g.
-// "Show new password confirmation"; it defaults to the label in lowercase.
-// passwordManagers "ignore" marks another service's password: it also sets
-// autoComplete to "new-password", since browsers ignore "off" on a
-// password (MDN, "autocomplete": preventing autofilling).
+// choose one, "one-time-code" for a code issued elsewhere, e.g. the setup
+// token, which browsers then read as a code rather than a password, or
+// "off" for a password that is not the member's own, e.g. a mail server's.
+// toggle names the password in the button's label, e.g. "Show new password
+// confirmation"; it defaults to the label in lowercase.
 export function PasswordField({
   autoComplete,
   toggle,
-  passwordManagers,
   ...text
 }: FieldProps & {
-  autoComplete: "current-password" | "new-password" | "off";
+  autoComplete: "current-password" | "new-password" | "one-time-code" | "off";
   toggle?: string;
-  passwordManagers?: PasswordManagers;
 }): ReactElement {
-  const ignored = passwordManagers === "ignore";
+  // Browsers ignore "off" on a password (MDN, "autocomplete": preventing
+  // autofilling), so another service's is sent as "new-password", which
+  // they never fill, and password managers are told to leave it alone.
+  const ignored = autoComplete === "off";
   return (
     <FieldFrame {...text}>
       {(control, change) => (

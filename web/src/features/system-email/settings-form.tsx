@@ -174,7 +174,6 @@ export function SettingsForm({
                     optional
                     autoComplete="off"
                     text="literal"
-                    passwordManagers="ignore"
                   />
                 )}
               </form.AppField>
@@ -186,8 +185,7 @@ export function SettingsForm({
                     description={
                       saved?.hasPassword ? fieldText.password.kept : fieldText.password.new
                     }
-                    autoComplete="new-password"
-                    passwordManagers="ignore"
+                    autoComplete="off"
                   />
                 )}
               </form.AppField>

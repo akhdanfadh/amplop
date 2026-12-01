@@ -66,7 +66,10 @@ export function SetupForm({
               <field.PasswordField
                 label="Setup token"
                 description="Enter the AMPLOP_SETUP_TOKEN configured on the server."
-                autoComplete="off"
+                // A code, not a password: "off" would be sent as
+                // "new-password", which a browser could pair with the new
+                // password below.
+                autoComplete="one-time-code"
               />
             )}
           </form.AppField>

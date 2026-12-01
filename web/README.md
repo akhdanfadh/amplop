@@ -2132,8 +2132,9 @@ const form = useAppForm({
   exactly, e.g. a host name, and `inputMode="numeric"` with
   `width="short"` for a number that names something, e.g. a port; the
   form keeps it as typed and the schema turns it into the number the API
-  takes. `TextField` and `PasswordField` take `passwordManagers="ignore"`
-  for another service's credentials, e.g. a mail server's.
+  takes. `autoComplete="off"`, for a value that is not the member's own,
+  e.g. a mail server's username and password, also keeps password
+  managers out.
 - **Several submit buttons**, e.g. "Save and send test" and "Save only",
   each name an `action`; `onSubmit` gets the pressed one's as
   `meta.action`, with `onSubmitMeta` as the default, and Enter in a field
