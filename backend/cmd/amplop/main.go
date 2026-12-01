@@ -4,21 +4,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
-	"amplop/internal/config"
-	"amplop/internal/dbos"
-	"amplop/internal/httpapi"
 	"amplop/internal/logging"
-	"amplop/internal/repository/postgres"
-	"amplop/internal/server"
 )
-
-const exportPerm = 0o644 // new files: owner writes, everyone reads
 
 var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop health | amplop export <path> | amplop recover-admin <email> | amplop search rebuild")
 
@@ -48,17 +39,9 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 
 	switch {
 	case args[0] == "serve" && len(args) == 1:
-		cfg, listener, err := listenOn(func(cfg config.Config) string { return cfg.HTTPAddr })
-		if err != nil {
-			return err
-		}
-		return server.Serve(ctx, cfg, time.Now, logger, listener)
+		return serve(ctx, logger)
 	case args[0] == "worker" && len(args) == 1:
-		cfg, listener, err := listenOn(func(cfg config.Config) string { return cfg.WorkerHTTPAddr })
-		if err != nil {
-			return err
-		}
-		return server.RunWorker(ctx, cfg, dbos.DefaultJobs(), time.Now, logger, listener)
+		return worker(ctx, logger)
 	case args[0] == "migrate" && len(args) == 1:
 		return migrate(ctx, logger)
 	case args[0] == "health" && len(args) == 1:
@@ -71,38 +54,4 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return searchRebuild(ctx, os.Stdout)
 	}
 	return errUsage
-}
-
-// listenOn reads the settings, then listens on the address addr picks from
-// them, so a missing setting or a busy port fails before anything starts.
-// It returns the settings and the listener, or the first error.
-func listenOn(addr func(config.Config) string) (config.Config, net.Listener, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return config.Config{}, nil, err
-	}
-	listener, err := net.Listen("tcp", addr(cfg))
-	if err != nil {
-		return config.Config{}, nil, err
-	}
-	return cfg, listener, nil
-}
-
-// migrate applies pending database migrations, then exits. serve never
-// migrates: a deploy runs migrate once before starting servers.
-func migrate(ctx context.Context, logger *slog.Logger) error {
-	url, err := config.DatabaseURL()
-	if err != nil {
-		return err
-	}
-	return postgres.Migrate(ctx, url, logger)
-}
-
-// export writes the OpenAPI document to path without starting a listener.
-func export(path string, logger *slog.Logger) error {
-	doc, err := httpapi.New(logger, httpapi.Services{}).OpenAPI()
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, doc, exportPerm)
 }
