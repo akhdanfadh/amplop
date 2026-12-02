@@ -34,8 +34,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
+      # The whole history: lint-api reads the last release's contract from
+      # its tag, and a shallow clone has no tags.
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # No Go cache here. With the same dependency files the two Go jobs
       # share one key, a saved key is never replaced, and this job ends
@@ -129,8 +132,9 @@ jobs:
           require-lockfile: true
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web
-      # For check-versions, which compiles nothing: a Go cache here would
-      # add a third Go cache of about 700 MB (see lint's comment).
+      # For check-versions and check-api. A Go cache here would add a third
+      # Go cache of about 700 MB (see lint's comment) to save check-api's
+      # build of oasdiff, about 30 s in a job that is not the slowest.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
