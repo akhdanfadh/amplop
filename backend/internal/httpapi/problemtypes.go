@@ -26,14 +26,15 @@ type problemType struct {
 
 // registerProblemTypes documents every problem type an operation shows in
 // an example and every shared one. It adds the ProblemType schema to the
-// contract, a sorted string enum of those types, makes Problem.type any of
-// them or any other URI reference, and appends a Problem types table to the
-// API overview. Call it once, after every operation is registered.
+// contract, a sorted string enum of those types, links it from
+// Problem.type, and appends a Problem types table to the API overview. Call
+// it once, after every operation is registered.
 //
-// DESIGN: Huma drops schemas nothing references, and a closed enum on
-// Problem.type would tell clients to reject a type missing from the list,
-// e.g. one a newer server adds. anyOf keeps the list in the contract while
-// the field stays open.
+// DESIGN: Problem.type is open: any URI reference, so a client accepts a
+// type missing from the list, e.g. one a newer server adds. The list
+// documents the known types beside the field rather than on it: a list of
+// values on the field, even as one choice of an anyOf, reads as closed to
+// tools that check compatibility, which then call every new type a break.
 func registerProblemTypes(api huma.API) {
 	doc := api.OpenAPI()
 	types := problemTypes(doc)
@@ -51,11 +52,10 @@ func registerProblemTypes(api huma.API) {
 	}
 
 	problemSchema := schemas.SchemaFromRef(schemas.Schema(reflect.TypeFor[problem](), true, "").Ref)
-	problemSchema.Properties["type"] = &huma.Schema{
-		AnyOf: []*huma.Schema{
-			{Ref: "#/components/schemas/" + problemTypeSchemaName},
-			problemSchema.Properties["type"],
-		},
+	// The link keeps the list in the contract: Huma drops schemas nothing
+	// references.
+	problemSchema.Properties["type"].Extensions = map[string]any{
+		"x-known-types": map[string]any{"$ref": "#/components/schemas/" + problemTypeSchemaName},
 	}
 
 	doc.Info.Description += problemTypesTable(names, types)
