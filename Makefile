@@ -39,7 +39,7 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	generate generate-sqlc generate-api generate-web \
 	check check-backend check-web check-deploy lint lint-backend lint-web \
 	fresh-backend fresh-web \
-	test test-backend test-web \
+	test test-backend test-backend-race test-web \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -211,6 +211,15 @@ test: test-backend test-web ## Run all tests
 
 test-backend: ## Go tests
 	go -C backend test ./...
+
+# The race detector slows the tests several times over, so check leaves it
+# out. -timeout bounds each package's test binary. Under the detector, on
+# an Apple-silicon Mac, the slowest package, repository/postgres, took
+# 296 seconds and the whole run 5 minutes 8 seconds: 15 minutes, about
+# three times the slowest package, ends only a hang, where Go's default of
+# 10 minutes leaves less than twice.
+test-backend-race: ## Go tests under the race detector
+	go -C backend test -race -timeout=15m ./...
 
 test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium)
 	$(WEB_TESTS)

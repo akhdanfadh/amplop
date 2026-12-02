@@ -3457,6 +3457,8 @@ Meilisearch, and SeaweedFS run in the images `deploy/compose.yaml` pins.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml` or `google-emulator/`: after changing one, run
 `go test -count=1 ./...` so cached results are not reused.
+`make test-backend-race` runs the Go tests under Go's race detector;
+`make check` does not.
 
 ## Writing tests
 
