@@ -1,0 +1,215 @@
+package apitests
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/servertest"
+)
+
+// editAnswers is a RoundTripper that sends each request with
+// [http.DefaultTransport] and changes the answer before the caller sees
+// it: editBody changes the body's JSON, and edit the rest.
+type editAnswers struct {
+	editBody func(body map[string]any)
+	edit     func(*http.Response)
+}
+
+func (e editAnswers) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		return resp, err
+	}
+	if e.editBody != nil {
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		var body map[string]any
+		if err := json.Unmarshal(data, &body); err == nil {
+			e.editBody(body)
+			data, _ = json.Marshal(body)
+		}
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		resp.ContentLength = int64(len(data))
+		resp.Header.Del("Content-Length")
+	}
+	if e.edit != nil {
+		e.edit(resp)
+	}
+	return resp, nil
+}
+
+// An answer that breaks the API spec fails the test, and the answer still
+// reaches it; a real answer, untouched, passes. Each case changes a real
+// answer between the server and the check.
+func TestSpecCheck(t *testing.T) {
+	t.Parallel()
+
+	// Given an administrator, and a member with a Gmail account whose one
+	// message, with an HTML body, is synchronized.
+	app := servertest.Start(t, servertest.Options{Gmail: &googleSeed})
+	admin, member := app.Admin(t), app.Member(t)
+	app.StartWorker(t)
+	connectGmail(t, app, member)
+	app.WaitForJobs(t)
+	var list struct {
+		Data struct{ Conversations []struct{ ID string } }
+	}
+	getJSON(t, member, app.URL.JoinPath("/api/v0/conversations").String()+"?place=inbox", http.StatusOK, &list)
+	require.Len(t, list.Data.Conversations, 1)
+	conversation := "/api/v0/conversations/" + list.Data.Conversations[0].ID
+	var detail struct {
+		Data struct{ Messages []struct{ ID string } }
+	}
+	getJSON(t, member, app.URL.JoinPath(conversation).String(), http.StatusOK, &detail)
+	require.Len(t, detail.Data.Messages, 1)
+	var content struct {
+		Data struct{ Bodies []struct{ Type, URL string } }
+	}
+	getJSON(t, member, app.URL.JoinPath("/api/v0/messages", detail.Data.Messages[0].ID, "content").String(), http.StatusOK, &content)
+	require.Len(t, content.Data.Bodies, 1)
+	require.Equal(t, "html", content.Data.Bodies[0].Type)
+	htmlBody := content.Data.Bodies[0].URL
+
+	// A flood of registration requests from one client gets a 429 after
+	// 20, before any database work.
+	flood := func(t *testing.T) {
+		for range 20 {
+			resp := post(t, app.Client, app.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"kate@example.org"}`)
+			require.Equal(t, http.StatusConflict, resp.StatusCode)
+		}
+	}
+
+	cases := map[string]struct {
+		before   func(t *testing.T)
+		client   *http.Client // the administrator when nil
+		dest     string       // Sec-Fetch-Dest, the web app's when empty
+		method   string
+		path     string
+		body     string
+		editBody func(body map[string]any)
+		edit     func(*http.Response)
+		status   int    // what the test sees
+		failure  string // in the check's failure; empty for none
+	}{
+		"untouched": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			status: http.StatusOK,
+		},
+		"an HTML body, untouched": {
+			client: member, dest: "iframe",
+			method: http.MethodGet, path: htmlBody,
+			status: http.StatusOK,
+		},
+		"a null list": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			editBody: func(body map[string]any) { body["data"].(map[string]any)["sessions"] = nil },
+			status:   http.StatusOK, failure: "Value is not nullable",
+		},
+		"an id that is not a uuid": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			editBody: func(body map[string]any) {
+				body["data"].(map[string]any)["sessions"].([]any)[0].(map[string]any)["id"] = "nope"
+			},
+			status: http.StatusOK, failure: "uuid",
+		},
+		"a uri that is not absolute": {
+			client: member,
+			method: http.MethodGet, path: conversation,
+			editBody: func(body map[string]any) { body["data"].(map[string]any)["providerUrl"] = "/mail/u/0" },
+			status:   http.StatusOK, failure: "uri",
+		},
+		"a 429 without Retry-After": {
+			before: flood,
+			method: http.MethodPost, path: "/api/v0/registration/links", body: `{"email":"kate@example.org"}`,
+			edit:   func(resp *http.Response) { resp.Header.Del("Retry-After") },
+			status: http.StatusTooManyRequests, failure: "Retry-After",
+		},
+		"a wrong content type": {
+			method: http.MethodGet, path: "/api/v0/sessions/current",
+			edit:   func(resp *http.Response) { resp.Header.Set("Content-Type", "text/plain") },
+			status: http.StatusOK, failure: "text/plain",
+		},
+		"a broken problem in a 404": {
+			method: http.MethodGet, path: "/api/v0/no-such-thing",
+			editBody: func(body map[string]any) { delete(body, "title") },
+			status:   http.StatusNotFound, failure: "title",
+		},
+		"a 404 problem naming another status": {
+			method: http.MethodGet, path: "/api/v0/no-such-thing",
+			editBody: func(body map[string]any) { body["status"] = 500 },
+			status:   http.StatusNotFound, failure: "status member is 500",
+		},
+		"an operation's problem naming another status": {
+			client: member,
+			method: http.MethodGet, path: "/api/v0/members",
+			editBody: func(body map[string]any) { body["status"] = 401 },
+			status:   http.StatusForbidden, failure: "status member is 401",
+		},
+		"a 200 sent as 307": {
+			method: http.MethodGet, path: "/api/v0/sessions/current",
+			edit:   func(resp *http.Response) { resp.StatusCode = http.StatusTemporaryRedirect },
+			status: http.StatusTemporaryRedirect, failure: "does not list status 307",
+		},
+		"a 202 sent as 201": {
+			method: http.MethodPost, path: "/api/v0/password-reset/links", body: `{"email":"kate@example.org"}`,
+			edit:   func(resp *http.Response) { resp.StatusCode = http.StatusCreated },
+			status: http.StatusCreated, failure: "Content-Type has unexpected value",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given a signed-in client whose answers change before the
+			// check sees them.
+			if c.before != nil {
+				c.before(t)
+			}
+			signedIn := admin
+			if c.client != nil {
+				signedIn = c.client
+			}
+			var status int
+
+			// When it sends the request.
+			check := record(t, func(t testing.TB) {
+				client := &http.Client{
+					Jar:       signedIn.Jar,
+					Transport: servertest.SpecCheck(t, editAnswers{editBody: c.editBody, edit: c.edit}),
+					CheckRedirect: func(*http.Request, []*http.Request) error {
+						return http.ErrUseLastResponse
+					},
+				}
+				request, err := http.NewRequest(c.method, app.URL.JoinPath(c.path).String(), strings.NewReader(c.body))
+				require.NoError(t, err)
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set("Sec-Fetch-Site", "same-origin")
+				if c.dest != "" {
+					request.Header.Set("Sec-Fetch-Dest", c.dest)
+				}
+				resp, err := client.Do(request)
+				require.NoError(t, err)
+				resp.Body.Close()
+				status = resp.StatusCode
+			})
+
+			// Then the check fails it, naming what broke, and the answer
+			// reaches the test as changed.
+			assert.Equal(t, c.status, status)
+			if c.failure == "" {
+				assert.False(t, check.Failed(), check.Messages())
+				return
+			}
+			assert.True(t, check.Failed(), "the check passed an answer that breaks the spec")
+			assert.Contains(t, check.Messages(), c.failure)
+		})
+	}
+}

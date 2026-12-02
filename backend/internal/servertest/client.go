@@ -17,7 +17,8 @@ var fetchHeaders = map[string]string{
 }
 
 // NewClient returns a client that sends requests as the web app's fetch()
-// calls do, signed in as no one.
+// calls do, signed in as no one, with every answer checked against the API
+// spec ([SpecCheck]), whose failures fail t.
 //
 // It sends Sec-Fetch-Site same-origin, Sec-Fetch-Mode cors, and
 // Sec-Fetch-Dest empty, unless a request sets one itself; a request that
@@ -26,13 +27,17 @@ var fetchHeaders = map[string]string{
 // loopback address. It does not follow redirects: a test reads the
 // answer's Location itself. Its idle connections close when t ends, before
 // the cleanups of anything t started earlier, e.g. the server.
+//
+// Make it with the test that started the app, or another test that
+// outlives its use: a spec failure reported to a test that has ended
+// panics.
 func NewClient(t testing.TB) *http.Client {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
 	client := &http.Client{
 		Jar:       jar,
-		Transport: browserFetch{next: newTransport()},
+		Transport: SpecCheck(t, browserFetch{next: newTransport()}),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

@@ -37,6 +37,7 @@ vendors:
   huma:            { in: [github.com/danielgtaylor/huma/v2, github.com/danielgtaylor/huma/v2/**] }
   html:            { in: [golang.org/x/net/html, golang.org/x/net/html/**] }
   idna:            { in: golang.org/x/net/idna }
+  kin-openapi:     { in: github.com/getkin/kin-openapi/** }
   meilisearch-sdk: { in: github.com/meilisearch/meilisearch-go }
   oauth2:          { in: [golang.org/x/oauth2, golang.org/x/oauth2/**] }
   otp:             { in: [github.com/pquerna/otp, github.com/pquerna/otp/**] }
@@ -298,6 +299,8 @@ deps:
       - dbos-sdk
       - gatedio
       - gin
+      - huma
+      - kin-openapi
       - otp
       - pgx
       - prometheus

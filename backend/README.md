@@ -3529,7 +3529,11 @@ so the package's tests run side by side.
   and `Sec-Fetch-Dest: empty`, unless a request sets its own, or sets one
   to `""` to send none. It keeps cookies and follows no redirect.
   `app.Admin(t)` and `app.Member(t)` return clients signed in as the
-  accounts below.
+  accounts below. Every answer is checked against the API spec the
+  server exports, with
+  [kin-openapi](https://github.com/getkin/kin-openapi): an answer that
+  breaks it fails the test and still reaches it. `servertest.SpecCheck`
+  says what the check covers, and adds it to a client a test builds.
 - **Accounts.** By default a test's database is a copy of the "with
   users" template, made once per test program through the API: an
   administrator with two-factor authentication (`servertest.AdminEmail`)
@@ -3725,7 +3729,7 @@ rules.
 - `postgrestest` gives each test its own PostgreSQL database, copied
   from a template, and waits for a query blocked on a lock.
 - `servertest` starts amplop for a test: the server, its workers, and
-  clients that send requests as the web app does
+  clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). Like `postgrestest` and `smtptest`,
   it sits directly under `internal`, named for the package it tests with
   `test` added. `server/apitests` holds the tests that use it.

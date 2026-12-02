@@ -138,7 +138,8 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	}
 	defer func() { err = errors.Join(err, stopServe()) }()
 	a.URL = &url.URL{Scheme: "http", Host: addr}
-	admin, member := templateClient(), templateClient()
+	checks := &collected{}
+	admin, member := templateClient(checks), templateClient(checks)
 	defer admin.CloseIdleConnections()
 	defer member.CloseIdleConnections()
 	call := func(client *http.Client, method, path string, body, out any, want int) error {
@@ -252,7 +253,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	jobsErr := waitForJobs(client, jobsWait)
-	if err := errors.Join(jobsErr, failedRuns(client), worker.halt(), stopServe()); err != nil {
+	if err := errors.Join(jobsErr, failedRuns(client), worker.halt(), stopServe(), checks.err()); err != nil {
 		return err
 	}
 
@@ -264,13 +265,13 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	return err
 }
 
-// templateClient returns a client as [NewClient] builds it, for the
-// template's requests, which run in no test.
-func templateClient() *http.Client {
+// templateClient returns a client as [NewClient] builds it, whose spec
+// check failures checks collects.
+func templateClient(checks *collected) *http.Client {
 	jar, _ := cookiejar.New(nil)
 	return &http.Client{
 		Jar:           jar,
-		Transport:     browserFetch{next: newTransport()},
+		Transport:     specCheck{report: checks, next: browserFetch{next: newTransport()}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -336,4 +337,25 @@ func cookieValue(client *http.Client, site *url.URL) (string, error) {
 		}
 	}
 	return "", errors.New("no session cookie was set")
+}
+
+// collected gathers the failures of spec checks run outside a test.
+type collected struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (c *collected) Helper() {}
+
+func (c *collected) Errorf(format string, args ...any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errs = append(c.errs, fmt.Errorf(format, args...))
+}
+
+// err returns every failure gathered, joined, or nil.
+func (c *collected) err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return errors.Join(c.errs...)
 }
