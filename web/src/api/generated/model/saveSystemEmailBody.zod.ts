@@ -19,6 +19,7 @@ export const saveSystemEmailBodyHostMax = 253;
 export const saveSystemEmailBodyHostRegExp = new RegExp('\\S');
 export const saveSystemEmailBodyPasswordMax = 255;
 
+export const saveSystemEmailBodyPortMin = 1;
 export const saveSystemEmailBodyPortMax = 65535;
 
 export const saveSystemEmailBodyUsernameMax = 254;
@@ -29,7 +30,7 @@ export const SaveSystemEmailBody = zod.object({
   "fromName": zod.string().max(saveSystemEmailBodyFromNameMax).regex(saveSystemEmailBodyFromNameRegExp),
   "host": zod.string().max(saveSystemEmailBodyHostMax).regex(saveSystemEmailBodyHostRegExp),
   "password": zod.string().max(saveSystemEmailBodyPasswordMax).optional().describe('Omit or leave empty to keep the saved password, if the host, port, and username are unchanged.'),
-  "port": zod.int().min(1).max(saveSystemEmailBodyPortMax),
+  "port": zod.int().min(saveSystemEmailBodyPortMin).max(saveSystemEmailBodyPortMax),
   "security": zod.enum(['tls', 'starttls', 'none']),
   "username": zod.string().max(saveSystemEmailBodyUsernameMax).optional().describe('Omit or leave empty for a server that needs no sign-in.')
 })

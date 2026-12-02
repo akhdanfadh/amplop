@@ -8,6 +8,7 @@ import * as zod from 'zod';
 
 export const conversationChangeAddMax = 100;
 
+export const conversationChangeIdsMin = 1;
 export const conversationChangeIdsMax = 25;
 
 export const conversationChangeRemoveMax = 100;
@@ -15,7 +16,7 @@ export const conversationChangeRemoveMax = 100;
 
 export const ConversationChange = zod.object({
   "add": zod.array(zod.union([zod.enum(['inbox', 'spam', 'trash']),zod.uuid()]).describe('A place a change can add a conversation to or take it out of: a view, inbox, spam, or trash, or the id of one of the member\'s labels from List Places. The other views follow: Sent from what a conversation\'s account sent, All mail from Spam and Trash, Starred from the star.')).max(conversationChangeAddMax).optional().describe('The places to add each conversation\'s messages to: inbox, spam, trash, or one of the member\'s labels in its account, by id.'),
-  "ids": zod.array(zod.uuid()).min(1).max(conversationChangeIdsMax).describe('The conversations to change, by id from a list.'),
+  "ids": zod.array(zod.uuid()).min(conversationChangeIdsMin).max(conversationChangeIdsMax).describe('The conversations to change, by id from a list.'),
   "remove": zod.array(zod.union([zod.enum(['inbox', 'spam', 'trash']),zod.uuid()]).describe('A place a change can add a conversation to or take it out of: a view, inbox, spam, or trash, or the id of one of the member\'s labels from List Places. The other views follow: Sent from what a conversation\'s account sent, All mail from Spam and Trash, Starred from the star.')).max(conversationChangeRemoveMax).optional().describe('The places to take each conversation\'s messages out of, named as in add.'),
   "starred": zod.boolean().optional().describe('true stars each conversation\'s newest message, the newest it did not send when it has one, as star does; false unstars every message. Left out, the star stays as it is.'),
   "unread": zod.boolean().optional().describe('true marks each conversation\'s newest message unread, as unread does; false marks every message read. Left out, it stays as it is.')

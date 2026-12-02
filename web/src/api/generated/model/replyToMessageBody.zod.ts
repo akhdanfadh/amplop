@@ -16,6 +16,7 @@ export const replyToMessageBodyCcItemMax = 254;
 
 export const replyToMessageBodyCcMax = 100;
 
+export const replyToMessageBodyConnectedAccountIdMin = 1;
 
 export const replyToMessageBodyToItemMax = 254;
 
@@ -26,7 +27,7 @@ export const ReplyToMessageBody = zod.object({
   "bcc": zod.array(zod.string().max(replyToMessageBodyBccItemMax)).max(replyToMessageBodyBccMax),
   "body": zod.string().max(replyToMessageBodyBodyMax).describe('Plain text.'),
   "cc": zod.array(zod.string().max(replyToMessageBodyCcItemMax)).max(replyToMessageBodyCcMax),
-  "connectedAccountId": zod.int().min(1).describe('The sending account, one of the signed-in account\'s connected accounts. It need not be the account that holds the answered message.'),
+  "connectedAccountId": zod.int().min(replyToMessageBodyConnectedAccountIdMin).describe('The sending account, one of the signed-in account\'s connected accounts. It need not be the account that holds the answered message.'),
   "to": zod.array(zod.string().max(replyToMessageBodyToItemMax)).max(replyToMessageBodyToMax).describe('To, Cc, and Bcc together need at least one address.')
 })
 

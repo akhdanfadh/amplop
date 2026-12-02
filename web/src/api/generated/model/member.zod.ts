@@ -6,6 +6,7 @@
  */
 import * as zod from 'zod';
 
+export const memberIdMin = 1;
 
 
 export const Member = zod.object({
@@ -13,7 +14,7 @@ export const Member = zod.object({
   "deactivatedAt": zod.iso.datetime({"offset":true}).nullable().describe('When the account was deactivated; null while it is active.'),
   "email": zod.string(),
   "emailVerified": zod.boolean(),
-  "id": zod.int().min(1),
+  "id": zod.int().min(memberIdMin),
   "joinedAt": zod.iso.datetime({"offset":true}),
   "role": zod.enum(['member', 'admin']),
   "totpEnabled": zod.boolean().describe('Whether a confirmed authenticator protects sign-in.')

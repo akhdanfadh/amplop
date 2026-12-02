@@ -6,12 +6,13 @@
  */
 import * as zod from 'zod';
 
+export const disconnectedAccountAccountColorMin = 1;
 export const disconnectedAccountAccountColorMax = 8;
 
 
 export const DisconnectedAccount = zod.object({
   "account": zod.object({
-  "color": zod.int().min(1).max(disconnectedAccountAccountColorMax).describe('The account\'s colour, one of eight the web app defines, given at connect: the lowest the member\'s other accounts use least.'),
+  "color": zod.int().min(disconnectedAccountAccountColorMin).max(disconnectedAccountAccountColorMax).describe('The account\'s colour, one of eight the web app defines, given at connect: the lowest the member\'s other accounts use least.'),
   "createdAt": zod.iso.datetime({"offset":true}),
   "email": zod.string(),
   "id": zod.int(),

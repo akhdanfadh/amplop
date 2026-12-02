@@ -6,12 +6,13 @@
  */
 import * as zod from 'zod';
 
+export const conversationActionBodyIdsMin = 1;
 export const conversationActionBodyIdsMax = 25;
 
 
 export const ConversationActionBody = zod.object({
   "action": zod.enum(['read', 'unread', 'archive', 'unarchive', 'trash', 'untrash', 'star', 'unstar', 'spam', 'unspam']).describe('What to do: mark read or unread, archive out of the inbox or unarchive back into it, move to Trash (out of the inbox) or out of it (back into the inbox), star or unstar, report spam (out of the inbox) or not spam (back into it). star and unread mark a conversation\'s newest message, the newest it did not send when it has one, as the provider\'s own web app does. Every other action applies to every message of a conversation, as the provider\'s own thread action does.'),
-  "ids": zod.array(zod.uuid()).min(1).max(conversationActionBodyIdsMax).describe('The conversations to act on, by id from a list.')
+  "ids": zod.array(zod.uuid()).min(conversationActionBodyIdsMin).max(conversationActionBodyIdsMax).describe('The conversations to act on, by id from a list.')
 })
 
 export type ConversationActionBody = zod.input<typeof ConversationActionBody>;

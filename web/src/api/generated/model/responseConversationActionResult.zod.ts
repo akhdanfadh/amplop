@@ -6,11 +6,13 @@
  */
 import * as zod from 'zod';
 
+export const responseConversationActionResultDataConversationsItemMessageCountMin = 1;
 
 export const responseConversationActionResultDataPlacesItemUnreadMin = 0;
 
 export const responseConversationActionResultDataUndoItemAddMax = 100;
 
+export const responseConversationActionResultDataUndoItemIdsMin = 1;
 export const responseConversationActionResultDataUndoItemIdsMax = 25;
 
 export const responseConversationActionResultDataUndoItemRemoveMax = 100;
@@ -29,7 +31,7 @@ export const ResponseConversationActionResult = zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')
 })).describe('Its newest shown message\'s From, perhaps empty.'),
-  "messageCount": zod.int().min(1).describe('How many shown messages it has.'),
+  "messageCount": zod.int().min(responseConversationActionResultDataConversationsItemMessageCountMin).describe('How many shown messages it has.'),
   "participants": zod.array(zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')
@@ -55,7 +57,7 @@ export const ResponseConversationActionResult = zod.object({
 })).describe('The conversations it left as they were, in the order of ids.'),
   "undo": zod.array(zod.object({
   "add": zod.array(zod.union([zod.enum(['inbox', 'spam', 'trash']),zod.uuid()]).describe('A place a change can add a conversation to or take it out of: a view, inbox, spam, or trash, or the id of one of the member\'s labels from List Places. The other views follow: Sent from what a conversation\'s account sent, All mail from Spam and Trash, Starred from the star.')).max(responseConversationActionResultDataUndoItemAddMax).optional().describe('The places to add each conversation\'s messages to: inbox, spam, trash, or one of the member\'s labels in its account, by id.'),
-  "ids": zod.array(zod.uuid()).min(1).max(responseConversationActionResultDataUndoItemIdsMax).describe('The conversations to change, by id from a list.'),
+  "ids": zod.array(zod.uuid()).min(responseConversationActionResultDataUndoItemIdsMin).max(responseConversationActionResultDataUndoItemIdsMax).describe('The conversations to change, by id from a list.'),
   "remove": zod.array(zod.union([zod.enum(['inbox', 'spam', 'trash']),zod.uuid()]).describe('A place a change can add a conversation to or take it out of: a view, inbox, spam, or trash, or the id of one of the member\'s labels from List Places. The other views follow: Sent from what a conversation\'s account sent, All mail from Spam and Trash, Starred from the star.')).max(responseConversationActionResultDataUndoItemRemoveMax).optional().describe('The places to take each conversation\'s messages out of, named as in add.'),
   "starred": zod.boolean().optional().describe('true stars each conversation\'s newest message, the newest it did not send when it has one, as star does; false unstars every message. Left out, the star stays as it is.'),
   "unread": zod.boolean().optional().describe('true marks each conversation\'s newest message unread, as unread does; false marks every message read. Left out, it stays as it is.')

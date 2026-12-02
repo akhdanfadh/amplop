@@ -16,6 +16,7 @@ export const newOutgoingMessageCcItemMax = 254;
 
 export const newOutgoingMessageCcMax = 100;
 
+export const newOutgoingMessageConnectedAccountIdMin = 1;
 
 export const newOutgoingMessageSubjectMax = 500;
 
@@ -28,7 +29,7 @@ export const NewOutgoingMessage = zod.object({
   "bcc": zod.array(zod.string().max(newOutgoingMessageBccItemMax)).max(newOutgoingMessageBccMax),
   "body": zod.string().max(newOutgoingMessageBodyMax).describe('Plain text.'),
   "cc": zod.array(zod.string().max(newOutgoingMessageCcItemMax)).max(newOutgoingMessageCcMax),
-  "connectedAccountId": zod.int().min(1).describe('The sending account, one of the signed-in account\'s connected accounts.'),
+  "connectedAccountId": zod.int().min(newOutgoingMessageConnectedAccountIdMin).describe('The sending account, one of the signed-in account\'s connected accounts.'),
   "subject": zod.string().max(newOutgoingMessageSubjectMax).describe('May be empty. No line breaks or other control characters.'),
   "to": zod.array(zod.string().max(newOutgoingMessageToItemMax)).max(newOutgoingMessageToMax).describe('To, Cc, and Bcc together need at least one address.')
 })

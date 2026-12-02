@@ -6,10 +6,13 @@
  */
 import * as zod from 'zod';
 
+export const foundConversationConversationMessageCountMin = 1;
 
+export const foundConversationMatchPreviewMatchesItemLengthMin = 1;
 
 export const foundConversationMatchPreviewMatchesItemStartMin = 0;
 
+export const foundConversationMatchSubjectMatchesItemLengthMin = 1;
 
 export const foundConversationMatchSubjectMatchesItemStartMin = 0;
 
@@ -26,7 +29,7 @@ export const FoundConversation = zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')
 })).describe('Its newest shown message\'s From, perhaps empty.'),
-  "messageCount": zod.int().min(1).describe('How many shown messages it has.'),
+  "messageCount": zod.int().min(foundConversationConversationMessageCountMin).describe('How many shown messages it has.'),
   "participants": zod.array(zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')
@@ -48,12 +51,12 @@ export const FoundConversation = zod.object({
   "messageId": zod.uuid().describe('The message\'s id.'),
   "preview": zod.string().describe('Its body\'s text around the best match, starting or ending with an ellipsis where cut, when the search matched its body; otherwise a plain-text excerpt of its body, as the provider made it.'),
   "previewMatches": zod.array(zod.object({
-  "length": zod.int().min(1).describe('How long the match is, in UTF-16 code units.'),
+  "length": zod.int().min(foundConversationMatchPreviewMatchesItemLengthMin).describe('How long the match is, in UTF-16 code units.'),
   "start": zod.int().min(foundConversationMatchPreviewMatchesItemStartMin).describe('Where the match starts, in UTF-16 code units from the text\'s start, as a JavaScript string counts.')
 })).describe('Where the search matched the preview, in order, none overlapping; empty when it shows the provider\'s excerpt.'),
   "subject": zod.string().describe('Its subject, as sent.'),
   "subjectMatches": zod.array(zod.object({
-  "length": zod.int().min(1).describe('How long the match is, in UTF-16 code units.'),
+  "length": zod.int().min(foundConversationMatchSubjectMatchesItemLengthMin).describe('How long the match is, in UTF-16 code units.'),
   "start": zod.int().min(foundConversationMatchSubjectMatchesItemStartMin).describe('Where the match starts, in UTF-16 code units from the text\'s start, as a JavaScript string counts.')
 })).describe('Where the search matched the subject, in order, none overlapping.')
 }).describe('Its best-matching message, or without q its newest, which passes every filter itself.')

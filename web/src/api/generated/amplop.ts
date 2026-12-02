@@ -101,6 +101,26 @@ import { writeOptions } from '../write-options';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -180,6 +200,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
 export const useRequestEmailVerification = <TError = ErrorType<Problem>,
@@ -250,6 +271,10 @@ export type ListConnectedAccountsQueryResult = NonNullable<Awaited<ReturnType<ty
 export type ListConnectedAccountsQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
+ * @summary List Connected Accounts
+ */
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -260,6 +285,10 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
+ * @summary List Connected Accounts
+ */
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -270,14 +299,18 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
+ * @summary List Connected Accounts
+ */
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
  */
-
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -359,6 +392,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Starts connecting a Gmail account: returns the address of Google's consent page. At most 5 connections or reconnections may be unfinished at once; each counts for 10 minutes unless finished.
  * @summary Connect Gmail
  */
 export const useConnectGmail = <TError = ErrorType<Problem>,
@@ -429,6 +463,10 @@ export type ListAccountProvidersQueryResult = NonNullable<Awaited<ReturnType<typ
 export type ListAccountProvidersQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
+ * @summary List Account Providers
+ */
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -439,6 +477,10 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
+ * @summary List Account Providers
+ */
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -449,14 +491,18 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
+ * @summary List Account Providers
+ */
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
  */
-
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -538,6 +584,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DisconnectConnectedAccountMutationVariables = {id: number}
 
     /**
+ * Deletes a connected account and everything amplop keeps for it. Afterwards amplop asks Google to end its permission, unless another member connected the same Google account.
  * @summary Disconnect Account
  */
 export const useDisconnectConnectedAccount = <TError = ErrorType<Problem>,
@@ -566,25 +613,11 @@ export const getRenameConnectedAccountUrl = (id: number,) => {
 export const renameConnectedAccount = async (id: number,
     accountRenameInputBody: AccountRenameInputBody, options?: Parameters<typeof transport>[1]): Promise<ResponseRenamedAccount> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseRenamedAccount>(getRenameConnectedAccountUrl(id),
+  return transport<ResponseRenamedAccount>(getRenameConnectedAccountUrl(id),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(accountRenameInputBody),
     schema: ResponseRenamedAccount
   }
@@ -629,6 +662,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RenameConnectedAccountMutationVariables = {id: number;data: AccountRenameInputBody}
 
     /**
+ * Sets the name the web app shows for a connected account instead of its email, or clears it. Only amplop keeps the name; Google's account is unchanged.
  * @summary Rename Account
  */
 export const useRenameConnectedAccount = <TError = ErrorType<Problem>,
@@ -705,6 +739,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReconnectConnectedAccountMutationVariables = {id: number}
 
     /**
+ * Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. The member must choose the same Google account there. Limits as for connecting.
  * @summary Reconnect Account
  */
 export const useReconnectConnectedAccount = <TError = ErrorType<Problem>,
@@ -781,6 +816,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SyncConnectedAccountMutationVariables = {id: number}
 
     /**
+ * Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. One request per account every 15 seconds. The account's allowedActions in the list says whether it can sync now.
  * @summary Sync Account Now
  */
 export const useSyncConnectedAccount = <TError = ErrorType<Problem>,
@@ -858,6 +894,10 @@ export type ListConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type ListConversationsQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
+ * @summary List Conversations
+ */
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<Problem>>(
  params: ListConversationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -868,6 +908,10 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
+ * @summary List Conversations
+ */
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<Problem>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -878,14 +922,18 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
+ * @summary List Conversations
+ */
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<Problem>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
  */
-
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<Problem>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -918,25 +966,11 @@ export const getApplyConversationActionUrl = () => {
  */
 export const applyConversationAction = async (conversationActionBody: ConversationActionBody, options?: Parameters<typeof transport>[1]): Promise<ResponseConversationActionResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseConversationActionResult>(getApplyConversationActionUrl(),
+  return transport<ResponseConversationActionResult>(getApplyConversationActionUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(conversationActionBody),
     schema: ResponseConversationActionResult
   }
@@ -981,6 +1015,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ApplyConversationActionMutationVariables = {data: ConversationActionBody}
 
     /**
+ * Applies one action to the signed-in account's conversations at their provider, then returns them as the provider answered. Nothing changes in amplop that the provider did not accept: each conversation is changed or refused on its own, so one answer can hold both. Opening a conversation does not mark it read; send read.
  * @summary Apply Conversation Action
  */
 export const useApplyConversationAction = <TError = ErrorType<Problem>,
@@ -1008,25 +1043,11 @@ export const getChangeConversationsUrl = () => {
  */
 export const changeConversations = async (conversationChangesBody: ConversationChangesBody, options?: Parameters<typeof transport>[1]): Promise<ResponseConversationActionResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseConversationActionResult>(getChangeConversationsUrl(),
+  return transport<ResponseConversationActionResult>(getChangeConversationsUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(conversationChangesBody),
     schema: ResponseConversationActionResult
   }
@@ -1071,6 +1092,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ChangeConversationsMutationVariables = {data: ConversationChangesBody}
 
     /**
+ * Changes the signed-in account's conversations at their provider as asked, by none of the provider's own rules, e.g. an action's undo, then returns them as the provider answered, as Apply Conversation Action does. Each change adds its conversations to places and takes them out of others: the inbox, Spam, Trash, or the member's labels; Sent, All mail, and Starred follow. A provider whose messages sit in one folder each moves them: such a change removes one place and adds one.
  * @summary Change Conversations
  */
 export const useChangeConversations = <TError = ErrorType<Problem>,
@@ -1148,6 +1170,10 @@ export type CountNewConversationsQueryResult = NonNullable<Awaited<ReturnType<ty
 export type CountNewConversationsQueryError = ErrorType<Problem>
 
 
+/**
+ * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
+ * @summary Count New Conversations
+ */
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<Problem>>(
  params: CountNewConversationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1158,6 +1184,10 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
+ * @summary Count New Conversations
+ */
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<Problem>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1168,14 +1198,18 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
+ * @summary Count New Conversations
+ */
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<Problem>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
  */
-
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<Problem>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -1266,6 +1300,10 @@ export type SearchConversationsQueryResult = NonNullable<Awaited<ReturnType<type
 export type SearchConversationsQueryError = ErrorType<Problem>
 
 
+/**
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
+ * @summary Search Conversations
+ */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<Problem>>(
  params: undefined |  SearchConversationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1276,6 +1314,10 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
+ * @summary Search Conversations
+ */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<Problem>>(
  params?: SearchConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1286,14 +1328,18 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
+ * @summary Search Conversations
+ */
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<Problem>>(
  params?: SearchConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
  * @summary Search Conversations
  */
-
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<Problem>>(
  params?: SearchConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -1369,6 +1415,10 @@ export type GetConversationQueryResult = NonNullable<Awaited<ReturnType<typeof g
 export type GetConversationQueryError = ErrorType<Problem>
 
 
+/**
+ * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
+ * @summary Get Conversation
+ */
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<Problem>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1379,6 +1429,10 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
+ * @summary Get Conversation
+ */
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1389,14 +1443,18 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
+ * @summary Get Conversation
+ */
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
  */
-
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -1429,25 +1487,11 @@ export const getRedeemEmailVerificationUrl = () => {
  */
 export const redeemEmailVerification = async (emailVerificationSecret: EmailVerificationSecret, options?: Parameters<typeof transport>[1]): Promise<ResponseEmailVerificationResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseEmailVerificationResult>(getRedeemEmailVerificationUrl(),
+  return transport<ResponseEmailVerificationResult>(getRedeemEmailVerificationUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(emailVerificationSecret),
     schema: ResponseEmailVerificationResult
   }
@@ -1492,6 +1536,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemEmailVerificationMutationVariables = {data: EmailVerificationSecret}
 
     /**
+ * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.
  * @summary Verify Email Address
  */
 export const useRedeemEmailVerification = <TError = ErrorType<Problem>,
@@ -1562,6 +1607,10 @@ export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHeal
 export type GetHealthQueryError = ErrorType<Problem>
 
 
+/**
+ * Answers while this process can serve requests. It does not check the database.
+ * @summary Check Health
+ */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1572,6 +1621,10 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Answers while this process can serve requests. It does not check the database.
+ * @summary Check Health
+ */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1582,14 +1635,18 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Answers while this process can serve requests. It does not check the database.
+ * @summary Check Health
+ */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Answers while this process can serve requests. It does not check the database.
  * @summary Check Health
  */
-
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -1622,25 +1679,11 @@ export const getCreateLabelUrl = () => {
  */
 export const createLabel = async (labelCreateInputBody: LabelCreateInputBody, options?: Parameters<typeof transport>[1]): Promise<ResponseLabelResource> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseLabelResource>(getCreateLabelUrl(),
+  return transport<ResponseLabelResource>(getCreateLabelUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(labelCreateInputBody),
     schema: ResponseLabelResource
   }
@@ -1685,6 +1728,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateLabelMutationVariables = {data: LabelCreateInputBody}
 
     /**
+ * Makes a label in one of the signed-in account's connected accounts, at its provider, and returns it as the provider saved it. amplop then lists the account's labels at the provider and saves them, as a sync does.
  * @summary Create Label
  */
 export const useCreateLabel = <TError = ErrorType<Problem>,
@@ -1761,6 +1805,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteLabelMutationVariables = {id: string}
 
     /**
+ * Deletes a label and every label inside it at its provider, the deepest first, and never their mail: their conversations keep their other places and stay in All mail. A label already gone at the provider counts as deleted, so a delete that failed part way finishes when asked again.
  * @summary Delete Label
  */
 export const useDeleteLabel = <TError = ErrorType<Problem>,
@@ -1789,25 +1834,11 @@ export const getEditLabelUrl = (id: string,) => {
 export const editLabel = async (id: string,
     labelEditInputBody: LabelEditInputBody, options?: Parameters<typeof transport>[1]): Promise<ResponseLabelResource> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseLabelResource>(getEditLabelUrl(id),
+  return transport<ResponseLabelResource>(getEditLabelUrl(id),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(labelEditInputBody),
     schema: ResponseLabelResource
   }
@@ -1852,6 +1883,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EditLabelMutationVariables = {id: string;data: LabelEditInputBody}
 
     /**
+ * Renames a label, moves it under another of its account's labels or to the top, or both, at its provider, and returns it as the provider saved it. The labels inside it follow, keeping their own names; its conversations stay in it. A provider may do it in steps: when one fails, the rest of the change is not made, and List Places shows the labels as the provider has them.
  * @summary Edit Label
  */
 export const useEditLabel = <TError = ErrorType<Problem>,
@@ -1922,6 +1954,10 @@ export type ListMembersQueryResult = NonNullable<Awaited<ReturnType<typeof listM
 export type ListMembersQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists every account, administrators included, oldest first.
+ * @summary List Members
+ */
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1932,6 +1968,10 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists every account, administrators included, oldest first.
+ * @summary List Members
+ */
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1942,14 +1982,18 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists every account, administrators included, oldest first.
+ * @summary List Members
+ */
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists every account, administrators included, oldest first.
  * @summary List Members
  */
-
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -2031,6 +2075,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeactivateMemberMutationVariables = {id: number}
 
     /**
+ * Ends the member's sessions and stops them from signing in until they are reactivated. Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
  * @summary Deactivate Member
  */
 export const useDeactivateMember = <TError = ErrorType<Problem>,
@@ -2107,6 +2152,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReactivateMemberMutationVariables = {id: number}
 
     /**
+ * Lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing. The change is recorded in the audit log.
  * @summary Reactivate Member
  */
 export const useReactivateMember = <TError = ErrorType<Problem>,
@@ -2177,6 +2223,10 @@ export type GetMessageContentQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetMessageContentQueryError = ErrorType<Problem>
 
 
+/**
+ * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
+ * @summary Get Message Content
+ */
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<Problem>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2187,6 +2237,10 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
+ * @summary Get Message Content
+ */
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2197,14 +2251,18 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
+ * @summary Get Message Content
+ */
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
  * @summary Get Message Content
  */
-
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -2238,25 +2296,11 @@ export const getReplyToMessageUrl = (id: string,) => {
 export const replyToMessage = async (id: string,
     newReply: NewReply, options?: Parameters<typeof transport>[1]): Promise<ResponseOutgoingMessage> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseOutgoingMessage>(getReplyToMessageUrl(id),
+  return transport<ResponseOutgoingMessage>(getReplyToMessageUrl(id),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newReply),
     schema: ResponseOutgoingMessage
   }
@@ -2301,6 +2345,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplyToMessageMutationVariables = {id: string;data: NewReply}
 
     /**
+ * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
  * @summary Reply to Message
  */
 export const useReplyToMessage = <TError = ErrorType<Problem>,
@@ -2371,6 +2416,10 @@ export type ListOutgoingMessagesQueryResult = NonNullable<Awaited<ReturnType<typ
 export type ListOutgoingMessagesQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
+ * @summary List Outgoing Messages
+ */
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2381,6 +2430,10 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
+ * @summary List Outgoing Messages
+ */
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2391,14 +2444,18 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
+ * @summary List Outgoing Messages
+ */
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
  */
-
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -2431,25 +2488,11 @@ export const getSendMessageUrl = () => {
  */
 export const sendMessage = async (newOutgoingMessage: NewOutgoingMessage, options?: Parameters<typeof transport>[1]): Promise<ResponseOutgoingMessage> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseOutgoingMessage>(getSendMessageUrl(),
+  return transport<ResponseOutgoingMessage>(getSendMessageUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newOutgoingMessage),
     schema: ResponseOutgoingMessage
   }
@@ -2494,6 +2537,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendMessageMutationVariables = {data: NewOutgoingMessage}
 
     /**
+ * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
  * @summary Send Message
  */
 export const useSendMessage = <TError = ErrorType<Problem>,
@@ -2564,6 +2608,10 @@ export type GetOutgoingMessageQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetOutgoingMessageQueryError = ErrorType<Problem>
 
 
+/**
+ * Returns one of the signed-in account's outgoing messages with its body and status.
+ * @summary Get Outgoing Message
+ */
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<Problem>>(
  id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2574,6 +2622,10 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns one of the signed-in account's outgoing messages with its body and status.
+ * @summary Get Outgoing Message
+ */
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2584,14 +2636,18 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns one of the signed-in account's outgoing messages with its body and status.
+ * @summary Get Outgoing Message
+ */
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
  */
-
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<Problem>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -2673,6 +2729,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DismissOutgoingMessageMutationVariables = {id: string}
 
     /**
+ * Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.
  * @summary Dismiss Outgoing Message
  */
 export const useDismissOutgoingMessage = <TError = ErrorType<Problem>,
@@ -2701,25 +2758,11 @@ export const getSendMessageAgainUrl = (id: string,) => {
 export const sendMessageAgain = async (id: string,
     messageEdits?: MessageEdits, options?: Parameters<typeof transport>[1]): Promise<ResponseOutgoingMessage> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseOutgoingMessage>(getSendMessageAgainUrl(id),
+  return transport<ResponseOutgoingMessage>(getSendMessageAgainUrl(id),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(messageEdits),
     schema: ResponseOutgoingMessage
   }
@@ -2764,6 +2807,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendMessageAgainMutationVariables = {id: string;data?: MessageEdits}
 
     /**
+ * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
  * @summary Send Message Again
  */
 export const useSendMessageAgain = <TError = ErrorType<Problem>,
@@ -2791,25 +2835,11 @@ export const getRequestPasswordResetLinkUrl = () => {
  */
 export const requestPasswordResetLink = async (newPasswordResetRequest: NewPasswordResetRequest, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetRequestResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponsePasswordResetRequestResult>(getRequestPasswordResetLinkUrl(),
+  return transport<ResponsePasswordResetRequestResult>(getRequestPasswordResetLinkUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newPasswordResetRequest),
     schema: ResponsePasswordResetRequestResult
   }
@@ -2854,6 +2884,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestPasswordResetLinkMutationVariables = {data: NewPasswordResetRequest}
 
     /**
+ * Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. Earlier links keep working. One client may ask 10 times in 15 minutes.
  * @summary Send Password Reset Link
  */
 export const useRequestPasswordResetLink = <TError = ErrorType<Problem>,
@@ -2881,25 +2912,11 @@ export const getRedeemPasswordResetLinkUrl = () => {
  */
 export const redeemPasswordResetLink = async (newPasswordFromLink: NewPasswordFromLink, options?: Parameters<typeof transport>[1]): Promise<ResponsePasswordResetResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponsePasswordResetResult>(getRedeemPasswordResetLinkUrl(),
+  return transport<ResponsePasswordResetResult>(getRedeemPasswordResetLinkUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newPasswordFromLink),
     schema: ResponsePasswordResetResult
   }
@@ -2944,6 +2961,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemPasswordResetLinkMutationVariables = {data: NewPasswordFromLink}
 
     /**
+ * Sets the password of the account the link was sent to, when the email given is the one the link was sent to; signs that account out everywhere and uses up all of its reset links. TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.
  * @summary Reset Password
  */
 export const useRedeemPasswordResetLink = <TError = ErrorType<Problem>,
@@ -3014,6 +3032,10 @@ export type ListPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof listPl
 export type ListPlacesQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
+ * @summary List Places
+ */
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3024,6 +3046,10 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
+ * @summary List Places
+ */
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3034,14 +3060,18 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
+ * @summary List Places
+ */
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
  */
-
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -3117,6 +3147,10 @@ export type GetRegistrationQueryResult = NonNullable<Awaited<ReturnType<typeof g
 export type GetRegistrationQueryError = ErrorType<Problem>
 
 
+/**
+ * Whether visitors can register.
+ * @summary Get Registration Status
+ */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3127,6 +3161,10 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Whether visitors can register.
+ * @summary Get Registration Status
+ */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3137,14 +3175,18 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Whether visitors can register.
+ * @summary Get Registration Status
+ */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Whether visitors can register.
  * @summary Get Registration Status
  */
-
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -3177,25 +3219,11 @@ export const getRequestRegistrationLinkUrl = () => {
  */
 export const requestRegistrationLink = async (newRegistrationRequest: NewRegistrationRequest, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationRequestResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseRegistrationRequestResult>(getRequestRegistrationLinkUrl(),
+  return transport<ResponseRegistrationRequestResult>(getRequestRegistrationLinkUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newRegistrationRequest),
     schema: ResponseRegistrationRequestResult
   }
@@ -3240,6 +3268,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestRegistrationLinkMutationVariables = {data: NewRegistrationRequest}
 
     /**
+ * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.
  * @summary Send Registration Link
  */
 export const useRequestRegistrationLink = <TError = ErrorType<Problem>,
@@ -3267,25 +3296,11 @@ export const getRedeemRegistrationLinkUrl = () => {
  */
 export const redeemRegistrationLink = async (newMember: NewMember, options?: Parameters<typeof transport>[1]): Promise<ResponseRegisteredMember> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseRegisteredMember>(getRedeemRegistrationLinkUrl(),
+  return transport<ResponseRegisteredMember>(getRedeemRegistrationLinkUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newMember),
     schema: ResponseRegisteredMember
   }
@@ -3330,6 +3345,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemRegistrationLinkMutationVariables = {data: NewMember}
 
     /**
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const useRedeemRegistrationLink = <TError = ErrorType<Problem>,
@@ -3399,6 +3415,7 @@ export type GetRegistrationSettingsQueryResult = NonNullable<Awaited<ReturnType<
 export type GetRegistrationSettingsQueryError = ErrorType<Problem>
 
 
+/** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3409,6 +3426,7 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3419,14 +3437,12 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get Registration Settings
- */
-
+/** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -3459,25 +3475,11 @@ export const getSaveRegistrationSettingsUrl = () => {
  */
 export const saveRegistrationSettings = async (newRegistrationSettings: NewRegistrationSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationSettings> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseRegistrationSettings>(getSaveRegistrationSettingsUrl(),
+  return transport<ResponseRegistrationSettings>(getSaveRegistrationSettingsUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newRegistrationSettings),
     schema: ResponseRegistrationSettings
   }
@@ -3522,6 +3524,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveRegistrationSettingsMutationVariables = {data: NewRegistrationSettings}
 
     /**
+ * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.
  * @summary Save Registration Settings
  */
 export const useSaveRegistrationSettings = <TError = ErrorType<Problem>,
@@ -3592,6 +3595,10 @@ export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListSessionsQueryError = ErrorType<Problem>
 
 
+/**
+ * Lists the signed-in account's live sessions.
+ * @summary List Sessions
+ */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3602,6 +3609,10 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the signed-in account's live sessions.
+ * @summary List Sessions
+ */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3612,14 +3623,18 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lists the signed-in account's live sessions.
+ * @summary List Sessions
+ */
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Lists the signed-in account's live sessions.
  * @summary List Sessions
  */
-
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -3652,25 +3667,11 @@ export const getCreateSessionUrl = () => {
  */
 export const createSession = async (newSession: NewSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseSignInResult>(getCreateSessionUrl(),
+  return transport<ResponseSignInResult>(getCreateSessionUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newSession),
     schema: ResponseSignInResult
   }
@@ -3715,6 +3716,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSessionMutationVariables = {data: NewSession}
 
     /**
+ * Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.
  * @summary Sign In
  */
 export const useCreateSession = <TError = ErrorType<Problem>,
@@ -3790,6 +3792,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Ends the current session.
  * @summary Sign Out
  */
 export const useDeleteCurrentSession = <TError = ErrorType<Problem>,
@@ -3860,6 +3863,10 @@ export type GetCurrentSessionQueryResult = NonNullable<Awaited<ReturnType<typeof
 export type GetCurrentSessionQueryError = ErrorType<Problem>
 
 
+/**
+ * Returns the signed-in account.
+ * @summary Get Current Session
+ */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3870,6 +3877,10 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in account.
+ * @summary Get Current Session
+ */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3880,14 +3891,18 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in account.
+ * @summary Get Current Session
+ */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Returns the signed-in account.
  * @summary Get Current Session
  */
-
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -3969,6 +3984,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Ends every session of the signed-in account except the current one. The count excludes sessions that had already expired.
  * @summary End Other Sessions
  */
 export const useDeleteOtherSessions = <TError = ErrorType<Problem>,
@@ -3996,25 +4012,11 @@ export const getCreateSessionWithCodeUrl = () => {
  */
 export const createSessionWithCode = async (newCodeSession: NewCodeSession, options?: Parameters<typeof transport>[1]): Promise<ResponseSignInResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseSignInResult>(getCreateSessionWithCodeUrl(),
+  return transport<ResponseSignInResult>(getCreateSessionWithCodeUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newCodeSession),
     schema: ResponseSignInResult
   }
@@ -4059,6 +4061,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSessionWithCodeMutationVariables = {data: NewCodeSession}
 
     /**
+ * Completes a sign-in that needs a second factor, with an authenticator code or a backup code.
  * @summary Sign In with Code
  */
 export const useCreateSessionWithCode = <TError = ErrorType<Problem>,
@@ -4135,6 +4138,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteSessionMutationVariables = {id: string}
 
     /**
+ * Ends another session of the signed-in account. To end the current session, sign out instead.
  * @summary End Session
  */
 export const useDeleteSession = <TError = ErrorType<Problem>,
@@ -4205,6 +4209,10 @@ export type GetSetupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetSetupStatusQueryError = ErrorType<Problem>
 
 
+/**
+ * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
+ * @summary Get Setup Status
+ */
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4215,6 +4223,10 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
+ * @summary Get Setup Status
+ */
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4225,14 +4237,18 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
+ * @summary Get Setup Status
+ */
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
  */
-
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -4265,25 +4281,11 @@ export const getCreateFirstAdminUrl = () => {
  */
 export const createFirstAdmin = async (newSetup: NewSetup, options?: Parameters<typeof transport>[1]): Promise<ResponseFirstAdmin> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseFirstAdmin>(getCreateFirstAdminUrl(),
+  return transport<ResponseFirstAdmin>(getCreateFirstAdminUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newSetup),
     schema: ResponseFirstAdmin
   }
@@ -4328,6 +4330,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateFirstAdminMutationVariables = {data: NewSetup}
 
     /**
+ * Creates the first administrator with the setup token and signs them in with a 15-minute session that can only set up two-factor authentication. Works once, and only while a setup token is configured.
  * @summary Create First Administrator
  */
 export const useCreateFirstAdmin = <TError = ErrorType<Problem>,
@@ -4398,6 +4401,10 @@ export type GetSystemEmailQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetSystemEmailQueryError = ErrorType<Problem>
 
 
+/**
+ * The instance's own sender, separate from members' mailboxes. The password is never returned.
+ * @summary Get System Email Settings
+ */
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4408,6 +4415,10 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The instance's own sender, separate from members' mailboxes. The password is never returned.
+ * @summary Get System Email Settings
+ */
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4418,14 +4429,18 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The instance's own sender, separate from members' mailboxes. The password is never returned.
+ * @summary Get System Email Settings
+ */
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
  */
-
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -4458,25 +4473,11 @@ export const getSaveSystemEmailUrl = () => {
  */
 export const saveSystemEmail = async (newSystemEmailSettings: NewSystemEmailSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseSystemEmail> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseSystemEmail>(getSaveSystemEmailUrl(),
+  return transport<ResponseSystemEmail>(getSaveSystemEmailUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(newSystemEmailSettings),
     schema: ResponseSystemEmail
   }
@@ -4521,6 +4522,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveSystemEmailMutationVariables = {data: NewSystemEmailSettings}
 
     /**
+ * Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.
  * @summary Save System Email Settings
  */
 export const useSaveSystemEmail = <TError = ErrorType<Problem>,
@@ -4548,25 +4550,11 @@ export const getSendSystemEmailTestMessageUrl = () => {
  */
 export const sendSystemEmailTestMessage = async (systemEmailTestMessageRecipient: SystemEmailTestMessageRecipient, options?: Parameters<typeof transport>[1]): Promise<ResponseSystemEmailTestMessageResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseSystemEmailTestMessageResult>(getSendSystemEmailTestMessageUrl(),
+  return transport<ResponseSystemEmailTestMessageResult>(getSendSystemEmailTestMessageUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(systemEmailTestMessageRecipient),
     schema: ResponseSystemEmailTestMessageResult
   }
@@ -4611,6 +4599,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendSystemEmailTestMessageMutationVariables = {data: SystemEmailTestMessageRecipient}
 
     /**
+ * Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.
  * @summary Send Test Message
  */
 export const useSendSystemEmailTestMessage = <TError = ErrorType<Problem>,
@@ -4680,6 +4669,7 @@ export type GetTOTPStatusQueryResult = NonNullable<Awaited<ReturnType<typeof get
 export type GetTOTPStatusQueryError = ErrorType<Problem>
 
 
+/** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4690,6 +4680,7 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4700,14 +4691,12 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get Two-Factor Status
- */
-
+/** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
@@ -4740,25 +4729,11 @@ export const getStartTOTPEnrollmentUrl = () => {
  */
 export const startTOTPEnrollment = async (passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpEnrollment> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseTotpEnrollment>(getStartTOTPEnrollmentUrl(),
+  return transport<ResponseTotpEnrollment>(getStartTOTPEnrollmentUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordProof),
     schema: ResponseTotpEnrollment
   }
@@ -4803,6 +4778,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartTOTPEnrollmentMutationVariables = {data: PasswordProof}
 
     /**
+ * Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.
  * @summary Start Two-Factor Enrollment
  */
 export const useStartTOTPEnrollment = <TError = ErrorType<Problem>,
@@ -4830,25 +4806,11 @@ export const getReplaceTOTPBackupCodesUrl = () => {
  */
 export const replaceTOTPBackupCodes = async (totpReplacementCode: TotpReplacementCode, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseWaitingBackupCodes>(getReplaceTOTPBackupCodesUrl(),
+  return transport<ResponseWaitingBackupCodes>(getReplaceTOTPBackupCodesUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(totpReplacementCode),
     schema: ResponseWaitingBackupCodes
   }
@@ -4893,6 +4855,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplaceTOTPBackupCodesMutationVariables = {data: TotpReplacementCode}
 
     /**
+ * Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.
  * @summary Replace Backup Codes
  */
 export const useReplaceTOTPBackupCodes = <TError = ErrorType<Problem>,
@@ -4920,25 +4883,11 @@ export const getFinishTOTPBackupCodeReplacementUrl = () => {
  */
 export const finishTOTPBackupCodeReplacement = async (backupCodesToken: BackupCodesToken, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseTotpStatus>(getFinishTOTPBackupCodeReplacementUrl(),
+  return transport<ResponseTotpStatus>(getFinishTOTPBackupCodeReplacementUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(backupCodesToken),
     schema: ResponseTotpStatus
   }
@@ -4983,6 +4932,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishTOTPBackupCodeReplacementMutationVariables = {data: BackupCodesToken}
 
     /**
+ * Call once the person has saved the new backup codes. Makes them active and ends the old ones. Existing sessions stay signed in.
  * @summary Finish Backup Code Replacement
  */
 export const useFinishTOTPBackupCodeReplacement = <TError = ErrorType<Problem>,
@@ -5010,25 +4960,11 @@ export const getShowWaitingTOTPBackupCodesUrl = () => {
  */
 export const showWaitingTOTPBackupCodes = async (passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseWaitingBackupCodes>(getShowWaitingTOTPBackupCodesUrl(),
+  return transport<ResponseWaitingBackupCodes>(getShowWaitingTOTPBackupCodesUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordProof),
     schema: ResponseWaitingBackupCodes
   }
@@ -5073,6 +5009,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ShowWaitingTOTPBackupCodesMutationVariables = {data: PasswordProof}
 
     /**
+ * Checks the password, then returns an unfinished enrollment's backup codes, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.
  * @summary Show Waiting Backup Codes
  */
 export const useShowWaitingTOTPBackupCodes = <TError = ErrorType<Problem>,
@@ -5100,25 +5037,11 @@ export const getDisableTOTPUrl = () => {
  */
 export const disableTOTP = async (totpDisableCode: TotpDisableCode, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseTotpStatus>(getDisableTOTPUrl(),
+  return transport<ResponseTotpStatus>(getDisableTOTPUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(totpDisableCode),
     schema: ResponseTotpStatus
   }
@@ -5163,6 +5086,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DisableTOTPMutationVariables = {data: TotpDisableCode}
 
     /**
+ * Members only. Requires a fresh authenticator code or an unused backup code. Removes the authenticator and all backup codes; existing sessions stay signed in.
  * @summary Turn Off Two-Factor
  */
 export const useDisableTOTP = <TError = ErrorType<Problem>,
@@ -5239,6 +5163,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Removes an unfinished enrollment and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.
  * @summary Cancel Two-Factor Enrollment
  */
 export const useCancelTOTPEnrollment = <TError = ErrorType<Problem>,
@@ -5266,25 +5191,11 @@ export const getCheckTOTPEnrollmentCodeUrl = () => {
  */
 export const checkTOTPEnrollmentCode = async (totpEnrollmentCode: TotpEnrollmentCode, options?: Parameters<typeof transport>[1]): Promise<ResponseWaitingBackupCodes> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseWaitingBackupCodes>(getCheckTOTPEnrollmentCodeUrl(),
+  return transport<ResponseWaitingBackupCodes>(getCheckTOTPEnrollmentCodeUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(totpEnrollmentCode),
     schema: ResponseWaitingBackupCodes
   }
@@ -5329,6 +5240,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CheckTOTPEnrollmentCodeMutationVariables = {data: TotpEnrollmentCode}
 
     /**
+ * Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.
  * @summary Check Two-Factor Enrollment Code
  */
 export const useCheckTOTPEnrollmentCode = <TError = ErrorType<Problem>,
@@ -5356,25 +5268,11 @@ export const getFinishTOTPEnrollmentUrl = () => {
  */
 export const finishTOTPEnrollment = async (backupCodesToken: BackupCodesToken, options?: Parameters<typeof transport>[1]): Promise<ResponseTotpStatus> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return transport<ResponseTotpStatus>(getFinishTOTPEnrollmentUrl(),
+  return transport<ResponseTotpStatus>(getFinishTOTPEnrollmentUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(backupCodesToken),
     schema: ResponseTotpStatus
   }
@@ -5419,6 +5317,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishTOTPEnrollmentMutationVariables = {data: BackupCodesToken}
 
     /**
+ * Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.
  * @summary Finish Two-Factor Enrollment
  */
 export const useFinishTOTPEnrollment = <TError = ErrorType<Problem>,
