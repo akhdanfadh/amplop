@@ -44,12 +44,12 @@ const prepareSearchTimeout = time.Minute
 
 // RunWorker runs background work with the settings in cfg until ctx is
 // cancelled, waiting and retrying as jobs says. Its services count
-// expiries by now; DBOS's schedules, durable sleeps, and retries stay on
-// the real clock. Once it runs, it answers health checks on listener, so
-// the image's amplop health checks it as it checks serve. logger receives
-// every line. RunWorker closes listener, also when it fails before
-// serving. It returns the first error, joined with any error stopping
-// DBOS.
+// expiries by now, and date what they send by it; DBOS's schedules,
+// durable sleeps, and retries stay on the real clock. Once it runs, it
+// answers health checks on listener, so the image's amplop health checks
+// it as it checks serve. logger receives every line. RunWorker closes
+// listener, also when it fails before serving. It returns the first
+// error, joined with any error stopping DBOS.
 func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
@@ -95,7 +95,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.
-	sender := smtp.NewSender(cfg.PublicURL.Hostname()).WithTimeout(backgroundSendTimeout)
+	sender := smtp.NewSender(cfg.PublicURL.Hostname(), now).WithTimeout(backgroundSendTimeout)
 	mailer := systememail.NewMailer(db, cfg.Encryption, sender, logger)
 	services := dbos.Services{
 		EmailVerificationCleanup:    emailverification.NewCleanup(db, now),

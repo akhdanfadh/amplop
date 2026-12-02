@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"uuid"
@@ -14,6 +15,8 @@ import (
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/googleemulator"
 	"amplop/internal/servertest"
+	"amplop/internal/smtptest"
+	"amplop/internal/systememail"
 )
 
 // resetLinkWorkflow names the job a password reset request saves.
@@ -83,6 +86,18 @@ func getJSON(t testing.TB, client *http.Client, target string, want int, out any
 	defer resp.Body.Close()
 	require.Equal(t, want, resp.StatusCode)
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+}
+
+// useMailServer starts a mail server of the test's own and saves it as the
+// system email settings, as the administrator admin, and returns it.
+func useMailServer(t *testing.T, app *servertest.App, admin *http.Client) *smtptest.Server {
+	t.Helper()
+	mail := &smtptest.Server{Security: systememail.SecurityNone}
+	settings := mail.Start(t)
+	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop"}`
+	resp := put(t, admin, app.URL.JoinPath("/api/v0/system-email").String(), body)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return mail
 }
 
 // askResetLink asks for a password reset link for email, as the web app

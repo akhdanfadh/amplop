@@ -45,11 +45,12 @@ import (
 
 // Serve connects to the database in cfg and opens a DBOS client for the
 // jobs requests save, then serves the API on listener until ctx is
-// cancelled. The services and httpapi count expiries and limits by now;
-// durations and network deadlines stay on the real clock. logger receives
-// every service's lines and one per request. Serve closes listener, also
-// when it fails before serving. It returns the error that stopped it,
-// joined with any error closing the DBOS client.
+// cancelled. The services and httpapi count expiries and limits by now,
+// and date what they send by it; durations and network deadlines stay on
+// the real clock. logger receives every service's lines and one per
+// request. Serve closes listener, also when it fails before serving. It
+// returns the error that stopped it, joined with any error closing the
+// DBOS client.
 func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
@@ -89,7 +90,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	throttle := session.NewThrottle(db, now)
 	codeThrottle := totp.NewThrottle(db, now, logger)
 	sessions := session.NewService(db, accounts, throttle, now)
-	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname()), logger)
+	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
 	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption)
 	services := httpapi.Services{
 		EmailVerification:       emailverification.NewService(db, mailer, cfg.PublicURL, now),

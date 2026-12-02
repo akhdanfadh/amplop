@@ -2,6 +2,7 @@ package smtp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,7 @@ func TestSendUnsafeInput(t *testing.T) {
 			server, password, message := fake.Start(t), testPassword, testMessage()
 			c.change(&server, &password, &message)
 
-			err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, password, message)
+			err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, password, message)
 			require.ErrorIs(t, err, errUnsafeInput)
 
 			var failed *systememail.SendError

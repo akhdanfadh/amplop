@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
@@ -24,7 +25,7 @@ func TestSendWrongPassword(t *testing.T) {
 	server := fake.Start(t)
 	const wrong = "wrong password 91ad"
 
-	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, wrong, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, wrong, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	assert.NotContains(t, err.Error(), wrong)
@@ -53,7 +54,7 @@ func TestSendCleartextSignIn(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errCleartext)
@@ -107,7 +108,7 @@ func TestSendSignInReply(t *testing.T) {
 				c.answer(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: time.Now}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 
@@ -157,7 +158,7 @@ func TestSendSignInOwnError(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errNoSignIn)

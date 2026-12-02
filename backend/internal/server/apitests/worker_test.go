@@ -18,8 +18,6 @@ import (
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/postgrestest"
 	"amplop/internal/servertest"
-	"amplop/internal/smtptest"
-	"amplop/internal/systememail"
 )
 
 // workerSessions counts the sessions of amplop's own pool of the worker
@@ -70,11 +68,7 @@ func TestWorkerCrashAndRestart(t *testing.T) {
 	// member's reset link job blocked by the member's row, which the test
 	// holds.
 	app := servertest.Start(t, servertest.Options{})
-	mail := &smtptest.Server{Security: systememail.SecurityNone}
-	settings := mail.Start(t)
-	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop"}`
-	resp := put(t, app.Admin(t), app.URL.JoinPath("/api/v0/system-email").String(), body)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	mail := useMailServer(t, app, app.Admin(t))
 	askResetLink(t, app, servertest.MemberEmail)
 	holder, err := app.DB.Begin(t.Context())
 	require.NoError(t, err)
