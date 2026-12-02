@@ -11,15 +11,15 @@
 # Keep pnpm's version equal to devEngines.packageManager in
 # web/package.json; otherwise pnpm downloads that version itself on every
 # build.
-ARG PNPM_IMAGE=ghcr.io/pnpm/pnpm:12.8.1@sha256:44cfd11d75b901dc7a83a16812d9134e4bf9d82f6b0eb28af6d666ebbf0fb4fb
-ARG GO_IMAGE=golang:1.27.3-trixie@sha256:c65ecfe613b539ac74c62a4c3b2c27e8f8a6076384c8f27e8a3c0f3be17cc385
-ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+# NOTE: Each reference sits in its FROM line, not in an ARG: Dependabot
+# reads only FROM lines
+# (https://github.com/dependabot/dependabot-core/issues/2057).
 
 # Web app: install dependencies before copying the sources, so a source
 # change reuses the installed packages. The image has pnpm but no Node:
 # pnpm installs the Node that web/pnpm-lock.yaml pins, checked against the
 # lockfile's hash, as it does on a developer's machine.
-FROM ${PNPM_IMAGE} AS web
+FROM ghcr.io/pnpm/pnpm:12.8.1@sha256:44cfd11d75b901dc7a83a16812d9134e4bf9d82f6b0eb28af6d666ebbf0fb4fb AS web
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 COPY web/patches/ ./patches/
@@ -38,7 +38,7 @@ RUN NODE_OPTIONS=--dns-result-order=ipv4first pnpm build
 # change recompiles only what changed. The web build is copied in last, so
 # a backend-only change reuses the cached web stage. CGO off gives a static
 # binary for distroless.
-FROM ${GO_IMAGE} AS backend
+FROM golang:1.27.3-trixie@sha256:c65ecfe613b539ac74c62a4c3b2c27e8f8a6076384c8f27e8a3c0f3be17cc385 AS backend
 WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY backend/ ./
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop
 
-FROM ${RUNTIME_IMAGE}
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 COPY --from=backend /out/amplop /usr/local/bin/amplop
 # Release mode stops Gin printing its routes at startup. Inside a container,
 # 127.0.0.1 is unreachable from other containers, e.g. the proxy. On
