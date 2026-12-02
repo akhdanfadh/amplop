@@ -276,10 +276,12 @@ func (c *Copy) Stop(t testing.TB) {
 	require.NoError(t, c.stop(false))
 }
 
-// Crash stops the copy as a crash does: its relay closes every connection
-// to PostgreSQL and refuses new ones, then its context is cancelled, so the
-// work it was doing stays unfinished, e.g. a job's run for a new worker
-// under its ID to resume. It fails the test as [Copy.Stop] does.
+// Crash cuts the copy's database connections, as a crash does, then stops
+// it: its relay closes every connection to PostgreSQL and refuses new
+// ones, then its context is cancelled, so the work it was doing stays
+// unfinished, e.g. a job's run for a new worker under its ID to resume.
+// Calls to other systems already in flight, e.g. a send to Gmail, go on
+// until the cancel reaches them. It fails the test as [Copy.Stop] does.
 //
 // NOTE: the run returns nil, as after a stop: stopping serve, DBOS, and
 // their clients needs no database. A crash differs from a stop in what the

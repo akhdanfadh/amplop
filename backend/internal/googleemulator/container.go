@@ -57,9 +57,11 @@ var programContainer = sync.OnceValues(startContainer)
 // any, when the container does not become ready.
 //
 // DESIGN: no test owns the container, so none stops it: Testcontainers'
-// reaper removes it when the test program ends. A package's tests then
-// need no TestMain for it, and a run limited with -run starts it only if
-// a test it runs needs Google.
+// reaper removes it when the go test command that ran the program ends,
+// as the reaper's session is that command's, so under go test ./... it
+// outlives its program. A package's tests then need no TestMain for it,
+// and a run limited with -run starts it only if a test it runs needs
+// Google.
 func startContainer() (*emulatorContainer, error) {
 	image, err := buildImage()
 	if err != nil {

@@ -237,8 +237,9 @@ func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 
-	// DBOS dates its runs by the real clock, so the window counts by it too,
-	// not by the clock amplop's services are given.
+	// DBOS dates its runs by PostgreSQL's clock, a real one, so the window
+	// counts by real time too, not by the clock amplop's services are
+	// given.
 	runs, err := dbos.ListWorkflows(scoped,
 		dbos.WithFilterScheduleName(syncSchedule),
 		dbos.WithFilterStatus(dbos.WorkflowStatusSuccess),

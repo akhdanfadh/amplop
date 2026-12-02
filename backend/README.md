@@ -1017,7 +1017,8 @@ In PostgreSQL's `pg_stat_activity`, `serve`'s connections show as
 e.g. `amplop worker worker`, and `migrate`'s and `recover-admin`'s as
 `amplop migrate` and `amplop recover-admin`, unless `AMPLOP_DATABASE_URL`
 or `PGAPPNAME` sets `application_name`; PostgreSQL keeps a name's first
-63 bytes. The connections DBOS opens for background work show as `amplop`
+63 bytes, so workers whose IDs share their first 49 characters show under
+one name. The connections DBOS opens for background work show as `amplop`
 either way.
 
 ### Message content store
@@ -1327,7 +1328,8 @@ from the same Dockerfile with no name, unlike Compose's
 `Start`. The container runs `google-emulator/control.mjs` instead of the image's entrypoint: a small
 server that starts and stops one emulator per test inside the container
 and passes each request to the emulator it names. Testcontainers' reaper
-removes the container when the program ends; with the reaper turned off
+removes the container when the `go test` command ends, so under
+`go test ./...` it outlives its program; with the reaper turned off
 (`TESTCONTAINERS_RYUK_DISABLED`), the container keeps running until
 removed by hand. Each `Start` also runs a proxy on this machine in front
 of its emulator; the proxy's address is the emulator's base URL and its
@@ -3535,11 +3537,11 @@ require.Len(t, mailServer.Messages(), 1)
 
 ### Where a test sits
 
-A test sits at one of six places. Five are boundaries that rebuilding the
-inside does not move: the HTTP contract, the stored state, the edge to an
-outside system, and the browser; the sixth is a rule. A test of an inner
-part is kept or written only where a rule deserves a pure-function test
-of its own.
+A test sits at one of six places. Five sit at boundaries that rebuilding
+the inside does not move, of four kinds: the HTTP contract, the stored
+state, the edge to an outside system (places 3 and 4), and the browser;
+the sixth is a rule. A test of an inner part is kept or written only
+where a rule deserves a pure-function test of its own.
 
 1. **The HTTP API on a real PostgreSQL** tests what a client sees: the
    answer, its status, and what was stored. These are the
