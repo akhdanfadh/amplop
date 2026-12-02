@@ -975,7 +975,8 @@ logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
 while the client leaves stays an unexpected 500.
 
-Stop the server with Ctrl+C or SIGTERM. It stops accepting connections and gives
+Stop the server with Ctrl+C or SIGTERM. It stops accepting connections, closes
+those that have not sent a request, e.g. a browser's preconnect, and gives
 in-flight requests up to 5 seconds to finish. The password reset link and
 the password changed notice are [background jobs](#background-work) saved
 with their request, so stopping loses neither; other email is sent inside
