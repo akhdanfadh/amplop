@@ -15,19 +15,29 @@ import (
 
 const requiredFieldPrefix = "amplop-internal-required:"
 
-// Schema preparation fills this map before requests start; requests only read it.
-// Entries contain safe text from schema limits, never submitted values.
-var inputMessages = map[string]string{}
+// safeMessagePrefix marks a message as amplop's own safe text, written
+// from public schema limits, never from submitted values.
+//
+// DESIGN: Huma's error detail names no rule, only a message. The rule and
+// its limit exist as values only when Huma formats a message, so the
+// formatter words amplop's text there and marks it, instead of keeping a
+// lookup from Huma's wording that every API built in the process shares.
+const safeMessagePrefix = "amplop-internal-safe:"
+
+// fixedInputMessages words the Huma messages that Huma adds as they are,
+// without formatting them, so the formatter never marks them.
+var fixedInputMessages = map[string]string{
+	validation.MsgExpectedInteger: "Enter a whole number.",
+}
 
 // emailFormat is the contract's format for an email address field (JSON
 // Schema's "idn-email", RFC 6531 addresses).
 const emailFormat = "idn-email"
 
-// configureValidation remembers safe text before Huma caches its messages.
-// Required fields also carry a private marker for the missing field name.
+// configureValidation makes Huma's messages carry amplop's safe text for
+// rules it can word, before Huma caches its messages. Required fields also
+// carry a private marker for the missing field name.
 func configureValidation() {
-	inputMessages[validation.MsgExpectedInteger] = "Enter a whole number."
-	inputMessages[msgExpectedPlace] = placeMessage
 	original := huma.ErrorFormatter
 	huma.ErrorFormatter = func(format string, args ...any) string {
 		if len(args) != 1 {
@@ -42,11 +52,10 @@ func configureValidation() {
 			return requiredFieldPrefix + field
 		}
 
-		raw := original(format, args...)
 		if message := inputCorrection(format, args[0]); message != "" {
-			inputMessages[raw] = message
+			return safeMessagePrefix + message
 		}
-		return raw
+		return original(format, args...)
 	}
 }
 
@@ -103,7 +112,7 @@ func maxItemsMessage(limit int) string {
 // Unrecognized Huma messages stay generic because they can contain input values.
 func publicInputError(api huma.API, ctx huma.Context, detail *huma.ErrorDetail) inputError {
 	out := inputError{Location: detail.Location, Message: "Enter a valid value."}
-	if message, found := inputMessages[detail.Message]; found {
+	if message, found := safeMessage(detail.Message); found {
 		out.Message = message
 		if combined := rangeCorrection(inputSchema(api, ctx.Operation(), detail.Location)); combined != "" {
 			out.Message = combined
@@ -126,6 +135,16 @@ func publicInputError(api huma.API, ctx huma.Context, detail *huma.ErrorDetail) 
 	out.Location += "." + field
 	out.Message = "This field is required."
 	return out
+}
+
+// safeMessage returns amplop's safe text in a Huma message, and whether
+// it has any.
+func safeMessage(raw string) (string, bool) {
+	if message, marked := strings.CutPrefix(raw, safeMessagePrefix); marked {
+		return message, true
+	}
+	message, fixed := fixedInputMessages[raw]
+	return message, fixed
 }
 
 // rangeCorrection combines simple field limits without replacing other rules.

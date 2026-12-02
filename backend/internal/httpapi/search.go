@@ -113,7 +113,7 @@ func (in *conversationSearchInput) Resolve(ctx huma.Context) []error {
 	for n, text := range query["place"] {
 		place, err := conversation.ParsePlace(text)
 		if err != nil {
-			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: msgExpectedPlace})
+			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: safeMessagePrefix + placeMessage})
 			continue
 		}
 		in.places = append(in.places, place)

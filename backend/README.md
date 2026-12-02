@@ -921,16 +921,21 @@ Huma still validates request rules. `configureErrors` installs its error
 model once before API construction, so runtime responses and the exported
 OpenAPI schema describe the same public fields.
 
-Huma reports a missing property's parent location. `configureValidation` uses
-its formatter to carry the schema's field name in a private message marker.
-`publicInputError` consumes that marker to build the precise location; the
-marker never appears in public responses or OpenAPI. This relies on Huma's
-required-property formatter arguments, covered by HTTP tests when upgrading.
+`configureValidation` sets Huma's message formatter, which marks two kinds
+of message with private markers that never appear in public responses or
+OpenAPI:
 
-For numeric and length limits, the formatter records safe text alongside
-Huma's cached message. It uses schema limits, never submitted values. Responses
-look up that text without parsing English messages; unknown messages keep the
-generic fallback.
+- Huma reports a missing property's parent location, so the formatter
+  carries the schema's field name behind one marker, and
+  `publicInputError` builds the precise location from it. This relies on
+  Huma's required-property formatter arguments, covered by HTTP tests when
+  upgrading.
+- For numeric, length, and item limits, the formatter returns amplop's safe
+  text behind the other marker, written from schema limits, never from
+  submitted values. `publicInputError` keeps only marked text, or a fixed
+  entry for the few messages Huma adds without formatting them, e.g.
+  "expected integer"; any other message reads "Enter a valid value.",
+  since Huma's own can include rejected values.
 
 For known numeric and length failures, the response formatter follows the
 operation's body schema to the rejected field. Ordinary object and array paths

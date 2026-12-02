@@ -117,12 +117,8 @@ func conversationRowOf(c conversation.Conversation) conversationRow {
 }
 
 // placeMessage is the input message of a place that is neither a view nor
-// a mailbox ID, and msgExpectedPlace the Huma message an input's own check
-// gives for one, which [publicInputError] words as placeMessage.
-const (
-	placeMessage     = "Choose a view or one of your labels."
-	msgExpectedPlace = "expected a view or a label id"
-)
+// a mailbox ID.
+const placeMessage = "Choose a view or one of your labels."
 
 // placeOf parses text as a place, or returns a 422 naming the place
 // parameter.
