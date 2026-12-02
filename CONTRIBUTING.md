@@ -93,15 +93,21 @@ two goroutines touching the same memory, and `make check` leaves it out
 because it makes the tests much slower. `make check-deploy` tests
 `deploy/upgrade.sh`'s order and rollbacks with
 [bats](https://github.com/bats-core/bats-core), which `npx` fetches on
-a machine's first run. `make lint` runs the linters alone; its first run
+a machine's first run. `make check-app` builds the image, starts it
+with `deploy/compose.yaml` as a stack of its own, and walks the first
+administrator's setup, two-factor setup, and every page that needs no
+mail in Chromium, failing on anything the browser blocks; `make check`
+leaves it out, since
+it takes minutes. `make lint` runs the linters alone; its first run
 builds golangci-lint and go-arch-lint. `make test-backend-race` runs the
 Go tests under Go's race detector, which `make check` leaves out
 ([Checks](backend/README.md#checks)). `make check` also fails when
 generated code, e.g. `api/generated/openapi.json`, is out of date with
 its source, and names the command that updates it.
 Commands that need `.env` copy it from `.env.example` when it is missing.
-The web app's component tests run in Playwright's Chromium, installed
-once per machine as `web/README.md`, "Checks and tests", says.
+The web app's component tests and `make check-app` run in Playwright's
+Chromium, installed once per machine as `web/README.md`, "Checks and
+tests", says.
 
 ## Checks on GitHub
 
