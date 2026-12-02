@@ -1,6 +1,5 @@
 // Package deployimage reads the images deploy/compose.yaml runs, so tests
 // start the PostgreSQL, Meilisearch, and SeaweedFS that a deployment does.
-// Only tests import it.
 //
 // DESIGN: The tests take their images from deploy/compose.yaml rather than
 // from a copy written in Go, which would drift when the Compose file's

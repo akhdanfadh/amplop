@@ -16,3 +16,8 @@ func SetLockWait(t testing.TB, wait time.Duration) {
 	lockWait = wait
 	t.Cleanup(func() { lockWait = before })
 }
+
+// DatabaseName returns the name of tmpl's database.
+func DatabaseName(tmpl Template) string {
+	return tmpl.name
+}

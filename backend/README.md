@@ -3650,8 +3650,8 @@ rules.
 - `smtptest` runs mail servers for tests that send system email, and
   `tlstest` gives a test program the certificate authority those
   servers' certificates chain to.
-- `postgrestest` gives each test its own PostgreSQL database, and waits
-  for a query blocked on a lock.
+- `postgrestest` gives each test its own PostgreSQL database, copied
+  from a template, and waits for a query blocked on a lock.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the

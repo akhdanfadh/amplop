@@ -3,6 +3,7 @@ package postgrestest_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -63,6 +64,49 @@ func TestMainMaxConnections(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SHOW max_connections").Scan(&value))
 
 	assert.Equal(t, fmt.Sprint(maxConnections), value)
+}
+
+// A copy of a template holds what its fill saved, each copy is its own,
+// and the template is closed to connections, which PostgreSQL needs to
+// copy it.
+func TestNewTemplate(t *testing.T) {
+	tmpl, err := postgrestest.NewTemplate(t.Context(), func(url string) error {
+		conn, err := pgx.Connect(t.Context(), url)
+		if err != nil {
+			return err
+		}
+		defer conn.Close(context.Background())
+		_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alex@example.com', 'hash', 'member')")
+		return err
+	})
+	require.NoError(t, err)
+
+	first, second := connect(t, tmpl.Copy(t)), connect(t, tmpl.Copy(t))
+	_, err = first.Exec(t.Context(), "DELETE FROM users")
+	require.NoError(t, err)
+
+	assert.Equal(t, int64(0), count(t, first, "SELECT count(*) FROM users"))
+	assert.Equal(t, int64(1), count(t, second, "SELECT count(*) FROM users"))
+	var allowed bool
+	err = second.QueryRow(t.Context(), "SELECT datallowconn FROM pg_database WHERE datname = $1", postgrestest.DatabaseName(tmpl)).Scan(&allowed)
+	require.NoError(t, err)
+	assert.False(t, allowed)
+}
+
+// A failing fill returns its error and leaves no database behind.
+func TestNewTemplateFillFails(t *testing.T) {
+	failed := errors.New("fill failed")
+	var name string
+
+	_, err := postgrestest.NewTemplate(t.Context(), func(url string) error {
+		conn := connect(t, url)
+		require.NoError(t, conn.QueryRow(t.Context(), "SELECT current_database()").Scan(&name))
+		return failed
+	})
+
+	require.ErrorIs(t, err, failed)
+	conn := connect(t, postgrestest.Migrated(t))
+	assert.Equal(t, int64(0), count(t, conn, "SELECT count(*) FROM pg_database WHERE datname = '"+name+"'"))
 }
 
 // A migrated database has amplop's tables and the workflow tables, and

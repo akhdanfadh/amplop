@@ -1,7 +1,8 @@
 // Package postgrestest gives a package's tests PostgreSQL databases of their
 // own: one container per package, started by [Main] from the package's
-// TestMain, and a new database for each test. [WaitForLock] lets a test
-// check that one query waits for another's lock. Only tests import it.
+// TestMain, and a new database for each test, copied from a template:
+// the migrated one, or one [NewTemplate] fills. [WaitForLock] lets a test
+// check that one query waits for another's lock.
 // Docker must be running; without it the tests fail rather than skip.
 //
 // DESIGN: Before the tests run, [Main] migrates one template database and
@@ -13,6 +14,7 @@ package postgrestest
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -123,7 +125,7 @@ func prepare(ctx context.Context, container *tcpostgres.PostgresContainer) error
 		return err
 	}
 
-	// 1. Create the template and migrate it.
+	// Create the template and migrate it.
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+templateName); err != nil {
 		return err
 	}
@@ -131,31 +133,39 @@ func prepare(ctx context.Context, container *tcpostgres.PostgresContainer) error
 		return fmt.Errorf("migrate the template: %w", err)
 	}
 
-	// 2. Close it to connections, so none can open after step 3: one would
+	// Close it to connections.
+	return closeTemplate(ctx, templateName)
+}
+
+// closeTemplate closes the database name to connections and ends the
+// sessions still on it, so it can be copied. It returns the database's
+// error.
+func closeTemplate(ctx context.Context, name string) error {
+	// 1. Close it to connections, so none can open after step 2: one would
 	// make every copy fail.
-	_, err = admin.Exec(ctx, "ALTER DATABASE "+templateName+" WITH ALLOW_CONNECTIONS false")
+	_, err := admin.Exec(ctx, "ALTER DATABASE "+name+" WITH ALLOW_CONNECTIONS false")
 	if err != nil {
 		return err
 	}
 
-	// 3. End the sessions a migration left behind. The second argument waits
-	// up to 5 seconds for each to end; one that outlives it makes the first
-	// copy fail as "being accessed by other users".
-	_, err = admin.Exec(ctx, "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1", templateName)
+	// 2. End the sessions its filling left behind. The second argument
+	// waits up to 5 seconds for each to end; one that outlives it makes the
+	// first copy fail as "being accessed by other users".
+	_, err = admin.Exec(ctx, "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1", name)
 	return err
 }
 
 // Migrated returns the URL of a new database with every migration applied,
 // as amplop migrate leaves it. The database is dropped when the test ends,
 // closing connections the test left open.
-func Migrated(t *testing.T) string {
+func Migrated(t testing.TB) string {
 	t.Helper()
 	return create(t, "TEMPLATE "+templateName)
 }
 
 // Empty returns the URL of a new database with no tables, e.g. for a test
 // of a migration. It is dropped when the test ends.
-func Empty(t *testing.T) string {
+func Empty(t testing.TB) string {
 	t.Helper()
 	return create(t, "")
 }
@@ -165,7 +175,7 @@ func Empty(t *testing.T) string {
 // is a copy of the template with the later migrations undone, so the
 // workflow tables stay. It is dropped when the test ends. It fails the
 // test if the package's TestMain gave [Main] no [Options.DownTo].
-func MigratedTo(t *testing.T, version int64) string {
+func MigratedTo(t testing.TB, version int64) string {
 	t.Helper()
 	require.NotNil(t, options.DownTo, "this package's TestMain gives postgrestest.Main no DownTo")
 
@@ -174,14 +184,56 @@ func MigratedTo(t *testing.T, version int64) string {
 	return dbURL
 }
 
-// create makes a database for one test with the CREATE DATABASE options
-// given and drops it when the test ends. It returns its URL.
-func create(t *testing.T, options string) string {
+// Template is a database tests copy, made by [NewTemplate] from the
+// migrated one and filled by its maker, e.g. with accounts made through
+// the API.
+type Template struct {
+	name string
+}
+
+// NewTemplate makes a template: a copy of the migrated database that fill
+// fills through its URL, closed to connections once fill returns. It needs
+// no test, so a test program can make it once, on first use. It drops the
+// database and returns fill's error, or the database's, if either fails.
+// A template stays until PostgreSQL stops.
+func NewTemplate(ctx context.Context, fill func(url string) error) (Template, error) {
+	name := newName()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE "+templateName); err != nil {
+		return Template{}, err
+	}
+	err := fill(databaseURL(name))
+	if err == nil {
+		err = closeTemplate(ctx, name)
+	}
+	if err != nil {
+		// Not ctx, which may be what ended fill.
+		_, dropErr := admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		return Template{}, errors.Join(err, dropErr)
+	}
+	return Template{name: name}, nil
+}
+
+// Copy returns the URL of a new database copied from tmpl. It is dropped
+// when the test ends, closing connections the test left open.
+func (tmpl Template) Copy(t testing.TB) string {
+	t.Helper()
+	return create(t, "TEMPLATE "+tmpl.name)
+}
+
+// newName returns a database name no other database has, of lowercase
+// letters and digits only, so it needs no quoting.
+func newName() string {
+	return "test_" + strings.ToLower(rand.Text())
+}
+
+// create makes a database for one test with the CREATE DATABASE clauses
+// given, e.g. a template, and drops it when the test ends. It returns its
+// URL.
+func create(t testing.TB, clauses string) string {
 	t.Helper()
 
-	// Lowercase letters and digits only, so the name needs no quoting.
-	name := "test_" + strings.ToLower(rand.Text())
-	_, err := admin.Exec(t.Context(), "CREATE DATABASE "+name+" "+options)
+	name := newName()
+	_, err := admin.Exec(t.Context(), "CREATE DATABASE "+name+" "+clauses)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
