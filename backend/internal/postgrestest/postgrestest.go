@@ -217,8 +217,25 @@ type Querier interface {
 // waits is how the code takes its locks, which a rebuild may change while
 // the behaviour stays, so any query of the test's database blocked on a
 // lock counts. A test controls what runs there: when it starts one query
-// that can wait, a waiting query is that one.
+// that can wait, a waiting query is that one. A test that runs amplop's
+// processes on its database, whose background jobs may wait too, names
+// the waiter with [WaitForLockBy] instead.
 func WaitForLock(t testing.TB, db Querier, msgAndArgs ...any) {
+	t.Helper()
+	waitForLock(t, db, "", msgAndArgs...)
+}
+
+// WaitForLockBy waits as [WaitForLock] does, for a query of a session whose
+// application_name is application, e.g. "amplop serve" for a request's.
+func WaitForLockBy(t testing.TB, db Querier, application string, msgAndArgs ...any) {
+	t.Helper()
+	waitForLock(t, db, application, msgAndArgs...)
+}
+
+// waitForLock waits until a query in db's database, of a session named
+// application or of any session if it is empty, waits for a lock, and
+// fails the test if none does within lockWait.
+func waitForLock(t testing.TB, db Querier, application string, msgAndArgs ...any) {
 	t.Helper()
 
 	// PostgreSQL reports a wait for a row, a table, or an advisory lock
@@ -227,12 +244,13 @@ func WaitForLock(t testing.TB, db Querier, msgAndArgs ...any) {
 	const query = `SELECT EXISTS (
 		SELECT 1 FROM pg_stat_activity
 		WHERE datname = $1 AND wait_event_type = 'Lock'
+		AND ($2 = '' OR application_name = $2)
 	)`
 	var name string
 	require.NoError(t, db.QueryRow(t.Context(), "SELECT current_database()").Scan(&name))
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		var waiting bool
-		require.NoError(c, admin.QueryRow(t.Context(), query, name).Scan(&waiting))
+		require.NoError(c, admin.QueryRow(t.Context(), query, name, application).Scan(&waiting))
 		assert.True(c, waiting, "no query waited for a lock")
 	}, lockWait, 10*time.Millisecond, msgAndArgs...)
 }

@@ -173,6 +173,33 @@ func TestWaitForLockFails(t *testing.T) {
 	require.NoError(t, <-otherDone)
 }
 
+// [postgrestest.WaitForLockBy] waits only for a session with the name it
+// is given: a test running amplop's processes on its database tells a
+// request's wait from a background job's.
+func TestWaitForLockBy(t *testing.T) {
+	// Given a held row that a session named other waits for.
+	url := postgrestest.Migrated(t)
+	holder := holdUserRow(t, url)
+	otherDone := askUserRow(t, connect(t, url+"&application_name=other"), 0)
+	postgrestest.WaitForLock(t, connect(t, url), "the other session did not wait")
+	observer := connect(t, url)
+	postgrestest.SetLockWait(t, 300*time.Millisecond)
+	test := &failureRecorder{TB: t}
+
+	// When WaitForLockBy watches for a session named mine, before and after
+	// one asks for the row.
+	postgrestest.WaitForLockBy(test, observer, "mine")
+	failedBefore := test.failed
+	mineDone := askUserRow(t, connect(t, url+"&application_name=mine"), 0)
+	postgrestest.WaitForLockBy(t, observer, "mine", "the session named mine did not wait")
+
+	// Then only the named session's wait counts.
+	assert.True(t, failedBefore, "WaitForLockBy counted another session's wait")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, <-otherDone)
+	require.NoError(t, <-mineDone)
+}
+
 // [postgrestest.WaitForLock] fails when its check cannot run, e.g. on a
 // closed connection. One that went on would pass without a wait.
 func TestWaitForLockCheckFails(t *testing.T) {

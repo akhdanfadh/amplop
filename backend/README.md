@@ -3470,7 +3470,9 @@ a migration, `Empty` or `MigratedTo` a version. A test that checks that
 one transaction waits for another calls `postgrestest.WaitForLock`
 rather than matching the waiting query's text, and its own checks show
 what the overlap changed, e.g. that the second request saw the first
-one's result.
+one's result. When the test runs amplop's processes on its database,
+whose jobs may wait for locks too, `postgrestest.WaitForLockBy` names the
+waiter by its connections' `application_name`, e.g. `amplop serve`.
 
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on
