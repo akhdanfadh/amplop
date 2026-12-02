@@ -51,7 +51,7 @@ func sharedProblems() []sharedProblem {
 			"The body is too large.", "Operations with a body"},
 		{requestProblem(http.StatusUnsupportedMediaType), readsBody,
 			"The body is not sent as JSON.", "Operations with a body"},
-		{requestProblem(http.StatusUnprocessableEntity), validatesInput,
+		{requestProblem(http.StatusUnprocessableEntity), mayRefuseInput,
 			"An input is refused, e.g. one that breaks its schema.", "Operations with a body or checked parameters"},
 		{tooManyRequestsProblem(), rateLimited,
 			rateLimitCause, "Writes that need no session"},
@@ -85,13 +85,13 @@ func everyOperation(*huma.Operation) bool { return true }
 // operation with a request body (huma.go, Register).
 func readsBody(op *huma.Operation) bool { return op.RequestBody != nil }
 
-// validatesInput reports whether Huma can refuse op's input with 422: a
+// mayRefuseInput reports whether Huma can refuse op's input with 422: a
 // body that breaks its schema, or a parameter. Huma 2.39.1 checks
 // parameters against their schemas unless
 // [huma.Operation.SkipValidateParams] is set; a parameter that does not
 // parse is refused even then, so an operation that sets it takes only
 // strings, which always parse.
-func validatesInput(op *huma.Operation) bool {
+func mayRefuseInput(op *huma.Operation) bool {
 	return op.RequestBody != nil || (len(op.Parameters) > 0 && !op.SkipValidateParams)
 }
 

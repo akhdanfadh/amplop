@@ -471,7 +471,7 @@ func (p *process) stop() error {
 		return fmt.Errorf("still running %s after it was asked to stop", stopWait)
 	}
 	if p.byItself.Load() {
-		return withCause(errByItself, p.err)
+		return appendCause(errByItself, p.err)
 	}
 	return p.err
 }
@@ -517,11 +517,11 @@ func (p *process) waitReady() error {
 		}
 	case <-p.done:
 	}
-	return withCause(errors.New("stopped before it answered"), p.err)
+	return appendCause(errors.New("stopped before it answered"), p.err)
 }
 
-// withCause returns err, followed by cause if cause is not nil.
-func withCause(err, cause error) error {
+// appendCause returns err, followed by cause if cause is not nil.
+func appendCause(err, cause error) error {
 	if cause == nil {
 		return err
 	}

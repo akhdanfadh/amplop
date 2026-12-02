@@ -139,8 +139,8 @@ func TestSharedProblemsNotRepeated(t *testing.T) {
 
 // Huma refuses a parameter that does not parse even when an operation
 // skips its checks, so an operation that skips them, and lists no 422,
-// takes only strings, which always parse, as [validatesInput] holds.
-func TestValidatesInput(t *testing.T) {
+// takes only strings, which always parse, as [mayRefuseInput] holds.
+func TestMayRefuseInput(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 
 	for _, op := range operations(doc) {
