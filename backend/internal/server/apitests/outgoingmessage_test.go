@@ -15,15 +15,16 @@ import (
 	"amplop/internal/servertest"
 )
 
-// A message is saved at the server clock's time, which also dates it.
+// A message is saved at the deployment clock's time, which also dates it.
 func TestOutgoingMessageCreatedAt(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{Gmail: &googleSeed})
-	member := app.Member(t)
-	app.Clock.Advance(30 * time.Minute)
-	account := connectGmail(t, app, member)
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	deployment.Clock.Advance(30 * time.Minute)
+	account := connectGmail(t, deployment, api, member)
 
-	request, err := http.NewRequest(http.MethodPost, app.URL.JoinPath("/api/v0/outgoing-messages").String(), strings.NewReader(
+	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/outgoing-messages").String(), strings.NewReader(
 		`{"connectedAccountId":`+strconv.FormatInt(account, 10)+`,"to":["blair@example.com"],"cc":[],"bcc":[],"subject":"Hello","body":"Hi Blair"}`))
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
@@ -36,6 +37,6 @@ func TestOutgoingMessageCreatedAt(t *testing.T) {
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
 	var message struct{ Data struct{ CreatedAt time.Time } }
-	getJSON(t, member, app.URL.JoinPath("/api/v0/outgoing-messages", created.Data.ID.String()).String(), http.StatusOK, &message)
-	assert.Equal(t, app.Clock.Now(), message.Data.CreatedAt)
+	getJSON(t, member, api.URL.JoinPath("/api/v0/outgoing-messages", created.Data.ID.String()).String(), http.StatusOK, &message)
+	assert.Equal(t, deployment.Clock.Now(), message.Data.CreatedAt)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/quotedprintable"
 	"net/http"
 	"net/http/cookiejar"
@@ -23,6 +24,7 @@ import (
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/config"
 	"amplop/internal/logging"
 	"amplop/internal/postgrestest"
 	"amplop/internal/smtptest"
@@ -56,45 +58,48 @@ type users struct {
 var withUsers = sync.OnceValues(makeUsers)
 
 // Admin returns a client signed in as the administrator, [AdminEmail], with
-// two-factor authentication on, whose session the template made. It fails
-// the test if the app started from an empty database. The sessions list
-// holds the template's sessions. Make it as [NewClient] says.
-func (a *App) Admin(t testing.TB) *http.Client {
+// two-factor authentication on, whose session the template made, on every
+// copy. It fails the test if the deployment started from an empty
+// database. The sessions list holds the template's sessions. Make it as
+// [NewClient] says.
+func (d *Deployment) Admin(t testing.TB) *http.Client {
 	t.Helper()
-	return a.signedIn(t, func(u *users) string { return u.adminSession })
+	return d.signedIn(t, func(u *users) string { return u.adminSession })
 }
 
 // Member returns a client signed in as the member, [MemberEmail], whose
-// session the template made. It fails the test as [App.Admin] does. Make
-// it as [NewClient] says.
-func (a *App) Member(t testing.TB) *http.Client {
+// session the template made, on every copy. It fails the test as
+// [Deployment.Admin] does. Make it as [NewClient] says.
+func (d *Deployment) Member(t testing.TB) *http.Client {
 	t.Helper()
-	return a.signedIn(t, func(u *users) string { return u.memberSession })
+	return d.signedIn(t, func(u *users) string { return u.memberSession })
 }
 
 // AdminCode returns the administrator's authenticator code at the test
 // clock's time. amplop takes one code once, so a second sign-in with a
 // code needs the clock moved 30 seconds on. It fails the test as
-// [App.Admin] does.
-func (a *App) AdminCode(t testing.TB) string {
+// [Deployment.Admin] does.
+func (d *Deployment) AdminCode(t testing.TB) string {
 	t.Helper()
-	require.False(t, a.empty, "the app started from an empty database, with no administrator")
+	require.False(t, d.empty, "the deployment started from an empty database, with no administrator")
 	u, err := withUsers()
 	require.NoError(t, err)
-	code, err := authenticatorCode(u.adminSecret, a.Clock.Now())
+	code, err := authenticatorCode(u.adminSecret, d.Clock.Now())
 	require.NoError(t, err)
 	return code
 }
 
-// signedIn returns a client of a's sending the session cookie session
+// signedIn returns a client sending every copy the session cookie session
 // picks from the template.
-func (a *App) signedIn(t testing.TB, session func(*users) string) *http.Client {
+func (d *Deployment) signedIn(t testing.TB, session func(*users) string) *http.Client {
 	t.Helper()
-	require.False(t, a.empty, "the app started from an empty database, with no accounts")
+	require.False(t, d.empty, "the deployment started from an empty database, with no accounts")
 	u, err := withUsers()
 	require.NoError(t, err)
 	client := NewClient(t)
-	client.Jar.SetCookies(a.URL, []*http.Cookie{{Name: sessionCookie, Value: session(u), Path: "/", Secure: true, HttpOnly: true}})
+	// Every copy listens on the loopback address, and a cookie is sent to
+	// a host on every port.
+	client.Jar.SetCookies(&url.URL{Scheme: "http", Host: loopback}, []*http.Cookie{{Name: sessionCookie, Value: session(u), Path: "/", Secure: true, HttpOnly: true}})
 	return client
 }
 
@@ -121,29 +126,35 @@ func makeUsers() (*users, error) {
 	return u, nil
 }
 
-// fillUsers makes the accounts through a server on the database at dbURL,
-// logging to logs, and saves what the tests need in u.
+// fillUsers makes the accounts through an API copy on the database at
+// dbURL, logging to logs, and saves what the tests need in u.
 func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	ctx := context.Background()
 	setupToken := strings.Repeat("t", 32)
-	cfg, deleteIndexes, err := newConfig(ctx, dbURL, nil, map[string]string{"AMPLOP_SETUP_TOKEN": setupToken})
+	prefix, bucket, deleteIndexes, err := newStores(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, deleteIndexes()) }()
-	a := &App{Config: cfg, Clock: clockwork.NewFakeClockAt(programTime().Add(-time.Minute)), logger: logging.New(logs)}
-	addr, stopServe, err := startServe(cfg, a.Clock.Now, a.logger)
+	cfg, err := copyConfig(dbURL, nil, prefix, bucket, map[string]string{"AMPLOP_SETUP_TOKEN": setupToken})
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, stopServe()) }()
-	a.URL = &url.URL{Scheme: "http", Host: addr}
+	clock := clockwork.NewFakeClockAt(programTime().Add(-time.Minute))
+	logger := logging.New(logs)
+	api, err := startTemplateProcess(API, cfg, clock.Now, logger)
+	if err != nil {
+		return err
+	}
+	defer api.relay.Stop()
+	defer func() { err = errors.Join(err, api.stop()) }()
+	site := api.url
 	checks := &collected{}
 	admin, member := templateClient(checks), templateClient(checks)
 	defer admin.CloseIdleConnections()
 	defer member.CloseIdleConnections()
 	call := func(client *http.Client, method, path string, body, out any, want int) error {
-		return send(client, a.URL.JoinPath(path).String(), method, body, out, want)
+		return send(client, site.JoinPath(path).String(), method, body, out, want)
 	}
 
 	// Set up the administrator.
@@ -160,7 +171,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	u.adminSecret = started.Data.Secret
-	code, err := authenticatorCode(u.adminSecret, a.Clock.Now())
+	code, err := authenticatorCode(u.adminSecret, clock.Now())
 	if err != nil {
 		return err
 	}
@@ -235,13 +246,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 
 	// Run the jobs the requests saved to their end, on a worker that saves
 	// the queues with the tests' poll interval.
-	worker := &Worker{app: a, id: "worker"}
-	defer func() {
-		if worker.relay != nil {
-			worker.relay.Stop()
-		}
-	}()
-	client, err := newJobsClient(cfg.DatabaseURL)
+	client, err := newJobsClient(dbURL)
 	if err != nil {
 		return err
 	}
@@ -249,20 +254,39 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	if err := pauseSchedules(client); err != nil {
 		return err
 	}
-	if err := worker.start(); err != nil {
+	worker, err := startTemplateProcess(Worker, cfg, clock.Now, logger)
+	if err != nil {
 		return err
 	}
+	defer worker.relay.Stop()
+	// serve stops in the deferred call above, once the sessions are read.
 	jobsErr := waitForJobs(client, jobsWait)
-	if err := errors.Join(jobsErr, failedRuns(client), worker.halt(), stopServe(), checks.err()); err != nil {
+	if err := errors.Join(jobsErr, failedRuns(client), worker.stop(), checks.err()); err != nil {
 		return err
 	}
 
 	// Keep the sessions.
-	if u.adminSession, err = cookieValue(admin, a.URL); err != nil {
+	if u.adminSession, err = cookieValue(admin, site); err != nil {
 		return err
 	}
-	u.memberSession, err = cookieValue(member, a.URL)
+	u.memberSession, err = cookieValue(member, site)
 	return err
+}
+
+// startTemplateProcess starts a run of role with cfg, now, and logger, and
+// waits until it answers. It returns the run, or an error if it cannot
+// start or stops before it answers.
+func startTemplateProcess(role Role, cfg config.Config, now func() time.Time, logger *slog.Logger) (*process, error) {
+	p, err := newProcess(role, cfg)
+	if err != nil {
+		return nil, err
+	}
+	p.start(now, logger, nil)
+	if err := p.waitReady(); err != nil {
+		p.relay.Stop()
+		return nil, errors.Join(err, p.stop())
+	}
+	return p, nil
 }
 
 // templateClient returns a client as [NewClient] builds it, whose spec

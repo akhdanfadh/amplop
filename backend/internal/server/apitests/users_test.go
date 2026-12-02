@@ -14,14 +14,15 @@ import (
 // two-factor authentication and a signed-in member, made through the API.
 func TestWithUsers(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	cases := map[string]struct {
 		client                *http.Client
 		email, role           string
 		totpEnabled, verified bool
 	}{
-		"administrator": {client: app.Admin(t), email: servertest.AdminEmail, role: "admin", totpEnabled: true},
-		"member":        {client: app.Member(t), email: servertest.MemberEmail, role: "member", verified: true},
+		"administrator": {client: deployment.Admin(t), email: servertest.AdminEmail, role: "admin", totpEnabled: true},
+		"member":        {client: deployment.Member(t), email: servertest.MemberEmail, role: "member", verified: true},
 	}
 	var members struct {
 		Data struct {
@@ -33,13 +34,13 @@ func TestWithUsers(t *testing.T) {
 			}
 		}
 	}
-	getJSON(t, app.Admin(t), app.URL.JoinPath("/api/v0/members").String(), http.StatusOK, &members)
+	getJSON(t, deployment.Admin(t), api.URL.JoinPath("/api/v0/members").String(), http.StatusOK, &members)
 	require.Len(t, members.Data.Members, 2)
 
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			var current struct{ Data struct{ Email, Role string } }
-			getJSON(t, c.client, app.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
+			getJSON(t, c.client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
 
 			assert.Equal(t, c.email, current.Data.Email)
 			assert.Equal(t, c.role, current.Data.Role)
@@ -59,7 +60,8 @@ func TestWithUsers(t *testing.T) {
 // a test does not set up fails at connect.
 func TestWithUsersMailClosed(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	var settings struct {
 		Data struct {
 			Settings struct {
@@ -69,21 +71,22 @@ func TestWithUsersMailClosed(t *testing.T) {
 		}
 	}
 
-	getJSON(t, app.Admin(t), app.URL.JoinPath("/api/v0/system-email").String(), http.StatusOK, &settings)
+	getJSON(t, deployment.Admin(t), api.URL.JoinPath("/api/v0/system-email").String(), http.StatusOK, &settings)
 
 	assert.Equal(t, "127.0.0.1", settings.Data.Settings.Host)
 	assert.Equal(t, 1, settings.Data.Settings.Port)
 }
 
 // The administrator signs in with the password and the authenticator code
-// [servertest.App.AdminCode] gives at the test's clock.
+// [servertest.Deployment.AdminCode] gives at the test's clock.
 func TestAdminCode(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 
-	resp := post(t, app.Client, app.URL.JoinPath("/api/v0/sessions").String(), `{"email":"`+servertest.AdminEmail+`","password":"`+servertest.AdminPassword+`"}`)
+	resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/sessions").String(), `{"email":"`+servertest.AdminEmail+`","password":"`+servertest.AdminPassword+`"}`)
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
-	resp = post(t, app.Client, app.URL.JoinPath("/api/v0/sessions/totp").String(), `{"code":"`+app.AdminCode(t)+`"}`)
+	resp = post(t, deployment.Client, api.URL.JoinPath("/api/v0/sessions/totp").String(), `{"code":"`+deployment.AdminCode(t)+`"}`)
 
 	assert.Equal(t, http.StatusCreated, resp.StatusCode)
 }

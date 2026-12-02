@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// jobsWait bounds [App.WaitForJobs]. With [testJobs]' waits a job ends in
-// well under a second; the bound decides how long a stuck one takes to
-// fail its test.
+// jobsWait bounds [Deployment.WaitForJobs]. With [testJobs]' waits a job
+// ends in well under a second; the bound decides how long a stuck one
+// takes to fail its test.
 const jobsWait = 10 * time.Second
 
 // Job states in DBOS's tables.
@@ -25,30 +25,36 @@ var (
 
 // WaitForJobs waits until no job run on the test's database is unfinished,
 // including the runs that other runs start, and fails the test if one is
-// still unfinished after jobsWait, naming it. A worker must be running ([App.StartWorker]).
-// It also fails the test if a run ended in error, unless its workflow is
-// one of expectedFailures, e.g. "amplop.password-reset-link"; a failed run
-// is reported once.
+// still unfinished after jobsWait, naming it. A worker copy must be
+// running ([Worker]). It also fails the test if a run ended in error,
+// unless its workflow is one of expectedFailures, e.g.
+// "amplop.password-reset-link"; a failed run is reported once.
 //
 // A run that sleeps, e.g. the send job waiting before it looks for an
 // unanswered message, holds it for its sleep on the real clock, which the
 // test's clock does not shorten.
-func (a *App) WaitForJobs(t testing.TB, expectedFailures ...string) {
+func (d *Deployment) WaitForJobs(t testing.TB, expectedFailures ...string) {
 	t.Helper()
-	client, err := a.jobs()
+	client, err := d.jobs()
 	require.NoError(t, err)
 	require.NoError(t, waitForJobs(client, jobsWait))
 
 	runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(failed...), dbos.WithFilterLoadInput(false))
 	require.NoError(t, err)
+	d.mu.Lock()
+	var report []dbos.WorkflowStatus
 	for _, run := range runs {
-		if a.accepted[run.ID] {
+		if d.accepted[run.ID] {
 			continue
 		}
-		a.accepted[run.ID] = true
+		d.accepted[run.ID] = true
 		if !slices.Contains(expectedFailures, run.Name) {
-			t.Errorf("job run %s of %s ended %s: %v", run.ID, run.Name, run.Status, run.Error)
+			report = append(report, run)
 		}
+	}
+	d.mu.Unlock()
+	for _, run := range report {
+		t.Errorf("job run %s of %s ended %s: %v", run.ID, run.Name, run.Status, run.Error)
 	}
 }
 

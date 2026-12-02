@@ -12,39 +12,41 @@ import (
 	"amplop/internal/servertest"
 )
 
-// An account is connected at the server clock's time.
+// An account is connected at the deployment clock's time.
 func TestConnectedAccountCreatedAt(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{Gmail: &googleSeed})
-	member := app.Member(t)
-	app.Clock.Advance(30 * time.Minute)
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	deployment.Clock.Advance(30 * time.Minute)
 
-	connectGmail(t, app, member)
+	connectGmail(t, deployment, api, member)
 
 	var accounts struct {
 		Data struct {
 			Accounts []struct{ CreatedAt time.Time }
 		}
 	}
-	getJSON(t, member, app.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
+	getJSON(t, member, api.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
 	require.Len(t, accounts.Data.Accounts, 1)
-	assert.Equal(t, app.Clock.Now(), accounts.Data.Accounts[0].CreatedAt)
+	assert.Equal(t, deployment.Clock.Now(), accounts.Data.Accounts[0].CreatedAt)
 }
 
 // Syncing has not stopped while a run of the sync schedule succeeded
 // within the last five minutes of real time, the clock DBOS dates its
-// runs by: moving the server's clock on does not stop it.
+// runs by: moving the deployment's clock on does not stop it.
 func TestSyncNotStoppedAfterRun(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{Gmail: &googleSeed})
-	app.StartWorker(t)
-	_, err := dbos.TriggerSchedule[any](app.Jobs(t), scheduleOf(t, "amplop.sync-schedule"))
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), scheduleOf(t, "amplop.sync-schedule"))
 	require.NoError(t, err)
-	app.WaitForJobs(t)
+	deployment.WaitForJobs(t)
 
-	app.Clock.Advance(30 * time.Minute)
+	deployment.Clock.Advance(30 * time.Minute)
 
 	var accounts struct{ Data struct{ SyncStopped bool } }
-	getJSON(t, app.Member(t), app.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
+	getJSON(t, deployment.Member(t), api.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
 	assert.False(t, accounts.Data.SyncStopped)
 }

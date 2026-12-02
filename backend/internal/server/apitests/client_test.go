@@ -14,9 +14,9 @@ import (
 // resetLinkRequest returns a request for a password reset link, a write
 // anyone may send, which amplop's cross-origin and fetch destination
 // checks refuse from another site or as a page load.
-func resetLinkRequest(t *testing.T, app *servertest.App) *http.Request {
+func resetLinkRequest(t *testing.T, api *servertest.Copy) *http.Request {
 	t.Helper()
-	request, err := http.NewRequest(http.MethodPost, app.URL.JoinPath("/api/v0/password-reset/links").String(), strings.NewReader(`{"email":"kate@example.org"}`))
+	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/password-reset/links").String(), strings.NewReader(`{"email":"kate@example.org"}`))
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
 	return request
@@ -27,7 +27,8 @@ func resetLinkRequest(t *testing.T, app *servertest.App) *http.Request {
 // says it comes from another site, or loads a page, is refused.
 func TestClientFetchHeaders(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	cases := map[string]struct {
 		header, value string
 		want          int
@@ -39,12 +40,12 @@ func TestClientFetchHeaders(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			request := resetLinkRequest(t, app)
+			request := resetLinkRequest(t, api)
 			if c.header != "" {
 				request.Header.Set(c.header, c.value)
 			}
 
-			resp, err := app.Client.Do(request)
+			resp, err := deployment.Client.Do(request)
 			require.NoError(t, err)
 			resp.Body.Close()
 
@@ -58,23 +59,24 @@ func TestClientFetchHeaders(t *testing.T) {
 // amplop's own origin only.
 func TestClientOriginOnly(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	cases := map[string]struct {
 		origin string
 		want   int
 	}{
-		"amplop's own": {origin: "http://" + app.URL.Host, want: http.StatusAccepted},
+		"amplop's own": {origin: "http://" + api.URL.Host, want: http.StatusAccepted},
 		"another site": {origin: "https://example.org", want: http.StatusForbidden},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			request := resetLinkRequest(t, app)
+			request := resetLinkRequest(t, api)
 			for _, header := range []string{"Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
 				request.Header.Set(header, "")
 			}
 			request.Header.Set("Origin", c.origin)
 
-			resp, err := app.Client.Do(request)
+			resp, err := deployment.Client.Do(request)
 			require.NoError(t, err)
 			resp.Body.Close()
 
@@ -88,8 +90,9 @@ func TestClientOriginOnly(t *testing.T) {
 // treats a loopback address as secure, as browsers treat localhost.
 func TestClientKeepsSecureCookie(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	resp := post(t, app.Client, app.URL.JoinPath("/api/v0/sessions").String(), `{"email":"`+servertest.MemberEmail+`","password":"`+servertest.MemberPassword+`"}`)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/sessions").String(), `{"email":"`+servertest.MemberEmail+`","password":"`+servertest.MemberPassword+`"}`)
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	var secure bool
 	for _, cookie := range resp.Cookies() {
@@ -97,7 +100,7 @@ func TestClientKeepsSecureCookie(t *testing.T) {
 	}
 	require.True(t, secure, "amplop set no Secure session cookie")
 
-	current, err := app.Client.Get(app.URL.JoinPath("/api/v0/sessions/current").String())
+	current, err := deployment.Client.Get(api.URL.JoinPath("/api/v0/sessions/current").String())
 	require.NoError(t, err)
 
 	assert.Equal(t, http.StatusOK, readAnswer(t, current).StatusCode)
@@ -106,12 +109,13 @@ func TestClientKeepsSecureCookie(t *testing.T) {
 // The client does not follow a redirect: the test reads where it leads.
 func TestClientNoRedirects(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	request, err := http.NewRequest(http.MethodGet, app.URL.JoinPath("/api/v0/connected-accounts/google/callback").String()+"?state=s&code=c", nil)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	request, err := http.NewRequest(http.MethodGet, api.URL.JoinPath("/api/v0/connected-accounts/google/callback").String()+"?state=s&code=c", nil)
 	require.NoError(t, err)
 	request.Header.Set("Sec-Fetch-Dest", "document")
 
-	resp, err := app.Client.Do(request)
+	resp, err := deployment.Client.Do(request)
 	require.NoError(t, err)
 	resp.Body.Close()
 

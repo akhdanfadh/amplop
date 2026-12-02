@@ -56,26 +56,27 @@ func TestSpecCheck(t *testing.T) {
 
 	// Given an administrator, and a member with a Gmail account whose one
 	// message, with an HTML body, is synchronized.
-	app := servertest.Start(t, servertest.Options{Gmail: &googleSeed})
-	admin, member := app.Admin(t), app.Member(t)
-	app.StartWorker(t)
-	connectGmail(t, app, member)
-	app.WaitForJobs(t)
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin, member := deployment.Admin(t), deployment.Member(t)
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	connectGmail(t, deployment, api, member)
+	deployment.WaitForJobs(t)
 	var list struct {
 		Data struct{ Conversations []struct{ ID string } }
 	}
-	getJSON(t, member, app.URL.JoinPath("/api/v0/conversations").String()+"?place=inbox", http.StatusOK, &list)
+	getJSON(t, member, api.URL.JoinPath("/api/v0/conversations").String()+"?place=inbox", http.StatusOK, &list)
 	require.Len(t, list.Data.Conversations, 1)
 	conversation := "/api/v0/conversations/" + list.Data.Conversations[0].ID
 	var detail struct {
 		Data struct{ Messages []struct{ ID string } }
 	}
-	getJSON(t, member, app.URL.JoinPath(conversation).String(), http.StatusOK, &detail)
+	getJSON(t, member, api.URL.JoinPath(conversation).String(), http.StatusOK, &detail)
 	require.Len(t, detail.Data.Messages, 1)
 	var content struct {
 		Data struct{ Bodies []struct{ Type, URL string } }
 	}
-	getJSON(t, member, app.URL.JoinPath("/api/v0/messages", detail.Data.Messages[0].ID, "content").String(), http.StatusOK, &content)
+	getJSON(t, member, api.URL.JoinPath("/api/v0/messages", detail.Data.Messages[0].ID, "content").String(), http.StatusOK, &content)
 	require.Len(t, content.Data.Bodies, 1)
 	require.Equal(t, "html", content.Data.Bodies[0].Type)
 	htmlBody := content.Data.Bodies[0].URL
@@ -84,7 +85,7 @@ func TestSpecCheck(t *testing.T) {
 	// 20, before any database work.
 	flood := func(t *testing.T) {
 		for range 20 {
-			resp := post(t, app.Client, app.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"kate@example.org"}`)
+			resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"kate@example.org"}`)
 			require.Equal(t, http.StatusConflict, resp.StatusCode)
 		}
 	}
@@ -212,7 +213,7 @@ func TestSpecCheck(t *testing.T) {
 						return http.ErrUseLastResponse
 					},
 				}
-				request, err := http.NewRequest(c.method, app.URL.JoinPath(c.path).String(), strings.NewReader(c.body))
+				request, err := http.NewRequest(c.method, api.URL.JoinPath(c.path).String(), strings.NewReader(c.body))
 				require.NoError(t, err)
 				request.Header.Set("Content-Type", "application/json")
 				request.Header.Set("Sec-Fetch-Site", "same-origin")

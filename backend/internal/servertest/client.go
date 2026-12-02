@@ -24,11 +24,12 @@ var fetchHeaders = map[string]string{
 // Sec-Fetch-Dest empty, unless a request sets one itself; a request that
 // sets one to "" sends none. It keeps the cookies the server sets, e.g. a
 // session's: Go's cookie jar sends a Secure cookie over plain http to a
-// loopback address. It does not follow redirects: a test reads the
-// answer's Location itself. Its idle connections close when t ends, before
-// the cleanups of anything t started earlier, e.g. the server.
+// loopback address, and, as cookies do not tell ports apart (RFC 6265),
+// sends a cookie one copy set to every copy. It does not follow
+// redirects: a test reads the answer's Location itself. Its idle
+// connections close when t ends.
 //
-// Make it with the test that started the app, or another test that
+// Make it with the test that made the deployment, or another test that
 // outlives its use: a spec failure reported to a test that has ended
 // panics.
 func NewClient(t testing.TB) *http.Client {
@@ -48,12 +49,6 @@ func NewClient(t testing.TB) *http.Client {
 
 // newTransport returns a transport of the client's own, so closing its idle
 // connections closes no other client's.
-//
-// DESIGN: a transport may dial a connection that no request ends up using.
-// Go's server counts such a connection as busy until it is 5 seconds old,
-// the whole of the server's shutdown budget, so a server stopped while one
-// is open fails to stop in time. Closing the client's idle connections,
-// unused ones included, before the server stops avoids that.
 func newTransport() *http.Transport {
 	return http.DefaultTransport.(*http.Transport).Clone()
 }

@@ -16,17 +16,18 @@ import (
 	"amplop/internal/servertest"
 )
 
-// A member joins at the server clock's time: one who registers after the
+// A member joins at the deployment clock's time: one who registers after the
 // clock moved joins then, and the template's accounts joined a minute
 // before the test's start, by the template's clock.
 func TestMembersJoinedAt(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	admin := app.Admin(t)
-	template := app.Clock.Now().Add(-time.Minute)
-	app.Clock.Advance(30 * time.Minute)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	template := deployment.Clock.Now().Add(-time.Minute)
+	deployment.Clock.Advance(30 * time.Minute)
 
-	register(t, app, admin, "kate@example.org")
+	register(t, deployment, api, admin, "kate@example.org")
 
 	var members struct {
 		Data struct {
@@ -36,7 +37,7 @@ func TestMembersJoinedAt(t *testing.T) {
 			}
 		}
 	}
-	getJSON(t, admin, app.URL.JoinPath("/api/v0/members").String(), http.StatusOK, &members)
+	getJSON(t, admin, api.URL.JoinPath("/api/v0/members").String(), http.StatusOK, &members)
 	joined := map[string]time.Time{}
 	for _, m := range members.Data.Members {
 		joined[m.Email] = m.JoinedAt
@@ -44,21 +45,21 @@ func TestMembersJoinedAt(t *testing.T) {
 	assert.Equal(t, map[string]time.Time{
 		servertest.AdminEmail:  template,
 		servertest.MemberEmail: template,
-		"kate@example.org":     app.Clock.Now(),
+		"kate@example.org":     deployment.Clock.Now(),
 	}, joined)
 }
 
-// register makes a member with email through a registration link, as a
-// visitor does: admin opens registration on a tested mail server of the
-// test's own, which receives the link.
-func register(t *testing.T, app *servertest.App, admin *http.Client, email string) {
+// register makes a member with email through a registration link on api,
+// as a visitor does: admin opens registration on a tested mail server of
+// the test's own, which receives the link.
+func register(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, admin *http.Client, email string) {
 	t.Helper()
-	mailServer := useMailServer(t, app, admin)
-	resp := post(t, admin, app.URL.JoinPath("/api/v0/system-email/test-message").String(), `{"recipient":"`+servertest.AdminEmail+`"}`)
+	mailServer := useMailServer(t, api, admin)
+	resp := post(t, admin, api.URL.JoinPath("/api/v0/system-email/test-message").String(), `{"recipient":"`+servertest.AdminEmail+`"}`)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	resp = put(t, admin, app.URL.JoinPath("/api/v0/registration/settings").String(), `{"open":true}`)
+	resp = put(t, admin, api.URL.JoinPath("/api/v0/registration/settings").String(), `{"open":true}`)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	resp = post(t, app.Client, app.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"`+email+`"}`)
+	resp = post(t, deployment.Client, api.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"`+email+`"}`)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// The link is the last message's; its secret follows #secret=.
@@ -72,7 +73,7 @@ func register(t *testing.T, app *servertest.App, admin *http.Client, email strin
 	require.True(t, found, "the registration message has no link: %s", body)
 	secret, _, _ := strings.Cut(after, "\n")
 
-	resp = post(t, app.Client, app.URL.JoinPath("/api/v0/registration/links/redeem").String(),
+	resp = post(t, deployment.Client, api.URL.JoinPath("/api/v0/registration/links/redeem").String(),
 		`{"secret":"`+strings.TrimSpace(secret)+`","email":"`+email+`","password":"kate's test password"}`)
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 }

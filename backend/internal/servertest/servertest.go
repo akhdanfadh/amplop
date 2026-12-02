@@ -1,8 +1,11 @@
 // Package servertest runs amplop for tests that talk to it over HTTP: the
-// real server, built as [server.Serve] builds it, on a PostgreSQL database
-// of the test's own, with real Meilisearch and SeaweedFS, and a background
-// worker on request. A test starts one with [Start], and every answer its
-// clients receive is checked against the API spec.
+// real server and worker, built as [server.Serve] and [server.RunWorker]
+// build them, on a PostgreSQL database of the test's own, with real
+// Meilisearch and SeaweedFS. A test sets up a deployment (a database, a
+// clock, and Gmail) with [NewDeployment], and starts copies of the server
+// and the worker on it with [Deployment.StartCopy], one or several, each
+// with settings of its own. Every answer its clients
+// receive is checked against the API spec.
 // Docker must be running; without it the tests fail rather than skip.
 //
 // DESIGN: The kit's work returns errors and needs no test, so what a test
@@ -35,8 +38,9 @@ import (
 )
 
 // maxConnections is the test PostgreSQL's max_connections. Tests run side
-// by side, each with serve's pool, the DBOS client's, and a worker's
-// pools; PostgreSQL's default of 100 leaves room for about three.
+// by side, each with an API copy's pool and DBOS client's, a worker's
+// pools, and the kit's own; PostgreSQL's default of 100 leaves room for
+// about three.
 const maxConnections = 1000
 
 // The object store's admin identity. SeaweedFS takes it from these

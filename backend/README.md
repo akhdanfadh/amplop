@@ -3531,71 +3531,88 @@ require.ErrorIs(t, err, lost)
 
 A test of what a client sees lives in `internal/server/apitests`: one
 file per feature, and one per part of the kit for the kit's own tests. It
-starts amplop with `servertest.Start`: the real server, as
-`serve` builds it, on a database of the test's own, answering on a
-loopback port at `app.URL`. Every test there calls `t.Parallel()` itself,
-so the package's tests run side by side.
+sets up a deployment with `servertest.NewDeployment`: a database of the
+test's own, a clock, and Gmail on request, with no process running. It
+then starts copies of amplop on it with `deployment.StartCopy`: the real
+server, as `serve` builds it, answering on a loopback port at `api.URL`,
+or a worker, one copy or several. Every test there calls `t.Parallel()`
+itself, so the package's tests run side by side.
 
-- **Requests.** `app.Client` sends requests as the web app's `fetch()`
-  calls do: with `Sec-Fetch-Site: same-origin`, `Sec-Fetch-Mode: cors`,
-  and `Sec-Fetch-Dest: empty`, unless a request sets its own, or sets one
-  to `""` to send none. It keeps cookies and follows no redirect.
-  `app.Admin(t)` and `app.Member(t)` return clients signed in as the
-  accounts below. Every answer is checked against the API spec the
-  server exports, with
+- **Requests.** `deployment.Client` sends requests as the web app's
+  `fetch()` calls do: with `Sec-Fetch-Site: same-origin`,
+  `Sec-Fetch-Mode: cors`, and `Sec-Fetch-Dest: empty`, unless a request
+  sets its own, or sets one to `""` to send none. It keeps cookies, sends
+  them to every copy, and follows no redirect. `deployment.Admin(t)` and
+  `deployment.Member(t)` return clients signed in as the accounts below.
+  Every answer is checked against the API spec the server exports, with
   [kin-openapi](https://github.com/getkin/kin-openapi): an answer that
   breaks it fails the test and still reaches it. `servertest.SpecCheck`
   says what the check covers, and adds it to a client a test builds. The
   check does not compare an answer's problem type with the operation's
   examples; `servertest.ListedProblemTypes` gives those types, for a test
   that expects a documented one.
-- **Accounts.** By default a test's database is a copy of the "with
+- **Accounts.** By default a deployment's database is a copy of the "with
   users" template, made once per test program through the API: an
   administrator with two-factor authentication (`servertest.AdminEmail`)
   and a member (`servertest.MemberEmail`), each signed in, so each
   account's sessions list holds the template's session.
-  `app.AdminCode(t)` gives the administrator's authenticator code. The
-  template's system email settings point at port 1 on this machine, where
-  nothing listens, so mail fails at connect: a test that sends mail saves
-  its own `smtptest` server's settings. `servertest.Options{Empty: true}`
-  starts from a migrated database with no accounts instead, e.g. for
-  setup.
-- **Settings.** `Options.Settings` sets environment variables over the
-  kit's, e.g. `AMPLOP_SETUP_TOKEN`; the encryption keys and the public URL
-  stay the kit's, since the template's secrets and links depend on them.
-  `Options.Gmail` starts a Google emulator with the given seed and points
-  the server at it (`app.Gmail`). `Options.RequestTimeout` gives each
-  request its own time in place of amplop's, e.g. for a request that runs
-  out of it. Each test has its own search index prefix and bucket, in the
-  program's one Meilisearch and SeaweedFS, which no setting changes; its
-  indexes are deleted when it ends.
-  `app.Config` holds the settings.
-- **The clock.** `app.Clock` is frozen at the program's start time, cut
-  to the second, in UTC, the same in every test; the template made its
-  accounts a minute before. Only `app.Clock.Advance` moves it. amplop
-  counts by it and dates what it saves and sends by it, but a few times
-  stay real, e.g. the emulator's ID tokens and DBOS's schedules;
-  `servertest.App.Clock` lists them, with what each means for a test that
-  moves the clock, and how a test checks the order of rows. The per-client
-  request limit refills by the clock, so under a clock that never moves,
-  a client that sends one public write more than 20 times gets 429s.
-- **Workers.** `app.StartWorker(t)` starts a worker on the same settings
-  and clock, with every wait and retry shortened to milliseconds.
-  `Stop` stops it as a signal does. `Crash` cuts its connections to
-  PostgreSQL first, so a running job can save nothing it has not sent
-  yet: a send whose answer Gmail returns while the worker shuts down
-  stays sending, where a stop saves the answer. `Restart` starts it again
-  under its ID, so it resumes its unfinished jobs. Every schedule is
-  saved paused before a worker starts, so none fires on its own; a test
-  fires one with `dbos.TriggerSchedule` through `app.Jobs(t)`.
-- **Jobs.** `app.WaitForJobs(t)` waits until no job is unfinished, those
-  the jobs start included, and fails the test on a job that stays
+  `deployment.AdminCode(t)` gives the administrator's authenticator code.
+  The template's system email settings point at port 1 on this machine,
+  where nothing listens, so mail fails at connect: a test that sends mail
+  saves its own `smtptest` server's settings.
+  `servertest.Options{Empty: true}` starts from a migrated database with
+  no accounts instead, e.g. for setup.
+- **Settings.** Each copy reads its own settings: `CopyOptions.Settings`
+  sets environment variables over the kit's, e.g. `AMPLOP_SETUP_TOKEN`;
+  the database URL, the encryption keys, and the public URL stay the
+  kit's, since every copy runs on the deployment's database and the
+  template's secrets and links depend on the others.
+  `CopyOptions.RequestTimeout` gives each request its own time in place
+  of amplop's, e.g. for a request that runs out of it. `Options.Gmail`
+  starts a Google emulator with the given seed and points every copy at
+  it (`deployment.Gmail`). Each deployment has its own search index prefix
+  and bucket, in the program's one Meilisearch and SeaweedFS, which no
+  setting changes; its indexes are deleted when its test ends.
+  `copy.Config` holds a copy's settings.
+- **The clock.** `deployment.Clock` is frozen at the program's start
+  time, cut to the second, in UTC, the same in every test; the template
+  made its accounts a minute before. Only `deployment.Clock.Advance`
+  moves it. Every copy counts by it and dates what it saves and sends by
+  it, but a few times stay real, e.g. the emulator's ID tokens and DBOS's
+  schedules; `servertest.Deployment.Clock` lists them, with what each
+  means for a test that moves the clock, and how a test checks the order
+  of rows. The per-client request limit refills by the clock, so under a
+  clock that never moves, a client that sends one public write more than
+  20 times gets 429s.
+- **Copies.** `CopyOptions.Role` picks what a copy runs:
+  `servertest.API`, the zero value, runs serve, and `servertest.Worker`
+  a worker, with every wait and retry shortened to milliseconds.
+  `StartCopy` returns once the copy answers. `LaunchCopy` returns at
+  once, the copy's address known, e.g. to start two copies together;
+  `copy.WaitReady(t)` then waits for the answer, and `copy.WaitExit(t)`
+  for a run that ends by itself, returning its error. A copy that ends by
+  itself without that wait fails the test. `Stop` stops a copy as a
+  signal does. `Crash` cuts its connections to PostgreSQL first, so a
+  running request or job can save nothing it has not sent yet: a send
+  whose answer Gmail returns while the worker shuts down stays sending,
+  where a stop saves the answer. A stopped copy stays stopped: a test
+  starts a new one with the same options, e.g. a worker under the same
+  ID, which resumes the jobs the first left unfinished. The kit refuses a
+  worker under the ID (`AMPLOP_WORKER_ID`) of one still running, or of
+  one whose stop left DBOS work running ([Which worker resumes
+  what](#which-worker-resumes-what) says why two must not share one).
+  Every schedule is saved paused before a worker starts, so none fires
+  on its own; a test fires one with `dbos.TriggerSchedule` through
+  `deployment.Jobs(t)`. `postgrestest.WaitForLockBy`'s doc says which
+  waiters it can tell apart.
+- **Jobs.** `deployment.WaitForJobs(t)` waits until no job is unfinished,
+  those the jobs start included, and fails the test on a job that stays
   unfinished, naming it, or one that ended in error, unless the test
-  names its workflow as expected. `servertest.App.Clock` says how a
-  job's durable sleep holds the wait.
-- **Logs.** The server and its workers log to the test's output and to
-  `app.Logs()`, in amplop's text format. Each has stopped before the test
-  ends.
+  names its workflow as expected. `servertest.Deployment.Clock` says how
+  a job's durable sleep holds the wait.
+- **Logs.** Each copy logs to the test's output and to `copy.Logs()`, in
+  amplop's text format; `deployment.Logs()` holds every copy's lines.
+  Each copy has stopped before the test ends.
 
 The package's `TestMain` calls `servertest.Main`, which counts time in
 UTC, trusts the test certificate authority, and starts one PostgreSQL,

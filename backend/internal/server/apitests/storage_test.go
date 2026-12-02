@@ -13,38 +13,39 @@ import (
 	"amplop/internal/servertest"
 )
 
-// Each test gets a search index prefix and a bucket of its own: its bucket
-// exists before any worker creates it, another test's prefix and bucket
-// differ, prefixes have one length, so none starts another, and the
-// indexes under a test's prefix are deleted once the test ends.
+// Each deployment gets a search index prefix and a bucket of its own,
+// which its copies use: its bucket exists before any worker creates it,
+// another deployment's prefix and bucket differ, prefixes have one length,
+// so none starts another, and the indexes under a deployment's prefix are
+// deleted once its test ends.
 func TestOwnIndexesAndBucket(t *testing.T) {
 	t.Parallel()
-	var app *servertest.App
-	other := servertest.Start(t, servertest.Options{})
+	var api *servertest.Copy
+	other := servertest.NewDeployment(t, servertest.Options{}).StartCopy(t, servertest.CopyOptions{})
 
-	t.Run("app", func(t *testing.T) {
-		app = servertest.Start(t, servertest.Options{})
+	t.Run("deployment", func(t *testing.T) {
+		api = servertest.NewDeployment(t, servertest.Options{}).StartCopy(t, servertest.CopyOptions{})
 		store := s3.New(s3.Settings{
-			Endpoint:        app.Config.S3.Endpoint,
-			AccessKeyID:     app.Config.S3.AccessKeyID,
-			SecretAccessKey: app.Config.S3.SecretAccessKey,
-			Bucket:          app.Config.S3.Bucket,
+			Endpoint:        api.Config.S3.Endpoint,
+			AccessKeyID:     api.Config.S3.AccessKeyID,
+			SecretAccessKey: api.Config.S3.SecretAccessKey,
+			Bucket:          api.Config.S3.Bucket,
 		})
 		for _, err := range store.ListOlder(t.Context(), time.Now()) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
-		index := meilisearch.New(app.Config.Search.URL, app.Config.Search.Key, app.Config.Search.IndexPrefix)
+		index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key, api.Config.Search.IndexPrefix)
 		require.NoError(t, index.Upsert(t.Context(), []search.Document{{OwnerUserID: 1}}))
 		owners, err := index.Owners(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, []int64{1}, owners)
 	})
-	index := meilisearch.New(app.Config.Search.URL, app.Config.Search.Key, app.Config.Search.IndexPrefix)
+	index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key, api.Config.Search.IndexPrefix)
 	owners, err := index.Owners(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, owners, "the test's indexes outlived it")
-	assert.NotEqual(t, other.Config.Search.IndexPrefix, app.Config.Search.IndexPrefix)
-	assert.Len(t, app.Config.Search.IndexPrefix, len(other.Config.Search.IndexPrefix))
-	assert.NotEqual(t, other.Config.S3.Bucket, app.Config.S3.Bucket)
+	assert.NotEqual(t, other.Config.Search.IndexPrefix, api.Config.Search.IndexPrefix)
+	assert.Len(t, api.Config.Search.IndexPrefix, len(other.Config.Search.IndexPrefix))
+	assert.NotEqual(t, other.Config.S3.Bucket, api.Config.S3.Bucket)
 }

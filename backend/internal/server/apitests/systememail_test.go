@@ -13,30 +13,32 @@ import (
 	"amplop/internal/servertest"
 )
 
-// Saving the system email settings records an audit event at the server
-// clock's time.
+// Saving the system email settings records an audit event at the
+// deployment clock's time.
 func TestSystemEmailSaveAudited(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	app.Clock.Advance(30 * time.Minute)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	deployment.Clock.Advance(30 * time.Minute)
 
-	useMailServer(t, app, app.Admin(t))
+	useMailServer(t, api, deployment.Admin(t))
 
 	var occurred time.Time
-	err := app.DB.QueryRow(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'system-email-saved' ORDER BY id DESC LIMIT 1").Scan(&occurred)
+	err := deployment.DB.QueryRow(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'system-email-saved' ORDER BY id DESC LIMIT 1").Scan(&occurred)
 	require.NoError(t, err)
-	assert.Equal(t, app.Clock.Now(), occurred.UTC())
+	assert.Equal(t, deployment.Clock.Now(), occurred.UTC())
 }
 
-// The test message is dated by the server's clock.
+// The test message is dated by the deployment's clock.
 func TestSystemEmailTestMessageDate(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	admin := app.Admin(t)
-	app.Clock.Advance(30 * time.Minute)
-	mailServer := useMailServer(t, app, admin)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	deployment.Clock.Advance(30 * time.Minute)
+	mailServer := useMailServer(t, api, admin)
 
-	resp := post(t, admin, app.URL.JoinPath("/api/v0/system-email/test-message").String(), `{"recipient":"kate@example.org"}`)
+	resp := post(t, admin, api.URL.JoinPath("/api/v0/system-email/test-message").String(), `{"recipient":"kate@example.org"}`)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	require.Len(t, mailServer.Messages(), 1)
@@ -44,5 +46,5 @@ func TestSystemEmailTestMessageDate(t *testing.T) {
 	require.NoError(t, err)
 	date, err := message.Header.Date()
 	require.NoError(t, err)
-	assert.Equal(t, app.Clock.Now(), date.UTC())
+	assert.Equal(t, deployment.Clock.Now(), date.UTC())
 }

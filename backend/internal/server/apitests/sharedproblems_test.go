@@ -21,34 +21,44 @@ import (
 // examples at that status include the answer's problem type.
 func TestSharedProblems(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
 
-	// Clients on the test's server, signed in as no one or as the member.
-	anyone := func(t *testing.T) (*servertest.App, *http.Client) { return app, servertest.NewClient(t) }
-	member := func(t *testing.T) (*servertest.App, *http.Client) { return app, app.Member(t) }
+	// Clients on the test's copy, signed in as no one or as the member.
+	anyone := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
+		return deployment, api, servertest.NewClient(t)
+	}
+	member := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
+		return deployment, api, deployment.Member(t)
+	}
 
-	// Anyone, on a server of the case's own, for a case that breaks it.
-	anyoneOnOwn := func(t *testing.T) (*servertest.App, *http.Client) {
-		return servertest.Start(t, servertest.Options{}), servertest.NewClient(t)
+	// Anyone, on a deployment and copy of the case's own, for a case that
+	// breaks them.
+	anyoneOnOwn := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
+		own := servertest.NewDeployment(t, servertest.Options{})
+		return own, own.StartCopy(t, servertest.CopyOptions{}), servertest.NewClient(t)
 	}
 
 	// An administrator without two-factor authentication: the first one,
-	// just set up, on a server of the case's own.
-	adminWithoutTOTP := func(t *testing.T) (*servertest.App, *http.Client) {
+	// just set up, on a deployment and copy of the case's own.
+	adminWithoutTOTP := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 		token := "a-setup-token-of-at-least-32-characters"
-		own := servertest.Start(t, servertest.Options{Empty: true, Settings: map[string]string{"AMPLOP_SETUP_TOKEN": token}})
+		own := servertest.NewDeployment(t, servertest.Options{Empty: true})
+		ownAPI := own.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": token}})
 		client := servertest.NewClient(t)
-		resp := post(t, client, own.URL.JoinPath("/api/v0/setup").String(),
+		resp := post(t, client, ownAPI.URL.JoinPath("/api/v0/setup").String(),
 			`{"token":"`+token+`","email":"root@example.com","password":"correct horse battery staple"}`)
 		require.Equal(t, http.StatusCreated, resp.StatusCode)
-		return own, client
+		return own, ownAPI, client
 	}
 
-	// The member on a server of the case's own whose requests get 50ms,
-	// while the test holds every session's row, which the session check
-	// locks: the request's query waits for it until its time runs out.
-	memberWhileSessionsHeld := func(t *testing.T) (*servertest.App, *http.Client) {
-		own := servertest.Start(t, servertest.Options{RequestTimeout: 50 * time.Millisecond})
+	// The member on a deployment of the case's own, on a copy whose
+	// requests get 50ms, while the test holds every session's row, which
+	// the session check locks: the request's query waits for it until its
+	// time runs out.
+	memberWhileSessionsHeld := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
+		own := servertest.NewDeployment(t, servertest.Options{})
+		ownAPI := own.StartCopy(t, servertest.CopyOptions{RequestTimeout: 50 * time.Millisecond})
 		client := own.Member(t)
 		tx, err := own.DB.Begin(t.Context())
 		require.NoError(t, err)
@@ -56,15 +66,16 @@ func TestSharedProblems(t *testing.T) {
 		t.Cleanup(func() { assert.NoError(t, tx.Rollback(context.Background())) })
 		_, err = tx.Exec(t.Context(), "SELECT 1 FROM sessions FOR UPDATE")
 		require.NoError(t, err)
-		return own, client
+		return own, ownAPI, client
 	}
 
 	cases := map[string]struct {
-		// client returns the server the case asks and the client it asks
-		// with.
-		client func(t *testing.T) (*servertest.App, *http.Client)
-		// before, if set, runs on that server before the request.
-		before     func(t *testing.T, app *servertest.App)
+		// client returns the deployment and the copy the case asks, and the
+		// client it asks with.
+		client func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client)
+		// before, if set, runs on that deployment and copy before the
+		// request.
+		before     func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy)
 		method     string
 		path       string
 		body       string
@@ -124,9 +135,9 @@ func TestSharedProblems(t *testing.T) {
 			client: anyone,
 			// Past the client's limit, which the test's clock never
 			// refills, every request is refused.
-			before: func(t *testing.T, app *servertest.App) {
+			before: func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy) {
 				client := servertest.NewClient(t)
-				target := app.URL.JoinPath("/api/v0/email-verifications/redeem").String()
+				target := api.URL.JoinPath("/api/v0/email-verifications/redeem").String()
 				// The bound fails a limit that never refuses, instead of
 				// looping.
 				for sent := 1; post(t, client, target, `{}`).StatusCode != http.StatusTooManyRequests; sent++ {
@@ -154,8 +165,8 @@ func TestSharedProblems(t *testing.T) {
 		"an unexpected failure": {
 			client: anyoneOnOwn,
 			// Registration's settings are gone.
-			before: func(t *testing.T, app *servertest.App) {
-				_, err := app.DB.Exec(t.Context(), "ALTER TABLE registration RENAME TO registration_gone")
+			before: func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) {
+				_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE registration RENAME TO registration_gone")
 				require.NoError(t, err)
 			},
 			method: http.MethodGet, path: "/api/v0/registration",
@@ -170,12 +181,12 @@ func TestSharedProblems(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// Given a server in the case's state.
-			app, client := c.client(t)
+			// Given a deployment and copy in the case's state.
+			deployment, api, client := c.client(t)
 			if c.before != nil {
-				c.before(t, app)
+				c.before(t, deployment, api)
 			}
-			request, err := http.NewRequestWithContext(t.Context(), c.method, app.URL.String()+c.path, strings.NewReader(c.body))
+			request, err := http.NewRequestWithContext(t.Context(), c.method, api.URL.String()+c.path, strings.NewReader(c.body))
 			require.NoError(t, err)
 			request.Header.Set("Content-Type", "application/json")
 			for name, value := range c.header {
@@ -189,7 +200,7 @@ func TestSharedProblems(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 
-			// Then the server answers the case's status, which the client's
+			// Then the copy answers the case's status, which the client's
 			// spec check found listed, with a problem the operation
 			// documents there.
 			require.Equal(t, c.status, resp.StatusCode, "body: %s", body)

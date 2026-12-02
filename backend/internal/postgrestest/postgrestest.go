@@ -338,9 +338,11 @@ func Blocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) <-cha
 // db's database. It fails the test after timeLimit if none does, listing
 // what the database's sessions do. It is for a waiter the test does not
 // run itself, e.g. a job of a worker the test started, whose background
-// jobs may wait too: the name tells the waiter from them. A test that runs
-// the waiting operation itself uses [Blocked]. db and msgAndArgs are as
-// for [Blocked].
+// jobs may wait too: the name tells the waiter from them. It cannot tell
+// apart sessions that share a name, e.g. those of two copies of serve in
+// one test, which all connect as "amplop serve". A test that runs the
+// waiting operation itself uses [Blocked]. db and msgAndArgs are as for
+// [Blocked].
 func WaitForLockBy(t testing.TB, db Querier, application string, msgAndArgs ...any) {
 	t.Helper()
 

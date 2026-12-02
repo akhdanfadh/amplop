@@ -14,11 +14,12 @@ import (
 // before a worker took it, unless the test expects it.
 func TestWaitForJobsFailed(t *testing.T) {
 	t.Parallel()
-	cancelled := func() *servertest.App {
-		app := servertest.Start(t, servertest.Options{})
-		askResetLink(t, app, "kate@example.org")
-		require.NoError(t, dbos.CancelWorkflow(app.Jobs(t), runStatus(t, app, resetLinkWorkflow).ID))
-		return app
+	cancelled := func() *servertest.Deployment {
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		askResetLink(t, deployment, api, "kate@example.org")
+		require.NoError(t, dbos.CancelWorkflow(deployment.Jobs(t), runStatus(t, deployment, resetLinkWorkflow).ID))
+		return deployment
 	}
 	unexpected, expected := cancelled(), cancelled()
 
@@ -34,10 +35,11 @@ func TestWaitForJobsFailed(t *testing.T) {
 // e.g. with no worker to run it.
 func TestWaitForJobsStuck(t *testing.T) {
 	t.Parallel()
-	app := servertest.Start(t, servertest.Options{})
-	askResetLink(t, app, "kate@example.org")
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	askResetLink(t, deployment, api, "kate@example.org")
 
-	check := record(t, func(t testing.TB) { app.WaitForJobs(t) })
+	check := record(t, func(t testing.TB) { deployment.WaitForJobs(t) })
 
 	assert.True(t, check.Failed())
 	assert.Contains(t, check.Messages(), resetLinkWorkflow)

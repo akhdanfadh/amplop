@@ -1,0 +1,154 @@
+package apitests
+
+import (
+	"net/http"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
+	"amplop/internal/servertest"
+)
+
+// Two API copies launched at once share the deployment's database, each
+// with settings of its own: an administrator set up through the copy with
+// a setup token signs in through the copy without one. Stopping the first
+// copy leaves the second answering.
+func TestTwoCopies(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
+	token := "a-setup-token-of-at-least-32-characters"
+	first := deployment.LaunchCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": token}})
+	second := deployment.LaunchCopy(t, servertest.CopyOptions{})
+	first.WaitReady(t)
+	second.WaitReady(t)
+	setup := map[string]string{}
+	for name, c := range map[string]*servertest.Copy{"first": first, "second": second} {
+		var status struct{ Data struct{ Status string } }
+		getJSON(t, deployment.Client, c.URL.JoinPath("/api/v0/setup").String(), http.StatusOK, &status)
+		setup[name] = status.Data.Status
+	}
+	setUp := post(t, deployment.Client, first.URL.JoinPath("/api/v0/setup").String(),
+		`{"token":"`+token+`","email":"root@example.com","password":"correct horse battery staple"}`)
+	require.Equal(t, http.StatusCreated, setUp.StatusCode)
+
+	admin := servertest.NewClient(t)
+	signIn := post(t, admin, second.URL.JoinPath("/api/v0/sessions").String(),
+		`{"email":"root@example.com","password":"correct horse battery staple"}`)
+
+	first.Stop(t)
+	resp, err := admin.Get(second.URL.JoinPath("/api/v0/health").String())
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]string{"first": "open", "second": "unconfigured"}, setup)
+	assert.Equal(t, http.StatusCreated, signIn.StatusCode)
+	assert.Equal(t, http.StatusOK, readAnswer(t, resp).StatusCode)
+}
+
+// LaunchCopy returns before the copy answers: here while the copy's start
+// waits for the users table, which the test holds.
+func TestLaunchCopy(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
+	holder := takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+
+	// A setup token makes serve read the setup state at its start.
+	api := deployment.LaunchCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": "a-setup-token-of-at-least-32-characters"}})
+
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop serve", "the copy's start did not wait for the users table")
+	require.NoError(t, holder.Rollback(t.Context()))
+	api.WaitReady(t)
+}
+
+// A copy whose run ends by itself, here a worker whose search engine does
+// not answer, gives the run's error: WaitExit returns it, StartCopy fails
+// the test with it, and a copy that ended so, unwaited for, fails the test
+// when the test ends.
+func TestCopyExit(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	searchDown := servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1"}}
+
+	err := deployment.LaunchCopy(t, searchDown).WaitExit(t)
+	started := record(t, func(t testing.TB) { deployment.StartCopy(t, searchDown) })
+	var unwaited *failureRecorder
+	t.Run("unwaited", func(t *testing.T) {
+		unwaited = &failureRecorder{TB: t}
+		left := deployment.LaunchCopy(unwaited, searchDown)
+		// The run closes its listener as it returns, which fails a request
+		// waiting there.
+		resp, err := http.Get(left.URL.String())
+		if err == nil {
+			resp.Body.Close()
+		}
+		require.Error(t, err, "the copy answered with its search engine down")
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, started.Messages(), `copy 2 (worker "worker", http://`)
+	assert.Contains(t, started.Messages(), "stopped before it answered: "+err.Error())
+	assert.Contains(t, unwaited.Messages(), `copy 3 (worker "worker", http://`)
+	assert.Contains(t, unwaited.Messages(), "stopped by itself: "+err.Error())
+}
+
+// A crash cuts an API copy off from PostgreSQL before it stops: a write
+// waiting for a row the test holds is not saved once the row is let go.
+func TestCopyCrash(t *testing.T) {
+	t.Parallel()
+
+	// Given an administrator's deactivation of the member, waiting for the
+	// member's row, which the test holds.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	var member int64
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT id FROM users WHERE email = $1", servertest.MemberEmail).Scan(&member))
+	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE id = $1 FOR UPDATE", member)
+	answered := make(chan error, 1)
+	go func() {
+		resp, err := admin.Post(api.URL.JoinPath("/api/v0/members", strconv.FormatInt(member, 10), "deactivate").String(), "application/json", nil)
+		if err == nil {
+			resp.Body.Close()
+		}
+		answered <- err
+	}()
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop serve", "the deactivation did not wait for the member's row")
+
+	// When the copy crashes, and the row is let go.
+	api.Crash(t)
+	// The client gets a 500 or a broken connection: only the row says
+	// whether the write was saved.
+	_ = postgrestest.Receive(t, answered, "the deactivation got no answer")
+	require.NoError(t, holder.Rollback(t.Context()))
+
+	// Then the member is still active.
+	var deactivated bool
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT deactivated_at IS NOT NULL FROM users WHERE id = $1", member).Scan(&deactivated))
+	assert.False(t, deactivated, "the write waiting at the crash was saved")
+}
+
+// The database URL, the encryption keys, and the public URL stay the
+// kit's: every copy runs on the deployment's database, and the template's
+// secrets and links depend on the keys and the public URL.
+func TestSettingsKept(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	// Valid values amplop would take.
+	settings := map[string]string{
+		"AMPLOP_DATABASE_URL":    "postgres://amplop:amplop@127.0.0.1:1/amplop",
+		"AMPLOP_ENCRYPTION_KEYS": "1:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+		"AMPLOP_PUBLIC_URL":      "https://other.example.com",
+	}
+	for name, value := range settings {
+		t.Run(name, func(t *testing.T) {
+			check := record(t, func(t testing.TB) {
+				deployment.LaunchCopy(t, servertest.CopyOptions{Settings: map[string]string{name: value}})
+			})
+
+			assert.True(t, check.Failed(), "LaunchCopy took %s", name)
+			assert.Contains(t, check.Messages(), name)
+		})
+	}
+}
