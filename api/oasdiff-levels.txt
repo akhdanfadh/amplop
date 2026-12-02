@@ -1,0 +1,36 @@
+# Changes oasdiff calls safe (INFO) that break a client on the wire,
+# raised to errors. scripts/check-api.sh strips the comments and blank
+# lines, which oasdiff refuses; `oasdiff checks changelog` lists the ids.
+# Refactors and documentation stay safe, e.g. a schema or a tag renamed, a
+# default added, or an error status listed or dropped: a client handles
+# any error by its status and shows the problem's detail.
+
+# A client reading the field or the header breaks.
+response-optional-property-removed err
+optional-response-header-removed err
+# The field no longer appears in responses.
+response-optional-property-became-write-only err
+
+# A removal breaks a client whether or not it was marked deprecated first.
+api-path-removed-with-deprecation err
+api-removed-with-deprecation err
+request-parameter-removed-with-deprecation err
+request-property-removed-with-deprecation err
+response-required-property-removed-with-deprecation err
+
+# What leaving the value out means changes on the server.
+request-parameter-default-value-changed err
+request-property-default-value-changed err
+request-body-default-value-changed err
+request-parameter-default-value-removed err
+request-property-default-value-removed err
+request-body-default-value-removed err
+
+# A client's reading of the response breaks: a status it never handled,
+# or a media type the server may send unasked, or narrows.
+response-success-status-added err
+response-media-type-added err
+response-media-type-name-specialized err
+
+# The operationId names a generated client's function.
+api-operation-id-removed err

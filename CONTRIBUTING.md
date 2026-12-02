@@ -91,19 +91,22 @@ web half of it, each without its linters; `make check-backend-race` runs
 `check-backend` with the Go tests under Go's race detector, which reports
 two goroutines touching the same memory, and `make check` leaves it out
 because it makes the tests much slower. `make check-deploy` tests
-`deploy/upgrade.sh`'s order and rollbacks, and `make check-versions`
-that each rule of `make lint`'s version check still fails on its drift,
-with [bats](https://github.com/bats-core/bats-core), which `npx` fetches
-on a machine's first run. `make check-app` builds the image, starts it
+`deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
+each rule of `make lint`'s version check still fails on its drift, and
+`make check-api` that its API check picks the right release and catches
+each kind of change, with
+[bats](https://github.com/bats-core/bats-core), which `npx` fetches on a
+machine's first run. `make check-app` builds the image, starts it
 with `deploy/compose.yaml` as a stack of its own, and walks the first
 administrator's setup, two-factor setup, and every page that needs no
 mail in Chromium, failing on anything the browser blocks; `make check`
 leaves it out, since
-it takes minutes. `make lint` runs the linters alone, and checks that
+it takes minutes. `make lint` runs the linters alone, checks that
 versions which must match do, e.g. pnpm's in the Dockerfiles and the
-`package.json` files; its first run builds golangci-lint and
-go-arch-lint. `make test-backend-race` runs the Go tests under Go's race
-detector, which `make check` leaves out
+`package.json` files, and compares the API with the last release's; its
+first run builds golangci-lint and go-arch-lint, and oasdiff once a
+release exists. `make test-backend-race` runs the Go tests under Go's
+race detector, which `make check` leaves out
 ([Checks](backend/README.md#checks)). `make check` also fails when
 generated code, e.g. `api/generated/openapi.json`, is out of date with
 its source, and names the command that updates it.
@@ -235,3 +238,9 @@ make check      # web code that still uses the old field fails here
 ```
 
 Never edit generated code by hand; the next `make generate` overwrites it.
+
+`make lint` compares `api/generated/openapi.json` with the last
+release's and fails on a change that may break a client built against
+it. A flagged change meant to be made goes in
+`api/accepted-changes.md` with its reason, if that file's header allows
+it.

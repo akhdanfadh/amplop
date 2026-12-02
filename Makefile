@@ -30,6 +30,11 @@ GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/gola
 # out of tools.mod. It colours its output even when no terminal reads it.
 GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
 
+# Compares the API contract with the last release's, for lint-api. Built
+# from its own module, like golangci-lint, so its dependencies stay out of
+# tools.mod.
+OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
+
 # NOTE: Every pnpm command here starts inside web/, never with -C web: a
 # pnpm that is Corepack's launcher picks its version from the folder it
 # starts in and does not read -C, so from the root it ran another pnpm
@@ -42,7 +47,8 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-backend-race check-web check-deploy check-versions check-app lint lint-backend lint-web lint-versions \
+	check check-backend check-backend-race check-web check-deploy check-versions check-api check-app \
+	lint lint-backend lint-web lint-versions lint-api \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	fix fix-backend fix-web
@@ -181,9 +187,9 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # fails in seconds. lint, check-backend-race, check-web, and check-app are
 # also the names of the jobs in .github/workflows/checks.yml; rename both
 # together.
-check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions ## Everything a commit must pass
+check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api ## Everything a commit must pass
 
-lint: lint-versions lint-backend lint-web ## Linters alone, in seconds
+lint: lint-versions lint-api lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -226,6 +232,11 @@ lint-web: ## Web lint rules and types, without formatting
 lint-versions: ## Versions that must move together, e.g. pnpm in the Dockerfiles and package.json
 	scripts/check-versions.sh
 
+# Needs the release tags, which a shallow clone lacks, and, once a release
+# exists, Node: web's or the one on PATH.
+lint-api: ## The API's changes since the last release that may break a client
+	OASDIFF='$(OASDIFF)' scripts/check-api.sh
+
 # web-build also regenerates the route tree.
 fresh-web:
 	$(FRESH) web/src/api/generated $(MAKE) generate-web
@@ -252,12 +263,17 @@ check-deploy: ## The upgrade script's order and rollbacks
 check-versions: ## The version check's rules, each on a changed copy
 	$(BATS) scripts/check-versions.bats
 
+# Each rule of lint-api in a throwaway repository with tags; needs Go,
+# git, and Node.
+check-api: ## The API check's rules, each on a changed contract
+	OASDIFF='$(OASDIFF)' $(BATS) scripts/check-api.bats
+
 # Not in check: it builds the image and starts the whole stack, minutes
 # with nothing saved, and needs Playwright's Chromium. It runs
-# check-deploy, the other check of the deploy files, and check-versions
-# first, so GitHub's check-app job, which has Docker and web's packages,
-# covers them too.
-check-app: check-deploy check-versions ## The built image in Chromium: setup, then every page that needs no mail
+# check-deploy, the other check of the deploy files, check-versions, and
+# check-api first, so GitHub's check-app job, which has Docker, Go, and
+# web's packages, covers them too.
+check-app: check-deploy check-versions check-api ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
 
 test: test-backend test-web ## Run all tests
