@@ -1,7 +1,10 @@
 #!/bin/sh
 # Fails if versions that must move together differ, and prints what
-# differs and the commands that fix it; never edits files. The checks
-# hold each upgrade to all its places:
+# differs and the commands that fix it; never edits files. Dependabot
+# moves Go's image and goose's module on one side only, so its pull
+# requests fail here until the other side follows. pnpm, Vite+, and
+# Meilisearch are upgraded by hand, and the checks hold each such upgrade
+# to all its places:
 # - goose in backend/go.mod and backend/tools.mod
 # - Go in Dockerfile's golang image and both module files
 # - pnpm in both Dockerfiles' images and the three package.json files

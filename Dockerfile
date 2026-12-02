@@ -4,11 +4,11 @@
 # distroless base with no shell or package manager. Build it with
 # `make image`; backend/README.md explains running it.
 
-# Base images, pinned by version and by digest so every build of a commit
-# uses the same bytes. To update one, change its tag and look up the new
-# digest, e.g.:
+# Base images are pinned by version and by digest so every build of a
+# commit uses the same bytes. Dependabot proposes updates for those
+# .github/dependabot.yml does not skip; make lint checks the versions that
+# must match the projects'. To look up a digest by hand, e.g.:
 #   docker buildx imagetools inspect golang:1.27.3-trixie --format '{{.Manifest.Digest}}'
-# make lint checks the versions that must match the projects'.
 # NOTE: Each reference sits in its FROM line, not in an ARG: Dependabot
 # reads only FROM lines
 # (https://github.com/dependabot/dependabot-core/issues/2057).

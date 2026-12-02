@@ -130,6 +130,25 @@ the last step, taken only if the goal is still missed. If `check-app`
 is the slowest job, or misses the goal, it moves from pull requests to
 the run on `dev`.
 
+## Dependency updates
+
+Dependabot opens pull requests that update the workflows' actions, the
+base images and Compose services, the Go modules, and the npm packages,
+a group of dependencies to each pull request. `.github/dependabot.yml`
+sets when it runs, how long a release waits, the groups, and what it
+skips, with the reason for each skip. What it skips, the majors, and the
+tools outside its reach (`backend/tools.mod`, and the linters the
+`Makefile` pins) are upgraded by hand.
+
+A red pull request is a notice to finish it: push the fix onto its
+branch and merge it within the week. When anything newer is out, the
+next run closes the pull request and opens a new one, and a fix pushed
+onto the old one does not carry over. To leave one dependency for later
+instead, comment `@dependabot ignore <name>` on the pull request. That
+closes the whole group's pull request, so the group's other updates
+wait for the next scheduled run, which leaves the dependency out until
+`@dependabot unignore <name>`.
+
 ## Local services
 
 PostgreSQL, Mailpit, Meilisearch, SeaweedFS, and a Google emulator run in
