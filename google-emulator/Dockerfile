@@ -12,13 +12,11 @@
 # Base images, pinned by version and by digest, as in the repository's
 # Dockerfile, which says how to look up a digest. Keep pnpm's version
 # equal to devEngines.packageManager in package.json and to the web's.
-ARG PNPM_IMAGE=ghcr.io/pnpm/pnpm:12.8.1@sha256:44cfd11d75b901dc7a83a16812d9134e4bf9d82f6b0eb28af6d666ebbf0fb4fb
-ARG NODE_IMAGE=node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
-
+#
 # emulate as pnpm-lock.yaml pins it, with amplop's patch applied (see
 # pnpm-workspace.yaml). emulate runs no install scripts, so this needs no
 # Node.
-FROM ${PNPM_IMAGE} AS install
+FROM ghcr.io/pnpm/pnpm:12.8.1@sha256:44cfd11d75b901dc7a83a16812d9134e4bf9d82f6b0eb28af6d666ebbf0fb4fb AS install
 WORKDIR /emulator
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
@@ -27,7 +25,7 @@ COPY patches/ patches/
 # and four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
 
-FROM ${NODE_IMAGE}
+FROM node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
 WORKDIR /emulator
 # pnpm's links inside node_modules are relative, so they survive the copy.
 COPY --from=install /emulator/node_modules/ node_modules/
