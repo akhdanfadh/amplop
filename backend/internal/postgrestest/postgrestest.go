@@ -20,6 +20,7 @@ import (
 	"log"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,9 +48,9 @@ const templateName = "amplop_template"
 // a slow or briefly stalled PostgreSQL, e.g. under a full test run.
 var timeLimit = time.Minute
 
-// lockPoll is how often the helpers count the queries waiting for a lock.
+// lockPoll is how often the helpers read the sessions waiting for a lock.
 // A query reaches its lock in milliseconds, so a short poll keeps a test
-// that waits for one fast, and each count is one small query.
+// that waits for one fast, and each read is one small query.
 const lockPoll = 10 * time.Millisecond
 
 // Options says how [Main] prepares a package's PostgreSQL.
@@ -286,25 +287,24 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Blocked runs op in a goroutine and returns once more queries in db's
-// database wait for a lock than did before op started, e.g. for a row the
-// test holds. The channel it returns gives op's error when op ends. It
-// fails the test at once if op ends before that, giving op's error, and
-// after timeLimit if op does neither, listing what the database's
-// sessions do. db is any
-// connection to that database; it only names it, and the waits are read on
-// another connection. msgAndArgs says what did not wait, as in testify's
-// checks.
+// Blocked runs op in a goroutine and returns once a session in db's
+// database that was not waiting for a lock when op started waits for one,
+// e.g. for a row the test holds. The channel it returns gives op's error
+// when op ends. It fails the test at once if op ends before that, giving
+// op's error, and after timeLimit if op does neither, listing what the
+// database's sessions do. db is any connection to that database; it only
+// names it, and the waits are read on another connection. msgAndArgs says
+// what did not wait, as in testify's checks.
 //
 // DESIGN: The wait proves only that the test's transactions overlap; the
 // test's own checks say what the overlap must produce. Which statement
 // waits is how the code takes its locks, which a rebuild may change while
 // the behaviour stays, so any new waiting query of the test's database
 // counts. A test controls what runs there: when op is the one query that
-// can start to wait, a new waiting query is op's. Queries already waiting
-// are counted before op starts, as [NotBlocked] counts them, so an op
-// started while an earlier one waits must wait itself; they must stay
-// waiting until Blocked returns.
+// can start to wait, a new waiting query is op's. The sessions already
+// waiting are read before op starts, as [NotBlocked] reads them, so an op
+// started while an earlier query waits must wait itself, whether the
+// earlier one goes on waiting or not.
 //
 // DESIGN: op and the transaction it waits for run on the test's context,
 // with no deadline of their own. A slow or briefly stalled PostgreSQL then
@@ -322,7 +322,7 @@ func Blocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) <-cha
 		require.NoError(t, err, msgAndArgs...)
 		return done
 	}
-	before, err := waitingQueries(t.Context(), name, "")
+	before, err := waitingSessions(t.Context(), name, "")
 	if err != nil {
 		done <- err
 		require.NoError(t, err, msgAndArgs...)
@@ -352,7 +352,7 @@ func WaitForLockBy(t testing.TB, db Querier, application string, msgAndArgs ...a
 		return
 	}
 	// No baseline: the waiter may already wait when the test asks.
-	waitForLock(t, name, application, 0, nil, fmt.Sprintf("no query of a session named %q waited for a lock", application), msgAndArgs...)
+	waitForLock(t, name, application, nil, nil, fmt.Sprintf("no query of a session named %q waited for a lock", application), msgAndArgs...)
 }
 
 // Receive returns the next value on ch, e.g. a result a test's goroutine
@@ -387,17 +387,17 @@ func databaseName(ctx context.Context, db Querier) (string, error) {
 	return name, err
 }
 
-// waitForLock polls the database name until more queries of client
-// sessions in it than before wait for a lock, and returns once they do. A
+// waitForLock polls the database name until a client session in it that
+// is not one of before waits for a lock, and returns once one does. A
 // non-empty application counts only sessions of that name. ended gives op's result
 // when op ends; it is nil for a waiter the test does not run, as for
 // [WaitForLockBy]. waitForLock fails the test if op ends first, putting
 // op's result back on ended, or if timeLimit passes first, saying hang and
 // listing what the database's sessions do.
-func waitForLock(t testing.TB, name, application string, before int, ended chan error, hang string, msgAndArgs ...any) {
+func waitForLock(t testing.TB, name, application string, before []int32, ended chan error, hang string, msgAndArgs ...any) {
 	t.Helper()
 
-	outcome, _, err := watchLocks(t, name, application, func(waiting int) bool { return waiting > before }, ended, msgAndArgs...)
+	outcome, _, err := watchLocks(t, name, application, before, ended, msgAndArgs...)
 	switch outcome {
 	case watchEnded:
 		require.FailNow(t, fmt.Sprintf("op ended without waiting for a lock; it returned %v", err), msgAndArgs...)
@@ -408,20 +408,21 @@ func waitForLock(t testing.TB, name, application string, before int, ended chan 
 }
 
 // NotBlocked runs op in a goroutine and returns op's error once op ends,
-// checking meanwhile that no more queries in db's database wait for a lock
-// than did before op started, e.g. while the test holds a lock op must
-// not need. It fails the test at once if more do, since op's query or one
-// it caused waits, and after timeLimit if op neither ends nor waits; both
-// failures list what the database's sessions do. db and msgAndArgs are as
+// checking meanwhile that no session in db's database that was not
+// waiting for a lock when op started waits for one, e.g. while the test
+// holds a lock op must not need. It fails the test at once if one does,
+// since op's query or one it caused waits, and after timeLimit if op
+// neither ends nor waits; both failures list what the database's sessions
+// do. db and msgAndArgs are as
 // for [Blocked]. After a failure that does not stop the test, it returns
 // an error saying what failed.
 //
-// DESIGN: Queries already waiting when op starts, e.g. one the test made
-// wait with [Blocked], are counted then and allowed. One that stopped
-// waiting meanwhile would hide a wait of op's, so they must stay waiting
-// until op ends. A wait shorter than the poll, lockPoll, can go unseen; a
-// wait for a lock the test holds lasts until the test lets go, so it is
-// always seen.
+// DESIGN: The sessions already waiting when op starts, e.g. one the test
+// made wait with [Blocked], are read then and allowed to wait while op
+// runs, also again after their first wait ends: op must not take one of
+// their connections, e.g. from a pool, once its query is done. A wait
+// shorter than the poll, lockPoll, can go unseen; a wait for a lock the
+// test holds lasts until the test lets go, so it is always seen.
 func NotBlocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) error {
 	t.Helper()
 
@@ -430,7 +431,7 @@ func NotBlocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) er
 		require.NoError(t, err, msgAndArgs...)
 		return err
 	}
-	before, err := waitingQueries(t.Context(), name, "")
+	before, err := waitingSessions(t.Context(), name, "")
 	if err != nil {
 		require.NoError(t, err, msgAndArgs...)
 		return err
@@ -438,16 +439,16 @@ func NotBlocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) er
 
 	done := make(chan error, 1)
 	go func() { done <- op() }()
-	outcome, waiting, err := watchLocks(t, name, "", func(waiting int) bool { return waiting > before }, done, msgAndArgs...)
+	outcome, waiter, err := watchLocks(t, name, "", before, done, msgAndArgs...)
 	switch outcome {
 	case watchEnded:
 		return err
 	case watchSeen:
-		err = fmt.Errorf("a query waited for a lock while op ran: %d waited when it started, %d then", before, waiting)
+		err = fmt.Errorf("a query waited for a lock while op ran: session %d waits, and was not waiting when op started", waiter)
 	case watchHung:
 		err = fmt.Errorf("%s in %v", hangMessage, timeLimit)
 	case watchUnread:
-		return errors.New("the lock count could not be read")
+		return errors.New("the waiting sessions could not be read")
 	}
 	require.FailNow(t, fmt.Sprintf("%v; the database's sessions:\n%s", err, sessions(t.Context(), name)), msgAndArgs...)
 	return err
@@ -460,71 +461,70 @@ const hangMessage = "op neither ended nor waited for a lock"
 type watchOutcome int
 
 const (
-	// watchSeen: the count of queries waiting for a lock was one the caller
-	// watched for.
+	// watchSeen: a session the caller did not list waited for a lock.
 	watchSeen watchOutcome = iota
 	// watchEnded: op ended first.
 	watchEnded
 	// watchHung: timeLimit passed first.
 	watchHung
-	// watchUnread: the lock count could not be read, and the test has
-	// failed.
+	// watchUnread: the waiting sessions could not be read, and the test
+	// has failed.
 	watchUnread
 )
 
-// watchLocks polls how many queries of client sessions in the database
-// name wait for a lock, every lockPoll, and returns watchSeen and the
-// count once seen holds for it. A non-empty application counts only
-// sessions of that name. ended gives op's result when op ends; it is nil
-// for a waiter the test does not run. watchLocks returns watchEnded and
-// op's result, which it puts back on ended, if op ends first; watchHung if
-// timeLimit passes first; and watchUnread, having failed the test, if the
-// count cannot be read.
-func watchLocks(t testing.TB, name, application string, seen func(waiting int) bool, ended chan error, msgAndArgs ...any) (watchOutcome, int, error) {
+// watchLocks reads which client sessions in the database name wait for a
+// lock, every lockPoll, and returns watchSeen and the process ID of one
+// once a session not in before waits. A non-empty application counts
+// only sessions of that name. ended gives op's result when op ends; it is
+// nil for a waiter the test does not run. watchLocks returns watchEnded
+// and op's result, which it puts back on ended, if op ends first;
+// watchHung if timeLimit passes first; and watchUnread, having failed the
+// test, if the sessions cannot be read.
+func watchLocks(t testing.TB, name, application string, before []int32, ended chan error, msgAndArgs ...any) (watchOutcome, int32, error) {
 	t.Helper()
 
 	tick := time.NewTicker(lockPoll)
 	defer tick.Stop()
 	limit := time.NewTimer(timeLimit)
 	defer limit.Stop()
-	waiting := 0
 	for {
-		// 1. Take op's end before counting again. When op's end and a tick
-		// arrive together, the select below picks either, and a count read
-		// after op ended could take another session's wait for op's.
+		// 1. Take op's end before reading again. When op's end and a tick
+		// arrive together, the select below picks either, and a read after
+		// op ended could take another session's wait for op's.
 		select {
 		case err := <-ended:
 			ended <- err
-			return watchEnded, waiting, err
+			return watchEnded, 0, err
 		default:
 		}
 
-		// 2. Count the waiting queries.
-		var err error
-		waiting, err = waitingQueries(t.Context(), name, application)
+		// 2. Read the waiting sessions.
+		waiting, err := waitingSessions(t.Context(), name, application)
 		if err != nil {
 			require.NoError(t, err, msgAndArgs...)
 			return watchUnread, 0, err
 		}
-		if seen(waiting) {
-			return watchSeen, waiting, nil
+		for _, pid := range waiting {
+			if !slices.Contains(before, pid) {
+				return watchSeen, pid, nil
+			}
 		}
 
 		select {
 		case err := <-ended:
 			ended <- err
-			return watchEnded, waiting, err
+			return watchEnded, 0, err
 		case <-limit.C:
-			return watchHung, waiting, nil
+			return watchHung, 0, nil
 		case <-tick.C:
 		}
 	}
 }
 
-// waitingQueries counts the queries of client sessions in the database
-// name, of a session named application or of any if it is empty, that
-// wait for a lock.
-func waitingQueries(ctx context.Context, name, application string) (int, error) {
+// waitingSessions returns the process IDs of the client sessions in the
+// database name, of a session named application or of any if it is
+// empty, whose query waits for a lock.
+func waitingSessions(ctx context.Context, name, application string) ([]int32, error) {
 	// PostgreSQL reports a wait for a row, a table, or an advisory lock
 	// alike as wait_event_type 'Lock'. A session that holds a lock and
 	// waits for its client to send more reports 'Client'. Only client
@@ -533,13 +533,15 @@ func waitingQueries(ctx context.Context, name, application string) (int, error) 
 	// [Blocked] before the test's own query waits or failing
 	// [NotBlocked]. PostgreSQL's isolation tester likewise counts only
 	// waits among the sessions it runs.
-	const query = `SELECT count(*) FROM pg_stat_activity
+	const query = `SELECT pid FROM pg_stat_activity
 		WHERE datname = $1 AND wait_event_type = 'Lock'
 		AND backend_type = 'client backend'
 		AND ($2 = '' OR application_name = $2)`
-	var waiting int
-	err := admin.QueryRow(ctx, query, name, application).Scan(&waiting)
-	return waiting, err
+	rows, err := admin.Query(ctx, query, name, application)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int32])
 }
 
 // sessions lists what each session in the database name does, one line

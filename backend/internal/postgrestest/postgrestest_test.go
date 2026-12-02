@@ -231,6 +231,40 @@ func TestBlockedNewWaits(t *testing.T) {
 	require.NoError(t, <-secondDone)
 }
 
+// [postgrestest.Blocked] returns once op waits even when a query that
+// waited before op started stops waiting meanwhile. One that compared how
+// many queries wait would see one waiting before and one while op waits,
+// and fail a test whose op does wait.
+func TestBlockedEarlierWaiterGoes(t *testing.T) {
+	// Given a read waiting for the first of two held locks.
+	url := postgrestest.Migrated(t)
+	first, second := holdAdvisoryLock(t, url, 1), holdAdvisoryLock(t, url, 2)
+	observer := connect(t, url)
+	firstDone := postgrestest.Blocked(t, observer, askAdvisoryLock(t, connect(t, url), 1), "the first read did not wait")
+	waiter := connect(t, url)
+
+	// When op lets the first lock go, waits until that read has its lock,
+	// and asks for the second.
+	secondDone := postgrestest.Blocked(t, observer, func() error {
+		if err := first.Rollback(t.Context()); err != nil {
+			return err
+		}
+		if err := <-firstDone; err != nil {
+			return err
+		}
+		return askAdvisoryLock(t, waiter, 2)()
+	}, "op did not wait for the second lock")
+
+	// Then op waits for the second lock when Blocked returns, and goes on
+	// once it is free.
+	var blocked bool
+	err := observer.QueryRow(t.Context(), "SELECT cardinality(pg_blocking_pids($1)) > 0", waiter.PgConn().PID()).Scan(&blocked)
+	require.NoError(t, err)
+	assert.True(t, blocked, "Blocked returned before op waited")
+	require.NoError(t, second.Rollback(t.Context()))
+	require.NoError(t, <-secondDone)
+}
+
 // [postgrestest.Blocked] fails at once when op ends without waiting,
 // naming op's error, rather than when its time limit passes: an operation
 // that took no lock fails the test the moment it shows it.
@@ -333,10 +367,47 @@ func TestNotBlockedWaits(t *testing.T) {
 	// Then it fails, saying the read waited, before the row is free.
 	assert.True(t, test.failed, "NotBlocked passed an op that waited for a lock")
 	require.Error(t, err)
-	assert.Contains(t, test.message(), "a query waited for a lock while op ran: 0 waited when it started, 1 then")
+	assert.Contains(t, test.message(), "a query waited for a lock while op ran: session")
+	assert.Contains(t, test.message(), "was not waiting when op started")
 	assert.Contains(t, test.message(), "waiting for Lock/transactionid")
 	assert.Contains(t, test.message(), "the read waited")
 	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, <-asked)
+}
+
+// [postgrestest.NotBlocked] fails when op waits even as a query that
+// waited before op started stops waiting. One that compared how many
+// queries wait would see one waiting before and one while op waits, and
+// pass an operation that waits for a lock it must not need.
+func TestNotBlockedEarlierWaiterGoes(t *testing.T) {
+	// Given a read waiting for the first of two held locks.
+	url := postgrestest.Migrated(t)
+	first, second := holdAdvisoryLock(t, url, 1), holdAdvisoryLock(t, url, 2)
+	observer := connect(t, url)
+	firstDone := postgrestest.Blocked(t, observer, askAdvisoryLock(t, connect(t, url), 1), "the first read did not wait")
+	ask := askAdvisoryLock(t, connect(t, url), 2)
+	asked := make(chan error, 1)
+	test := &failureRecorder{TB: t}
+
+	// When NotBlocked runs an op that lets the first lock go, waits until
+	// that read has its lock, and asks for the second.
+	err := postgrestest.NotBlocked(test, observer, func() error {
+		if err := first.Rollback(t.Context()); err != nil {
+			return err
+		}
+		if err := <-firstDone; err != nil {
+			return err
+		}
+		err := ask()
+		asked <- err
+		return err
+	}, "op waited for the second lock")
+
+	// Then it fails, saying op waited, before the second lock is free.
+	assert.True(t, test.failed, "NotBlocked passed an op that waited for a lock")
+	require.Error(t, err)
+	assert.Contains(t, test.message(), "a query waited for a lock while op ran")
+	require.NoError(t, second.Rollback(t.Context()))
 	require.NoError(t, <-asked)
 }
 
@@ -477,6 +548,28 @@ func holdUserRow(t *testing.T, url string) pgx.Tx {
 func askUserRow(t *testing.T, waiter *pgx.Conn, pause time.Duration) func() error {
 	return func() error {
 		_, err := waiter.Exec(context.WithoutCancel(t.Context()), fmt.Sprintf("SELECT pg_sleep(%g); SELECT id FROM users FOR UPDATE", pause.Seconds()))
+		return err
+	}
+}
+
+// holdAdvisoryLock returns a transaction at url that holds advisory lock
+// key, rolled back when the test ends if still open.
+func holdAdvisoryLock(t *testing.T, url string, key int64) pgx.Tx {
+	t.Helper()
+	holder, err := connect(t, url).Begin(t.Context())
+	require.NoError(t, err)
+	_, err = holder.Exec(t.Context(), "SELECT pg_advisory_xact_lock($1)", key)
+	require.NoError(t, err)
+	return holder
+}
+
+// askAdvisoryLock returns an operation that asks for advisory lock key on
+// waiter and returns once it has it, letting it go at once. The wait ends
+// after 20 seconds, so a helper that misses it fails the test with the
+// lock's timeout instead of waiting for its own time limit.
+func askAdvisoryLock(t *testing.T, waiter *pgx.Conn, key int64) func() error {
+	return func() error {
+		_, err := waiter.Exec(context.WithoutCancel(t.Context()), fmt.Sprintf("SET lock_timeout = '20s'; SELECT pg_advisory_xact_lock(%d)", key))
 		return err
 	}
 }
