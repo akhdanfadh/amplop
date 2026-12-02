@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 )
 
 // [membersNow] has nanoseconds, which saving drops: a deactivation at
@@ -60,8 +60,8 @@ func newMemberAccounts(t *testing.T) memberAccounts {
 			($2, '1', 'member ciphertext', '2026-03-03T00:00:00Z', '2026-03-03T00:00:00Z')`, []any{f.admin, f.member}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{f.member}},
 		{"INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, now())", []any{f.member}},
-		{`INSERT INTO sessions (token_hash, user_id, expires_at)
-			SELECT decode(md5(email || n), 'hex'), id, now() + interval '1 day'
+		{`INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+			SELECT decode(md5(email || n), 'hex'), id, now(), now(), now() + interval '1 day'
 			FROM users, generate_series(1, 2) AS n WHERE id = $1 OR n = 1`, []any{f.member}},
 		{`INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 			SELECT decode(md5(email), 'hex'), id, now() + interval '5 minutes' FROM users`, nil},
@@ -215,31 +215,24 @@ func TestMembersReactivatePersistence(t *testing.T) {
 		memberEvent("member-deactivated", f.admin, f.member),
 		memberEvent("member-reactivated", f.admin, f.member),
 	}, auditEvents(t, f.conn))
+	assert.Equal(t, []time.Time{membersSaved}, auditTimes(t, f.conn, "member-deactivated"))
+	assert.Equal(t, []time.Time{membersSaved}, auditTimes(t, f.conn, "member-reactivated"))
 }
 
 // A member promoted while the deactivation waits for their lock is an
 // administrator by the time it runs, so nothing changes.
 func TestMembersRoleRecheck(t *testing.T) {
 	f := newMemberAccounts(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "UPDATE users SET role = 'admin' WHERE id = $1", f.member)
+	_, err = tx.Exec(t.Context(), "UPDATE users SET role = 'admin' WHERE id = $1", f.member)
 	require.NoError(t, err)
-	results := make(chan error, 1)
-	go func() {
-		_, err := f.service.Deactivate(ctx, f.admin, f.member)
-		results <- err
-	}()
-
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%LockMemberUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, tx.Commit(ctx))
+	results := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+		return err
+	})
+	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-results, account.ErrAdminTarget)
 	var deactivated bool
@@ -301,8 +294,8 @@ func TestMembersMissingUser(t *testing.T) {
 }
 
 func TestMembersMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

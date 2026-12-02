@@ -3,8 +3,11 @@
 # The Google emulator for amplop's tests and its development and trial
 # stacks: vercel-labs' emulate (https://github.com/vercel-labs/emulate),
 # a stateful fake of Google OAuth and the Gmail API. emulate publishes
-# only an npm package, so this builds the image. compose.yaml runs it, and
-# backend/internal/googleemulator starts it for tests.
+# only an npm package, so this builds the image. compose.yaml runs it with
+# the entrypoint below, one emulator seeded from emulate.config.mjs.
+# backend/internal/googleemulator runs control.mjs instead, one container
+# per Go test program, which starts an emulator for each test with that
+# test's seed.
 
 # Base images, pinned by version and by digest, as in the repository's
 # Dockerfile, which says how to look up a digest. Keep pnpm's version
@@ -19,16 +22,16 @@ FROM ${PNPM_IMAGE} AS install
 WORKDIR /emulator
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
-# No cache mount, unlike the repository's Dockerfile: Testcontainers builds
-# with Docker's classic builder, which has none, and four packages download
-# quickly.
+# No cache mount, unlike the repository's Dockerfile: the Go tests build
+# with Docker's classic builder, the build API's default, which has none,
+# and four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
 
 FROM ${NODE_IMAGE}
 WORKDIR /emulator
 # pnpm's links inside node_modules are relative, so they survive the copy.
 COPY --from=install /emulator/node_modules/ node_modules/
-COPY emulate.config.mjs ./
+COPY emulate.config.mjs control.mjs ./
 
 USER node
 EXPOSE 4000
@@ -36,5 +39,7 @@ EXPOSE 4000
 # address clients use, e.g. http://localhost:4000: it is the ID token's
 # issuer and the base of the addresses the emulator hands out.
 ENTRYPOINT ["node", "node_modules/emulate/dist/index.js", "start", "--service", "google", "--host", "0.0.0.0", "--port", "4000", "--config", "emulate.config.mjs"]
+# Tests run control.mjs instead, which does not serve this path, so they
+# turn the check off.
 HEALTHCHECK --interval=2s --timeout=3s --retries=15 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:4000/.well-known/openid-configuration').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

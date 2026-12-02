@@ -268,6 +268,7 @@ func (db *DB) saveOutgoingMessage(ctx context.Context, tx pgx.Tx, attempt outgoi
 		// The column holds an empty list, never NULL.
 		InternetReferences: nonNil(next.References),
 		ProviderThreadID:   nullable(next.ProviderThreadID),
+		CreatedAt:          next.CreatedAt,
 	})
 	if err != nil {
 		return outgoingmessage.Message{}, fmt.Errorf("insert outgoing message: %w", err)

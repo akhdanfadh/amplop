@@ -33,10 +33,11 @@ type accountHandler struct {
 	service  accountService
 	throttle setupThrottle
 	signIn   firstAdminSignIn
+	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerAccount(api huma.API, service accountService, throttle setupThrottle, signIn firstAdminSignIn) {
-	handler := accountHandler{service: service, throttle: throttle, signIn: signIn}
+func registerAccount(api huma.API, service accountService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
+	handler := accountHandler{service: service, throttle: throttle, signIn: signIn, now: now}
 	registerSetupStatus(api, handler)
 	registerFirstAdmin(api, handler)
 }
@@ -59,7 +60,6 @@ func registerSetupStatus(api huma.API, handler accountHandler) {
 		Summary:     "Get Setup Status",
 		Tags:        []string{tagSetup},
 		Description: "Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.",
-		Responses:   setupStatusResponses(api),
 	}, handler.handleGetSetupStatus)
 }
 
@@ -70,10 +70,6 @@ func (h accountHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (
 		return nil, err
 	}
 	return respondData(setupStatus{Status: status}), nil
-}
-
-func setupStatusResponses(api huma.API) map[string]*huma.Response {
-	return problemResponses(api)
 }
 
 // ========================
@@ -165,7 +161,7 @@ func (h accountHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInp
 	if err != nil {
 		return nil, err
 	}
-	maxAge := int(time.Until(signedIn.ExpiresAt) / time.Second)
+	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
 		SetCookie: []http.Cookie{sessionCookie(signedIn.Secret, maxAge), challengeCookie("", -1)},
 		Body:      respondData(firstAdmin{ID: user.ID, Email: user.Email}).Body,

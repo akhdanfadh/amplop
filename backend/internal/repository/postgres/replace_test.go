@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
 )
@@ -168,8 +168,6 @@ func TestReplaceFinishRollback(t *testing.T) {
 
 func TestReplaceParallel(t *testing.T) {
 	f, service := newReplacement(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	type result struct {
 		codes totp.Codes
 		err   error
@@ -178,7 +176,7 @@ func TestReplaceParallel(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			codes, err := service.Replace(ctx, f.state.UserID, "287082")
+			codes, err := service.Replace(t.Context(), f.state.UserID, "287082")
 			results <- result{codes, err}
 		}()
 	}
@@ -187,7 +185,7 @@ func TestReplaceParallel(t *testing.T) {
 	var accepted, rejected int
 	var winner totp.Codes
 	for range 2 {
-		got := <-results
+		got := postgrestest.Receive(t, results, "a replacement did not finish")
 		if errors.Is(got.err, totp.ErrInvalidCode) {
 			rejected++
 			assert.Empty(t, got.codes)

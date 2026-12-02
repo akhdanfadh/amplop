@@ -1,0 +1,232 @@
+package apitests
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/googleemulator"
+	"amplop/internal/servertest"
+	"amplop/internal/smtptest"
+	"amplop/internal/systememail"
+)
+
+// resetLinkWorkflow names the job a password reset request saves.
+const resetLinkWorkflow = "amplop.password-reset-link"
+
+// scheduleOf returns the name of the schedule that starts workflow, e.g.
+// the hourly cleanup's for "amplop.cleanup".
+func scheduleOf(t testing.TB, workflow string) string {
+	t.Helper()
+	for _, spec := range amplopdbos.Schedules() {
+		if spec.WorkflowName == workflow {
+			return spec.ScheduleName
+		}
+	}
+	require.FailNow(t, "no schedule starts "+workflow)
+	return ""
+}
+
+// answer is what a test reads of a server's answer once its body is read
+// and closed.
+type answer struct {
+	StatusCode int
+	Header     http.Header
+}
+
+// Cookies returns the cookies the answer sets.
+func (a answer) Cookies() []*http.Cookie {
+	return (&http.Response{Header: a.Header}).Cookies()
+}
+
+// post sends body as JSON to target with client, and returns the answer.
+func post(t testing.TB, client *http.Client, target, body string) answer {
+	t.Helper()
+	resp, err := client.Post(target, "application/json", strings.NewReader(body))
+	require.NoError(t, err)
+	return readAnswer(t, resp)
+}
+
+// put sends body as JSON to target with client's PUT, and returns the
+// answer.
+func put(t testing.TB, client *http.Client, target, body string) answer {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodPut, target, strings.NewReader(body))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(request)
+	require.NoError(t, err)
+	return readAnswer(t, resp)
+}
+
+// readAnswer reads and closes resp's body, so its connection is reused,
+// and returns the answer.
+func readAnswer(t testing.TB, resp *http.Response) answer {
+	t.Helper()
+	_, err := io.Copy(io.Discard, resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	return answer{StatusCode: resp.StatusCode, Header: resp.Header}
+}
+
+// getJSON gets target with client, requires status want, and decodes the
+// answer into out.
+func getJSON(t testing.TB, client *http.Client, target string, want int, out any) {
+	t.Helper()
+	resp, err := client.Get(target)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, want, resp.StatusCode)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+}
+
+// useMailServer starts a mail server of the test's own and saves it as the
+// system email settings through api, as the administrator admin, and
+// returns it.
+func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtptest.Server {
+	t.Helper()
+	mail := &smtptest.Server{Security: systememail.SecurityNone}
+	settings := mail.Start(t)
+	body := `{"host":"127.0.0.1","port":` + strconv.Itoa(settings.Port) + `,"security":"none","fromAddress":"amplop@example.com","fromName":"amplop"}`
+	resp := put(t, admin, api.URL.JoinPath("/api/v0/system-email").String(), body)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return mail
+}
+
+// askResetLink asks api for a password reset link for email, as the web
+// app does, which saves a job for a worker.
+func askResetLink(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, email string) {
+	t.Helper()
+	resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/password-reset/links").String(), `{"email":"`+email+`"}`)
+	require.Equal(t, http.StatusAccepted, resp.StatusCode)
+}
+
+// runStatus returns the status of the only run of workflow.
+func runStatus(t *testing.T, deployment *servertest.Deployment, workflow string) dbos.WorkflowStatus {
+	t.Helper()
+	runs, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(workflow))
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	return runs[0]
+}
+
+// connectGmail connects the seed's account for member through api, as a
+// browser does through Google's consent page, and returns the account's ID.
+func connectGmail(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, member *http.Client) int64 {
+	t.Helper()
+
+	// Ask amplop for Google's consent page, and agree there.
+	resp, err := member.Post(api.URL.JoinPath("/api/v0/connected-accounts/google").String(), "application/json", nil)
+	require.NoError(t, err)
+	var started struct{ Data struct{ URL string } }
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&started))
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	back := deployment.Gmail.Consent(t, started.Data.URL, "alex@example.com")
+
+	// Follow Google's redirect back to amplop, as a page load.
+	callback := api.URL.JoinPath(back.Path)
+	callback.RawQuery = back.RawQuery
+	request, err := http.NewRequest(http.MethodGet, callback.String(), nil)
+	require.NoError(t, err)
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	request.Header.Set("Sec-Fetch-Mode", "navigate")
+	request.Header.Set("Sec-Fetch-Dest", "document")
+	resp, err = member.Do(request)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	require.Equal(t, "/connected-accounts?outcome=connected", resp.Header.Get("Location"))
+
+	var accounts struct {
+		Data struct{ Accounts []struct{ ID int64 } }
+	}
+	getJSON(t, member, api.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
+	require.Len(t, accounts.Data.Accounts, 1)
+	return accounts.Data.Accounts[0].ID
+}
+
+// sendMessage sends a message with subject from member's Gmail account
+// through api, as the web app does, and returns the message's ID.
+func sendMessage(t *testing.T, api *servertest.Copy, member *http.Client, account int64, subject string) uuid.UUID {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/outgoing-messages").String(), strings.NewReader(
+		`{"connectedAccountId":`+strconv.FormatInt(account, 10)+`,"to":["blair@example.com"],"cc":[],"bcc":[],"subject":"`+subject+`","body":"Hi Blair"}`))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", uuid.New().String())
+	resp, err := member.Do(request)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	var message struct{ Data struct{ ID uuid.UUID } }
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&message))
+	return message.Data.ID
+}
+
+// conversationSubjects returns the subject of each of member's
+// conversations in place, one per message, e.g. place inbox, as api lists
+// them.
+func conversationSubjects(t *testing.T, api *servertest.Copy, member *http.Client, place string) []string {
+	t.Helper()
+	var list struct {
+		Data struct {
+			Conversations []struct {
+				Subject      string
+				MessageCount int `json:"messageCount"`
+			}
+		}
+	}
+	getJSON(t, member, api.URL.JoinPath("/api/v0/conversations").String()+"?place="+place, http.StatusOK, &list)
+	subjects := []string{}
+	for _, c := range list.Data.Conversations {
+		for range c.MessageCount {
+			subjects = append(subjects, c.Subject)
+		}
+	}
+	return subjects
+}
+
+// messageStatus returns the status of member's outgoing message id, as api
+// gives it.
+func messageStatus(t *testing.T, api *servertest.Copy, member *http.Client, id uuid.UUID) string {
+	t.Helper()
+	var message struct{ Data struct{ Status string } }
+	getJSON(t, member, api.URL.JoinPath("/api/v0/outgoing-messages", id.String()).String(), http.StatusOK, &message)
+	return message.Data.Status
+}
+
+// takeLocks runs statement with args, e.g. one that locks a row, in a
+// transaction of the test's own on the deployment's database, and returns
+// the transaction, whose locks hold until the test rolls it back. It is
+// rolled back when the test ends, if the test stops before.
+func takeLocks(t *testing.T, deployment *servertest.Deployment, statement string, args ...any) pgx.Tx {
+	t.Helper()
+	holder, err := deployment.DB.Begin(t.Context())
+	require.NoError(t, err)
+	// After the test's own rollback, this one only reports a closed
+	// transaction.
+	t.Cleanup(func() { holder.Rollback(context.Background()) }) //nolint:errcheck // Its error only says the transaction already ended.
+	_, err = holder.Exec(t.Context(), statement, args...)
+	require.NoError(t, err)
+	return holder
+}
+
+// googleSeed is a Google account with one message in its inbox.
+var googleSeed = googleemulator.Seed{
+	Users: []googleemulator.User{{Email: "alex@example.com", Name: "Alex"}},
+	Messages: []googleemulator.Message{{
+		ID: "m1", Mailbox: "alex@example.com", From: "Blair <blair@example.com>",
+		Subject: "Hello", Body: "Hi Alex", HTML: "<p>Hi Alex</p>",
+	}},
+}

@@ -1,6 +1,6 @@
 // The development and trial stacks' Google: seeded Gmail mailboxes and one
-// OAuth client, amplop's development one. Tests copy their own config over
-// this file.
+// OAuth client, amplop's development one. Tests do not read it: each sends
+// its own seed, in this shape, to control.mjs.
 
 // The client is fixed here rather than read from amplop's settings, so a
 // real Google client secret put in .env never reaches the emulator.

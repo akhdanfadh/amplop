@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,22 +19,23 @@ type memoryStorage struct {
 type save struct {
 	actorID int64
 	state   State
+	at      time.Time
 }
 
 func (m *memoryStorage) ReadRegistration(context.Context) (Record, error) {
 	return m.record, m.err
 }
 
-func (m *memoryStorage) UpdateRegistration(_ context.Context, actorID int64, update func(Record) (State, error)) error {
+func (m *memoryStorage) UpdateRegistration(_ context.Context, actorID int64, update func(Record) (StateChange, error)) error {
 	if m.err != nil {
 		return m.err
 	}
-	state, err := update(m.record)
+	change, err := update(m.record)
 	if err != nil {
 		return err
 	}
-	m.record.State = state
-	m.saves = append(m.saves, save{actorID: actorID, state: state})
+	m.record.State = change.State
+	m.saves = append(m.saves, save{actorID: actorID, state: change.State, at: change.At})
 	return nil
 }
 
@@ -54,7 +56,7 @@ func TestSettings(t *testing.T) {
 		{"open without tested system email", Record{State: StateOpen}, Settings{Status: StatusPaused, AllowedActions: []Action{ActionClose}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := NewService(&memoryStorage{record: c.record})
+			service := NewService(&memoryStorage{record: c.record}, func() time.Time { return testNow })
 
 			settings, err := service.Settings(t.Context())
 
@@ -66,7 +68,7 @@ func TestSettings(t *testing.T) {
 
 func TestSettingsStorageError(t *testing.T) {
 	lost := errors.New("connection lost")
-	service := NewService(&memoryStorage{err: lost})
+	service := NewService(&memoryStorage{err: lost}, func() time.Time { return testNow })
 
 	_, err := service.Settings(t.Context())
 
@@ -89,13 +91,13 @@ func TestSave(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &memoryStorage{record: c.current}
-			service := NewService(storage)
+			service := NewService(storage, func() time.Time { return testNow })
 
 			settings, err := service.Save(t.Context(), adminID, c.state)
 
 			require.NoError(t, err)
 			assert.Equal(t, c.want, settings)
-			assert.Equal(t, []save{{actorID: adminID, state: c.state}}, storage.saves, "every save is recorded with its administrator")
+			assert.Equal(t, []save{{actorID: adminID, state: c.state, at: testNow}}, storage.saves, "every save is recorded with its administrator and time")
 		})
 	}
 }
@@ -114,7 +116,7 @@ func TestSaveRefused(t *testing.T) {
 		{"storage error", &memoryStorage{err: lost}, StateClosed, lost},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := NewService(c.storage)
+			service := NewService(c.storage, func() time.Time { return testNow })
 
 			_, err := service.Save(t.Context(), adminID, c.state)
 

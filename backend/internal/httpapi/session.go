@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"strconv"
 	"time"
@@ -46,11 +45,12 @@ type codeSignInService interface {
 type sessionHandler struct {
 	service sessionService
 	codes   codeSignInService
+	now     func() time.Time // counts the cookies' lifetimes
 }
 
 // registerSession adds sign-in, current account, sign-out, and the operations
 // that list and end the user's sessions.
-func registerSession(api huma.API, service sessionService, codes codeSignInService) {
+func registerSession(api huma.API, service sessionService, codes codeSignInService, now func() time.Time) {
 	api.OpenAPI().Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		sessionSecuritySchemeName: {
 			Type: "apiKey", In: "cookie", Name: sessionCookieName,
@@ -63,7 +63,7 @@ func registerSession(api huma.API, service sessionService, codes codeSignInServi
 		Description: "Temporary password proof. Grants no session access.",
 	}
 
-	handler := sessionHandler{service: service, codes: codes}
+	handler := sessionHandler{service: service, codes: codes, now: now}
 	registerSignIn(api, handler)
 	registerCodeSignIn(api, handler)
 	registerCurrentSession(api, handler)
@@ -158,7 +158,7 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 	}
 
 	// The browser should keep only the proof cookie for the current step.
-	maxAge := int(time.Until(issued.ExpiresAt) / time.Second)
+	maxAge := int(issued.ExpiresAt.Sub(h.now()) / time.Second)
 	var cookies []http.Cookie
 
 	switch issued.Step {
@@ -272,7 +272,7 @@ func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *cod
 	// Replace password proof with the committed session.
 	return &sessionOutput{
 		SetCookie: []http.Cookie{
-			sessionCookie(issued.Secret, int(time.Until(issued.State.ExpiresAt)/time.Second)),
+			sessionCookie(issued.Secret, int(issued.State.ExpiresAt.Sub(h.now())/time.Second)),
 			challengeCookie("", -1),
 		},
 		Body: respondData(signInResult{Step: session.SignInStepComplete}).Body,
@@ -348,7 +348,6 @@ func registerCurrentSession(api huma.API, handler sessionHandler) {
 		Description: "Returns the signed-in account.",
 		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   currentSessionResponses(api),
 	}, handler.handleGetCurrentSession)
 }
 
@@ -359,15 +358,6 @@ func (h sessionHandler) handleGetCurrentSession(ctx context.Context, _ *struct{}
 		Email: identity.User.Email, Role: identity.User.Role,
 		TOTPRequired: identity.TOTPRequired, EmailVerified: identity.EmailVerified,
 	}), nil
-}
-
-func currentSessionResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusUnauthorized)
-	unauthenticated := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthenticated.Description = unauthenticatedDescription
-	unauthenticated.Content[problemContentType].Example = unauthenticatedProblem()
-
-	return responses
 }
 
 // ========================
@@ -391,7 +381,6 @@ func registerSignOut(api huma.API, handler sessionHandler) {
 		DefaultStatus: http.StatusNoContent,
 		Metadata:      map[string]any{accessKey: session.AccessEnrollment},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:     signOutResponses(api),
 	}, handler.handleDeleteCurrentSession)
 }
 
@@ -402,15 +391,6 @@ func (h sessionHandler) handleDeleteCurrentSession(ctx context.Context, _ *struc
 		return nil, err
 	}
 	return &signOutOutput{SetCookie: sessionCookie("", -1)}, nil
-}
-
-func signOutResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusUnauthorized)
-	unauthenticated := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthenticated.Description = unauthenticatedDescription
-	unauthenticated.Content[problemContentType].Example = unauthenticatedProblem()
-
-	return responses
 }
 
 // ========================
@@ -443,7 +423,6 @@ func registerSessionList(api huma.API, handler sessionHandler) {
 		Description: "Lists the signed-in account's live sessions.",
 		Metadata:    map[string]any{accessKey: session.AccessMember},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   currentSessionResponses(api),
 	}, handler.handleListSessions)
 }
 
@@ -511,8 +490,7 @@ func (h sessionHandler) handleDeleteSession(ctx context.Context, in *sessionEndI
 }
 
 func sessionEndResponses(api huma.API) map[string]*huma.Response {
-	responses := currentSessionResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusNotFound, http.StatusConflict))
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The session has ended, expired, or is not one of this account's."
@@ -553,7 +531,6 @@ func registerOtherSessionsEnd(api huma.API, handler sessionHandler) {
 		Description: "Ends every session of the signed-in account except the current one. The count excludes sessions that had already expired.",
 		Metadata:    map[string]any{accessKey: session.AccessMember},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   currentSessionResponses(api),
 	}, handler.handleDeleteOtherSessions)
 }
 

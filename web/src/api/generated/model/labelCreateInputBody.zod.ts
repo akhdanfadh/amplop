@@ -6,6 +6,7 @@
  */
 import * as zod from 'zod';
 
+export const labelCreateInputBodyAccountIdMin = 1;
 
 export const labelCreateInputBodyNameMax = 225;
 
@@ -13,7 +14,7 @@ export const labelCreateInputBodyNameMax = 225;
 export const labelCreateInputBodyNameRegExp = new RegExp('\\S');
 
 export const LabelCreateInputBody = zod.object({
-  "accountId": zod.int().min(1).describe('The connected account to make it in, one of the signed-in account\'s.'),
+  "accountId": zod.int().min(labelCreateInputBodyAccountIdMin).describe('The connected account to make it in, one of the signed-in account\'s.'),
   "name": zod.string().max(labelCreateInputBodyNameMax).regex(labelCreateInputBodyNameRegExp).describe('The label\'s own name, without the provider\'s separator, Gmail\'s /. The provider saves it its own way, e.g. Gmail collapses white space, and refuses a name it keeps, e.g. Inbox, one the account has where the label would be, in any case, and one too long with the names of the labels it is under.'),
   "parent": zod.uuid().nullable().describe('The label of the same account to nest it under, by id from List Places; null for the top.')
 })

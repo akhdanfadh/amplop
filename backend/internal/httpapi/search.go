@@ -28,10 +28,19 @@ type searchHandler struct {
 	searches searchService
 	running  *runningSearches
 	logger   *slog.Logger
+	// runTimeout bounds a search, which runs on after its request ends.
+	runTimeout time.Duration
 }
 
-func registerSearch(api huma.API, logger *slog.Logger, searches searchService) {
-	registerConversationSearch(api, searchHandler{searches: searches, running: newRunningSearches(maxRunningSearches), logger: logger})
+// registerSearch adds searching, for requests that each get timeout to
+// finish.
+func registerSearch(api huma.API, logger *slog.Logger, searches searchService, timeout time.Duration) {
+	registerConversationSearch(api, searchHandler{
+		searches:   searches,
+		running:    newRunningSearches(maxRunningSearches),
+		logger:     logger,
+		runTimeout: timeout + searchRunMargin,
+	})
 }
 
 // ========================
@@ -57,10 +66,10 @@ const maxRunningSearches = 2
 // [maxRunningSearches]: a search usually ends within a second.
 const runningSearchRetry = time.Second
 
-// searchRunTimeout bounds a search that runs on after its request ended,
-// so a search always ends and gives its place back. It outlasts
-// [requestTimeout], so a slow search still answers that the server is busy.
-const searchRunTimeout = requestTimeout + 5*time.Second
+// searchRunMargin is how long a search may run past its request's time,
+// so a search always ends and gives its place back, while a slow one
+// outlasts its request and still answers that the server is busy.
+const searchRunMargin = 5 * time.Second
 
 // hasAttachment is the has parameter's one value.
 const hasAttachment = "attachment"
@@ -113,7 +122,7 @@ func (in *conversationSearchInput) Resolve(ctx huma.Context) []error {
 	for n, text := range query["place"] {
 		place, err := conversation.ParsePlace(text)
 		if err != nil {
-			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: msgExpectedPlace})
+			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: safeMessagePrefix + placeMessage})
 			continue
 		}
 		in.places = append(in.places, place)
@@ -228,7 +237,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 		Limit:          in.Limit,
 	}
 	go func() {
-		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), searchRunTimeout)
+		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.runTimeout)
 		defer cancel()
 		var outcome searchOutcome
 		defer func() {

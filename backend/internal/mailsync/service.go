@@ -60,8 +60,9 @@ type SyncRequest struct {
 // client.
 type scheduleRuns interface {
 	// SyncScheduleSucceeded reports whether a run of the sync schedule
-	// created after since succeeded.
-	SyncScheduleSucceeded(ctx context.Context, since time.Time) (bool, error)
+	// succeeded that was created in the window of length within ending now,
+	// by the clock the runs are dated by.
+	SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error)
 }
 
 // Service reports where members' accounts' synchronization stands, and
@@ -89,7 +90,7 @@ func (s *Service) Reports(ctx context.Context, accountIDs []int64) ([]Report, er
 // minute's schedule succeeded within stoppedAfter, e.g. as no worker runs,
 // or it runs without a Google client.
 func (s *Service) Stopped(ctx context.Context) (bool, error) {
-	succeeded, err := s.runs.SyncScheduleSucceeded(ctx, s.now().Add(-stoppedAfter))
+	succeeded, err := s.runs.SyncScheduleSucceeded(ctx, stoppedAfter)
 	if err != nil {
 		return false, err
 	}

@@ -1,0 +1,170 @@
+// Package server runs amplop's two processes: [Serve] answers the API and
+// serves the web app, and [RunWorker] runs background work.
+//
+// DESIGN: Each takes its settings, clock, logger, and listener as values,
+// and amplop's code under it reads the process's environment only to
+// refuse DBOS's own DBOS__APPVERSION and DBOS__VMID, so a test can start
+// either on its own database with its own clock, and start each more than
+// once in one process. Libraries still read their own variables, e.g.
+// Gin's GIN_MODE and the DBOS SDK's DBOS__ ones.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"time"
+
+	"amplop/internal/account"
+	"amplop/internal/config"
+	"amplop/internal/connectedaccount"
+	"amplop/internal/conversation"
+	"amplop/internal/dbos"
+	"amplop/internal/emailverification"
+	"amplop/internal/google"
+	"amplop/internal/httpapi"
+	"amplop/internal/label"
+	"amplop/internal/mailsync"
+	"amplop/internal/meilisearch"
+	"amplop/internal/messagecontent"
+	"amplop/internal/outgoingmessage"
+	"amplop/internal/passwordreset"
+	"amplop/internal/registration"
+	"amplop/internal/repository/postgres"
+	"amplop/internal/s3"
+	"amplop/internal/search"
+	"amplop/internal/session"
+	"amplop/internal/smtp"
+	"amplop/internal/systememail"
+	"amplop/internal/totp"
+	"amplop/internal/webapp"
+)
+
+// Serve connects to the database in cfg and opens a DBOS client for the
+// jobs requests save, then serves the API on listener until ctx is
+// cancelled. The services and httpapi count expiries and limits by now,
+// and date what they save and send by it; durations and network deadlines
+// stay on the real clock. logger receives every service's lines and one
+// per request. Serve closes listener, also when it fails before serving.
+// It returns the error that stopped it, joined with any error closing the
+// DBOS client.
+func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
+
+	// 1. Open the database. Its connections show as amplop serve, so an
+	// operator tells them from a worker's; DBOS names its own connections
+	// after its application name, whatever the URL says.
+	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop serve")
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer db.Close()
+
+	// 2. Open the DBOS client that saves background jobs with the changes
+	// that need them, e.g. a reset link's with its request; the worker runs
+	// them. Not ctx: it ends at the shutdown signal, while requests still
+	// drain; Close stops the client after them.
+	jobs, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL, logger)
+	if err != nil {
+		return fmt.Errorf("open DBOS client: %w", err)
+	}
+	defer func() { err = errors.Join(err, jobs.Close()) }()
+	db = db.WithWorkflows(jobs)
+
+	// 3. Warn when setup is done but its token is still configured.
+	accounts := account.NewService(db, cfg.SetupToken, now)
+	if cfg.SetupToken != "" {
+		status, err := accounts.SetupStatus(ctx)
+		if err != nil {
+			return fmt.Errorf("check setup status: %w", err)
+		}
+		if status == account.SetupDone {
+			logger.WarnContext(ctx, "setup is complete; remove AMPLOP_SETUP_TOKEN from configuration")
+		}
+	}
+
+	// 4. Build the services and the API.
+	throttle := session.NewThrottle(db, now)
+	codeThrottle := totp.NewThrottle(db, now, logger)
+	sessions := session.NewService(db, accounts, throttle, now)
+	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
+	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption, now)
+	services := httpapi.Services{
+		EmailVerification:       emailverification.NewService(db, mailer, cfg.PublicURL, now),
+		Members:                 account.NewMembers(db, now),
+		SystemEmail:             systememail.NewService(db, cfg.Encryption, now),
+		TestMessages:            systememail.NewTestMessages(db, mailer, now),
+		Registration:            registration.NewService(db, now),
+		RegistrationRequests:    registration.NewRequests(db, mailer, cfg.PublicURL, now, logger),
+		RegistrationCompletion:  registration.NewCompletion(db, now),
+		PasswordResetRequests:   passwordreset.NewRequests(db, now),
+		PasswordResetCompletion: passwordreset.NewCompletion(db, now),
+		Disabler:                totp.NewDisabler(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle),
+		Backups:                 totp.NewBackups(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
+		CodeSignIn:              session.NewCodeSignIn(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
+		Enrollment:              session.NewEnrollment(db, now),
+		TOTP:                    totp.NewService(db, cfg.Encryption, sessions, totp.NewVerifier(now), codeThrottle, now),
+		Account:                 accounts,
+		Session:                 sessions,
+		FirstAdminSignIn:        sessions,
+		Throttle:                throttle,
+		ConnectedAccounts:       connectedAccounts,
+		OutgoingMessages:        outgoingmessage.NewService(db, connectedAccounts, now),
+		Syncs:                   mailsync.NewService(db, jobs, now),
+		Conversations:           conversation.NewService(db, google.WebApp{}),
+		// Meilisearch is asked only when a member searches, so an index
+		// that is down keeps no one from signing in.
+		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix), db),
+		Now:            now,
+		RequestTimeout: cfg.RequestTimeout,
+	}
+	// Without the bucket check of the worker's s3.Open: a store that is
+	// down then stops no one signing in, only reading message content.
+	content := s3.New(s3Settings(cfg.S3))
+	services.MessageContent = messagecontent.NewReader(content, db, nil)
+	if cfg.Google != nil {
+		// Only when configured, so the interface stays nil and Gmail is not
+		// offered otherwise.
+		client := googleClient(cfg.Google, cfg.PublicURL, now)
+		services.Connections = connectedaccount.NewConnections(db, connectedAccounts, client, now)
+		// Content a member opens before the worker stored it is fetched in
+		// the request, at this process's own Gmail pace.
+		access := connectedaccount.NewAccess(db, cfg.Encryption, client, now)
+		fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, now, logger)
+		services.MessageContent = messagecontent.NewReader(content, db, fetcher)
+		services.ConversationActions = conversation.NewActionService(db, access, client, logger)
+		services.Labels = label.NewService(db, access, client, logger)
+	}
+	api := httpapi.New(logger, services)
+	if err := api.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return fmt.Errorf("configure trusted proxies: %w", err)
+	}
+
+	// 5. Serve the web app when this build has one.
+	build, err := webapp.Load(webapp.Files())
+	switch {
+	case errors.Is(err, webapp.ErrNoBuild):
+		logger.WarnContext(ctx, "this build has no web app; paths outside /api answer 404")
+	case err != nil:
+		return fmt.Errorf("load web app: %w", err)
+	default:
+		api.ServeWebApp(build)
+	}
+
+	// 6. Serve until ctx is cancelled.
+	return listen(ctx, listener, api.Handler(), logger)
+}
+
+// googleClient returns the Google client for settings, sending members back
+// to the amplop served at publicURL, with tokens' lifetimes counted by now.
+func googleClient(settings *config.Google, publicURL *url.URL, now func() time.Time) *google.Client {
+	return google.New(google.Settings{
+		ClientID:     settings.ClientID,
+		ClientSecret: settings.ClientSecret,
+		RedirectURL:  httpapi.GoogleCallbackURL(publicURL),
+		BaseURL:      settings.BaseURL,
+	}, now)
+}

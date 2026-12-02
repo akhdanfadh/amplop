@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/postgrestest"
 	"amplop/internal/search"
 )
 
@@ -73,10 +74,11 @@ func (f *fakeSearch) owners() map[int64]int {
 	return counts
 }
 
-// searchWorker launches a worker on url writing to index.
-func searchWorker(t *testing.T, url string, index searchIndex) *Worker {
+// searchWorker launches a worker on url writing to index, retrying as jobs
+// says.
+func searchWorker(t *testing.T, url string, index searchIndex, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{SearchIndex: index}, discard)
+	worker, err := NewWorker(url, "worker", Services{SearchIndex: index}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -107,7 +109,7 @@ func newIDs(n int) []uuid.UUID {
 // returns how many it took.
 func TestSearchIndexing(t *testing.T) {
 	index := &fakeSearch{}
-	worker := searchWorker(t, migrated(t), index)
+	worker := searchWorker(t, postgrestest.Migrated(t), index, DefaultJobs())
 	ids := newIDs(250)
 
 	indexed, err := enqueueIndexing(t, worker, 7, ids).GetResult(dbos.WithHandleTimeout(wait))
@@ -126,7 +128,7 @@ func TestSearchIndexing(t *testing.T) {
 func TestSearchPartitions(t *testing.T) {
 	release := make(chan struct{})
 	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
-	worker := searchWorker(t, migrated(t), index)
+	worker := searchWorker(t, postgrestest.Migrated(t), index, DefaultJobs())
 
 	first := enqueueIndexing(t, worker, 7, newIDs(1))
 	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
@@ -152,9 +154,10 @@ func TestSearchPartitions(t *testing.T) {
 // An index that keeps failing is retried with its policy, and the run
 // fails.
 func TestSearchIndexingGivesUp(t *testing.T) {
-	quickRetries(t, &searchRetries)
+	jobs := DefaultJobs()
+	jobs.SearchRetries = quick(jobs.SearchRetries)
 	index := &fakeSearch{err: errors.New("index down")}
-	worker := searchWorker(t, migrated(t), index)
+	worker := searchWorker(t, postgrestest.Migrated(t), index, jobs)
 
 	_, err := enqueueIndexing(t, worker, 7, newIDs(1)).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -165,13 +168,13 @@ func TestSearchIndexingGivesUp(t *testing.T) {
 // Search writes are retried 7 more times, waiting 1, 2, 4, 8, then 15
 // minutes three times, about an hour, as the docs promise.
 func TestSearchRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 7, base: time.Minute, ceiling: 15 * time.Minute}, searchRetries)
+	assert.Equal(t, Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().SearchRetries)
 }
 
 // An account removal removes the account from its member's index.
 func TestSearchAccountRemoval(t *testing.T) {
 	index := &fakeSearch{}
-	worker := searchWorker(t, migrated(t), index)
+	worker := searchWorker(t, postgrestest.Migrated(t), index, DefaultJobs())
 
 	handle, err := dbos.Enqueue[struct{}](worker.ctx, searchQueue, searchAccountRemovalWorkflow,
 		SearchAccountRemovalInput{OwnerUserID: 7, AccountID: 21},
@@ -186,7 +189,7 @@ func TestSearchAccountRemoval(t *testing.T) {
 // The search queue runs one of a member's runs at a time even after it was
 // changed at runtime: every start restores it.
 func TestSearchQueueRestored(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	first := queueWorker(t, url)
 	queue, err := dbos.RetrieveQueue(first.ctx, searchQueue)
 	require.NoError(t, err)
@@ -221,7 +224,7 @@ func TestClientSearchIndexing(t *testing.T) {
 	require.NoError(t, rows.Err())
 
 	index := &fakeSearch{}
-	searchWorker(t, s.url, index)
+	searchWorker(t, s.url, index, DefaultJobs())
 	require.Eventually(t, func() bool { return len(index.state()) == 2 }, wait, 50*time.Millisecond)
 
 	assert.Equal(t, []string{searchPartition(member), searchPartition(member)}, partitions)
@@ -240,10 +243,11 @@ func runs(t *testing.T, conn *pgx.Conn, name string) int {
 // run ends, even while the run fails and retries: a run that read the
 // account's messages before the disconnect never writes after the removal.
 func TestSearchRemovalWaits(t *testing.T) {
-	quickRetries(t, &searchRetries)
+	jobs := DefaultJobs()
+	jobs.SearchRetries = quick(jobs.SearchRetries)
 	release := make(chan struct{})
 	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}, err: errors.New("index down")}
-	worker := searchWorker(t, migrated(t), index)
+	worker := searchWorker(t, postgrestest.Migrated(t), index, jobs)
 
 	indexing := enqueueIndexing(t, worker, 7, newIDs(1))
 	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
@@ -276,12 +280,12 @@ func TestSearchRemovalWaits(t *testing.T) {
 // After a restart, a member's unfinished index run resumes in its
 // partition: the removal queued behind it still waits for it.
 func TestSearchResumeKeepsPartition(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 
 	// Given a worker that stops while a member's index run is in progress,
 	// with the member's account removal queued behind it.
 	held := &fakeSearch{hold: map[int64]chan struct{}{7: make(chan struct{})}}
-	first, err := NewWorker(url, "worker", Services{SearchIndex: held}, discard)
+	first, err := NewWorker(url, "worker", Services{SearchIndex: held}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
 	indexing := enqueueIndexing(t, first, 7, newIDs(1)).GetWorkflowID()
@@ -295,7 +299,7 @@ func TestSearchResumeKeepsPartition(t *testing.T) {
 	// When the worker starts again with the same ID.
 	release := make(chan struct{})
 	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
-	second := searchWorker(t, url, index)
+	second := searchWorker(t, url, index, DefaultJobs())
 	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
 	time.Sleep(1500 * time.Millisecond)
 	whileHeld := index.state()
@@ -357,10 +361,10 @@ func (f *fakeRebuild) rebuilds() []int64 {
 }
 
 // rebuildWorker launches a worker on url that indexes with index and
-// rebuilds with rebuild.
-func rebuildWorker(t *testing.T, url string, index searchIndex, rebuild searchRebuild) *Worker {
+// rebuilds with rebuild, retrying as jobs says.
+func rebuildWorker(t *testing.T, url string, index searchIndex, rebuild searchRebuild, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{SearchIndex: index, SearchRebuild: rebuild}, discard)
+	worker, err := NewWorker(url, "worker", Services{SearchIndex: index, SearchRebuild: rebuild}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -390,13 +394,13 @@ func partitions(t *testing.T, conn *pgx.Conn, name string) []string {
 // A rebuild asked for through the client rebuilds each owner in their own
 // partition, and returns what the members' rebuilds did, summed.
 func TestSearchRebuild(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	rebuild := &fakeRebuild{owners: []int64{7, 8, 9}, rebuilt: map[int64]search.Rebuilt{
 		7: {Messages: 3, Leftovers: 1},
 		8: {Messages: 2},
 		9: {Removed: true},
 	}}
-	rebuildWorker(t, url, &fakeSearch{}, rebuild)
+	rebuildWorker(t, url, &fakeSearch{}, rebuild, DefaultJobs())
 
 	output, err := newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
 
@@ -412,15 +416,16 @@ func TestSearchRebuild(t *testing.T) {
 // A member whose rebuild keeps failing fails the rebuild, naming them, but
 // only once the other members' rebuilds have ended.
 func TestSearchRebuildFails(t *testing.T) {
-	quickRetries(t, &searchRetries)
-	url := migrated(t)
+	jobs := DefaultJobs()
+	jobs.SearchRetries = quick(jobs.SearchRetries)
+	url := postgrestest.Migrated(t)
 	release := make(chan struct{})
 	rebuild := &fakeRebuild{
 		owners: []int64{7, 8, 9},
 		errs:   map[int64]error{8: errors.New("index down")},
 		hold:   map[int64]chan struct{}{9: release},
 	}
-	rebuildWorker(t, url, &fakeSearch{}, rebuild)
+	rebuildWorker(t, url, &fakeSearch{}, rebuild, jobs)
 	client := newRebuildClient(t, url)
 
 	done := make(chan error, 1)
@@ -457,11 +462,11 @@ func TestSearchRebuildFails(t *testing.T) {
 // A member's rebuild waits for the member's live index run, in the same
 // partition, while another member's goes ahead.
 func TestSearchRebuildWaits(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	release := make(chan struct{})
 	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
 	rebuild := &fakeRebuild{owners: []int64{7, 8}}
-	worker := rebuildWorker(t, url, index, rebuild)
+	worker := rebuildWorker(t, url, index, rebuild, DefaultJobs())
 
 	indexing := enqueueIndexing(t, worker, 7, newIDs(1))
 	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
@@ -487,10 +492,10 @@ func TestSearchRebuildWaits(t *testing.T) {
 // A client that stops waiting says so, and the rebuild goes on in the
 // worker.
 func TestSearchRebuildStopsWaiting(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	release := make(chan struct{})
 	rebuild := &fakeRebuild{owners: []int64{7}, hold: map[int64]chan struct{}{7: release}}
-	worker := rebuildWorker(t, url, &fakeSearch{}, rebuild)
+	worker := rebuildWorker(t, url, &fakeSearch{}, rebuild, DefaultJobs())
 
 	_, err := newRebuildClient(t, url).RebuildSearch(t.Context(), time.Second)
 	close(release)
@@ -506,8 +511,8 @@ func TestSearchRebuildStopsWaiting(t *testing.T) {
 // The worker schedules the rebuild nightly at 03:00 UTC, and deletes the
 // schedule when it does not rebuild.
 func TestSearchRebuildSchedule(t *testing.T) {
-	url := migrated(t)
-	first, err := NewWorker(url, "worker", Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}, discard)
+	url := postgrestest.Migrated(t)
+	first, err := NewWorker(url, "worker", Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	schedule, err := dbos.GetSchedule(first.ctx, searchRebuildSchedule)
 	require.NoError(t, err)
@@ -516,7 +521,7 @@ func TestSearchRebuildSchedule(t *testing.T) {
 	assert.Equal(t, searchRebuildScheduleWorkflow, schedule.WorkflowName)
 	require.NoError(t, first.Shutdown())
 
-	second, err := NewWorker(url, "worker", Services{}, discard)
+	second, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 	_, err = dbos.GetSchedule(second.ctx, searchRebuildSchedule)
@@ -527,7 +532,7 @@ func TestSearchRebuildSchedule(t *testing.T) {
 // The nightly run rebuilds every member as an asked-for one does.
 func TestSearchRebuildNightly(t *testing.T) {
 	rebuild := &fakeRebuild{owners: []int64{7, 8}, rebuilt: map[int64]search.Rebuilt{7: {Messages: 1}}}
-	worker := rebuildWorker(t, migrated(t), &fakeSearch{}, rebuild)
+	worker := rebuildWorker(t, postgrestest.Migrated(t), &fakeSearch{}, rebuild, DefaultJobs())
 
 	handle, err := dbos.TriggerSchedule[SearchRebuildOutput](worker.ctx, searchRebuildSchedule)
 	require.NoError(t, err)
@@ -541,7 +546,7 @@ func TestSearchRebuildNightly(t *testing.T) {
 // A rebuild whose queueing waits for a lock held elsewhere stops at its
 // limit, and saves nothing.
 func TestClientRebuildCancelled(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	client := newRebuildClient(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
@@ -573,11 +578,11 @@ func TestClientRebuildCancelled(t *testing.T) {
 // when it starts again, and the rebuild of every member keeps the owners
 // it listed and the members' runs it queued.
 func TestSearchRebuildResumes(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 
 	// Given a worker that stops while a member's rebuild runs.
 	held := &fakeRebuild{owners: []int64{7}, hold: map[int64]chan struct{}{7: make(chan struct{})}}
-	first, err := NewWorker(url, "worker", Services{SearchIndex: &fakeSearch{}, SearchRebuild: held}, discard)
+	first, err := NewWorker(url, "worker", Services{SearchIndex: &fakeSearch{}, SearchRebuild: held}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
 	handle, err := dbos.Enqueue[SearchRebuildOutput](first.ctx, searchRebuildQueue, searchRebuildWorkflow, struct{}{})
@@ -587,7 +592,7 @@ func TestSearchRebuildResumes(t *testing.T) {
 
 	// When it starts again with the same ID, with another owner since.
 	rebuild := &fakeRebuild{owners: []int64{7, 8}, rebuilt: map[int64]search.Rebuilt{7: {Messages: 4}}}
-	second := rebuildWorker(t, url, &fakeSearch{}, rebuild)
+	second := rebuildWorker(t, url, &fakeSearch{}, rebuild, DefaultJobs())
 	resumed, err := dbos.RetrieveWorkflow[SearchRebuildOutput](second.ctx, handle.GetWorkflowID())
 	require.NoError(t, err)
 	output, err := resumed.GetResult(dbos.WithHandleTimeout(wait))

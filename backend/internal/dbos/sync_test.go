@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/mailsync"
+	"amplop/internal/postgrestest"
 )
 
 // syncedAccount is the account the tests' syncs copy.
@@ -219,10 +220,11 @@ func fullPlan() *fakePolls {
 	return &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindFull}}
 }
 
-// syncWorker launches a worker on url running syncs with full and polls.
-func syncWorker(t *testing.T, url string, full fullSyncs, polls polls) *Worker {
+// syncWorker launches a worker on url running syncs with full and polls,
+// retrying as jobs says.
+func syncWorker(t *testing.T, url string, full fullSyncs, polls polls, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{FullSyncs: full, Polls: polls}, discard)
+	worker, err := NewWorker(url, "worker", Services{FullSyncs: full, Polls: polls}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -244,7 +246,7 @@ func enqueueSync(t *testing.T, worker *Worker) dbos.WorkflowHandle[SyncOutput] {
 func TestSyncFull(t *testing.T) {
 	syncs := &fakeSyncs{pages: 3, deleteBatches: 2}
 	polls := fullPlan()
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -265,7 +267,7 @@ func TestSyncFull(t *testing.T) {
 func TestSyncPoll(t *testing.T) {
 	syncs := &fakeSyncs{}
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "100"}, pages: 2, parts: 2}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -287,7 +289,7 @@ func TestSyncPoll(t *testing.T) {
 func TestSyncPollAgain(t *testing.T) {
 	requested := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "100", RequestedAt: &requested}, pages: 1, again: 2}
-	worker := syncWorker(t, migrated(t), &fakeSyncs{}, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), &fakeSyncs{}, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -306,19 +308,19 @@ func TestSyncPollAgain(t *testing.T) {
 // the page the first worker read.
 func TestSyncPollResume(t *testing.T) {
 	// Given a worker stopped while it applies a page's second part.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	interrupted := &blockingPolls{
 		fakePolls: fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "100"}, pages: 1, parts: 3},
 		blockPart: 1, blocked: make(chan struct{}, 1),
 	}
-	first := syncWorker(t, url, &fakeSyncs{}, interrupted)
+	first := syncWorker(t, url, &fakeSyncs{}, interrupted, DefaultJobs())
 	handle := enqueueSync(t, first)
 	receive(t, interrupted.blocked, "first worker's second part started")
 	require.NoError(t, first.Shutdown())
 
 	// When the next worker with the same ID starts.
 	resumed := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "999"}, pages: 1, parts: 3}
-	second := syncWorker(t, url, &fakeSyncs{}, resumed)
+	second := syncWorker(t, url, &fakeSyncs{}, resumed, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it applies the second and third parts of the page read before,
@@ -356,7 +358,7 @@ func TestSyncPollResync(t *testing.T) {
 		plan:    mailsync.Plan{Kind: mailsync.KindPoll, Position: "100"},
 		readErr: fmt.Errorf("%w: gmail api: 404", mailsync.ErrPositionExpired),
 	}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -396,7 +398,7 @@ func TestSyncPollEnds(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "100"}, readErr: tc.readErr}
-			worker := syncWorker(t, migrated(t), &fakeSyncs{}, polls)
+			worker := syncWorker(t, postgrestest.Migrated(t), &fakeSyncs{}, polls, DefaultJobs())
 			t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 			output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -415,9 +417,10 @@ func TestSyncPollEnds(t *testing.T) {
 // A poll the provider keeps failing is retried with its policy, then
 // records the provider's failure.
 func TestSyncPollGivesUp(t *testing.T) {
-	quickRetries(t, &syncRetries)
+	jobs := DefaultJobs()
+	jobs.SyncRetries = quick(jobs.SyncRetries)
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindPoll, Position: "100"}, readErr: mailsync.ErrProviderBusy}
-	worker := syncWorker(t, migrated(t), &fakeSyncs{}, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), &fakeSyncs{}, polls, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	_, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -432,7 +435,7 @@ func TestSyncPollGivesUp(t *testing.T) {
 func TestSyncPlanGone(t *testing.T) {
 	syncs := &fakeSyncs{}
 	polls := &fakePolls{planErr: mailsync.ErrNotFound}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -449,7 +452,7 @@ func TestSyncPlanGone(t *testing.T) {
 func TestSyncFullPolls(t *testing.T) {
 	syncs := &fakeSyncs{pages: 2*pollEveryPages + 1, deleteBatches: 1}
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindFull}, pages: 1}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -470,7 +473,7 @@ func TestSyncFullPolls(t *testing.T) {
 func TestSyncFullPollsResync(t *testing.T) {
 	syncs := &fakeSyncs{pages: 2*pollEveryPages + 1, deleteBatches: 1}
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindFull}, readErr: fmt.Errorf("%w: gmail api: 404", mailsync.ErrPositionExpired)}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -485,7 +488,7 @@ func TestSyncFullPollsResync(t *testing.T) {
 func TestSyncFullPollFails(t *testing.T) {
 	syncs := &fakeSyncs{pages: 2 * pollEveryPages}
 	polls := &fakePolls{plan: mailsync.Plan{Kind: mailsync.KindFull}, readErr: fmt.Errorf("%w: no key", connectedaccount.ErrTokenUnreadable)}
-	worker := syncWorker(t, migrated(t), syncs, polls)
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, polls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -536,7 +539,7 @@ func TestSyncFullEnds(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			worker := syncWorker(t, migrated(t), tc.syncs, fullPlan())
+			worker := syncWorker(t, postgrestest.Migrated(t), tc.syncs, fullPlan(), DefaultJobs())
 			t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 			output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -558,9 +561,10 @@ func TestSyncFullEnds(t *testing.T) {
 // A step the provider keeps failing is retried with its policy, then the
 // full sync fails as the provider's, and the run fails with the error.
 func TestSyncFullGivesUp(t *testing.T) {
-	quickRetries(t, &syncRetries)
+	jobs := DefaultJobs()
+	jobs.SyncRetries = quick(jobs.SyncRetries)
 	syncs := &fakeSyncs{pages: 2, copyErr: mailsync.ErrProviderBusy}
-	worker := syncWorker(t, migrated(t), syncs, fullPlan())
+	worker := syncWorker(t, postgrestest.Migrated(t), syncs, fullPlan(), jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	output, err := enqueueSync(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -578,9 +582,9 @@ func TestSyncFullGivesUp(t *testing.T) {
 // with the same ID resumes it at the page it stopped on.
 func TestSyncFullResume(t *testing.T) {
 	// Given a worker stopped while it copies the second page.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	interrupted := &fakeSyncs{pages: 3, blockPage: 1, pageBlocked: make(chan struct{}, 1)}
-	first := syncWorker(t, url, interrupted, fullPlan())
+	first := syncWorker(t, url, interrupted, fullPlan(), DefaultJobs())
 	handle := enqueueSync(t, first)
 	receive(t, interrupted.pageBlocked, "first worker's second page started")
 	require.NoError(t, first.Shutdown())
@@ -589,7 +593,7 @@ func TestSyncFullResume(t *testing.T) {
 	// When the next worker with the same ID starts.
 	resumed := &fakeSyncs{pages: 3, deleteBatches: 1}
 	resumedPolls := fullPlan()
-	second := syncWorker(t, url, resumed, resumedPolls)
+	second := syncWorker(t, url, resumed, resumedPolls, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it copies from the second page on, with the run the first
@@ -611,17 +615,18 @@ func TestSyncFullResume(t *testing.T) {
 // the step.
 func TestSyncFailResume(t *testing.T) {
 	// Given a worker stopped while it records a page's provider failure.
-	quickRetries(t, &syncRetries)
-	url := migrated(t)
+	jobs := DefaultJobs()
+	jobs.SyncRetries = quick(jobs.SyncRetries)
+	url := postgrestest.Migrated(t)
 	interrupted := &fakeSyncs{pages: 2, copyErr: mailsync.ErrProviderBusy, failBlocked: make(chan struct{}, 1)}
-	first := syncWorker(t, url, interrupted, fullPlan())
+	first := syncWorker(t, url, interrupted, fullPlan(), jobs)
 	handle := enqueueSync(t, first)
 	receive(t, interrupted.failBlocked, "first worker's fail started")
 	require.NoError(t, first.Shutdown())
 
 	// When the next worker with the same ID starts.
 	resumed := &fakeSyncs{pages: 2}
-	second := syncWorker(t, url, resumed, fullPlan())
+	second := syncWorker(t, url, resumed, fullPlan(), jobs)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it records the failure as the provider's, without copying again.
@@ -637,9 +642,9 @@ func TestSyncFailResume(t *testing.T) {
 // An account has one sync, poll or full, at a time: a second enqueue while
 // the first is queued or running is refused.
 func TestSyncOnePerAccount(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	syncs := &fakeSyncs{pages: 2, blockPage: 0, pageBlocked: make(chan struct{}, 1)}
-	worker := syncWorker(t, url, syncs, fullPlan())
+	worker := syncWorker(t, url, syncs, fullPlan(), DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	enqueueSync(t, worker)
 	receive(t, syncs.pageBlocked, "first sync started")
@@ -661,11 +666,11 @@ func (f fakeDue) Due(context.Context) ([]int64, error) {
 }
 
 // scheduleWorker launches a worker on url that schedules syncs for due and
-// runs them with polls, with the schedule paused so only the test triggers
-// it, and shuts it down when the test ends.
-func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls) *Worker {
+// runs them with polls, retrying as jobs says, with the schedule paused so
+// only the test triggers it, and shuts it down when the test ends.
+func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Jobs) *Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, discard)
+	worker, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, jobs, discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
 	require.NoError(t, dbos.PauseSchedule(worker.ctx, syncSchedule))
@@ -676,7 +681,7 @@ func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls) *Worker
 
 // The worker schedules syncs every minute, in UTC.
 func TestSyncSchedule(t *testing.T) {
-	worker := scheduleWorker(t, migrated(t), fakeDue{}, fullPlan())
+	worker := scheduleWorker(t, postgrestest.Migrated(t), fakeDue{}, fullPlan(), DefaultJobs())
 
 	schedule, err := dbos.GetSchedule(worker.ctx, syncSchedule)
 	require.NoError(t, err)
@@ -689,9 +694,9 @@ func TestSyncSchedule(t *testing.T) {
 // A run starts a sync for each account due, and a run while those still
 // run starts no second one for an account.
 func TestSyncScheduleStarts(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	polls := &fakePolls{planBlocked: make(chan int64, 4)}
-	worker := scheduleWorker(t, url, fakeDue{accounts: []int64{7, 8}}, polls)
+	worker := scheduleWorker(t, url, fakeDue{accounts: []int64{7, 8}}, polls, DefaultJobs())
 
 	for range 2 {
 		handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
@@ -712,24 +717,24 @@ func TestSyncScheduleStarts(t *testing.T) {
 }
 
 // The client finds a successful run of the schedule only once one ran
-// after the time it is given.
+// within the window it is given, counted back from now.
 func TestScheduleSucceeded(t *testing.T) {
-	url := migrated(t)
-	worker := scheduleWorker(t, url, fakeDue{}, fullPlan())
+	url := postgrestest.Migrated(t)
+	worker := scheduleWorker(t, url, fakeDue{}, fullPlan(), DefaultJobs())
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	before := time.Now().Add(-time.Minute)
 
-	none, err := client.SyncScheduleSucceeded(t.Context(), before)
+	none, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
 	handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
-	succeeded, err := client.SyncScheduleSucceeded(t.Context(), before)
+	succeeded, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
-	later, err := client.SyncScheduleSucceeded(t.Context(), time.Now().Add(time.Minute))
+	// A window that ends now and starts now holds no run made before.
+	later, err := client.SyncScheduleSucceeded(t.Context(), 0)
 	require.NoError(t, err)
 
 	assert.False(t, none)
@@ -740,12 +745,12 @@ func TestScheduleSucceeded(t *testing.T) {
 // A worker without Google deletes the schedule an earlier start saved, so
 // no run fires for a workflow it lacks.
 func TestSyncScheduleDeleted(t *testing.T) {
-	url := migrated(t)
-	first, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{}}, discard)
+	url := postgrestest.Migrated(t)
+	first, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{}}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, first.Shutdown())
 
-	second, err := NewWorker(url, "worker", Services{}, discard)
+	second, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
@@ -756,10 +761,11 @@ func TestSyncScheduleDeleted(t *testing.T) {
 // Full sync steps are retried 4 more times, waiting 30 seconds, then 1, 2,
 // and 2 minutes, as the backend README says.
 func TestSyncRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 4, base: 30 * time.Second, ceiling: 2 * time.Minute}, syncRetries)
-	waits := make([]time.Duration, syncRetries.attempts)
+	policy := DefaultJobs().SyncRetries
+	assert.Equal(t, Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, policy)
+	waits := make([]time.Duration, policy.Attempts)
 	for i := range waits {
-		waits[i] = syncRetries.wait(i)
+		waits[i] = policy.wait(i)
 	}
 	assert.Equal(t, []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 2 * time.Minute}, waits)
 }
@@ -780,7 +786,7 @@ func TestSyncRetryStopped(t *testing.T) {
 	}
 
 	started := time.Now()
-	result, err := retrySync(ctx, discard, "copy page", fn)
+	result, err := retrySync(ctx, DefaultJobs().SyncRetries, discard, "copy page", fn)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, stepResult[string]{}, result)
@@ -792,7 +798,7 @@ func TestSyncRetryStopped(t *testing.T) {
 // locked, so a request never holds a connection past its end, and reports
 // the caller's deadline, which the API answers with 503.
 func TestClientScoped(t *testing.T) {
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
@@ -808,7 +814,7 @@ func TestClientScoped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, err = client.SyncScheduleSucceeded(ctx, time.Now().Add(-time.Minute))
+	_, err = client.SyncScheduleSucceeded(ctx, time.Minute)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(started), 2*time.Second)

@@ -55,3 +55,16 @@ func TestPrepareFailedTask(t *testing.T) {
 	require.ErrorContains(t, err, "failed: invalid_document_geo_field")
 	assert.NotContains(t, err.Error(), "not-a-number")
 }
+
+// Without an index prefix, [Index.Prepare] and [Index.Owners] refuse before
+// they list the server's indexes: every index would count as a member's,
+// another application's too.
+func TestNoPrefix(t *testing.T) {
+	index := New(address, masterKey, "")
+
+	prepareErr := index.Prepare(t.Context())
+	_, ownersErr := index.Owners(t.Context())
+
+	require.ErrorIs(t, prepareErr, errNoPrefix)
+	require.ErrorIs(t, ownersErr, errNoPrefix)
+}

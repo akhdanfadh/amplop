@@ -34,8 +34,9 @@ const (
 )
 
 // registerSearchQueue registers [searchQueue], partitioned by member with
-// one run at a time in each partition, and saves those settings over any
-// saved before. It returns DBOS's error saving it.
+// one run at a time in each partition, polled as [Jobs.QueuePoll] says,
+// and saves those settings over any saved before. It returns DBOS's error
+// saving it.
 //
 // DESIGN: unlike the other queues' limits, one run at a time per member
 // is what keeps the index correct, not a load setting: a search run reads
@@ -45,16 +46,22 @@ const (
 func (w *Worker) registerSearchQueue() error {
 	_, err := dbos.RegisterQueue(w.ctx, searchQueue,
 		dbos.WithPartitionConcurrency(1),
+		dbos.WithQueueBasePollingInterval(w.jobs.QueuePoll),
 		dbos.WithQueueOnConflict(dbos.QueueConflictAlwaysUpdate),
 	)
 	return err
 }
 
-// registerQueue registers the queue name, keeping its saved settings if it
-// exists. It returns DBOS's error saving it.
+// registerQueue registers the queue name, polled as [Jobs.QueuePoll] says,
+// keeping its saved settings if it exists. It returns DBOS's error saving
+// it.
 func (w *Worker) registerQueue(name string) error {
 	// Its limits can be changed while DBOS runs, and DBOS's default would
-	// reset them to the options here, none, at every start.
-	_, err := dbos.RegisterQueue(w.ctx, name, dbos.WithQueueOnConflict(dbos.QueueConflictNeverUpdate))
+	// reset them to the options here at every start. DBOS saves the poll
+	// with the limits, so a queue saved before keeps its own.
+	_, err := dbos.RegisterQueue(w.ctx, name,
+		dbos.WithQueueBasePollingInterval(w.jobs.QueuePoll),
+		dbos.WithQueueOnConflict(dbos.QueueConflictNeverUpdate),
+	)
 	return err
 }

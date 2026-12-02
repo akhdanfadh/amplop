@@ -2,17 +2,18 @@ package smtp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/smtptest"
 	"amplop/internal/systememail"
 )
 
 // Input that would change the SMTP commands, or cannot be dialed, is refused
 // before connecting, and is not reported as the server's refusal.
 func TestSendUnsafeInput(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	for _, c := range []struct {
 		name   string
 		change func(*systememail.Server, *string, *systememail.Message)
@@ -30,16 +31,16 @@ func TestSendUnsafeInput(t *testing.T) {
 		{"security", func(s *systememail.Server, _ *string, _ *systememail.Message) { s.Security = "ssl" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			fake := &fakeServer{security: systememail.SecurityTLS}
-			server, password, message := fake.start(t, certificate), testPassword, testMessage()
+			fake := &smtptest.Server{Security: systememail.SecurityTLS}
+			server, password, message := fake.Start(t), testPassword, testMessage()
 			c.change(&server, &password, &message)
 
-			err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, password, message)
+			err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, password, message)
 			require.ErrorIs(t, err, errUnsafeInput)
 
 			var failed *systememail.SendError
 			assert.NotErrorAs(t, err, &failed)
-			assert.Empty(t, fake.messages())
+			assert.Empty(t, fake.Messages())
 		})
 	}
 }

@@ -35,15 +35,10 @@ func registerGetHealth(api huma.API) {
 		Tags:          []string{tagHealth},
 		Description:   "Answers while this process can serve requests. It does not check the database.",
 		DefaultStatus: http.StatusOK,
-		Responses:     healthResponses(api),
 	}, handleGetHealth)
 }
 
 // handleGetHealth reports that this process can answer HTTP requests.
 func handleGetHealth(_ context.Context, _ *struct{}) (*output[healthStatus], error) {
 	return respondData(healthStatus{Status: "ok"}), nil
-}
-
-func healthResponses(api huma.API) map[string]*huma.Response {
-	return problemResponses(api)
 }

@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/session"
 )
 
@@ -118,13 +118,11 @@ func TestSessionConcurrentTouch(t *testing.T) {
 	var touches atomic.Int32
 	start := make(chan struct{})
 	errs := make(chan error, requests)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	var group sync.WaitGroup
 	for range requests {
 		group.Go(func() {
 			<-start
-			errs <- db.UpdateSession(ctx, state.TokenHash, func(stored session.State) (session.Change, error) {
+			errs <- db.UpdateSession(t.Context(), state.TokenHash, func(stored session.State) (session.Change, error) {
 				if now.Sub(stored.LastUsedAt) < time.Hour {
 					return session.Change{Action: session.Keep}, nil
 				}
@@ -134,7 +132,7 @@ func TestSessionConcurrentTouch(t *testing.T) {
 		})
 	}
 	close(start)
-	group.Wait()
+	waitFor(t, &group, "a session update did not finish")
 	close(errs)
 	for err := range errs {
 		require.NoError(t, err)
@@ -165,8 +163,8 @@ func TestSessionInsertConstraints(t *testing.T) {
 
 func TestSessionsMigrationDown(t *testing.T) {
 	const beforeSessions = 2
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -202,8 +200,8 @@ func TestSessionDeviceStorage(t *testing.T) {
 	assert.Equal(t, 1, agents, "an empty User-Agent is stored as NULL")
 	assert.Equal(t, 1, addrs, "an unknown address is stored as NULL")
 
-	_, err := db.pool.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at, user_agent)
-		VALUES ('\x01', $1, now() + interval '1 day', '')`, state.UserID)
+	_, err := db.pool.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day', '')`, state.UserID)
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, checkViolation, pgErr.Code, "empty User-Agent")
@@ -224,7 +222,7 @@ func newUserSessions(t *testing.T) userSessions {
 	t.Helper()
 	db, state := sessionStorage(t)
 	var otherUser int64
-	require.NoError(t, db.pool.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('other@example.com', 'unused', 'member') RETURNING id").Scan(&otherUser))
+	require.NoError(t, db.pool.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	f := userSessions{db: db, current: state}
@@ -398,29 +396,21 @@ func TestDeleteUserOtherSessionsRejected(t *testing.T) {
 // instead of locking some rows first and deadlocking.
 func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 	f := newUserSessions(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tx, err := f.db.pool.Begin(ctx)
+	tx, err := f.db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
+	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])
+	_, err = tx.Exec(t.Context(), "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])
 	require.NoError(t, err)
 
-	done := make(chan error, 1)
-	go func() {
-		_, err := f.db.DeleteUserOtherSessions(ctx, f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
-		done <- err
-	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockSessionUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
+	done := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.db.DeleteUserOtherSessions(t.Context(), f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
+		return err
+	})
+	_, err = tx.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
 	require.NoError(t, err)
-	require.NoError(t, tx.Commit(ctx))
+	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-done, session.ErrNotFound, "the kept session was replaced meanwhile")
 }
@@ -442,17 +432,17 @@ func TestEndOthersPersistence(t *testing.T) {
 func TestSessionDevicesMigration(t *testing.T) {
 	// Version 10 is the one before 00011_add_session_devices.sql.
 	const beforeDevices = 10
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 	_, err = provider.DownTo(t.Context(), beforeDevices)
 	require.NoError(t, err)
 	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('a@example.com', 'unused', 'member') RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at)
-		VALUES ('\x01', $1, now() + interval '1 day')`, userID)
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
+	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
 	_, err = provider.Up(t.Context())
@@ -474,17 +464,17 @@ func TestSessionDevicesMigration(t *testing.T) {
 func TestSessionIDsMigration(t *testing.T) {
 	// Version 11 is the one before 00012_add_session_ids.sql.
 	const beforeIDs = 11
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 	_, err = provider.DownTo(t.Context(), beforeIDs)
 	require.NoError(t, err)
 	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('a@example.com', 'unused', 'member') RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at)
-		VALUES ('\x01', $1, now() + interval '1 day'), ('\x02', $1, now() + interval '1 day')`, userID)
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
+	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day'), ('\x02', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
 	_, err = provider.Up(t.Context())

@@ -168,10 +168,11 @@ type Credential struct {
 
 // NewAccount is an account to save, before it has an ID.
 type NewAccount struct {
-	UserID   int64
-	Provider Provider
-	Email    string
-	Subject  string
+	UserID    int64
+	Provider  Provider
+	Email     string
+	Subject   string
+	CreatedAt time.Time // when it is connected
 }
 
 // Reconnection is what a reconnect replaces: the email Google now reports
@@ -223,12 +224,13 @@ type sealer interface {
 type Service struct {
 	storage    Storage
 	encryption keyring
+	now        func() time.Time
 }
 
-// NewService supplies storage and the keys that seal refresh tokens and
-// open them to check they still can be.
-func NewService(storage Storage, encryption keyring) *Service {
-	return &Service{storage: storage, encryption: encryption}
+// NewService supplies storage, the keys that seal refresh tokens and open
+// them to check they still can be, and the clock that dates connects.
+func NewService(storage Storage, encryption keyring, now func() time.Time) *Service {
+	return &Service{storage: storage, encryption: encryption, now: now}
 }
 
 // Connect saves identity as a new account of userID, with refreshToken
@@ -243,7 +245,7 @@ func (s *Service) Connect(ctx context.Context, userID int64, identity Identity, 
 	}
 
 	// 2. Seal the token for the ID storage gives the account, and save it.
-	account := NewAccount{UserID: userID, Provider: ProviderGmail, Email: email, Subject: identity.Subject}
+	account := NewAccount{UserID: userID, Provider: ProviderGmail, Email: email, Subject: identity.Subject, CreatedAt: s.now().UTC()}
 	return usable(s.storage.InsertConnectedAccount(ctx, account, func(accountID int64) (Credential, error) {
 		return seal(s.encryption, userID, accountID, refreshToken)
 	}))

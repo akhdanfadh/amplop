@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"encoding/json"
 	"math/rand/v2"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/registration"
 )
 
@@ -109,16 +109,12 @@ func TestDeactivationWaitsForCompletion(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	openRegistration(t, f.conn)
 	_, hash := saveRegistrationLink(t, f.conn, registeredEmail)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := holdCompletion(t, ctx, f.db, hash, registeredEmail)
-	deactivated := make(chan error, 1)
-	go func() {
-		_, err := f.members.Deactivate(ctx, f.admin, f.member)
-		deactivated <- err
-	}()
-	waitForLock(t, ctx, f.db, "the deactivation did not wait for the completion")
+	finish := holdCompletion(t, f.db, hash, registeredEmail)
+	deactivated := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+		return err
+	}, "the deactivation did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-deactivated)
@@ -136,30 +132,24 @@ func TestCompletionPassesMemberLock(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	openRegistration(t, f.conn)
 	_, hash := saveRegistrationLink(t, f.conn, registeredEmail)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a deactivation that holds the member's row lock.
-	locked, release, deactivated := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	defer releaseOnce()
-	go func() {
-		_, err := f.db.UpdateMember(ctx, f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-			close(locked)
-			<-release
-			return account.MemberChange{Action: account.MemberDeactivate, At: requestNow}, nil
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
+			return account.MemberChange{Action: account.MemberDeactivate, At: requestNow}, pause()
 		})
-		deactivated <- err
-	}()
-	<-locked
+		return err
+	})
 
 	// When a completion runs meanwhile, then it commits first.
-	_, err := f.db.CompleteRegistration(ctx, hash, registeredEmail, func(registration.CompleteState) (registration.CompleteChange, error) {
-		return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, nil
-	})
+	err := postgrestest.NotBlocked(t, f.db.pool, func() error {
+		_, err := f.db.CompleteRegistration(t.Context(), hash, registeredEmail, func(registration.CompleteState) (registration.CompleteChange, error) {
+			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, nil
+		})
+		return err
+	}, "the completion waited for the member's row lock")
 	require.NoError(t, err, "the completion waited for the member's row lock")
-	releaseOnce()
-	require.NoError(t, <-deactivated)
+	require.NoError(t, finish())
 }
 
 // Completions racing deactivations never deadlock: PostgreSQL would abort

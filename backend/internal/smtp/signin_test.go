@@ -8,35 +8,36 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/smtptest"
 	"amplop/internal/systememail"
 )
 
 // A refused password is an auth failure, and the error never repeats it.
 func TestSendWrongPassword(t *testing.T) {
-	certificate, roots := testCertificate(t)
-	fake := &fakeServer{security: systememail.SecurityTLS}
-	server := fake.start(t, certificate)
+	fake := &smtptest.Server{Security: systememail.SecurityTLS}
+	server := fake.Start(t)
 	const wrong = "wrong password 91ad"
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, wrong, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, wrong, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	assert.NotContains(t, err.Error(), wrong)
-	assert.Empty(t, fake.messages())
+	assert.Empty(t, fake.Messages())
 }
 
 // Signing in needs TLS even if stored settings say none; the password is
 // never written to the connection.
 func TestSendCleartextSignIn(t *testing.T) {
 	var commands []string
-	server := scriptedServer(t, func(conn *textproto.Conn) {
-		reply(conn, "220 localhost")
+	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
+		smtptest.Reply(conn, "220 localhost")
 		for {
 			line, err := conn.ReadLine()
 			if err != nil {
@@ -45,15 +46,15 @@ func TestSendCleartextSignIn(t *testing.T) {
 			commands = append(commands, line)
 			switch {
 			case strings.HasPrefix(line, "EHLO"):
-				reply(conn, "250-localhost", "250 AUTH PLAIN LOGIN")
+				smtptest.Reply(conn, "250-localhost", "250 AUTH PLAIN LOGIN")
 			default:
-				reply(conn, "250 OK")
+				smtptest.Reply(conn, "250 OK")
 			}
 		}
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errCleartext)
@@ -67,11 +68,10 @@ func TestSendCleartextSignIn(t *testing.T) {
 // amplop's, go-sasl's, and Go's own errors keep their fixed text, and any
 // other reply becomes [errUnexpectedReply].
 func TestSendSignInReply(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	// The credentials amplop sends with AUTH PLAIN, as a server could quote them.
 	credentials := base64.StdEncoding.EncodeToString([]byte("\x00" + testUsername + "\x00" + testPassword))
 	refuse := func(line string) func(*textproto.Conn) {
-		return func(conn *textproto.Conn) { reply(conn, line) }
+		return func(conn *textproto.Conn) { smtptest.Reply(conn, line) }
 	}
 	for _, c := range []struct {
 		name      string
@@ -87,28 +87,28 @@ func TestSendSignInReply(t *testing.T) {
 		{"enhanced code out of range", refuse("535 5.7.123456789 " + credentials),
 			systememail.ReasonAuth, "SMTP error 535", true},
 		{"multi-line refusal", func(conn *textproto.Conn) {
-			reply(conn, "535-5.7.8 You sent "+credentials, "535 5.7.8 Denied")
+			smtptest.Reply(conn, "535-5.7.8 You sent "+credentials, "535 5.7.8 Denied")
 		}, systememail.ReasonAuth, "SMTP error 535: 5.7.8", true},
 		{"reply without a code", refuse(credentials),
 			systememail.ReasonAuth, errUnexpectedReply.Error(), false},
 		{"challenge, then a quoting reply to the abort", func(conn *textproto.Conn) {
-			reply(conn, "334 ")
-			expect(conn, "*")
-			reply(conn, "501 5.0.0 Cancelled "+credentials)
+			smtptest.Reply(conn, "334 ")
+			smtptest.Expect(conn, "*")
+			smtptest.Reply(conn, "501 5.0.0 Cancelled "+credentials)
 		}, systememail.ReasonAuth, sasl.ErrUnexpectedServerChallenge.Error(), false},
 		{"connection closed", func(*textproto.Conn) {},
 			systememail.ReasonConnect, io.EOF.Error(), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
-				reply(conn, "220 localhost")
-				expect(conn, "EHLO")
-				reply(conn, "250-localhost", "250 AUTH PLAIN")
-				expect(conn, "AUTH")
+			server := smtptest.ScriptedTLS(t, func(conn *textproto.Conn) {
+				smtptest.Reply(conn, "220 localhost")
+				smtptest.Expect(conn, "EHLO")
+				smtptest.Reply(conn, "250-localhost", "250 AUTH PLAIN")
+				smtptest.Expect(conn, "AUTH")
 				c.answer(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: time.Now}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 
@@ -151,15 +151,14 @@ func TestEnhancedCode(t *testing.T) {
 
 // amplop's own sign-in errors keep their text: no server wrote it.
 func TestSendSignInOwnError(t *testing.T) {
-	certificate, roots := testCertificate(t)
-	server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
-		reply(conn, "220 localhost")
-		expect(conn, "EHLO")
-		reply(conn, "250-localhost", "250 AUTH CRAM-MD5")
+	server := smtptest.ScriptedTLS(t, func(conn *textproto.Conn) {
+		smtptest.Reply(conn, "220 localhost")
+		smtptest.Expect(conn, "EHLO")
+		smtptest.Reply(conn, "250-localhost", "250 AUTH CRAM-MD5")
 	})
 	server.Username = testUsername
 
-	err := (&Sender{roots: roots, timeout: testTimeout, hello: testHello}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errNoSignIn)

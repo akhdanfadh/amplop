@@ -6,12 +6,13 @@
  */
 import * as zod from 'zod';
 
+export const textMatchLengthMin = 1;
 
 export const textMatchStartMin = 0;
 
 
 export const TextMatch = zod.object({
-  "length": zod.int().min(1).describe('How long the match is, in UTF-16 code units.'),
+  "length": zod.int().min(textMatchLengthMin).describe('How long the match is, in UTF-16 code units.'),
   "start": zod.int().min(textMatchStartMin).describe('Where the match starts, in UTF-16 code units from the text\'s start, as a JavaScript string counts.')
 })
 

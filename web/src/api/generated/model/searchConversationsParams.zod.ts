@@ -10,6 +10,7 @@ export const searchConversationsParamsQMax = 200;
 
 
 export const searchConversationsParamsQRegExp = new RegExp('\\S');
+export const searchConversationsParamsAccountMin = 1;
 
 export const searchConversationsParamsPlaceMax = 20;
 
@@ -18,22 +19,24 @@ export const searchConversationsParamsFromItemMax = 254;
 export const searchConversationsParamsFromMax = 10;
 
 export const searchConversationsParamsPageDefault = 1;
+export const searchConversationsParamsPageMin = 1;
 export const searchConversationsParamsPageMax = 1000;
 
 export const searchConversationsParamsLimitDefault = 50;
+export const searchConversationsParamsLimitMin = 1;
 export const searchConversationsParamsLimitMax = 50;
 
 
 export const SearchConversationsParams = zod.object({
   "q": zod.string().max(searchConversationsParamsQMax).regex(searchConversationsParamsQRegExp).optional().describe('The words to find, as the member typed them. A word a typo or two away matches, but a number only exactly; the last word also matches as the start of a longer word; "quoted words" match as a phrase; -word leaves out what has it. Every word must match; only the first 10 count. Left out, every message the other parameters keep matches, newest first.'),
-  "account": zod.int().min(1).optional().describe('A connected account\'s id, to search only its mail; every account\'s when left out.'),
+  "account": zod.int().min(searchConversationsParamsAccountMin).optional().describe('A connected account\'s id, to search only its mail; every account\'s when left out.'),
   "place": zod.array(zod.string()).max(searchConversationsParamsPlaceMax).optional().describe('Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account\'s labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each, up to 20. Left out, all: every conversation but those only in Spam or Trash.'),
   "from": zod.array(zod.string().max(searchConversationsParamsFromItemMax)).max(searchConversationsParamsFromMax).optional().describe('Senders, by email address, as a message\'s from lists them: a message from any of them matches, ignoring case. Repeat it for each, up to 10.'),
   "since": zod.iso.datetime({"offset":true}).optional().describe('Only messages the provider received at or after this instant, e.g. the member\'s local midnight, as 2026-11-01T00:00:00+07:00.'),
   "before": zod.iso.datetime({"offset":true}).optional().describe('Only messages the provider received before this instant, which must be later than since.'),
   "has": zod.enum(['attachment']).optional().describe('attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text. Only messages whose content amplop has fetched can match: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened.'),
-  "page": zod.int().min(1).max(searchConversationsParamsPageMax).default(searchConversationsParamsPageDefault).describe('Which page of results, from 1.'),
-  "limit": zod.int().min(1).max(searchConversationsParamsLimitMax).default(searchConversationsParamsLimitDefault).describe('How many results a page holds, at most.')
+  "page": zod.int().min(searchConversationsParamsPageMin).max(searchConversationsParamsPageMax).default(searchConversationsParamsPageDefault).describe('Which page of results, from 1.'),
+  "limit": zod.int().min(searchConversationsParamsLimitMin).max(searchConversationsParamsLimitMax).default(searchConversationsParamsLimitDefault).describe('How many results a page holds, at most.')
 })
 
 export type SearchConversationsParams = zod.input<typeof SearchConversationsParams>;

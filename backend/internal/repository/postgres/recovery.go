@@ -17,7 +17,7 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (string, error)) (account.RecoveryResult, error) {
+func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (account.RecoveryChange, error)) (account.RecoveryResult, error) {
 	var result account.RecoveryResult
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -32,7 +32,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 2. Let update check the account and return the new hash.
-		hash, err := update(account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)})
+		change, err := update(account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)})
 		if err != nil {
 			return err
 		}
@@ -42,7 +42,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 3. Replace the password and clear every other way in.
-		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: hash}); err != nil {
+		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
 		// Removing the factor cascades to backup codes, without decrypting secrets.
@@ -75,8 +75,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 4. Record the event; the notice reports its time.
-		recoveredAt, err := queries.InsertRecoveryAuditEvent(ctx, sqlc.InsertRecoveryAuditEventParams{Action: adminRecoveredAction, TargetUserID: &userID})
-		if err != nil {
+		if err := insertAuditEvent(ctx, queries, change.At, adminRecoveredAction, nil, &userID); err != nil {
 			return fmt.Errorf("record administrator recovery: %w", err)
 		}
 
@@ -85,7 +84,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		if db.workflows == nil {
 			return errNoWorkflows
 		}
-		if err := db.workflows.EnqueueRecoveryNotice(ctx, tx, userID, recoveredAt); err != nil {
+		if err := db.workflows.EnqueueRecoveryNotice(ctx, tx, userID, change.At); err != nil {
 			return fmt.Errorf("save recovery notice: %w", err)
 		}
 		return nil

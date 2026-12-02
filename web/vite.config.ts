@@ -362,17 +362,17 @@ export default defineConfig({
     },
     overrides: [
       // Orval's generated code breaks three rules by design: it casts its
-      // own types, defines a header helper inside each write function, and
-      // turns each value of a repeated query parameter, e.g. Search
-      // Conversations' from, into a string with String() whatever its
-      // type. Only these rules are off there, and the import bans, since
-      // it is the client they point to; every other rule and the type
-      // check still apply.
+      // own types, reverses in place the arrays its header helper builds
+      // itself, and turns each value of a repeated query parameter, e.g.
+      // Search Conversations' from, into a string with String() whatever
+      // its type. Only these rules are off there, and the import bans,
+      // since it is the client they point to; every other rule and the
+      // type check still apply.
       {
         files: ["src/api/generated/**"],
         rules: {
           "typescript/no-unsafe-type-assertion": "off",
-          "unicorn/consistent-function-scoping": "off",
+          "unicorn/no-array-reverse": "off",
           "typescript/no-unnecessary-type-conversion": "off",
           "no-restricted-imports": "off",
         },

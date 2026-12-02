@@ -46,10 +46,10 @@ the area you change before editing it:
   loads another way, e.g. a message body in a frame or an image, lists
   its `Sec-Fetch-Dest` values under `fetchDestKey`. A GET changes
   nothing either way.
-- Services take a `*slog.Logger` from `cmd/amplop`, built by `logging.New`.
-  Log with the request's context, e.g. `logger.WarnContext(ctx, ...)`, so the
-  line carries its `request_id`.
-- No `var _ Interface = (*Type)(nil)` checks: `cmd/amplop` passes each
+- Services take a `*slog.Logger` from `internal/server`, built by
+  `logging.New` in `cmd/amplop`. Log with the request's context, e.g.
+  `logger.WarnContext(ctx, ...)`, so the line carries its `request_id`.
+- No `var _ Interface = (*Type)(nil)` checks: `internal/server` passes each
   implementation to the constructor that takes the interface, so the
   build already fails where one stops fitting.
 - A write that spans features is one `Storage` method shaped as an

@@ -62,8 +62,9 @@ type Client struct {
 	paces *paces
 }
 
-// New returns a client for settings, given a clock for the ID token's
-// expiry.
+// New returns a client for settings, given the clock that checks an ID
+// token's expiry, dates a renewed access token's expiry, and turns a
+// Retry-After date into a wait.
 func New(settings Settings, now func() time.Time) *Client {
 	endpoint := oauth2.Endpoint{AuthURL: googleAuthURL, TokenURL: endpoints.Google.TokenURL}
 	issuers := googleIssuers

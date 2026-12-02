@@ -70,7 +70,7 @@ func postSetupSignIn(logger *slog.Logger, accounts *fakeAccounts, signIn *fakeFi
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "amplop-setup-test/1.0")
 	response := httptest.NewRecorder()
-	New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn}).Handler().ServeHTTP(response, request)
+	New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn, Now: cookieClock}).Handler().ServeHTTP(response, request)
 	return response
 }
 
@@ -88,7 +88,7 @@ func (f *fakeFirstAdmin) SignInFirstAdmin(_ context.Context, userID int64, devic
 	if f.err != nil {
 		return session.SignedIn{}, f.err
 	}
-	return session.SignedIn{Step: session.SignInStepComplete, Secret: "first-admin-session", ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+	return session.SignedIn{Step: session.SignInStepComplete, Secret: "first-admin-session", ExpiresAt: cookieTime.Add(15 * time.Minute)}, nil
 }
 
 // ========================
@@ -134,7 +134,7 @@ func TestCreateFirstAdmin(t *testing.T) {
 	assert.Equal(t, "first-admin-session", cookies[0].Value)
 	assert.True(t, cookies[0].HttpOnly)
 	assert.True(t, cookies[0].Secure)
-	assert.InDelta(t, int((15*time.Minute)/time.Second), cookies[0].MaxAge, 2)
+	assert.Equal(t, int((15*time.Minute)/time.Second), cookies[0].MaxAge)
 	assert.Equal(t, challengeCookieName, cookies[1].Name)
 	assert.Negative(t, cookies[1].MaxAge)
 }
@@ -493,26 +493,14 @@ func TestSetupOpenAPI(t *testing.T) {
 		assert.Equal(t, limits[1], *field.MaxLength)
 	}
 
-	require.Len(t, path.Get.Responses, 2)
 	require.NotNil(t, path.Get.Responses[strconv.Itoa(http.StatusOK)])
-	require.NotNil(t, path.Get.Responses["default"])
-	require.Len(t, path.Post.Responses, 5)
 	for _, code := range []int{http.StatusCreated, http.StatusForbidden, http.StatusConflict, http.StatusTooManyRequests} {
 		require.NotNil(t, path.Post.Responses[strconv.Itoa(code)])
 	}
-	fallback := path.Post.Responses["default"]
-	require.NotNil(t, fallback)
-	require.NotNil(t, fallback.Content[problemContentType])
-	assert.Equal(t, "#/components/schemas/Problem", fallback.Content[problemContentType].Schema.Ref)
-	assert.Nil(t, fallback.Content[problemContentType].Example)
-	assert.Empty(t, fallback.Content[problemContentType].Examples)
 
-	forbidden := path.Post.Responses[strconv.Itoa(http.StatusForbidden)].Content[problemContentType]
-	require.NotNil(t, forbidden)
-	invalid, ok := forbidden.Example.(*problem)
-	require.True(t, ok)
+	invalid := examplesAt(doc, path.Post, http.StatusForbidden)["setupTokenInvalid"]
+	require.NotNil(t, invalid)
 	assert.Equal(t, setupTokenInvalidType, invalid.Type)
-	assert.Empty(t, forbidden.Examples)
 
 	conflict := path.Post.Responses[strconv.Itoa(http.StatusConflict)].Content[problemContentType]
 	require.NotNil(t, conflict)

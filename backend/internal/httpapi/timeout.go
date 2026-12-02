@@ -10,9 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// requestTimeout bounds each request's work, e.g. its database queries.
-// It stays below the server's 30s WriteTimeout, so the handler still has
-// time to write its error response.
+// requestTimeout bounds each request's work, e.g. its database queries,
+// unless [Services.RequestTimeout] gives another. It stays below serve's
+// 30s WriteTimeout, so a request that runs out still has time to write its
+// answer.
 const requestTimeout = 10 * time.Second
 
 // serviceBusyType is the problem of a request that timed out.
@@ -54,6 +55,10 @@ func requestTimedOut(ctx context.Context, errs []error) bool {
 // clientClosedStatus is the status a request whose client left answers
 // with: nginx's 499 Client Closed Request, which no HTTP standard defines.
 // A client rarely receives it, e.g. one that closed only its sending side.
+//
+// DESIGN: no operation lists it. The client has left, and one that only
+// half-closed reads a 4xx status it does not know as 400 (RFC 9110,
+// section 15).
 const clientClosedStatus = 499
 
 // clientClosedType is the problem of a request whose client left.

@@ -69,7 +69,6 @@ func registerGetRegistration(api huma.API, handler registrationHandler) {
 		Tags:        []string{tagRegistration},
 		Description: "Whether visitors can register.",
 		Metadata:    map[string]any{accessKey: session.AccessPublic},
-		Responses:   problemResponses(api),
 	}, handler.handleGetRegistration)
 }
 
@@ -113,7 +112,6 @@ func registerRegistrationSettings(api huma.API, handler registrationHandler) {
 		Tags:        []string{tagRegistration},
 		Metadata:    map[string]any{accessKey: session.AccessAdmin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   adminResponses(api),
 	}, handler.handleGetRegistrationSettings)
 }
 
@@ -179,15 +177,11 @@ func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *str
 }
 
 func registrationSaveResponses(api huma.API) map[string]*huma.Response {
-	responses := adminResponses(api, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusConflict)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The system email settings in use have not passed a test."
 	conflict.Content[problemContentType].Example = registrationSaveProblem(registration.ErrSystemEmailNotTested)
-
-	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
-	invalid.Description = "The request inputs are invalid."
-	invalid.Content[problemContentType].Example = requestProblem(http.StatusUnprocessableEntity)
 	return responses
 }
 
@@ -267,7 +261,9 @@ func registrationRequestResponses(api huma.API) map[string]*huma.Response {
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
-	invalid.Content[problemContentType].Example = registrationRequestProblem(emailaddress.ErrInvalid)
+	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
+		"invalidEmail": {Value: registrationRequestProblem(emailaddress.ErrInvalid)},
+	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "This client, or everyone together, asked for too many registration emails recently."

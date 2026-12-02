@@ -9,10 +9,6 @@ import (
 )
 
 const (
-	// indexPrefix starts the name of each member's index, which ends with
-	// the member's user ID, e.g. messages_42.
-	indexPrefix = "messages_"
-
 	// listLimit is how many indexes [Index.Prepare] asks for at a time.
 	listLimit = 100
 
@@ -67,9 +63,10 @@ type Index struct {
 }
 
 // New returns the index on the Meilisearch server at url, e.g.
-// http://meilisearch:7700, signing requests with key. It connects on the
-// first call.
-func New(url, key string) *Index {
+// http://meilisearch:7700, signing requests with key. Each member's index
+// is named prefix followed by the member's user ID, e.g. messages_42. It
+// connects on the first call.
+func New(url, key, prefix string) *Index {
 	// NOTE: retries are off because of two bugs in meilisearch-go v0.36.3,
 	// both fixed on its main branch but in no release yet. A retry resends
 	// the request without its body, which the first attempt used up
@@ -80,7 +77,7 @@ func New(url, key string) *Index {
 	// back on with a release that has both. Until then, every method is
 	// safe to repeat, so a caller that wants a retry calls it again.
 	client := meili.New(url, meili.WithAPIKey(key), meili.DisableRetries())
-	return &Index{client: client, prefix: indexPrefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
+	return &Index{client: client, prefix: prefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
 }
 
 // uid returns the name of owner's index.

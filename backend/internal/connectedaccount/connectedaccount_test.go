@@ -53,13 +53,12 @@ func (m *memoryStorage) InsertConnectedAccount(_ context.Context, account NewAcc
 		}
 	}
 	saved := Account{
-		ID:       m.lastID,
-		UserID:   account.UserID,
-		Provider: account.Provider,
-		Email:    account.Email,
-		Subject:  account.Subject,
-		// One second apart per ID, so creation order is ID order.
-		CreatedAt: time.Date(2026, 11, 5, 9, 0, int(m.lastID), 0, time.UTC),
+		ID:        m.lastID,
+		UserID:    account.UserID,
+		Provider:  account.Provider,
+		Email:     account.Email,
+		Subject:   account.Subject,
+		CreatedAt: account.CreatedAt,
 	}
 	m.accounts = append(m.accounts, stored{account: saved, credential: credential})
 	return saved, nil
@@ -149,14 +148,20 @@ var (
 	blair = Identity{Subject: blairSubject, Email: "blair@example.com"}
 )
 
-// newTestService returns a [Service] on empty memory storage and the keyring
-// that seals its tokens.
+// accountsNow is the time [newTestService]'s service reads.
+var accountsNow = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+
+// accountsClock reads accountsNow.
+func accountsClock() time.Time { return accountsNow }
+
+// newTestService returns a [Service] on empty memory storage, with its
+// clock at accountsNow, and the keyring that seals its tokens.
 func newTestService(t *testing.T) (*Service, *memoryStorage, *encryption.Keyring) {
 	t.Helper()
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	storage := &memoryStorage{}
-	return NewService(storage, ring), storage, ring
+	return NewService(storage, ring, accountsClock), storage, ring
 }
 
 // storedToken returns the refresh token in storage's account accountID,
@@ -182,6 +187,7 @@ func TestConnect(t *testing.T) {
 	assert.Equal(t, "alex@example.com", account.Email)
 	assert.Equal(t, alexSubject, account.Subject)
 	assert.Nil(t, account.NeedsReconnectSince)
+	assert.Equal(t, accountsNow, account.CreatedAt)
 	assert.Equal(t, "refresh-1", storedToken(t, ring, storage, member, account.ID))
 }
 
@@ -342,7 +348,7 @@ func TestListStatus(t *testing.T) {
 	}
 
 	assert.Equal(t, []Status{StatusUsable, StatusNeedsReconnect}, statuses(service))
-	assert.Equal(t, []Status{StatusTokenUnreadable, StatusNeedsReconnect}, statuses(NewService(storage, otherKey)),
+	assert.Equal(t, []Status{StatusTokenUnreadable, StatusNeedsReconnect}, statuses(NewService(storage, otherKey, accountsClock)),
 		"a key list without the sealing key")
 	assert.Equal(t, []Status{StatusUsable, StatusNeedsReconnect}, statuses(service), "the key back")
 }
@@ -498,7 +504,7 @@ func (f failingSealer) Open(string, []byte, string) ([]byte, error) {
 func TestConnectSealFails(t *testing.T) {
 	broken := errors.New("seal failed")
 	storage := &memoryStorage{}
-	service := NewService(storage, failingSealer{err: broken})
+	service := NewService(storage, failingSealer{err: broken}, accountsClock)
 
 	_, err := service.Connect(t.Context(), member, alex, "refresh-1")
 

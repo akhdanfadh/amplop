@@ -22,8 +22,10 @@ import (
 )
 
 const (
-	// appName labels DBOS's database connections and recorded workflows.
-	appName = "amplop"
+	// AppName labels DBOS's database connections and recorded workflows,
+	// and names the application that owns amplop's schedules and queues: a
+	// DBOS client of amplop's work, e.g. a test's, opens with it.
+	AppName = "amplop"
 
 	// applicationVersion is the version DBOS records on each workflow. A
 	// worker resumes only workflows of its own version.
@@ -39,22 +41,27 @@ const (
 	// running workflows to unwind.
 	stageTimeout = 3 * time.Second
 
-	// shutdownBudget bounds all of [Worker.Shutdown]. With serve's 5-second limit
-	// for the health listener it stays inside the worker's 15-second stop
-	// grace period in deploy/compose.yaml.
+	// shutdownBudget bounds all of [Worker.Shutdown]. With serve's 5-second
+	// limit for the health listener it stays inside the worker's 15-second
+	// stop grace period in deploy/compose.yaml.
 	shutdownBudget = 7 * time.Second
 )
 
-// errShutdownBudget reports a DBOS shutdown that outlasted [shutdownBudget].
-var errShutdownBudget = errors.New("DBOS did not shut down in time; unfinished workflows resume at the next start")
+// ErrShutdownUnfinished reports a DBOS shutdown that returned with work
+// still running in the process, e.g. a step past the time DBOS gives each
+// stage of its shutdown, or the whole shutdown past the time
+// [Worker.Shutdown] gives it. The caller exits without waiting for that
+// work; a step still running may go on saving and sending until the
+// process ends, under the worker's ID.
+var ErrShutdownUnfinished = errors.New("DBOS did not shut down in time; unfinished workflows resume at the next start")
 
 // overrides are DBOS's environment variables that replace the
 // application version and executor ID set in its configuration.
 var overrides = []string{"DBOS__APPVERSION", "DBOS__VMID"}
 
-// Services holds the feature operations amplop's workflows call; cmd/amplop
-// fills it, as it fills httpapi.Services. A nil field leaves its part of a
-// workflow out, e.g. in tests.
+// Services holds the feature operations amplop's workflows call; package
+// server fills it, as it fills httpapi.Services. A nil field leaves its
+// part of a workflow out, e.g. in tests.
 type Services struct {
 	EmailVerificationCleanup    expired
 	RegistrationCleanup         expired
@@ -86,11 +93,21 @@ type Services struct {
 // Worker runs amplop's workflows and schedules.
 type Worker struct {
 	ctx    dbos.Context
+	jobs   Jobs
 	logger *slog.Logger
 }
 
+// Schedules returns every schedule a worker may save, e.g. for a test that
+// saves them paused before a worker starts. A worker saves those whose
+// workflows it runs and deletes the others; a saved schedule keeps its
+// status, so one paused before the start stays paused.
+func Schedules() []dbos.ScheduleSpec {
+	return []dbos.ScheduleSpec{cleanupScheduleSpec, syncScheduleSpec, messageBodiesScheduleSpec, searchRebuildScheduleSpec}
+}
+
 // NewWorker opens DBOS on the database at url as the executor id, without
-// migrating it, registers amplop's workflows calling services, and saves their
+// migrating it, registers amplop's workflows calling services, waiting and
+// retrying as jobs says, registers the queues they run on, and saves their
 // schedules. It logs to logger. Only [Worker.Shutdown] stops it. It returns an
 // error if the workflow tables are missing or older than the SDK needs, which
 // amplop migrate fixes, if url is malformed, if DBOS__APPVERSION or DBOS__VMID
@@ -100,7 +117,7 @@ type Worker struct {
 // executor with the same id launches. A replaced or restarted worker keeps
 // its id, so it resumes its predecessor's work; two workers running at
 // once need different ids, or each would resume the other's.
-func NewWorker(url, id string, services Services, logger *slog.Logger) (*Worker, error) {
+func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
 	for _, name := range overrides {
@@ -119,7 +136,7 @@ func NewWorker(url, id string, services Services, logger *slog.Logger) (*Worker,
 	// workflow cancelled by anything but its own Shutdown as CANCELLED,
 	// which no worker resumes.
 	dbosCtx, err := dbos.NewContext(context.Background(), dbos.Config{
-		AppName:            appName,
+		AppName:            AppName,
 		DatabaseURL:        url,
 		ApplicationVersion: applicationVersion,
 		ExecutorID:         id,
@@ -133,7 +150,7 @@ func NewWorker(url, id string, services Services, logger *slog.Logger) (*Worker,
 	}
 
 	// 4. Register every workflow and queue, which DBOS needs before Launch.
-	w := &Worker{ctx: dbosCtx, logger: logger}
+	w := &Worker{ctx: dbosCtx, jobs: jobs, logger: logger}
 	if err := w.registerCleanup(w.cleanups(services)); err != nil {
 		return nil, errors.Join(fmt.Errorf("schedule cleanup: %w", err), w.Shutdown())
 	}
@@ -205,16 +222,22 @@ func (w *Worker) Launch() error {
 // Shutdown stops new work and cancels running workflows, which stay pending and
 // resume on the next [Worker.Launch] with the same id. It waits up to
 // stageTimeout for each stage of DBOS's shutdown and up to shutdownBudget in
-// all. It returns DBOS's error, or errShutdownBudget if DBOS is still shutting
-// down; the caller then exits without waiting for it.
+// all. It returns [ErrShutdownUnfinished], joined with DBOS's error if
+// DBOS returned one, if DBOS left work running or is still shutting down;
+// the caller then exits without waiting for it.
 func (w *Worker) Shutdown() error {
 	done := make(chan error, 1)
 	go func() { done <- dbos.Shutdown(w.ctx, stageTimeout) }()
 
 	select {
 	case err := <-done:
-		return err
+		// DBOS returns an error only when a stage outlasted stageTimeout,
+		// naming what it left running.
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrShutdownUnfinished, err)
+		}
+		return nil
 	case <-time.After(shutdownBudget):
-		return errShutdownBudget
+		return ErrShutdownUnfinished
 	}
 }

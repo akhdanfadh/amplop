@@ -50,10 +50,10 @@ func postCode(api *API, body, origin string) *httptest.ResponseRecorder {
 func TestCreateSessionWithCode(t *testing.T) {
 	service := &fakeCodeSignIn{issued: session.Issued{
 		Secret: "private-session",
-		State:  session.State{ExpiresAt: time.Now().Add(time.Hour)},
+		State:  session.State{ExpiresAt: cookieTime.Add(time.Hour)},
 	}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{CodeSignIn: service})
+	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{CodeSignIn: service, Now: cookieClock})
 
 	response := postCode(api, `{"code":"012345"}`, "http://example.com")
 
@@ -73,6 +73,7 @@ func TestCreateSessionWithCode(t *testing.T) {
 	assert.Equal(t, "/", cookies[0].Path)
 	assert.Empty(t, cookies[0].Domain)
 	assert.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
+	assert.Equal(t, int(time.Hour/time.Second), cookies[0].MaxAge)
 	assert.Equal(t, challengeCookieName, cookies[1].Name)
 	assert.Negative(t, cookies[1].MaxAge)
 
@@ -148,6 +149,7 @@ func TestCodeSessionOpenAPI(t *testing.T) {
 	assert.Equal(t, []map[string][]string{{challengeSecuritySchemeName: {}}}, path.Post.Security)
 	assert.Empty(t, path.Post.Parameters, "the browser supplies the HttpOnly cookie automatically")
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])
-	require.NotNil(t, path.Post.Responses["403"])
-	assert.Equal(t, problemPrefix+"account-deactivated", path.Post.Responses["403"].Content[problemContentType].Example.(*problem).Type)
+	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
+	require.NotNil(t, deactivated)
+	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
 }

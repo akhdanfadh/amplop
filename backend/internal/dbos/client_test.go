@@ -16,6 +16,7 @@ import (
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/randomsecret"
 	"amplop/internal/repository/postgres"
 )
@@ -26,17 +27,17 @@ import (
 func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	t.Helper()
 
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('admin@example.com', 'unused', 'admin')")
+	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
 	require.NoError(t, err)
 
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	db, err := postgres.Open(t.Context(), url)
+	db, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	return db.WithWorkflows(client), conn, url
@@ -60,7 +61,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 	db, conn, url := clientStack(t)
 
 	// When an administrator is recovered.
-	_, err := account.NewRecovery(db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err := account.NewRecovery(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	// Then its notice waits in the queue until a worker sends it.
@@ -70,7 +71,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(),
 		"SELECT target_user_id, occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&admin, &occurredAt))
 	notices := &fakeNotices{admins: []int64{admin}}
-	worker := noticeWorker(t, url, notices)
+	worker := noticeWorker(t, url, notices, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	require.Eventually(t, func() bool {
 		_, sends := notices.calls()
@@ -92,7 +93,7 @@ func TestClientRecoveryRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When an administrator is recovered.
-	_, err = account.NewRecovery(db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err = account.NewRecovery(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 	// Then the recovery fails and no notice is saved.
 	require.ErrorContains(t, err, "recovery rejected")
@@ -114,35 +115,21 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := account.NewRecovery(db).Recover(ctx, "admin@example.com", "a new recovery password")
-		done <- err
-	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := observer.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO %workflow_status%')`).Scan(&waiting)
-		return err == nil && waiting
-	}, wait, 10*time.Millisecond)
+	done := postgrestest.Blocked(t, observer, func() error {
+		_, err := account.NewRecovery(db, time.Now).Recover(ctx, "admin@example.com", "a new recovery password")
+		return err
+	}, "the recovery did not wait for the workflow table")
 
 	// When the recovery is cancelled.
 	cancel()
 
 	// Then it fails at once, changing nothing, and the database closes.
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(wait):
-		t.Fatal("the recovery still waits for the lock")
-	}
+	// Canceled, not any error: PostgreSQL's own lock timeout would also end
+	// a recovery that ignored the cancel.
+	require.ErrorIs(t, postgrestest.Receive(t, done, "the recovery still waits for the lock"), context.Canceled)
 	closed := make(chan struct{})
 	go func() { db.Close(); close(closed) }()
-	select {
-	case <-closed:
-	case <-time.After(wait):
-		t.Fatal("closing the database still waits for the enqueue")
-	}
+	postgrestest.Receive(t, closed, "closing the database still waits for the enqueue")
 	require.NoError(t, lock.Rollback(t.Context()))
 	var events int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events").Scan(&events))
@@ -151,7 +138,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 
 // A client needs the workflow tables amplop migrate creates.
 func TestClientUnmigrated(t *testing.T) {
-	_, err := NewClient(t.Context(), newDatabase(t), discard)
+	_, err := NewClient(t.Context(), postgrestest.Empty(t), discard)
 
 	require.ErrorContains(t, err, "is at schema version 0")
 }
@@ -204,7 +191,7 @@ func TestClientPasswordResetLink(t *testing.T) {
 	attempts, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	require.NoError(t, err)
 	links := &fakeLinks{}
-	linkWorker(t, url, links)
+	linkWorker(t, url, links, DefaultJobs())
 	require.Eventually(t, func() bool { return len(links.sends()) == 2 }, wait, 50*time.Millisecond)
 	assert.ElementsMatch(t, []PasswordResetLinkInput{
 		{AttemptID: attempts[0], UserID: admin},
@@ -270,7 +257,7 @@ func TestClientPasswordChangedNotice(t *testing.T) {
 	assert.Contains(t, string(decoded), `"UserID"`)
 	assert.NotContains(t, string(decoded), "@")
 	notices := &fakeChangedNotices{}
-	changedNoticeWorker(t, url, notices)
+	changedNoticeWorker(t, url, notices, DefaultJobs())
 	require.Eventually(t, func() bool { return len(notices.sends()) == 1 }, wait, 50*time.Millisecond)
 	sent := notices.sends()[0]
 	assert.Equal(t, admin, sent.UserID)
@@ -333,7 +320,7 @@ func connectAdmin(t *testing.T, db *postgres.DB, conn *pgx.Conn) (connectedaccou
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))
 	identity := connectedaccount.Identity{Subject: "100000000000000000001", Email: "admin@example.com"}
-	return connectedaccount.NewService(db, ring).Connect(t.Context(), admin, identity, "refresh-1")
+	return connectedaccount.NewService(db, ring, time.Now).Connect(t.Context(), admin, identity, "refresh-1")
 }
 
 // Connecting an account saves its sync on the Google queue, with the

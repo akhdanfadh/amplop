@@ -16,15 +16,15 @@ import (
 // syncMember owns syncAccount in the service's tests.
 const syncMember = 11
 
-// fakeRuns answers whether the schedule succeeded, recording since.
+// fakeRuns answers whether the schedule succeeded, recording within.
 type fakeRuns struct {
 	succeeded bool
 	err       error
-	since     time.Time
+	within    time.Duration
 }
 
-func (f *fakeRuns) SyncScheduleSucceeded(_ context.Context, since time.Time) (bool, error) {
-	f.since = since
+func (f *fakeRuns) SyncScheduleSucceeded(_ context.Context, within time.Duration) (bool, error) {
+	f.within = within
 	return f.succeeded, f.err
 }
 
@@ -110,7 +110,7 @@ func TestServiceStopped(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.stopped, stopped)
-			assert.Equal(t, syncNow.Add(-stoppedAfter), runs.since)
+			assert.Equal(t, stoppedAfter, runs.within)
 		})
 	}
 }

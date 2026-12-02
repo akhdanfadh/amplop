@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // healthServer starts a server on IPv4 loopback answering the health path
@@ -116,15 +118,14 @@ func TestHealthBadAddr(t *testing.T) {
 	require.ErrorContains(t, err, "AMPLOP_HTTP_ADDR")
 }
 
-// The worker's health handler answers what amplop health asks, so the
-// image's health check works for the worker too.
+// The worker answers what amplop health asks, so the image's health check
+// works for the worker too.
 func TestWorkerHealth(t *testing.T) {
-	server := httptest.NewServer(workerHealth())
-	t.Cleanup(server.Close)
-	noSecrets(t)
-	t.Setenv("AMPLOP_HTTP_ADDR", server.Listener.Addr().String())
+	addr := freeAddr(t)
+	setWorkerEnv(t, addr, postgrestest.Migrated(t), "")
+	startCommand(t, "worker", addr)
 
-	err := run(context.Background(), []string{"health"}, discard)
+	err := run(t.Context(), []string{"health"}, discard)
 
 	require.NoError(t, err)
 }

@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	// defaultBucket holds all of amplop's content; [Open] creates it.
-	defaultBucket = "amplop"
-
 	// region signs every request. SeaweedFS accepts any region, and the SDK
 	// requires one.
 	region = "us-east-1"
@@ -43,11 +40,13 @@ const (
 	readTimeout = 5 * time.Minute
 )
 
-// Settings say which S3 service holds content and how to sign in to it.
+// Settings say which S3 service holds content, how to sign in to it, and
+// which of its buckets.
 type Settings struct {
 	Endpoint        *url.URL // e.g. http://seaweedfs:8333
 	AccessKeyID     string
 	SecretAccessKey string
+	Bucket          string // e.g. amplop
 }
 
 // Store reads and writes content in one bucket of an S3 service.
@@ -56,30 +55,26 @@ type Store struct {
 	bucket string
 }
 
-// Open connects to the S3 service in settings and creates amplop's bucket
-// if it is missing. It returns an error if the service cannot be reached,
-// refuses the keys, or cannot create the bucket.
+// Open connects to the S3 service in settings and creates the settings'
+// bucket if it is missing. It returns an error if the service cannot be
+// reached, refuses the keys, or cannot create the bucket.
 func Open(ctx context.Context, settings Settings) (*Store, error) {
-	return open(ctx, settings, defaultBucket)
-}
-
-// New returns the store of amplop's bucket in the S3 service in settings,
-// without asking the service anything: a call fails once the service
-// cannot be reached, or the bucket is missing until [Open] creates it.
-func New(settings Settings) *Store {
-	return &Store{client: s3api.New(clientOptions(settings)), bucket: defaultBucket}
-}
-
-// open is [Open] for a given bucket.
-func open(ctx context.Context, settings Settings, bucket string) (*Store, error) {
-	store := &Store{client: s3api.New(clientOptions(settings)), bucket: bucket}
+	store := New(settings)
 
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	if err := store.createBucket(ctx); err != nil {
-		return nil, fmt.Errorf("create bucket %s: %w", bucket, err)
+		return nil, fmt.Errorf("create bucket %s: %w", settings.Bucket, err)
 	}
 	return store, nil
+}
+
+// New returns the store of the settings' bucket in the S3 service in
+// settings, without asking the service anything: a call fails once the
+// service cannot be reached, or the bucket is missing until [Open] creates
+// it.
+func New(settings Settings) *Store {
+	return &Store{client: s3api.New(clientOptions(settings)), bucket: settings.Bucket}
 }
 
 // clientOptions returns the SDK client's options for settings.

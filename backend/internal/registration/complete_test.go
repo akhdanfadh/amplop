@@ -96,8 +96,8 @@ func TestCompleteCreatesMember(t *testing.T) {
 	assert.Equal(t, account.User{ID: 1, Email: visitor, Role: account.RoleMember}, user)
 	require.Len(t, storage.members, 1)
 	member := storage.members[0]
-	// Following the link proved the email.
-	assert.Equal(t, testNow, member.VerifiedAt)
+	// Following the link proved the email, at the time they registered.
+	assert.Equal(t, testNow, member.At)
 	ok, err := passwordhash.Verify(t.Context(), testPassword, member.PasswordHash)
 	require.NoError(t, err)
 	assert.True(t, ok, "the hash is of the password")

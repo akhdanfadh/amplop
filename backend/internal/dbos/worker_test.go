@@ -10,14 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never
 // creates them itself.
 func TestWorkerUnmigrated(t *testing.T) {
-	url := newDatabase(t)
+	url := postgrestest.Empty(t)
 
-	_, err := NewWorker(url, "worker", Services{}, discard)
+	_, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
 
 	require.ErrorContains(t, err, "is at schema version 0")
 }
@@ -29,7 +31,7 @@ func TestWorkerDBOSOverrides(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "other")
 
-			_, err := NewWorker("postgres://u:p@127.0.0.1:1/amplop", "worker", Services{}, discard)
+			_, err := NewWorker("postgres://u:p@127.0.0.1:1/amplop", "worker", Services{}, DefaultJobs(), discard)
 
 			require.ErrorContains(t, err, name)
 		})
@@ -39,7 +41,7 @@ func TestWorkerDBOSOverrides(t *testing.T) {
 // A malformed database URL stops the worker with an error that hides the
 // password; DBOS's own error would quote the URL.
 func TestWorkerBadURL(t *testing.T) {
-	_, err := NewWorker("postgres://amplop:SYNTHETIC_SECRET@localhost:bad/amplop", "worker", Services{}, discard)
+	_, err := NewWorker("postgres://amplop:SYNTHETIC_SECRET@localhost:bad/amplop", "worker", Services{}, DefaultJobs(), discard)
 
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SYNTHETIC_SECRET")
@@ -47,7 +49,7 @@ func TestWorkerBadURL(t *testing.T) {
 
 // A worker launches on a migrated database and shuts down.
 func TestWorkerLaunch(t *testing.T) {
-	worker, err := NewWorker(migrated(t), "worker", Services{}, discard)
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 
 	require.NoError(t, worker.Launch())
@@ -93,13 +95,13 @@ func twoSteps(ctx dbos.Context, input string) (string, error) {
 // finish.
 func TestWorkerResume(t *testing.T) {
 	// Given a worker stopped while a workflow waits in its second step.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	firstStepRuns.Store(0)
 	secondStarted = make(chan struct{}, 2)
 	secondStopped = make(chan struct{}, 2)
 	secondGate = make(chan struct{})
 
-	first, err := NewWorker(url, "worker", Services{}, discard)
+	first, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(first.ctx, twoSteps)
 	require.NoError(t, first.Launch())
@@ -114,7 +116,7 @@ func TestWorkerResume(t *testing.T) {
 	// When another worker with the same ID launches, its second step free
 	// to finish.
 	close(secondGate)
-	second, err := NewWorker(url, "worker", Services{}, discard)
+	second, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(second.ctx, twoSteps)
 	require.NoError(t, second.Launch())
@@ -141,15 +143,17 @@ func stuck(ctx dbos.Context, _ string) (string, error) {
 	}, dbos.WithStepName("stuck"))
 }
 
-// [Worker.Shutdown] returns within its budget even when a step ignores
-// cancellation, so the process exits before its container is killed.
-func TestWorkerShutdownBudget(t *testing.T) {
+// [Worker.Shutdown] gives up on a step that ignores cancellation: DBOS
+// stops waiting for it once its stage time is over, and the error says
+// work was left running. The process then exits before its container is
+// killed.
+func TestWorkerShutdownStuckStep(t *testing.T) {
 	// Given a worker running a step that ignores cancellation.
 	secondStarted = make(chan struct{}, 1)
 	stuckGate = make(chan struct{})
 	t.Cleanup(func() { close(stuckGate) })
 
-	worker, err := NewWorker(migrated(t), "worker", Services{}, discard)
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(worker.ctx, stuck)
 	require.NoError(t, worker.Launch())
@@ -159,10 +163,11 @@ func TestWorkerShutdownBudget(t *testing.T) {
 
 	// When it shuts down.
 	start := time.Now()
-	_ = worker.Shutdown()
+	err = worker.Shutdown()
 
-	// Then Shutdown returns within the budget.
+	// Then Shutdown returns in time, saying it left work running.
 	assert.Less(t, time.Since(start), shutdownBudget+time.Second)
+	assert.ErrorIs(t, err, ErrShutdownUnfinished)
 }
 
 // receive waits up to [wait] for a value on ch, failing the test with what
@@ -189,4 +194,65 @@ func workflowStatus(t *testing.T, url, id string) string {
 	err = conn.QueryRow(t.Context(), "SELECT status FROM dbos.workflow_status WHERE workflow_uuid = $1", id).Scan(&status)
 	require.NoError(t, err)
 	return status
+}
+
+// everyScheduleServices returns services that make a worker save every
+// schedule.
+func everyScheduleServices() Services {
+	return Services{
+		FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{},
+		MessageBodies: &fakeBodies{}, SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{},
+	}
+}
+
+// A schedule paused before a worker starts stays paused through the start,
+// so a paused schedule never fires on its own: a worker saves its
+// schedules again at every start.
+func TestWorkerKeepsPausedSchedules(t *testing.T) {
+	// Given every schedule saved by one start and then paused.
+	url := postgrestest.Migrated(t)
+	first, err := NewWorker(url, "worker", everyScheduleServices(), DefaultJobs(), discard)
+	require.NoError(t, err)
+	saved, err := dbos.ListSchedules(first.ctx)
+	require.NoError(t, err)
+	require.Len(t, saved, 4)
+	var names []string
+	for _, schedule := range saved {
+		names = append(names, schedule.ScheduleName)
+		require.NoError(t, dbos.PauseSchedule(first.ctx, schedule.ScheduleName))
+	}
+	require.NoError(t, first.Shutdown())
+
+	// When a worker starts again.
+	second, err := NewWorker(url, "worker", everyScheduleServices(), DefaultJobs(), discard)
+	require.NoError(t, err)
+	require.NoError(t, second.Launch())
+	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
+
+	// Then every schedule is still paused.
+	for _, name := range names {
+		schedule, err := dbos.GetSchedule(second.ctx, name)
+		require.NoError(t, err)
+		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, name)
+	}
+}
+
+// [Schedules] lists exactly the schedules a worker running every workflow
+// saves, so a test that saves them paused first leaves none to fire.
+func TestSchedules(t *testing.T) {
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", everyScheduleServices(), DefaultJobs(), discard)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+
+	saved, err := dbos.ListSchedules(worker.ctx)
+	require.NoError(t, err)
+
+	var want, got []string
+	for _, spec := range Schedules() {
+		want = append(want, spec.ScheduleName)
+	}
+	for _, schedule := range saved {
+		got = append(got, schedule.ScheduleName)
+	}
+	assert.ElementsMatch(t, want, got)
 }

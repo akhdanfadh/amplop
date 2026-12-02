@@ -1,0 +1,300 @@
+package servertest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/url"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/hashicorp/go-gatedio"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jonboulle/clockwork"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/config"
+	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/googleemulator"
+	"amplop/internal/httpapi"
+	"amplop/internal/meilisearch"
+	"amplop/internal/postgrestest"
+	"amplop/internal/s3"
+)
+
+// The settings every copy of the server in a test program shares, so the
+// "with users" template's saved secrets and links stay valid in every
+// test.
+const (
+	// publicURL is where members would open amplop: links in emails start
+	// with it, and Google sends a browser back to it. Tests reach a copy at
+	// [Copy.URL] instead.
+	publicURL      = "https://mail.example.com"
+	encryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+)
+
+// fixedSettings are the environment variables a copy's settings may not
+// set: the kit sets them for every copy, for the reason
+// [CopyOptions.Settings] gives.
+var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_PUBLIC_URL", "AMPLOP_ENCRYPTION_KEYS"}
+
+// deleteIndexesWait bounds the deletion of a test's search indexes, each
+// of which takes Meilisearch milliseconds.
+const deleteIndexesWait = 10 * time.Second
+
+// googleClient is the OAuth client the kit registers in a test's Google
+// emulator and gives every copy.
+var googleClient = googleemulator.Client{ID: "amplop-test.apps.googleusercontent.com", Secret: "amplop-test-secret"}
+
+// Options says how [NewDeployment] sets a deployment up. The zero value
+// takes the "with users" template, without Gmail.
+type Options struct {
+	// Empty starts from a migrated database with no accounts, e.g. for a
+	// test of the first administrator's setup, instead of the "with users"
+	// template. [Deployment.Admin] and [Deployment.Member] then fail the
+	// test.
+	Empty bool
+	// Gmail, if set, starts a Google emulator with this seed, with the
+	// kit's OAuth client added, and points every copy's Google settings at
+	// it; [Deployment.Gmail] is the emulator.
+	Gmail *googleemulator.Seed
+}
+
+// Deployment is what the copies of amplop in one test share: a database, a
+// clock, a search index prefix, a bucket, and Gmail on request. It runs no
+// process: a test starts each copy of the server with
+// [Deployment.StartCopy].
+type Deployment struct {
+	// Client sends requests as the web app does (see [NewClient]),
+	// signed in as no one.
+	Client *http.Client
+	// Clock is the clock every copy counts by, and dates what it saves and
+	// sends by. It starts at the program's start time, cut to the second,
+	// and moves only when the test moves it.
+	//
+	// Rows made while it stands still share one time, and sessions and
+	// outgoing messages list rows of one time in the order of their random
+	// IDs: a test that checks an order moves the clock between the rows it
+	// makes.
+	//
+	// Moving it leaves these times real:
+	//   - The emulator's ID tokens expire an hour after it issues them, by
+	//     real time, and amplop checks them by the clock: connect Gmail
+	//     before moving the clock more than an hour.
+	//   - A Retry-After date from Gmail is a real time: a moved clock
+	//     shortens the wait it asks for, to none once past it.
+	//   - DBOS fires schedules and ends durable sleeps by real time: a test
+	//     fires a schedule itself, and a sleep holds
+	//     [Deployment.WaitForJobs] for its real length.
+	//   - DBOS dates its runs by real time, and amplop reads them by it: a
+	//     moved clock neither makes syncing look stopped nor ages runs
+	//     toward deletion.
+	//   - The object store dates content by real time: once the clock is a
+	//     day ahead, a cleanup run deletes content no message part names,
+	//     however recently it was written.
+	//   - Log lines carry real times.
+	Clock *clockwork.FakeClock
+	// DB is a pool on the test's database, for checks of what was saved.
+	// It reaches PostgreSQL directly, so a copy's crash does not cut it.
+	DB *pgxpool.Pool
+	// Gmail is the test's Google emulator, nil without [Options.Gmail].
+	Gmail *googleemulator.Emulator
+
+	t           testing.TB
+	empty       bool
+	dbURL       string
+	indexPrefix string
+	bucket      string
+	logs        *gatedio.ByteBuffer
+
+	// mu guards the bookkeeping below, which copies and checks running on
+	// other goroutines change.
+	mu        sync.Mutex
+	copies    int              // copies launched so far, which numbers the next
+	workerIDs map[string]*Copy // each worker ID's holder (see [Deployment.LaunchCopy])
+	accepted  map[string]bool  // failed job runs already reported or expected
+
+	jobsOnce   sync.Once
+	jobsClient dbos.Client
+	jobsErr    error
+}
+
+// NewDeployment sets up a deployment for the test: a database of its own,
+// a clock, a search index prefix and a bucket of its own, and Gmail if
+// options ask for it. It runs no copy of the server. It fails the test if
+// any of these cannot be set up. When the test ends, after every copy has
+// stopped, it fails the test for each job run that ended in error and
+// that no [Deployment.WaitForJobs] reported, and deletes the search
+// indexes under the prefix.
+func NewDeployment(t testing.TB, options Options) *Deployment {
+	t.Helper()
+
+	// 1. Take a database: a copy of a template. Its drop is the first
+	// cleanup, so it runs last, once nothing below uses the database.
+	var dbURL string
+	if options.Empty {
+		dbURL = postgrestest.Migrated(t)
+	} else {
+		users, err := withUsers()
+		require.NoError(t, err, "make the \"with users\" template")
+		dbURL = users.template.Copy(t)
+	}
+
+	// 2. Start Gmail, and make the search index prefix and the bucket,
+	// whose indexes are deleted after every copy, which stops in a later
+	// cleanup.
+	d := &Deployment{
+		t:         t,
+		empty:     options.Empty,
+		dbURL:     dbURL,
+		Clock:     clockwork.NewFakeClockAt(programTime()),
+		logs:      gatedio.NewByteBuffer(),
+		workerIDs: map[string]*Copy{},
+		accepted:  map[string]bool{},
+	}
+	if options.Gmail != nil {
+		seed := *options.Gmail
+		client := googleClient
+		client.RedirectURIs = []string{httpapi.GoogleCallbackURL(mustParse(publicURL))}
+		seed.Clients = append([]googleemulator.Client{client}, seed.Clients...)
+		d.Gmail = googleemulator.Start(t, seed)
+	}
+	prefix, bucket, deleteIndexes, err := newStores(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, deleteIndexes()) })
+	d.indexPrefix, d.bucket = prefix, bucket
+	d.DB, err = pgxpool.New(t.Context(), dbURL)
+	require.NoError(t, err)
+	t.Cleanup(d.DB.Close)
+	// 3. Report the job runs that failed, once every copy, which a later
+	// cleanup stops, has stopped.
+	t.Cleanup(d.closeJobs)
+	d.Client = NewClient(t)
+	return d
+}
+
+// Logs returns what every copy of the deployment has logged so far, in
+// amplop's text format, one line per record.
+func (d *Deployment) Logs() string {
+	return d.logs.String()
+}
+
+// newStores makes a search index prefix and a bucket no other test uses,
+// in the program's Meilisearch and SeaweedFS; the bucket is created. It
+// returns them with a function that deletes the indexes under the prefix,
+// or an error if the bucket cannot be made.
+func newStores(ctx context.Context) (prefix, bucket string, deleteIndexes func() error, err error) {
+	systems, err := startedOutside()
+	if err != nil {
+		return "", "", nil, err
+	}
+	// Meilisearch lists a worker's indexes by prefix, so no prefix may
+	// start another: each is as long as every other and ends in "_".
+	prefix = "t" + newName() + "_"
+	bucket = "test-" + newName()
+	if _, err := s3.Open(ctx, s3.Settings{
+		Endpoint:        systems.store,
+		AccessKeyID:     storeAccessKeyID,
+		SecretAccessKey: storeSecretAccessKey,
+		Bucket:          bucket,
+	}); err != nil {
+		return "", "", nil, fmt.Errorf("create the test's bucket: %w", err)
+	}
+	deleteIndexes = func() error {
+		index := meilisearch.New(systems.searchURL, systems.searchKey, prefix)
+		// Each deletion waits for Meilisearch's task; a stuck one would
+		// hold the test's end without a word.
+		ctx, cancel := context.WithTimeout(context.Background(), deleteIndexesWait)
+		defer cancel()
+		owners, err := index.Owners(ctx)
+		if err != nil {
+			return fmt.Errorf("list the search indexes under its prefix: %w", err)
+		}
+		var errs []error
+		for _, owner := range owners {
+			if err := index.DeleteOwner(ctx, owner); err != nil {
+				errs = append(errs, fmt.Errorf("delete the test's search index of member %d: %w", owner, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
+	return prefix, bucket, deleteIndexes, nil
+}
+
+// copyConfig returns the settings of a copy on the database at dbURL, with
+// Gmail at gmail if not nil, the search index prefix and the bucket given,
+// and settings over the kit's, as [config.Parse] reads them. It returns an
+// error if the settings are refused.
+func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, bucket string, settings map[string]string) (config.Config, error) {
+	systems, err := startedOutside()
+	if err != nil {
+		return config.Config{}, err
+	}
+	env := map[string]string{
+		"AMPLOP_DATABASE_URL":         dbURL,
+		"AMPLOP_PUBLIC_URL":           publicURL,
+		"AMPLOP_ENCRYPTION_KEYS":      encryptionKeys,
+		"AMPLOP_MEILISEARCH_URL":      systems.searchURL,
+		"AMPLOP_MEILISEARCH_KEY":      systems.searchKey,
+		"AMPLOP_S3_ENDPOINT":          systems.store.String(),
+		"AMPLOP_S3_ACCESS_KEY_ID":     storeAccessKeyID,
+		"AMPLOP_S3_SECRET_ACCESS_KEY": storeSecretAccessKey,
+	}
+	if gmail != nil {
+		env["AMPLOP_GOOGLE_CLIENT_ID"] = googleClient.ID
+		env["AMPLOP_GOOGLE_CLIENT_SECRET"] = googleClient.Secret
+		env["AMPLOP_GOOGLE_BASE_URL"] = gmail.BaseURL.String()
+	}
+	maps.Copy(env, settings)
+	cfg, err := config.Parse(func(name string) string { return env[name] })
+	if err != nil {
+		return config.Config{}, err
+	}
+	// No variable sets these.
+	cfg.Search.IndexPrefix = prefix
+	cfg.S3.Bucket = bucket
+	return cfg, nil
+}
+
+// startedOutside returns the program's Meilisearch and SeaweedFS, or an
+// error if they did not start or [Main] did not run.
+func startedOutside() (outsideSystems, error) {
+	if outside == nil {
+		return outsideSystems{}, errors.New("servertest: call servertest.Main from the package's TestMain")
+	}
+	return outside()
+}
+
+// mustParse returns raw parsed, a URL this package writes itself.
+func mustParse(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
+// jobs returns the DBOS client the kit reads the test's jobs through,
+// opened on first use and closed when the test ends ([Deployment.closeJobs]).
+func (d *Deployment) jobs() (dbos.Client, error) {
+	d.jobsOnce.Do(func() {
+		d.jobsClient, d.jobsErr = newJobsClient(d.dbURL)
+	})
+	return d.jobsClient, d.jobsErr
+}
+
+// newJobsClient opens a DBOS client of amplop's work on the database at
+// url, logging nothing.
+func newJobsClient(url string) (dbos.Client, error) {
+	return dbos.NewClient(context.Background(), dbos.ClientConfig{
+		DatabaseURL: url,
+		AppName:     amplopdbos.AppName,
+		Logger:      slog.New(slog.DiscardHandler),
+	})
+}

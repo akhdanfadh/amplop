@@ -2,80 +2,35 @@ package postgres
 
 import (
 	"context"
-	"crypto/rand"
-	"log"
-	"net/url"
-	"strings"
+	"database/sql"
+	"fmt"
+	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"amplop/internal/passwordhash"
+	"amplop/internal/postgrestest"
 )
 
-// testImage matches compose.yaml: tests run the PostgreSQL that
-// development does. Change both together.
-const testImage = "postgres:18"
-
-// adminURL points at the container's default database. Tests use it only
-// to create and drop their own databases.
-var adminURL string
-
-// TestMain starts one PostgreSQL container for the package. Docker must be
-// running; without it the tests fail rather than skip.
 func TestMain(m *testing.M) {
-	ctx := context.Background()
-
-	container, err := tcpostgres.Run(ctx, testImage, tcpostgres.BasicWaitStrategies())
-	if err != nil {
-		log.Fatalf("start PostgreSQL (is Docker running?): %v", err)
-	}
-	defer func() {
-		if err := testcontainers.TerminateContainer(container); err != nil {
-			log.Printf("stop PostgreSQL: %v", err)
-		}
-	}()
-
-	adminURL, err = container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		log.Fatalf("PostgreSQL URL: %v", err)
-	}
-
-	m.Run()
+	postgrestest.Main(m, postgrestest.Options{Up: Migrate, DownTo: downTo})
 }
 
-// newDatabase creates an empty database for one test and drops it after,
-// so tests never see each other's rows. It returns the database's URL.
-func newDatabase(t *testing.T) string {
-	t.Helper()
+// downTo undoes the migrations above version at url.
+func downTo(ctx context.Context, url string, version int64) error {
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 
-	name := "test_" + strings.ToLower(rand.Text())
-	adminExec(t, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize())
-
-	// FORCE closes connections the test left open.
-	t.Cleanup(func() { adminExec(t, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)") })
-
-	u, err := url.Parse(adminURL)
-	require.NoError(t, err)
-	u.Path = "/" + name
-	return u.String()
-}
-
-// adminExec runs one statement on the container's default database.
-func adminExec(t *testing.T, sql string) {
-	t.Helper()
-
-	// Not t.Context(): it is already cancelled when cleanups run.
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, adminURL)
-	require.NoError(t, err)
-	defer conn.Close(ctx)
-
-	_, err = conn.Exec(ctx, sql)
-	require.NoError(t, err)
+	provider, err := newProvider(db)
+	if err != nil {
+		return err
+	}
+	_, err = provider.DownTo(ctx, version)
+	return err
 }
 
 // hashPassword returns password's Argon2id hash, failing the test on an
@@ -85,4 +40,56 @@ func hashPassword(t *testing.T, password string) string {
 	hash, err := passwordhash.Hash(t.Context(), password)
 	require.NoError(t, err)
 	return hash
+}
+
+// holdInCallback runs run in a goroutine and waits until run calls the
+// pause function it is given, from a callback that holds a lock, e.g. a
+// storage method's. db is any connection to run's database. pause returns
+// nil once finish is called, or the test context's error once the test
+// ends. finish returns run's error, the same on every call. It fails the
+// test if run ends without calling pause, or waits for a lock before it,
+// as [postgrestest.NotBlocked] does.
+func holdInCallback(t *testing.T, db postgrestest.Querier, run func(pause func() error) error) (finish func() error) {
+	t.Helper()
+
+	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	err := postgrestest.NotBlocked(t, db, func() error {
+		go func() {
+			done <- run(func() error {
+				close(ready)
+				select {
+				case <-release:
+					return nil
+				// Or the test's end: a callback still paused holds its
+				// connection, and closing the pool would wait for it forever.
+				case <-t.Context().Done():
+					return t.Context().Err()
+				}
+			})
+		}()
+		select {
+		case <-ready:
+			return nil
+		case err := <-done:
+			return fmt.Errorf("run ended before its callback, returning %v", err)
+		}
+	}, "run waited for a lock before its callback")
+	require.NoError(t, err)
+	return sync.OnceValue(func() error {
+		close(release)
+		return <-done
+	})
+}
+
+// waitFor waits for group, failing the test as a hang, saying msgAndArgs,
+// as [postgrestest.Receive] does.
+func waitFor(t *testing.T, group *sync.WaitGroup, msgAndArgs ...any) {
+	t.Helper()
+
+	waited := make(chan struct{})
+	go func() {
+		group.Wait()
+		close(waited)
+	}()
+	postgrestest.Receive(t, waited, msgAndArgs...)
 }

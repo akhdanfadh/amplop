@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard
@@ -53,11 +54,11 @@ func (f *fakeRemovals) calls() ([]int64, []int64) {
 }
 
 // removalWorker launches a worker on url revoking tokens with
-// removals.
-func removalWorker(t *testing.T, url string, removals accountRemovals) *Worker {
+// removals, retrying as jobs says.
+func removalWorker(t *testing.T, url string, removals accountRemovals, jobs Jobs) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{AccountRemovals: removals}, discard)
+	worker, err := NewWorker(url, "worker", Services{AccountRemovals: removals}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -77,7 +78,7 @@ func enqueueRemoval(t *testing.T, worker *Worker) dbos.WorkflowHandle[connecteda
 
 func TestAccountRemoval(t *testing.T) {
 	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals, DefaultJobs())
 
 	outcome, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -91,9 +92,10 @@ func TestAccountRemoval(t *testing.T) {
 // A removal Google keeps failing is retried with its policy, then
 // discarded, so the sealed token is not kept; the run fails with its error.
 func TestAccountRemovalGivesUp(t *testing.T) {
-	quickRetries(t, &revokeRetries)
+	jobs := DefaultJobs()
+	jobs.RevokeRetries = quick(jobs.RevokeRetries)
 	removals := &fakeRemovals{err: errors.New("google unavailable")}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals, jobs)
 
 	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -106,9 +108,10 @@ func TestAccountRemovalGivesUp(t *testing.T) {
 // A discard that keeps failing too is retried with the same policy, and
 // the run fails with both errors, so a kept token does not go unnoticed.
 func TestAccountRemovalDiscardFails(t *testing.T) {
-	quickRetries(t, &revokeRetries)
+	jobs := DefaultJobs()
+	jobs.RevokeRetries = quick(jobs.RevokeRetries)
 	removals := &fakeRemovals{err: errors.New("google unavailable"), discardErr: errors.New("discard failed")}
-	worker := removalWorker(t, migrated(t), removals)
+	worker := removalWorker(t, postgrestest.Migrated(t), removals, jobs)
 
 	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -121,7 +124,7 @@ func TestAccountRemovalDiscardFails(t *testing.T) {
 // Removals are retried 5 more times, waiting 1, 2, 4, 8, then 15
 // minutes, as the backend README promises.
 func TestRevokeRetryPolicy(t *testing.T) {
-	assert.Equal(t, retries{attempts: 5, base: time.Minute, ceiling: 15 * time.Minute}, revokeRetries)
+	assert.Equal(t, Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().RevokeRetries)
 }
 
 // accountRemovalWorkflows lists the account removal workflows saved in
@@ -139,8 +142,8 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 // with them, under another ID, takes them.
 func TestRemovalWaitsForGoogle(t *testing.T) {
 	// Given a removal queued while a worker without Google runs.
-	url := migrated(t)
-	without, err := NewWorker(url, "without-google", Services{}, discard)
+	url := postgrestest.Migrated(t)
+	without, err := NewWorker(url, "without-google", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, without.Launch())
 	t.Cleanup(func() { assert.NoError(t, without.Shutdown()) })
@@ -159,7 +162,7 @@ func TestRemovalWaitsForGoogle(t *testing.T) {
 
 	// When a worker with Google starts, it revokes it.
 	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	with, err := NewWorker(url, "with-google", Services{AccountRemovals: removals}, discard)
+	with, err := NewWorker(url, "with-google", Services{AccountRemovals: removals}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, with.Launch())
 	t.Cleanup(func() { assert.NoError(t, with.Shutdown()) })
@@ -179,7 +182,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring)
+	accounts := connectedaccount.NewService(db, ring, time.Now)
 	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 
@@ -200,7 +203,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	assert.NotContains(t, string(decoded), "refresh")
 	assert.NotContains(t, string(decoded), "@")
 	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	removalWorker(t, url, removals)
+	removalWorker(t, url, removals, DefaultJobs())
 	require.Eventually(t, func() bool { revoked, _ := removals.calls(); return len(revoked) == 1 }, wait, 50*time.Millisecond)
 }
 
@@ -214,7 +217,7 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring)
+	accounts := connectedaccount.NewService(db, ring, time.Now)
 	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), `CREATE FUNCTION reject_removal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal rejected'; END $$`)

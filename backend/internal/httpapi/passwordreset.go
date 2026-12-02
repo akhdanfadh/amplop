@@ -103,7 +103,9 @@ func passwordResetRequestResponses(api huma.API) map[string]*huma.Response {
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
-	invalid.Content[problemContentType].Example = passwordResetRequestProblem(emailaddress.ErrInvalid)
+	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
+		"invalidEmail": {Value: passwordResetRequestProblem(emailaddress.ErrInvalid)},
+	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "This client asked for too many reset links recently."

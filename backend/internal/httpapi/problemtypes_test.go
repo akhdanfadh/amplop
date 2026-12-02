@@ -29,14 +29,16 @@ func TestProblemTypes(t *testing.T) {
 	for _, want := range []string{
 		setupDoneType, sessionNotFoundType, emailAlreadyVerifiedType, emailVerificationLinkInvalidType,
 		requestProblem(http.StatusNotFound).Type, requestProblem(http.StatusInternalServerError).Type,
-		crossOriginProblem().Type, serviceBusyType,
+		crossOriginProblem().Type, serviceBusyType, unauthenticatedType, forbiddenProblem().Type,
+		totpRequiredProblem().Type, tooManyRequestsType,
 	} {
 		assert.Contains(t, types, want)
 	}
 }
 
-// Every Problem Details example is a *problem, which the list reads; another
-// value would leave its type out silently.
+// Every Problem Details example is a *problem, which the list reads, or a
+// reference to a shared one, which the list reads from sharedProblems;
+// another value would leave its type out silently.
 func TestProblemExamples(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 
@@ -48,6 +50,10 @@ func TestProblemExamples(t *testing.T) {
 					examples = append(examples, media.Example)
 				}
 				for _, example := range media.Examples {
+					if example.Ref != "" {
+						assert.Contains(t, doc.Components.Examples, strings.TrimPrefix(example.Ref, "#/components/examples/"), op.OperationID)
+						continue
+					}
 					examples = append(examples, example.Value)
 				}
 			}
@@ -83,7 +89,7 @@ func TestProblemTypeField(t *testing.T) {
 }
 
 // The API overview's Problem types table has one row per listed type, and
-// marks a shared type Any.
+// names the operations a shared type's rule lists it on.
 func TestProblemTypesTable(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 	listed := doc.Components.Schemas.Map()[problemTypeSchemaName].Enum
@@ -98,7 +104,8 @@ func TestProblemTypesTable(t *testing.T) {
 	for _, typ := range listed {
 		assert.Contains(t, doc.Info.Description, "| `"+typ.(string)+"` |")
 	}
-	assert.Contains(t, doc.Info.Description, "| `"+serviceBusyType+"` | 503 | Service busy | Any |")
+	assert.Contains(t, doc.Info.Description, "| `"+serviceBusyType+"` | 503 | Service busy | Every operation |")
+	assert.Contains(t, doc.Info.Description, "| `"+tooManyRequestsType+"` | 429 | Too many requests | Writes that need no session |")
 	assert.Contains(t, doc.Info.Description, "| `"+setupDoneType+"` | 409 | Setup complete | Setup |")
 }
 
@@ -107,7 +114,10 @@ func TestProblemTypesTable(t *testing.T) {
 func TestProblemTypeTitles(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 	first := map[string]*problem{}
-	shown := sharedProblems()
+	var shown []*problem
+	for _, s := range sharedProblems() {
+		shown = append(shown, s.problem)
+	}
 	for _, example := range problemExamples(doc) {
 		shown = append(shown, example.problem)
 	}

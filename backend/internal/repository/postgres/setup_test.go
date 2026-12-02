@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -14,12 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 )
 
 const (
-	setupTestHash    = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
-	setupTestToken   = "test-only-setup-token-for-postgres-tests"
-	setupTestTimeout = 5 * time.Second
+	setupTestHash  = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
+	setupTestToken = "test-only-setup-token-for-postgres-tests"
 )
 
 type setupResult struct {
@@ -30,8 +29,8 @@ type setupResult struct {
 func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
-	conn := migrated(t)
-	db, err := Open(t.Context(), conn.Config().ConnString())
+	conn := migratedConn(t)
+	db, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	return db, conn
@@ -46,8 +45,8 @@ func countUsers(t *testing.T, conn *pgx.Conn) int64 {
 }
 
 func TestUsersChecks(t *testing.T) {
-	conn := migrated(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, 'test hash', $2)"
+	conn := migratedConn(t)
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'test hash', $2, now())"
 	longest := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
 
 	_, err := conn.Exec(t.Context(), insert, longest, "admin")
@@ -79,8 +78,8 @@ func TestUsersChecks(t *testing.T) {
 // Emails are unique exactly.
 func TestUsersEmailUnique(t *testing.T) {
 	const uniqueViolation = "23505"
-	conn := migrated(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
+	conn := migratedConn(t)
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
 	_, err := conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash)
 	require.NoError(t, err)
 
@@ -94,8 +93,8 @@ func TestUsersEmailUnique(t *testing.T) {
 // Only ASCII letters must be lowercase, so non-ASCII case variants are
 // different addresses.
 func TestUsersEmailNonASCIICase(t *testing.T) {
-	conn := migrated(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
+	conn := migratedConn(t)
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
 	_, err := conn.Exec(t.Context(), insert, "élise@example.fr", setupTestHash)
 	require.NoError(t, err)
 
@@ -108,8 +107,8 @@ func TestUsersEmailNonASCIICase(t *testing.T) {
 func TestUsersMigrationDown(t *testing.T) {
 	const beforeUsersMigration = 1
 	const exists = "SELECT to_regclass('public.users') IS NOT NULL"
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -128,7 +127,7 @@ func TestUsersMigrationDown(t *testing.T) {
 
 func TestReadSetup(t *testing.T) {
 	db, conn := setupStorage(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)"
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, $3, now())"
 
 	state, err := db.ReadSetup(t.Context())
 	require.NoError(t, err)
@@ -149,7 +148,8 @@ func TestReadSetup(t *testing.T) {
 
 func TestUpdateSetup(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := account.NewService(db, setupTestToken)
+	setupAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
+	service := account.NewService(db, setupTestToken, func() time.Time { return setupAt })
 
 	user, err := service.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: " ADMIN@Example.COM ", Password: "a long setup password",
@@ -166,7 +166,7 @@ func TestUpdateSetup(t *testing.T) {
 	assert.Equal(t, user.Email, email)
 	assert.Regexp(t, `^\$argon2id\$v=19\$`, hash)
 	assert.Equal(t, "admin", role)
-	assert.False(t, createdAt.IsZero())
+	assert.Equal(t, setupAt, createdAt.UTC())
 
 	status, err := service.SetupStatus(t.Context())
 	require.NoError(t, err)
@@ -177,70 +177,43 @@ func TestUpdateSetup(t *testing.T) {
 // table lock. After commit, the second callback must see the new admin.
 func TestUpdateSetupSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan setupResult, 1), make(chan setupResult, 1)
-
-	go func() {
-		user, err := db.UpdateSetup(ctx, func(account.SetupState) (account.NewAdmin, error) {
-			close(ready)
-			select {
-			case <-release:
-				return account.NewAdmin{Email: "first@example.com", PasswordHash: setupTestHash}, nil
-			case <-ctx.Done():
-				return account.NewAdmin{}, ctx.Err()
-			}
+	var first account.User
+	finish := holdInCallback(t, conn, func(pause func() error) (err error) {
+		first, err = db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
+			return account.NewAdmin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
 		})
-		firstDone <- setupResult{user: user, err: err}
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first claim did not reach its callback")
-	}
+		return err
+	})
 
-	state, err := db.ReadSetup(ctx)
+	var state account.SetupState
+	err := postgrestest.NotBlocked(t, conn, func() (err error) {
+		state, err = db.ReadSetup(t.Context())
+		return err
+	}, "status reads must remain available while claiming")
 	require.NoError(t, err, "status reads must remain available while claiming")
 	assert.False(t, state.AdminExists)
 
-	go func() {
-		user, err := db.UpdateSetup(ctx, func(state account.SetupState) (account.NewAdmin, error) {
+	var second account.User
+	secondDone := postgrestest.Blocked(t, conn, func() (err error) {
+		second, err = db.UpdateSetup(t.Context(), func(state account.SetupState) (account.NewAdmin, error) {
 			if state.AdminExists {
 				return account.NewAdmin{}, account.ErrSetupDone
 			}
 			return account.NewAdmin{Email: "second@example.com", PasswordHash: setupTestHash}, nil
 		})
-		secondDone <- setupResult{user: user, err: err}
-	}()
+		return err
+	}, "second claim did not wait on the table lock")
 
-	const waiting = `SELECT EXISTS (
-		SELECT 1 FROM pg_locks
-		WHERE relation = 'users'::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted
-		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	)`
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, waiting).Scan(&blocked)
-		return err == nil && blocked
-	}, setupTestTimeout, 10*time.Millisecond, "second claim did not wait on the table lock")
-
-	releaseFirst()
-	first, second := <-firstDone, <-secondDone
-	require.NoError(t, first.err)
-	assert.Equal(t, "first@example.com", first.user.Email)
-	require.ErrorIs(t, second.err, account.ErrSetupDone)
-	assert.Zero(t, second.user)
+	require.NoError(t, finish())
+	require.ErrorIs(t, <-secondDone, account.ErrSetupDone)
+	assert.Equal(t, "first@example.com", first.Email)
+	assert.Zero(t, second)
 	assert.Equal(t, int64(1), countUsers(t, conn))
 }
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := account.NewService(db, setupTestToken)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
+	service := account.NewService(db, setupTestToken, time.Now)
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})
@@ -248,14 +221,14 @@ func TestSetupConcurrent(t *testing.T) {
 	for i, email := range emails {
 		wg.Go(func() {
 			<-start
-			results[i].user, results[i].err = service.Setup(ctx, account.SetupInput{
+			results[i].user, results[i].err = service.Setup(t.Context(), account.SetupInput{
 				Token: setupTestToken, Email: email, Password: "a long setup password",
 			})
 		})
 	}
 
 	close(start)
-	wg.Wait()
+	waitFor(t, &wg, "a setup did not finish")
 
 	winners := 0
 	for _, result := range results {
@@ -294,7 +267,7 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		CREATE CONSTRAINT TRIGGER reject_setup AFTER INSERT ON users
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
-	service := account.NewService(db, setupTestToken)
+	service := account.NewService(db, setupTestToken, time.Now)
 	input := account.SetupInput{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	user, err := service.Setup(t.Context(), input)

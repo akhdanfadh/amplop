@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 )
 
 // changedAt is when the password changed in these tests.
@@ -53,11 +54,11 @@ func (f *fakeChangedNotices) sends() []PasswordChangedNoticeInput {
 }
 
 // changedNoticeWorker launches a worker on url sending password changed
-// notices with notices.
-func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices) *Worker {
+// notices with notices, retrying as jobs says.
+func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices, jobs Jobs) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{PasswordChangedNotices: notices}, discard)
+	worker, err := NewWorker(url, "worker", Services{PasswordChangedNotices: notices}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -79,7 +80,7 @@ func enqueueChangedNotice(t *testing.T, worker *Worker) dbos.WorkflowHandle[pass
 // DBOS's JSON, and records the outcome.
 func TestPasswordChangedNoticeSent(t *testing.T) {
 	notices := &fakeChangedNotices{}
-	worker := changedNoticeWorker(t, migrated(t), notices)
+	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices, DefaultJobs())
 
 	outcome, err := enqueueChangedNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -94,9 +95,10 @@ func TestPasswordChangedNoticeSent(t *testing.T) {
 // A send that keeps failing is retried with the notice policy, then gives
 // up, and the run fails with its error.
 func TestPasswordChangedNoticeGivesUp(t *testing.T) {
-	quickRetries(t, &noticeRetries)
+	jobs := DefaultJobs()
+	jobs.NoticeRetries = quick(jobs.NoticeRetries)
 	notices := &fakeChangedNotices{results: []noticeResult{{err: errors.New("connection refused")}}}
-	worker := changedNoticeWorker(t, migrated(t), notices)
+	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices, jobs)
 
 	_, err := enqueueChangedNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 

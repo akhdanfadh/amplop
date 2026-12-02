@@ -20,8 +20,8 @@ type RedeemState struct {
 	Verified bool
 }
 
-// RedeemChange is the verified time to save, nil to keep the user's current
-// one.
+// RedeemChange is the verified time to save, which the audit event records
+// too, nil to keep the user's current one and record nothing.
 type RedeemChange struct {
 	VerifiedAt *time.Time
 }

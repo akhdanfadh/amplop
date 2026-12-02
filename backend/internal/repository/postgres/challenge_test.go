@@ -1,10 +1,8 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 )
@@ -24,7 +23,7 @@ func challengeStorage(t *testing.T) (*DB, *pgx.Conn, session.Challenge) {
 		TokenHash: sha256.Sum256([]byte("test-only-challenge-secret")),
 		ExpiresAt: time.Date(2026, time.October, 29, 12, 5, 0, 0, time.UTC),
 	}
-	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&state.UserID)
+	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&state.UserID)
 	require.NoError(t, err)
 	require.NoError(t, sqlc.New(conn).InsertSignInChallenge(t.Context(), sqlc.InsertSignInChallengeParams{
 		TokenHash: state.TokenHash[:], UserID: state.UserID, ExpiresAt: state.ExpiresAt,
@@ -123,51 +122,31 @@ func TestChallengeRollback(t *testing.T) {
 
 func TestChallengeParallel(t *testing.T) {
 	db, conn, state := challengeStorage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	locked, release := make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 	consume := func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
-		_, err := queries.LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
+		_, err := queries.LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
 		if err != nil {
 			return err
 		}
-		_, err = queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
+		_, err = queries.DeleteSignInChallenge(t.Context(), sqlc.DeleteSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
 		return err
 	}
 
-	go func() {
-		firstDone <- pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-			if _, err := sqlc.New(tx).LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]}); err != nil {
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if _, err := sqlc.New(tx).LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]}); err != nil {
 				return err
 			}
-			close(locked)
-			select {
-			case <-release:
-				return consume(tx)
-			case <-ctx.Done():
-				return ctx.Err()
+			if err := pause(); err != nil {
+				return err
 			}
+			return consume(tx)
 		})
-	}()
-	select {
-	case <-locked:
-	case <-ctx.Done():
-		require.FailNow(t, "first consumer did not lock challenge")
-	}
-	go func() { secondDone <- pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, consume) }()
+	})
 
 	// Prove the second consumer waits before the first commits deletion.
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%LockSignInChallenge%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	unblock()
-	require.NoError(t, <-firstDone)
+	secondDone := postgrestest.Blocked(t, conn, func() error { return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, consume) })
+	require.NoError(t, finish())
 	require.ErrorIs(t, <-secondDone, pgx.ErrNoRows)
 }
 
@@ -175,7 +154,7 @@ func TestChallengePruning(t *testing.T) {
 	_, conn, state := challengeStorage(t)
 	queries := sqlc.New(conn)
 	var otherID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('bob@example.com', 'unused', 'member') RETURNING id").Scan(&otherID))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('bob@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherID))
 	liveHash, otherHash := sha256.Sum256([]byte("live-proof")), sha256.Sum256([]byte("other-proof"))
 	for _, row := range []sqlc.InsertSignInChallengeParams{
 		{UserID: state.UserID, TokenHash: liveHash[:], ExpiresAt: state.ExpiresAt.Add(time.Microsecond)},
@@ -197,8 +176,8 @@ func TestChallengePruning(t *testing.T) {
 }
 
 func TestChallengeMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

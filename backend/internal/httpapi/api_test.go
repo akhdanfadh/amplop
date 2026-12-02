@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,20 @@ func TestOpenAPI(t *testing.T) {
 	a.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v0/openapi.json", nil))
 
 	assert.JSONEq(t, string(doc), response.Body.String())
+
+	// Every operation lists each status it answers, so none has a default
+	// response, which would accept any other.
+	var exported struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct{} `json:"responses"`
+		} `json:"paths"`
+	}
+	require.NoError(t, json.Unmarshal(doc, &exported))
+	for path, item := range exported.Paths {
+		for method, op := range item {
+			assert.NotContains(t, op.Responses, "default", "%s %s", method, path)
+		}
+	}
 }
 
 // Every JSON content type uses the same duplicate-name policy before writes.

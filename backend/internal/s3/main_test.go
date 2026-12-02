@@ -11,11 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
-)
 
-// testImage matches compose.yaml and deploy/compose.yaml: tests run the
-// SeaweedFS that development and deployment do. Change all three together.
-const testImage = "chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59"
+	"amplop/internal/deployimage"
+)
 
 // testArgs are the compose files' command.
 var testArgs = []string{"mini", "-dir=/data", "-master.telemetry=false"}
@@ -30,12 +28,17 @@ const (
 // testEndpoint is the container's S3 address on this machine.
 var testEndpoint *url.URL
 
-// TestMain starts one SeaweedFS container for the package. Docker must be
-// running; without it the tests fail rather than skip.
+// TestMain starts one SeaweedFS container for the package, in the image
+// deploy/compose.yaml runs. Docker must be running; without it the tests
+// fail rather than skip.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
-	container, err := testcontainers.Run(ctx, testImage,
+	image, err := deployimage.Ref("seaweedfs")
+	if err != nil {
+		log.Fatal(err)
+	}
+	container, err := testcontainers.Run(ctx, image,
 		testcontainers.WithCmd(testArgs...),
 		testcontainers.WithEnv(map[string]string{
 			"AWS_ACCESS_KEY_ID":     testAccessKeyID,
@@ -65,17 +68,18 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// testSettings returns settings for the test container.
+// testSettings returns settings for the test container, with a bucket no
+// other test uses, so a test sees only its own objects.
 func testSettings() Settings {
 	return Settings{
 		Endpoint:        testEndpoint,
 		AccessKeyID:     testAccessKeyID,
 		SecretAccessKey: testSecretAccessKey,
+		Bucket:          newBucketName(),
 	}
 }
 
-// newBucketName returns a bucket name no other test uses, so a test sees
-// only its own objects.
+// newBucketName returns a bucket name no other test uses.
 func newBucketName() string {
 	return "test-" + strings.ToLower(rand.Text())
 }
@@ -84,7 +88,7 @@ func newBucketName() string {
 // error.
 func openStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := open(t.Context(), testSettings(), newBucketName())
+	store, err := Open(t.Context(), testSettings())
 	require.NoError(t, err)
 	return store
 }

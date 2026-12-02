@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/encryption"
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
 )
@@ -112,17 +112,15 @@ func TestDisableParallel(t *testing.T) {
 	for _, code := range []string{"287082", "abcde-fghjk"} {
 		t.Run(code, func(t *testing.T) {
 			f, service := newTurnOff(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
 			start, results := make(chan struct{}), make(chan error, 2)
 			for range 2 {
-				go func() { <-start; results <- service.Disable(ctx, f.state.UserID, code) }()
+				go func() { <-start; results <- service.Disable(t.Context(), f.state.UserID, code) }()
 			}
 			close(start)
 
 			var accepted, rejected int
 			for range 2 {
-				err := <-results
+				err := postgrestest.Receive(t, results, "a disable did not finish")
 				if errors.Is(err, totp.ErrNotOn) {
 					rejected++
 					continue
@@ -138,30 +136,22 @@ func TestDisableParallel(t *testing.T) {
 
 func TestDisablePromotion(t *testing.T) {
 	f, _ := newTurnOff(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
+	_, err = tx.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
 	require.NoError(t, err)
-	results := make(chan error, 1)
-	go func() {
-		results <- f.db.DisableTOTP(ctx, f.state.UserID, 0, func(state totp.DisableState) error {
+
+	// The role read must wait, then see the promotion committed by this transaction.
+	results := postgrestest.Blocked(t, f.db.pool, func() error {
+		return f.db.DisableTOTP(t.Context(), f.state.UserID, 0, func(state totp.DisableState) error {
 			if state.Role != account.RoleAdmin {
 				return errors.New("loaded stale member role")
 			}
 			return totp.ErrDisableForbidden
 		})
-	}()
-
-	// The role read must wait, then see the promotion committed by this transaction.
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUserRole%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, tx.Commit(ctx))
+	})
+	require.NoError(t, tx.Commit(t.Context()))
 	require.ErrorIs(t, <-results, totp.ErrDisableForbidden)
 	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
 	require.NoError(t, err)

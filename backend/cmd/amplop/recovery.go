@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/term"
@@ -119,7 +120,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	db, err := postgres.Open(ctx, url)
+	db, err := postgres.Open(ctx, url, "amplop recover-admin")
 	if err != nil {
 		return errors.New("cannot connect to database for recovery")
 	}
@@ -150,7 +151,9 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// 4. Run the recovery with storage that can save the notice, until it ends or
 	// a signal interrupts it.
 	done := make(chan error, 1)
-	go func() { done <- runRecovery(ctx, email, account.NewRecovery(db.WithWorkflows(client)), console) }()
+	go func() {
+		done <- runRecovery(ctx, email, account.NewRecovery(db.WithWorkflows(client), time.Now), console)
+	}()
 	select {
 	case err := <-done:
 		return err

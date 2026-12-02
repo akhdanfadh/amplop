@@ -94,9 +94,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 		}
 
 		// 5. Record the event.
-		if err := queries.InsertAuditEvent(ctx, sqlc.InsertAuditEventParams{
-			Action: action, ActorUserID: &actorID, TargetUserID: &memberID,
-		}); err != nil {
+		if err := insertAuditEvent(ctx, queries, change.At, action, &actorID, &memberID); err != nil {
 			return fmt.Errorf("record member status: %w", err)
 		}
 		return nil

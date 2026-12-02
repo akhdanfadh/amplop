@@ -240,7 +240,7 @@ func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	failed := errors.New("queue refused")
 	workflows := accountWorkflows{searchWorkflows: searchWorkflows{err: failed}}
 
-	_, err := connectedaccount.NewService(c.db.WithWorkflows(workflows), c.ring).Disconnect(t.Context(), c.member, account.ID)
+	_, err := connectedaccount.NewService(c.db.WithWorkflows(workflows), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
 	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), c.member)
 
 	require.ErrorIs(t, err, failed)

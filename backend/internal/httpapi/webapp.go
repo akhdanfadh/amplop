@@ -26,7 +26,7 @@ func (a *API) ServeWebApp(app webApp) {
 // handleWebApp answers a request no API route matched with app, or with the
 // API's 404 or 405.
 func handleWebApp(ctx *gin.Context, app webApp) {
-	if isAPIPath(ctx.Request.URL.Path) {
+	if IsAPIPath(ctx.Request.URL.Path) {
 		handleNoRoute(ctx)
 		return
 	}
@@ -43,8 +43,10 @@ func handleWebApp(ctx *gin.Context, app webApp) {
 	}
 }
 
-// isAPIPath reports whether urlPath is /api or under /api/.
-func isAPIPath(urlPath string) bool {
+// IsAPIPath reports whether urlPath is /api or under /api/: the server
+// answers every such path with the API, a problem where no operation
+// takes it, and never with the web app.
+func IsAPIPath(urlPath string) bool {
 	// Gin routes //api/v0/health to no API route; it is still not a page.
 	urlPath = "/" + strings.TrimLeft(urlPath, "/")
 	// Later versions, e.g. /api/v1, belong to the API too.

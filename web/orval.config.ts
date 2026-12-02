@@ -84,7 +84,7 @@ export default defineConfig({
           runtimeValidation: true,
         },
         // Pass each response's schema to transport, which checks the body.
-        includeZodSchemaInArguments: true,
+        includeSchemaInArguments: true,
         // Pinned, so the output never depends on which Zod Orval detects:
         // its own dependencies include Zod 3.
         zod: { version: 4 },

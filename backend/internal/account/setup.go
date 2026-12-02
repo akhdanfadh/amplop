@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"time"
 
 	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
@@ -35,10 +36,12 @@ type SetupInput struct {
 	Password string
 }
 
-// NewAdmin is the normalized email and password hash to save.
+// NewAdmin is the normalized email and password hash to save, and when
+// the administrator is created.
 type NewAdmin struct {
 	Email        string
 	PasswordHash string
+	CreatedAt    time.Time
 }
 
 // SetupState is the saved state needed to decide whether setup is done.
@@ -104,6 +107,7 @@ func (s *Service) Setup(ctx context.Context, input SetupInput) (User, error) {
 		if state.AdminExists {
 			return NewAdmin{}, ErrSetupDone
 		}
+		admin.CreatedAt = s.now().UTC()
 		return admin, nil
 	})
 }

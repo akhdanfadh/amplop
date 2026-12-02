@@ -138,9 +138,7 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			}
 			// No session is needed to redeem: whoever holds the link acts, so
 			// the event names no actor.
-			if err := queries.InsertAuditEvent(ctx, sqlc.InsertAuditEventParams{
-				Action: emailVerifiedAction, TargetUserID: &row.UserID,
-			}); err != nil {
+			if err := insertAuditEvent(ctx, queries, *change.VerifiedAt, emailVerifiedAction, nil, &row.UserID); err != nil {
 				return fmt.Errorf("record email verification: %w", err)
 			}
 		}

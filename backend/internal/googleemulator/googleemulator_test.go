@@ -42,7 +42,12 @@ func startTestEmulator(t *testing.T) (*Emulator, *oauth2.Config) {
 			{ID: "m1", Mailbox: "alex@example.com", From: "blair@example.com", Subject: "Hello", Body: "Hi."},
 		},
 	})
-	cfg := &oauth2.Config{
+	return e, oauthConfig(e)
+}
+
+// oauthConfig returns amplop's client as the seeds register it, pointed at e.
+func oauthConfig(e *Emulator) *oauth2.Config {
+	return &oauth2.Config{
 		ClientID:     testClientID,
 		ClientSecret: testSecret,
 		Endpoint: oauth2.Endpoint{
@@ -53,7 +58,6 @@ func startTestEmulator(t *testing.T) (*Emulator, *oauth2.Config) {
 		RedirectURL: testRedirect,
 		Scopes:      strings.Fields(testScopes),
 	}
-	return e, cfg
 }
 
 // connect runs the authorization code flow with PKCE for email and returns
@@ -248,4 +252,58 @@ func TestEmulatorRevoke(t *testing.T) {
 	// token makes the source ask for one.
 	_, err := cfg.TokenSource(t.Context(), &oauth2.Token{RefreshToken: token.RefreshToken}).Token()
 	requireRefused(t, "invalid_grant", err)
+}
+
+// Two emulators running at once keep apart: each answers from its own seed,
+// names itself as the issuer, and refuses the other's tokens.
+func TestEmulatorsApart(t *testing.T) {
+	client := []Client{{ID: testClientID, Secret: testSecret, RedirectURIs: []string{testRedirect}}}
+	first := Start(t, Seed{
+		Users:    []User{{Email: "alex@example.com", Name: "Alex Rivera", UID: "100000000000000000001"}},
+		Clients:  client,
+		Messages: []Message{{ID: "first-1", Mailbox: "alex@example.com", From: "blair@example.com", Subject: "First"}},
+	})
+	second := Start(t, Seed{
+		Users:   []User{{Email: "alex@example.com", Name: "Alex Rivera", UID: "100000000000000000002"}},
+		Clients: client,
+		Messages: []Message{
+			{ID: "second-1", Mailbox: "alex@example.com", From: "blair@example.com", Subject: "Second"},
+			{ID: "second-2", Mailbox: "alex@example.com", From: "casey@example.com", Subject: "Another"},
+		},
+	})
+	firstConfig, secondConfig := oauthConfig(first), oauthConfig(second)
+	firstToken := connect(t, first, firstConfig, "alex@example.com")
+	secondToken := connect(t, second, secondConfig, "alex@example.com")
+	gmailAt := func(e *Emulator, token *oauth2.Token) *gmail.Service {
+		t.Helper()
+		service, err := gmail.NewService(t.Context(),
+			option.WithTokenSource(oauth2.StaticTokenSource(token)),
+			option.WithEndpoint(e.BaseURL.String()+"/"))
+		require.NoError(t, err)
+		return service
+	}
+
+	firstClaims, secondClaims := idTokenClaims(t, firstToken), idTokenClaims(t, secondToken)
+	assert.NotEqual(t, first.BaseURL.String(), second.BaseURL.String())
+	assert.Equal(t, first.BaseURL.String(), firstClaims["iss"])
+	assert.Equal(t, second.BaseURL.String(), secondClaims["iss"])
+	assert.Equal(t, "100000000000000000001", firstClaims["sub"])
+	assert.Equal(t, "100000000000000000002", secondClaims["sub"])
+
+	firstProfile, err := gmailAt(first, firstToken).Users.GetProfile("me").Context(t.Context()).Do()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), firstProfile.MessagesTotal)
+	secondProfile, err := gmailAt(second, secondToken).Users.GetProfile("me").Context(t.Context()).Do()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), secondProfile.MessagesTotal)
+
+	_, err = gmailAt(second, secondToken).Users.Messages.Get("me", "first-1").Context(t.Context()).Do()
+	var missing *googleapi.Error
+	require.ErrorAs(t, err, &missing, "the first emulator's message")
+	assert.Equal(t, http.StatusNotFound, missing.Code)
+
+	_, err = gmailAt(second, firstToken).Users.GetProfile("me").Context(t.Context()).Do()
+	var refused *googleapi.Error
+	require.ErrorAs(t, err, &refused, "the first emulator's token")
+	assert.Equal(t, http.StatusUnauthorized, refused.Code)
 }

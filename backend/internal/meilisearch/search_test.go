@@ -314,9 +314,9 @@ func TestSearchUnavailable(t *testing.T) {
 	refused.Close()
 	q := search.Query{Text: "invoice", Page: 1, PageSize: 10}
 
-	_, failed := New(failing.URL, masterKey).Search(t.Context(), owner, q)
-	_, unanswered := New(refused.URL, masterKey).Search(t.Context(), owner, q)
-	_, forbidden := New(address, "not-the-key").Search(t.Context(), owner, q)
+	_, failed := New(failing.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
+	_, unanswered := New(refused.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
+	_, forbidden := New(address, "not-the-key", newPrefix()).Search(t.Context(), owner, q)
 
 	require.ErrorIs(t, failed, search.ErrUnavailable)
 	require.ErrorIs(t, unanswered, search.ErrUnavailable)

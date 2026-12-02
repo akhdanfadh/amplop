@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -54,14 +53,16 @@ type totpHandler struct {
 	enrollment enrollmentService
 	backups    backupService
 	disabler   disableService
+	now        func() time.Time // counts the session cookie's lifetime
 }
 
-func registerTOTP(api huma.API, service totpService, enrollment enrollmentService, backups backupService, disabler disableService) {
+func registerTOTP(api huma.API, service totpService, enrollment enrollmentService, backups backupService, disabler disableService, now func() time.Time) {
 	handler := totpHandler{
 		service:    service,
 		enrollment: enrollment,
 		backups:    backups,
 		disabler:   disabler,
+		now:        now,
 	}
 
 	registerTOTPStatus(api, handler)
@@ -94,7 +95,6 @@ func registerTOTPStatus(api huma.API, handler totpHandler) {
 		Tags:        []string{tagTwoFactor},
 		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   totpStatusResponses(api),
 	}, handler.handleGetTOTPStatus)
 }
 
@@ -105,14 +105,6 @@ func (h totpHandler) handleGetTOTPStatus(ctx context.Context, _ *struct{}) (*out
 		return nil, err
 	}
 	return respondData(totpStatus{Status: status.State, BackupCodesLeft: status.BackupCodesLeft, BackupCodesWaiting: status.BackupCodesWaiting}), nil
-}
-
-func totpStatusResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusUnauthorized)
-	unauthorized := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthorized.Description = unauthenticatedDescription
-	unauthorized.Content[problemContentType].Example = unauthenticatedProblem()
-	return responses
 }
 
 // ========================
@@ -148,7 +140,6 @@ func passwordProofResponses(responses map[string]*huma.Response) {
 	invalid.Description = "The request inputs or the password are invalid."
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
 		"invalidPassword": {Value: passwordProblem(account.ErrInvalidCredentials)},
-		"invalidInput":    {Value: requestProblem(http.StatusUnprocessableEntity)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -212,8 +203,7 @@ func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *password
 }
 
 func totpEnrollmentResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests))
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Two-factor authentication is already on, or the enrollment's code was already checked."
 	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
@@ -280,8 +270,7 @@ func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}
 }
 
 func totpCancellationResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict))
+	responses := problemResponses(api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Two-factor authentication is already on."
 	conflict.Content[problemContentType].Example = totpEnrollmentProblem(totp.ErrAlreadyOn)
@@ -326,8 +315,7 @@ func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *stru
 }
 
 func totpCodeCheckResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests))
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No live enrollment awaits a code: none started, it expired, its code was already checked, or two-factor authentication is on."
@@ -341,8 +329,7 @@ func totpCodeCheckResponses(api huma.API) map[string]*huma.Response {
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs or authenticator code are invalid."
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
-		"invalidCode":  {Value: totpCodeCheckProblem(totp.ErrInvalidCode)},
-		"invalidInput": {Value: requestProblem(http.StatusUnprocessableEntity)},
+		"invalidCode": {Value: totpCodeCheckProblem(totp.ErrInvalidCode)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -410,14 +397,13 @@ func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFin
 
 	// Finish returns only after the factor, backup codes, and session commit.
 	return &totpFinishOutput{
-		SetCookie: sessionCookie(finished.Secret, int(time.Until(finished.State.ExpiresAt)/time.Second)),
+		SetCookie: sessionCookie(finished.Secret, int(finished.State.ExpiresAt.Sub(h.now())/time.Second)),
 		Body:      respondData(totpStatus{Status: totp.StateOn, BackupCodesLeft: finished.BackupCodesLeft}).Body,
 	}, nil
 }
 
 func totpFinishResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict))
+	responses := problemResponses(api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No live enrollment has codes waiting for this token, or two-factor authentication is already on."
 	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
@@ -457,8 +443,7 @@ func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *p
 }
 
 func waitingBackupCodesResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests))
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No backup codes are waiting, the enrollment they belong to expired, or two-factor authentication is on."
 	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
@@ -502,8 +487,7 @@ func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struc
 }
 
 func backupReplacementResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests))
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No confirmed authenticator is available."
@@ -512,8 +496,7 @@ func backupReplacementResponses(api huma.API) map[string]*huma.Response {
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs or authenticator code are invalid."
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
-		"invalidCode":  {Value: backupReplacementProblem(totp.ErrInvalidCode)},
-		"invalidInput": {Value: requestProblem(http.StatusUnprocessableEntity)},
+		"invalidCode": {Value: backupReplacementProblem(totp.ErrInvalidCode)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -573,8 +556,7 @@ func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, 
 }
 
 func backupReplacementFinishResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict))
+	responses := problemResponses(api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No new backup codes wait for this token, or two-factor authentication is off."
 	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
@@ -624,8 +606,7 @@ func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body tot
 }
 
 func totpDisableResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests))
+	responses := problemResponses(api, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "Administrators cannot turn off two-factor authentication."
@@ -639,7 +620,6 @@ func totpDisableResponses(api huma.API) map[string]*huma.Response {
 	invalid.Description = "The request inputs or second-factor proof are invalid."
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
 		"invalidProof": {Value: totpDisableProblem(totp.ErrInvalidCode)},
-		"invalidInput": {Value: requestProblem(http.StatusUnprocessableEntity)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]

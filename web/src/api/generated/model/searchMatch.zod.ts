@@ -6,9 +6,11 @@
  */
 import * as zod from 'zod';
 
+export const searchMatchPreviewMatchesItemLengthMin = 1;
 
 export const searchMatchPreviewMatchesItemStartMin = 0;
 
+export const searchMatchSubjectMatchesItemLengthMin = 1;
 
 export const searchMatchSubjectMatchesItemStartMin = 0;
 
@@ -22,12 +24,12 @@ export const SearchMatch = zod.object({
   "messageId": zod.uuid().describe('The message\'s id.'),
   "preview": zod.string().describe('Its body\'s text around the best match, starting or ending with an ellipsis where cut, when the search matched its body; otherwise a plain-text excerpt of its body, as the provider made it.'),
   "previewMatches": zod.array(zod.object({
-  "length": zod.int().min(1).describe('How long the match is, in UTF-16 code units.'),
+  "length": zod.int().min(searchMatchPreviewMatchesItemLengthMin).describe('How long the match is, in UTF-16 code units.'),
   "start": zod.int().min(searchMatchPreviewMatchesItemStartMin).describe('Where the match starts, in UTF-16 code units from the text\'s start, as a JavaScript string counts.')
 })).describe('Where the search matched the preview, in order, none overlapping; empty when it shows the provider\'s excerpt.'),
   "subject": zod.string().describe('Its subject, as sent.'),
   "subjectMatches": zod.array(zod.object({
-  "length": zod.int().min(1).describe('How long the match is, in UTF-16 code units.'),
+  "length": zod.int().min(searchMatchSubjectMatchesItemLengthMin).describe('How long the match is, in UTF-16 code units.'),
   "start": zod.int().min(searchMatchSubjectMatchesItemStartMin).describe('Where the match starts, in UTF-16 code units from the text\'s start, as a JavaScript string counts.')
 })).describe('Where the search matched the subject, in order, none overlapping.')
 })

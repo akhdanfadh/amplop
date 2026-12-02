@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/postgrestest"
 )
 
 // beforeEmailAddressMigration is the version before addresses were lowercased.
@@ -17,10 +19,8 @@ const beforeEmailAddressMigration = 15
 // leaves other letters and missing addresses alone.
 func TestEmailAddressMigration(t *testing.T) {
 	// Given addresses saved in mixed case before the migration.
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
-	_, err := provider.DownTo(t.Context(), beforeEmailAddressMigration)
-	require.NoError(t, err)
+	url := postgrestest.MigratedTo(t, beforeEmailAddressMigration)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -55,8 +55,8 @@ func TestEmailAddressMigration(t *testing.T) {
 func TestEmailAddressMigrationDown(t *testing.T) {
 	// Given a user saved after the migration.
 	const uniqueViolation = "23505"
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -68,7 +68,7 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 
 	// Then a case variant of that user's email is refused, and a new
 	// uppercase email is allowed.
-	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('ADMIN@example.com', 'unused', 'member')")
+	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('ADMIN@example.com', 'unused', 'member', now())")
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, uniqueViolation, pgErr.Code)

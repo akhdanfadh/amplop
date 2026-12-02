@@ -20,6 +20,15 @@ const (
 	messageBodiesSchedule         = "amplop.message-bodies.minutely"
 )
 
+// messageBodiesScheduleSpec is the schedule of message body fetching,
+// every minute as synchronization's, read in UTC.
+var messageBodiesScheduleSpec = dbos.ScheduleSpec{
+	ScheduleName: messageBodiesSchedule,
+	Schedule:     syncCron,
+	CronTimezone: "UTC",
+	WorkflowName: messageBodiesScheduleWorkflow,
+}
+
 // maxBodyBatches is the most batches one body fetch run takes, amplop's
 // choice: about 1,000 messages, some 12 minutes at Gmail's pace when each
 // message's text comes in its first answer, longer when text comes
@@ -130,12 +139,7 @@ func (w *Worker) registerMessageBodiesSchedule(bodies bodyFetches) error {
 		return startDueBodies(ctx, bodies, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(messageBodiesScheduleWorkflow))
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{{
-		ScheduleName: messageBodiesSchedule,
-		Schedule:     syncCron,
-		CronTimezone: "UTC",
-		WorkflowName: messageBodiesScheduleWorkflow,
-	}})
+	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{messageBodiesScheduleSpec})
 }
 
 // startDueBodies starts a body fetch on [googleQueue] for each account

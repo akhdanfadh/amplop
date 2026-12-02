@@ -6,13 +6,14 @@
  */
 import * as zod from 'zod';
 
+export const responseRenamedAccountDataAccountColorMin = 1;
 export const responseRenamedAccountDataAccountColorMax = 8;
 
 
 export const ResponseRenamedAccount = zod.object({
   "data": zod.object({
   "account": zod.object({
-  "color": zod.int().min(1).max(responseRenamedAccountDataAccountColorMax).describe('The account\'s colour, one of eight the web app defines, given at connect: the lowest the member\'s other accounts use least.'),
+  "color": zod.int().min(responseRenamedAccountDataAccountColorMin).max(responseRenamedAccountDataAccountColorMax).describe('The account\'s colour, one of eight the web app defines, given at connect: the lowest the member\'s other accounts use least.'),
   "createdAt": zod.iso.datetime({"offset":true}),
   "email": zod.string(),
   "id": zod.int(),

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	"google.golang.org/api/gmail/v1"
@@ -44,8 +45,9 @@ func (c *Client) AuthCodeURL(state, verifier string) string {
 }
 
 // Exchange trades code and verifier for a grant, read from Google's token
-// response and its ID token. It returns an error when Google refuses the
-// code, or the ID token is missing or fails a check.
+// response and its ID token. The grant keeps no expiry: its access token
+// is used once, at once. It returns an error when Google refuses the code,
+// or the ID token is missing or fails a check.
 func (c *Client) Exchange(ctx context.Context, code, verifier string) (connectedaccount.Grant, error) {
 	token, err := c.oauth.Exchange(c.withHTTP(ctx), code, oauth2.VerifierOption(verifier))
 	if err != nil {
@@ -68,10 +70,17 @@ func (c *Client) Exchange(ctx context.Context, code, verifier string) (connected
 }
 
 // Refresh trades refreshToken for an access token, with the replacement
-// refresh token Google sends, if any. It returns an error wrapping
+// refresh token Google sends, if any. The renewal's Expiry is expires_in
+// after the time c's clock read just before the request, so the clock that
+// later checks it is the one that set it. It returns an error wrapping
 // [connectedaccount.ErrRefreshRefused] when Google refuses refreshToken.
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (connectedaccount.Renewal, error) {
-	// A token with no access token makes the source ask for one.
+	// 1. Read the clock before asking: expires_in counts from when Google
+	// issued the token (RFC 6749 section 5.1), so a time read before the
+	// request makes the expiry early, never late.
+	asked := c.now()
+
+	// 2. Ask. A token with no access token makes the source ask for one.
 	token, err := c.oauth.TokenSource(c.withHTTP(ctx), &oauth2.Token{RefreshToken: refreshToken}).Token()
 	if err != nil {
 		err = redactToken(err)
@@ -80,7 +89,13 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (connectedacc
 		}
 		return connectedaccount.Renewal{}, err
 	}
-	renewal := connectedaccount.Renewal{AccessToken: connectedaccount.NewAccessToken(token.AccessToken), Expiry: token.Expiry}
+	// NOTE: x/oauth2 sets Expiry by the real clock, whatever clock c has.
+	// ExpiresIn is the answer's own count, which x/oauth2's Token doc leaves
+	// to the application to turn into a time.
+	renewal := connectedaccount.Renewal{AccessToken: connectedaccount.NewAccessToken(token.AccessToken)}
+	if token.ExpiresIn > 0 {
+		renewal.Expiry = asked.Add(time.Duration(token.ExpiresIn) * time.Second)
+	}
 	// x/oauth2 keeps the old refresh token when Google sends none.
 	if token.RefreshToken != refreshToken {
 		renewal.RefreshToken = token.RefreshToken

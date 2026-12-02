@@ -48,7 +48,8 @@ const noSTARTTLS = "smtp: server doesn't support STARTTLS"
 type Sender struct {
 	roots   *x509.CertPool // nil: the system's trusted certificates
 	timeout time.Duration
-	hello   string // the name sent in EHLO
+	hello   string           // the name sent in EHLO
+	now     func() time.Time // dates each message
 
 	// dial opens the connection; nil uses a plain [net.Dialer]. Tests
 	// replace it to break a connection at a chosen moment.
@@ -56,9 +57,10 @@ type Sender struct {
 }
 
 // NewSender returns a [Sender] that names itself host in EHLO, a domain or an
-// IP address, and verifies servers against the system's trusted certificates.
-func NewSender(host string) *Sender {
-	return &Sender{timeout: exchangeTimeout, hello: helloName(host)}
+// IP address, dates each message by now, and verifies servers against the
+// system's trusted certificates.
+func NewSender(host string, now func() time.Time) *Sender {
+	return &Sender{timeout: exchangeTimeout, hello: helloName(host), now: now}
 }
 
 // WithTimeout returns a copy of s whose sends end after timeout, from
@@ -95,7 +97,7 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 	}
 
 	// 2. Compose the message, so a malformed one fails before connecting.
-	body, err := compose(message, time.Now())
+	body, err := compose(message, s.now())
 	if err != nil {
 		return err
 	}

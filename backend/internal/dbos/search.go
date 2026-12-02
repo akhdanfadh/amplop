@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
-	"time"
 	"uuid"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -42,12 +41,6 @@ type searchIndex interface {
 	RemoveAccount(ctx context.Context, owner, accountID int64) error
 }
 
-// searchRetries spans about an hour, 1, 2, 4, 8, then 15 minutes three times:
-// enough for Meilisearch's restart or a short outage, while the member's
-// later runs wait behind the retrying one. As with every policy, a worker
-// restarted meanwhile starts the count again.
-var searchRetries = retries{attempts: 7, base: time.Minute, ceiling: 15 * time.Minute}
-
 // searchPartition returns the partition of [searchQueue] that owner's runs
 // share, so they run one at a time.
 func searchPartition(owner int64) string {
@@ -61,21 +54,21 @@ func (w *Worker) registerSearch(index searchIndex) {
 		return
 	}
 	indexing := func(ctx dbos.Context, input SearchIndexingInput) (int, error) {
-		return runSearchIndexing(ctx, index, input, w.logger)
+		return runSearchIndexing(ctx, index, input, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, indexing, dbos.WithWorkflowName(searchIndexingWorkflow))
 	removal := func(ctx dbos.Context, input SearchAccountRemovalInput) (struct{}, error) {
-		return struct{}{}, runSearchAccountRemoval(ctx, index, input, w.logger)
+		return struct{}{}, runSearchAccountRemoval(ctx, index, input, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, removal, dbos.WithWorkflowName(searchAccountRemovalWorkflow))
 }
 
-// runSearchIndexing brings input's messages up to date in the index, one
-// step per batch of [search.BatchSize], and returns how many it took.
-// When the index keeps failing past the retries, it logs to logger and
-// returns the index's error; the messages are then out of date in the
-// index until they change again or the index is rebuilt.
-func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexingInput, logger *slog.Logger) (int, error) {
+// runSearchIndexing brings input's messages up to date in the index, one step
+// per batch of [search.BatchSize] retried as retries says, and returns how
+// many it took. When the index keeps failing past the retries, it logs to
+// logger and returns the index's error; the messages are then out of date in
+// the index until they change again or the index is rebuilt.
+func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexingInput, retries Retries, logger *slog.Logger) (int, error) {
 	ids := input.MessageIDs
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), search.BatchSize)]
@@ -84,7 +77,7 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 		// runs, so a repeat writes the same or newer.
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, index.Index(stepCtx, input.OwnerUserID, batch)
-		}, append(searchRetries.options(), dbos.WithStepName("index messages"))...)
+		}, append(retries.options(), dbos.WithStepName("index messages"))...)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.WarnContext(ctx, "search indexing failed", "user_id", input.OwnerUserID, "err", err)
@@ -95,16 +88,16 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 	return len(input.MessageIDs), nil
 }
 
-// runSearchAccountRemoval removes input's account from the index. When
-// the index keeps failing past the retries, it logs to logger and returns
-// the index's error; the account's messages then stay found until the
-// index is rebuilt, though they no longer open.
-func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAccountRemovalInput, logger *slog.Logger) error {
+// runSearchAccountRemoval removes input's account from the index, retrying as
+// retries says. When the index keeps failing past the retries, it logs to
+// logger and returns the index's error; the account's messages then stay
+// found until the index is rebuilt, though they no longer open.
+func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAccountRemovalInput, retries Retries, logger *slog.Logger) error {
 	// Removing is repeat-safe: an account with no documents left removes
 	// nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, index.RemoveAccount(stepCtx, input.OwnerUserID, input.AccountID)
-	}, append(searchRetries.options(), dbos.WithStepName("remove account"))...)
+	}, append(retries.options(), dbos.WithStepName("remove account"))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search account removal failed", "user_id", input.OwnerUserID, "account_id", input.AccountID, "err", err)
 	}
@@ -125,6 +118,15 @@ const (
 	// seconds field first.
 	searchRebuildCron = "0 0 3 * * *"
 )
+
+// searchRebuildScheduleSpec is the nightly search rebuild's schedule,
+// read in UTC.
+var searchRebuildScheduleSpec = dbos.ScheduleSpec{
+	ScheduleName: searchRebuildSchedule,
+	Schedule:     searchRebuildCron,
+	CronTimezone: "UTC",
+	WorkflowName: searchRebuildScheduleWorkflow,
+}
 
 // searchMemberRebuildInput is a member's search rebuild workflow's input:
 // the member whose index it rebuilds.
@@ -164,39 +166,35 @@ func (w *Worker) registerSearchRebuild(rebuild searchRebuild) error {
 		return dbos.DeleteSchedule(w.ctx, searchRebuildSchedule)
 	}
 	member := func(ctx dbos.Context, input searchMemberRebuildInput) (search.Rebuilt, error) {
-		return runSearchMemberRebuild(ctx, rebuild, input, w.logger)
+		return runSearchMemberRebuild(ctx, rebuild, input, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, member, dbos.WithWorkflowName(searchMemberRebuildWorkflow))
 	all := func(ctx dbos.Context, _ struct{}) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, rebuild, w.logger)
+		return runSearchRebuild(ctx, rebuild, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, all, dbos.WithWorkflowName(searchRebuildWorkflow))
 	scheduled := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, rebuild, w.logger)
+		return runSearchRebuild(ctx, rebuild, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, scheduled, dbos.WithWorkflowName(searchRebuildScheduleWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{{
-		ScheduleName: searchRebuildSchedule,
-		Schedule:     searchRebuildCron,
-		CronTimezone: "UTC",
-		WorkflowName: searchRebuildScheduleWorkflow,
-	}})
+	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{searchRebuildScheduleSpec})
 }
 
-// runSearchRebuild rebuilds every member's index: it lists the owners
-// rebuild covers, enqueues each one's rebuild in their partition of
-// [searchQueue], and waits for all of them. It returns what they did, and
-// an error naming the members whose rebuild failed, once every one ended.
+// runSearchRebuild rebuilds every member's index: it lists the owners rebuild
+// covers, retrying as retries says, enqueues each one's rebuild in their
+// partition of [searchQueue], and waits for all of them. It returns what they
+// did, and an error naming the members whose rebuild failed, once every one
+// ended.
 //
 // DESIGN: It runs outside every member's partition, so it can wait for
 // the members' runs, which wait their turn behind the members' live
 // indexing.
-func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, logger *slog.Logger) (SearchRebuildOutput, error) {
+func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		return rebuild.Owners(stepCtx)
-	}, append(searchRetries.options(), dbos.WithStepName("list owners"))...)
+	}, append(retries.options(), dbos.WithStepName("list owners"))...)
 	if err != nil {
 		return SearchRebuildOutput{}, err
 	}
@@ -241,11 +239,11 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, logger *slog.Logg
 	return output, nil
 }
 
-// runSearchMemberRebuild rebuilds input's member's index, and returns what
-// it did. When the rebuild keeps failing past the retries, it logs to
-// logger and returns the error; the member's index then stays as it was,
-// partly rebuilt, until another rebuild.
-func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searchMemberRebuildInput, logger *slog.Logger) (search.Rebuilt, error) {
+// runSearchMemberRebuild rebuilds input's member's index, retrying as retries
+// says, and returns what it did. When the rebuild keeps failing past the
+// retries, it logs to logger and returns the error; the member's index then
+// stays as it was, partly rebuilt, until another rebuild.
+func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searchMemberRebuildInput, retries Retries, logger *slog.Logger) (search.Rebuilt, error) {
 	// One step for the whole member, not one per batch: a step DBOS
 	// recorded is skipped when the run resumes, though the index it wrote
 	// to may since have been replaced, e.g. by a new, empty Meilisearch.
@@ -255,7 +253,7 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 	// and the restore steps run.
 	rebuilt, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (search.Rebuilt, error) {
 		return rebuild.Owner(stepCtx, input.OwnerUserID)
-	}, append(searchRetries.options(), dbos.WithStepName("rebuild member"))...)
+	}, append(retries.options(), dbos.WithStepName("rebuild member"))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search member rebuild failed", "user_id", input.OwnerUserID, "err", err)
 	}

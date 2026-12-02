@@ -111,7 +111,7 @@ func mailProviderBusyProblem() *problem {
 // that reads a message's content, fetching it from its provider first
 // when it is not stored, with notFound as the 404's example.
 func messageContentResponses(api huma.API, notFound error) map[string]*huma.Response {
-	responses := memberResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable)
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable)
 	examples := map[int]struct {
 		description string
 		example     error

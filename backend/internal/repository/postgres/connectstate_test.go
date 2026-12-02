@@ -22,7 +22,7 @@ func insertConnectingSession(t *testing.T, conn *pgx.Conn, userID int64) uuid.UU
 	token := sha256.Sum256([]byte(uuid.New().String()))
 	var id uuid.UUID
 	require.NoError(t, conn.QueryRow(t.Context(),
-		"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '1 day') RETURNING id",
+		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES ($1, $2, now(), now(), now() + interval '1 day') RETURNING id",
 		token[:], userID).Scan(&id))
 	return id
 }

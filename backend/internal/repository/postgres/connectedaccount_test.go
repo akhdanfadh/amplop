@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 )
 
 // connectedAccountsTest is a migrated database with two members and the
@@ -134,7 +135,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 		db:          db,
 		conn:        conn,
 		ring:        ring,
-		service:     connectedaccount.NewService(db, ring),
+		service:     connectedaccount.NewService(db, ring, time.Now),
 		member:      insertConnectingMember(t, conn, "member@example.com"),
 		otherMember: insertConnectingMember(t, conn, "other@example.com"),
 	}
@@ -144,7 +145,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 func insertConnectingMember(t *testing.T, conn *pgx.Conn, email string) int64 {
 	t.Helper()
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", email).Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id))
 	return id
 }
 
@@ -184,8 +185,10 @@ var (
 
 func TestConnectedAccountStorage(t *testing.T) {
 	c := newConnectedAccountsTest(t)
+	connectedAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
+	service := connectedaccount.NewService(c.db, c.ring, func() time.Time { return connectedAt })
 
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
 	assert.Equal(t, c.member, account.UserID)
@@ -193,7 +196,7 @@ func TestConnectedAccountStorage(t *testing.T) {
 	assert.Equal(t, "alex@example.com", account.Email)
 	assert.Equal(t, alexIdentity.Subject, account.Subject)
 	assert.Nil(t, account.NeedsReconnectSince)
-	assert.WithinDuration(t, time.Now(), account.CreatedAt, time.Minute)
+	assert.Equal(t, connectedAt, account.CreatedAt)
 	_, ciphertext := c.storedCiphertext(t, account.ID)
 	assert.NotContains(t, string(ciphertext), "refresh-1", "the token is stored sealed")
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
@@ -233,8 +236,8 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	failed := errors.New("queue unavailable")
 
-	_, err := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{syncErr: failed}), c.ring).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, err := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{syncErr: failed}), c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 
 	require.ErrorIs(t, err, failed)
 	require.ErrorIs(t, plainErr, errNoWorkflows)
@@ -448,26 +451,21 @@ func TestAccountColorConcurrent(t *testing.T) {
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('amplop.account-color:' || $1::bigint::text, 0))", c.member)
 	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color)
-		VALUES ($1, 'gmail', 'other@example.com', 'sub-other', '1', '\x01', 1)`, c.member)
+	_, err = tx.Exec(t.Context(), `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, 'gmail', 'other@example.com', 'sub-other', '1', '\x01', 1, now())`, c.member)
 	require.NoError(t, err)
 
 	// When this connect starts, and the other commits once it waits.
-	connected := make(chan connectedaccount.Account, 1)
-	go func() {
-		account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
-		assert.NoError(t, err)
-		connected <- account
-	}()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := c.db.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%pg_advisory_xact_lock%')").Scan(&waiting)
-		return err == nil && waiting
-	}, 3*time.Second, 10*time.Millisecond)
+	var connected connectedaccount.Account
+	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
+		connected, err = c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+		return err
+	})
 	require.NoError(t, tx.Commit(t.Context()))
 
 	// Then it takes the next colour.
-	assert.Equal(t, 2, (<-connected).Color)
+	require.NoError(t, <-done)
+	assert.Equal(t, 2, connected.Color)
 }
 
 func TestConnectedAccountListEmpty(t *testing.T) {
@@ -531,9 +529,9 @@ func TestDisconnectRollback(t *testing.T) {
 	require.NoError(t, err)
 	failed := errors.New("enqueue failed")
 
-	_, removalErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{removalErr: failed}), c.ring).Disconnect(t.Context(), c.member, account.ID)
-	_, contentErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{contentErr: failed}), c.ring).Disconnect(t.Context(), c.member, account.ID)
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring).Disconnect(t.Context(), c.member, account.ID)
+	_, removalErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{removalErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, contentErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{contentErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
 
 	require.ErrorIs(t, removalErr, failed)
 	require.ErrorIs(t, contentErr, failed)
@@ -562,8 +560,8 @@ func TestConnectedAccountUserDeleted(t *testing.T) {
 // skips it cannot either.
 func TestConnectedAccountsChecks(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	const insert = `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color)
-		VALUES ($1, $2, $3, $4, '1', $5, 1)`
+	const insert = `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, $2, $3, $4, '1', $5, 1, now())`
 	cases := []struct {
 		name, provider, email, subject string
 		ciphertext                     []byte
@@ -641,35 +639,22 @@ func TestAccountAccess(t *testing.T) {
 	t.Run("deactivating", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, _ := c.connectAlex(t)
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		tx, err := c.conn.Begin(ctx)
+		tx, err := c.conn.Begin(t.Context())
 		require.NoError(t, err)
 		defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-		_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
+		_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
 		require.NoError(t, err)
-		_, err = tx.Exec(ctx, "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
+		_, err = tx.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
 		require.NoError(t, err)
-		type result struct {
-			state connectedaccount.AccessState
-			err   error
-		}
-		done := make(chan result, 1)
-		go func() {
-			state, err := c.db.ReadConnectedAccountAccess(ctx, account.ID)
-			done <- result{state, err}
-		}()
+		var state connectedaccount.AccessState
+		done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
+			state, err = c.db.ReadConnectedAccountAccess(t.Context(), account.ID)
+			return err
+		})
+		require.NoError(t, tx.Commit(t.Context()))
 
-		require.Eventually(t, func() bool {
-			var blocked bool
-			err := c.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%ReadConnectedAccountAccess%')").Scan(&blocked)
-			return err == nil && blocked
-		}, 3*time.Second, 10*time.Millisecond)
-		require.NoError(t, tx.Commit(ctx))
-		read := <-done
-
-		require.NoError(t, read.err)
-		assert.True(t, read.state.Deactivated)
+		require.NoError(t, <-done)
+		assert.True(t, state.Deactivated)
 	})
 }
 

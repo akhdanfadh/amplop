@@ -10,6 +10,7 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/passwordhash"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/session"
 
 	"github.com/jackc/pgx/v5"
@@ -27,11 +28,11 @@ type tableWorkflows struct {
 	err error
 }
 
-func (w tableWorkflows) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, _ time.Time) error {
+func (w tableWorkflows) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error {
 	if w.err != nil {
 		return w.err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_recovery_notices (user_id) VALUES ($1)", userID)
+	_, err := tx.Exec(ctx, "INSERT INTO test_recovery_notices (user_id, recovered_at) VALUES ($1, $2)", userID, recoveredAt)
 	return err
 }
 
@@ -50,7 +51,7 @@ func newRecovery(t *testing.T) *confirmationFixture {
 	f, _ := newReplacement(t)
 	f.db = f.db.WithWorkflows(tableWorkflows{})
 	_, err := f.conn.Exec(t.Context(), `
- CREATE TABLE test_recovery_notices (user_id bigint NOT NULL);
+ CREATE TABLE test_recovery_notices (user_id bigint NOT NULL, recovered_at timestamptz NOT NULL);
  INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
  SELECT id, decode(md5(email), 'hex'), now() + interval '5 minutes' FROM users;
  INSERT INTO sign_in_attempts (email, client_prefix, created_at) VALUES
@@ -89,7 +90,7 @@ func TestRecoveryPersistence(t *testing.T) {
 	f := newRecovery(t)
 	foreign := recoverySnapshot(t, f.conn, f.foreign.UserID)
 
-	result, err := account.NewRecovery(f.db).Recover(t.Context(), " \tADMIN@EXAMPLE.COM\t", "a new recovery password")
+	result, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), " \tADMIN@EXAMPLE.COM\t", "a new recovery password")
 
 	require.NoError(t, err)
 	assert.Equal(t, account.RecoveryResult{Factors: 1, BackupCodes: 2, Sessions: 2, Challenges: 1, TOTPAttempts: 2, SignInAttempts: 2, ResetLinks: 1}, result)
@@ -107,16 +108,30 @@ func TestRecoveryPersistence(t *testing.T) {
 	var attempts, events int
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts WHERE email='admin@example.com'").Scan(&attempts))
 	assert.Zero(t, attempts)
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE target_user_id=$1 AND actor_user_id IS NULL AND action='admin-recovered' AND occurred_at <= now()", f.state.UserID).Scan(&events))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE target_user_id=$1 AND actor_user_id IS NULL AND action='admin-recovered'", f.state.UserID).Scan(&events))
 	assert.Equal(t, 1, events)
 	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.foreign.UserID))
 
 	assert.Equal(t, []int64{f.state.UserID}, recoveryNotices(t, f.conn), "the notice commits with the recovery")
 
-	result, err = account.NewRecovery(f.db).Recover(t.Context(), "admin@example.com", "another recovery password")
+	result, err = account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", "another recovery password")
 	require.NoError(t, err)
 	assert.Zero(t, result, "recovery also works without a factor or sessions")
 	assert.Len(t, recoveryNotices(t, f.conn), 2, "each recovery saves its own notice")
+}
+
+// A recovery is recorded at its clock's time, which its notice reports.
+func TestRecoveryTime(t *testing.T) {
+	f := newRecovery(t)
+
+	_, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	require.NoError(t, err)
+
+	var occurred, reported time.Time
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&occurred))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT recovered_at FROM test_recovery_notices").Scan(&reported))
+	assert.Equal(t, f.now, occurred.UTC())
+	assert.Equal(t, f.now, reported.UTC())
 }
 
 // A notice that cannot be saved fails the recovery, which changes nothing,
@@ -131,7 +146,7 @@ func TestRecoveryNoticeNotSaved(t *testing.T) {
 			f := newRecovery(t)
 			before := recoverySnapshot(t, f.conn, f.state.UserID)
 
-			_, err := account.NewRecovery(f.db.WithWorkflows(workflows)).Recover(t.Context(), "admin@example.com", "a new recovery password")
+			_, err := account.NewRecovery(f.db.WithWorkflows(workflows), f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 			require.Error(t, err)
 			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.state.UserID))
@@ -153,7 +168,7 @@ func TestRecoveryRollback(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			result, err := account.NewRecovery(f.db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+			result, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 			require.Error(t, err)
 			assert.Zero(t, result)
@@ -165,25 +180,16 @@ func TestRecoveryRollback(t *testing.T) {
 
 func TestRecoveryRoleRecheck(t *testing.T) {
 	f := newRecovery(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "UPDATE users SET role='member' WHERE id=$1", f.state.UserID)
+	_, err = tx.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.state.UserID)
 	require.NoError(t, err)
-	results := make(chan error, 1)
-	go func() {
-		_, err := account.NewRecovery(f.db).Recover(ctx, "admin@example.com", "a new recovery password")
-		results <- err
-	}()
-
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockRecoveryUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, tx.Commit(ctx))
+	results := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
+		return err
+	})
+	require.NoError(t, tx.Commit(t.Context()))
 	before := recoverySnapshot(t, f.conn, f.state.UserID)
 
 	require.ErrorIs(t, <-results, account.ErrRecoveryForbidden)
@@ -193,9 +199,9 @@ func TestRecoveryRoleRecheck(t *testing.T) {
 func TestRecoveryMissingUser(t *testing.T) {
 	db, _ := setupStorage(t)
 	called := false
-	result, err := db.UpdateRecovery(t.Context(), 1, func(account.User) (string, error) {
+	result, err := db.UpdateRecovery(t.Context(), 1, func(account.User) (account.RecoveryChange, error) {
 		called = true
-		return "unused", nil
+		return account.RecoveryChange{PasswordHash: "unused", At: time.Now()}, nil
 	})
 
 	require.ErrorIs(t, err, account.ErrUserNotFound)
@@ -224,11 +230,9 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 	for _, password := range []string{"the new recovery password", "the old recovery password"} {
 		t.Run(password, func(t *testing.T) {
 			f := newRecovery(t)
-			ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-			defer cancel()
-			_, err := f.conn.Exec(ctx, "UPDATE users SET password_hash=$1 WHERE id=$2", hashPassword(t, "the old recovery password"), f.state.UserID)
+			_, err := f.conn.Exec(t.Context(), "UPDATE users SET password_hash=$1 WHERE id=$2", hashPassword(t, "the old recovery password"), f.state.UserID)
 			require.NoError(t, err)
-			accounts := &recoveryAccounts{service: account.NewService(f.db, ""), checked: make(chan struct{}), resume: make(chan struct{})}
+			accounts := &recoveryAccounts{service: account.NewService(f.db, "", time.Now), checked: make(chan struct{}), resume: make(chan struct{})}
 			clock := time.Now
 			service := session.NewService(f.db, accounts, session.NewThrottle(f.db, clock), clock)
 			type outcome struct {
@@ -237,16 +241,19 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 			}
 			results := make(chan outcome, 1)
 			go func() {
-				result, err := service.StartSignIn(ctx, "admin@example.com", "the old recovery password", session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
+				result, err := service.StartSignIn(t.Context(), "admin@example.com", "the old recovery password", session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
 				results <- outcome{result, err}
 			}()
 			select {
 			case <-accounts.checked:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			case got := <-results:
+				require.FailNow(t, "the sign-in ended before its password check", "error: %v", got.err)
 			}
 
-			_, err = account.NewRecovery(f.db).Recover(ctx, "admin@example.com", password)
+			err = postgrestest.NotBlocked(t, f.db.pool, func() error {
+				_, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", password)
+				return err
+			}, "the recovery waited for the paused sign-in")
 			close(accounts.resume)
 			require.NoError(t, err)
 			got := <-results
@@ -255,11 +262,11 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 			assert.Zero(t, got.result)
 			for _, table := range []string{"sessions", "sign_in_challenges"} {
 				var count int
-				require.NoError(t, f.conn.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE user_id=$1", f.state.UserID).Scan(&count))
+				require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM "+table+" WHERE user_id=$1", f.state.UserID).Scan(&count))
 				assert.Zero(t, count, table)
 			}
-			fresh := session.NewService(f.db, account.NewService(f.db, ""), session.NewThrottle(f.db, clock), clock)
-			issued, err := fresh.StartSignIn(ctx, "admin@example.com", password, session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
+			fresh := session.NewService(f.db, account.NewService(f.db, "", time.Now), session.NewThrottle(f.db, clock), clock)
+			issued, err := fresh.StartSignIn(t.Context(), "admin@example.com", password, session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
 			require.NoError(t, err)
 			assert.Equal(t, session.SignInStepComplete, issued.Step)
 		})
@@ -271,7 +278,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 func TestRecoveryEndsResetLinks(t *testing.T) {
 	f := newRecovery(t)
 	secret, _ := saveResetLink(t, f.conn, f.state.UserID, "admin@example.com")
-	_, err := account.NewRecovery(f.db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err := account.NewRecovery(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	_, err = resetCompletion(t, f.db, func() time.Time { return resetNow }).Complete(t.Context(), secret, "admin@example.com", resetPassword)

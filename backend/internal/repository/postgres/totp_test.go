@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/encryption"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
 )
@@ -62,7 +62,7 @@ func newTOTPService(t *testing.T, db *DB, clock func() time.Time) *totp.Service 
 func TestTOTPEnrollmentStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
 	ring := testKeyring(t)
 	now := time.Unix(1_000_000, 0).UTC()
@@ -135,7 +135,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 func TestTOTPWaitingCodesStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := account.User{Email: "alice@example.com"}
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", alice.Email).Scan(&alice.ID))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", alice.Email).Scan(&alice.ID))
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
@@ -220,52 +220,27 @@ func TestTOTPWaitingCopyWhole(t *testing.T) {
 func TestTOTPEnrollmentSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	ready, release, secondStarted := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-	go func() {
-		firstDone <- db.UpdateTOTP(ctx, id, func(current totp.Record) (totp.Change, error) {
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
 			if current.Factor != nil {
 				return totp.Change{}, errors.New("expected no factor")
 			}
-			close(ready)
-			select {
-			case <-release:
-				return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1}}, nil
-			case <-ctx.Done():
-				return totp.Change{}, ctx.Err()
-			}
+			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1}}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first update did not acquire lock")
-	}
-	go func() {
-		close(secondStarted)
-		secondDone <- db.UpdateTOTP(ctx, id, func(current totp.Record) (totp.Change, error) {
+	})
+	secondDone := postgrestest.Blocked(t, conn, func() error {
+		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
 			if current.Factor == nil || string(current.Factor.Ciphertext) != "first ciphertext" {
 				return totp.Change{}, errors.New("did not see committed factor")
 			}
 			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("second ciphertext"), LastStep: -1}}, nil
 		})
-	}()
-	<-secondStarted
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	unblock()
-	require.NoError(t, <-firstDone)
+	})
+	require.NoError(t, finish())
 	require.NoError(t, <-secondDone)
-	final, err := db.ReadTOTP(ctx, id)
+	final, err := db.ReadTOTP(t.Context(), id)
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	assert.Equal(t, "second ciphertext", string(final.Ciphertext))
@@ -281,8 +256,8 @@ func TestTOTPUnknownUser(t *testing.T) {
 }
 
 func TestTOTPMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	_, err := provider.DownTo(t.Context(), 4)
 	require.NoError(t, err)
 	_, err = provider.Up(t.Context())
@@ -299,7 +274,7 @@ func TestTOTPMigrationDown(t *testing.T) {
 func TestTOTPCommitFailure(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
 	_, err := conn.Exec(t.Context(), `
   CREATE FUNCTION reject_totp() RETURNS trigger LANGUAGE plpgsql AS

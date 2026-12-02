@@ -138,15 +138,6 @@ func connectedAccountProblem(err error) error {
 	}
 }
 
-// memberResponses documents the failures every member operation shares.
-func memberResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	responses := problemResponses(api, append([]int{http.StatusUnauthorized}, statuses...)...)
-	unauthenticated := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthenticated.Description = unauthenticatedDescription
-	unauthenticated.Content[problemContentType].Example = unauthenticatedProblem()
-	return responses
-}
-
 // accountNotFoundResponse documents a 404 for an account id in responses.
 func accountNotFoundResponse(responses map[string]*huma.Response) {
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
@@ -220,7 +211,6 @@ func registerConnectedAccountList(api huma.API, handler connectedAccountHandler)
 		Description: "Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.",
 		Metadata:    map[string]any{accessKey: session.AccessMember},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   memberResponses(api),
 	}, handler.handleListConnectedAccounts)
 }
 
@@ -285,7 +275,6 @@ func registerAccountProviders(api huma.API, handler connectedAccountHandler) {
 		Description: "Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.",
 		Metadata:    map[string]any{accessKey: session.AccessMember},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   memberResponses(api),
 	}, handler.handleListAccountProviders)
 }
 
@@ -356,7 +345,7 @@ func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*o
 var errGmailNotConfigured = errors.New("gmail is not configured")
 
 func connectStartResponses(api huma.API) map[string]*huma.Response {
-	responses := memberResponses(api, http.StatusConflict, http.StatusTooManyRequests)
+	responses := problemResponses(api, http.StatusConflict, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so Gmail is not offered."
@@ -438,8 +427,7 @@ var connectOutcomes = []connectOutcome{
 }
 
 // googleCallbackInput is Google's redirect: the state, and either a code or
-// an error. Its fields have no limits, so no input is refused with a body
-// the browser would show instead of the landing route.
+// an error, each a string without limits.
 type googleCallbackInput struct {
 	State string `query:"state" doc:"The state amplop sent to Google."`
 	Code  string `query:"code" doc:"The authorization code, when the member agreed."`
@@ -473,14 +461,16 @@ func registerGoogleCallback(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagRedirects},
 		Description: "Google sends the browser here after its consent page; clients never call it. " +
 			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
-			connectOutcomeSchemaName + ". Every outcome is a redirect, including a missing or ended session. The state works once.",
+			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, or the session is missing or ended; a request that is not a page load, or a failure on amplop's side, gets a problem instead. The state works once.",
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
 		Metadata:      map[string]any{accessKey: session.AccessPublic},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusSeeOther,
-		Responses:     map[string]*huma.Response{"default": {Description: "Other errors. See Shared errors in the API overview."}},
+		// No parameter is refused: a refusal would show the member a
+		// problem body where the landing route should open.
+		SkipValidateParams: true,
 		// The landing route reads the outcome from its address, which no
 		// response body carries. The reference names the outcomes' schema
 		// and keeps it in the contract, which drops schemas nothing
@@ -593,7 +583,7 @@ type renamedAccount struct {
 }
 
 func registerAccountRename(api huma.API, handler connectedAccountHandler) {
-	responses := memberResponses(api, http.StatusNotFound, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
 	huma.Register(api, huma.Operation{
@@ -645,7 +635,7 @@ type disconnectedAccount struct {
 }
 
 func registerAccountDisconnect(api huma.API, handler connectedAccountHandler) {
-	responses := memberResponses(api, http.StatusNotFound)
+	responses := problemResponses(api, http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
 	huma.Register(api, huma.Operation{

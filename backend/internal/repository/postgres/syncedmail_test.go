@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mailsync"
+	"amplop/internal/postgrestest"
 )
 
 // syncedMailTest is a migrated database with one member who has two
@@ -50,8 +51,8 @@ func insertSyncingAccount(t *testing.T, conn *pgx.Conn, userID int64, subject st
 	t.Helper()
 	var id int64
 	require.NoError(t, conn.QueryRow(t.Context(), `
-		INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color)
-		VALUES ($1, 'gmail', $2 || '@example.com', $2, '1', '\x01', 1) RETURNING id`, userID, subject).Scan(&id))
+		INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, 'gmail', $2 || '@example.com', $2, '1', '\x01', 1, now()) RETURNING id`, userID, subject).Scan(&id))
 	_, err := conn.Exec(t.Context(), "INSERT INTO sync_states (connected_account_id, status) VALUES ($1, 'waiting')", id)
 	require.NoError(t, err)
 	return id
@@ -645,19 +646,14 @@ func TestSyncedMailDisconnect(t *testing.T) {
 func TestSyncedMailWriteDisconnect(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
 	ctx := t.Context()
-	disconnected := make(chan error, 1)
+	var disconnected <-chan error
 
 	_, writeErr := s.db.UpdateSyncedMail(ctx, s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
 		// The write holds the sync state; the disconnect starts and waits.
-		go func() {
+		disconnected = postgrestest.Blocked(t, s.db.pool, func() error {
 			_, err := s.db.pool.Exec(ctx, "DELETE FROM connected_accounts WHERE id = $1", s.account)
-			disconnected <- err
-		}()
-		require.Eventually(t, func() bool {
-			var blocked bool
-			err := s.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'DELETE FROM connected_accounts%')").Scan(&blocked)
-			return err == nil && blocked
-		}, 3*time.Second, 10*time.Millisecond)
+			return err
+		})
 		// Saving a message checks the sync state it belongs to, which the
 		// write holds. Checking the account's row, which the disconnect
 		// holds, would deadlock.

@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"time"
 
 	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
@@ -24,13 +25,22 @@ type RecoveryResult struct {
 	ResetLinks     int64 // password reset links, deleted so none can undo the recovery
 }
 
+// RecoveryChange is what [Recovery.Recover] saves: the new password's hash
+// and when the recovery happens, which its audit event records and its
+// notice reports.
+type RecoveryChange struct {
+	PasswordHash string
+	At           time.Time
+}
+
 type recoveryStore interface {
 	ReadCredentials(ctx context.Context, email string) (Credentials, error)
 
 	// UpdateRecovery locks the user before calling update. It saves the
-	// returned hash, clears authentication data, records an audit event, and
-	// saves the recovery notice for the worker, atomically.
-	UpdateRecovery(ctx context.Context, userID int64, update func(User) (string, error)) (RecoveryResult, error)
+	// returned hash, clears authentication data, records an audit event at
+	// the returned time, and saves the recovery notice for the worker,
+	// atomically.
+	UpdateRecovery(ctx context.Context, userID int64, update func(User) (RecoveryChange, error)) (RecoveryResult, error)
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.
@@ -40,12 +50,13 @@ type recoveryStore interface {
 // Recovery restores password access for a host operator, without encryption keys.
 type Recovery struct {
 	storage recoveryStore
+	now     func() time.Time
 }
 
 // NewRecovery returns a Recovery that reads and changes accounts through
-// storage.
-func NewRecovery(storage recoveryStore) *Recovery {
-	return &Recovery{storage: storage}
+// storage and dates recoveries by now.
+func NewRecovery(storage recoveryStore, now func() time.Time) *Recovery {
+	return &Recovery{storage: storage, now: now}
 }
 
 // Recover replaces an administrator's password and removes old authentication data.
@@ -70,11 +81,11 @@ func (s *Recovery) Recover(ctx context.Context, email, password string) (Recover
 
 	// 4. Under the user's lock, check the role again and replace the
 	// password.
-	return s.storage.UpdateRecovery(ctx, user.ID, func(user User) (string, error) {
+	return s.storage.UpdateRecovery(ctx, user.ID, func(user User) (RecoveryChange, error) {
 		if user.Role != RoleAdmin {
-			return "", ErrRecoveryForbidden
+			return RecoveryChange{}, ErrRecoveryForbidden
 		}
-		return hash, nil
+		return RecoveryChange{PasswordHash: hash, At: s.now().UTC()}, nil
 	})
 }
 

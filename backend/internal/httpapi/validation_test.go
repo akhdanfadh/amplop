@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -161,4 +162,20 @@ func TestMaxItemsCorrection(t *testing.T) {
 	assert.Equal(t, "Use at most 100 items.", inputCorrection(validation.MsgExpectedMaxItems, 100))
 	assert.Equal(t, "Use at most 1 item.", inputCorrection(validation.MsgExpectedMaxItems, 1))
 	assert.Empty(t, inputCorrection(validation.MsgExpectedMaxItems, "100"), "an unknown argument keeps the generic text")
+}
+
+// Servers built side by side in one process, as a test program starts
+// them, word input errors while others answer requests. The test passes
+// when the program survives: Go ends a program that writes a map while
+// another goroutine uses it, and -race reports a race outright.
+func TestValidationConcurrentAPIs(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { New(discard, Services{}) })
+		wg.Go(func() {
+			response := postTestWrite(discard, &testWrites{}, `{"amount":0}`)
+			assert.Equal(t, http.StatusUnprocessableEntity, response.Code)
+		})
+	}
+	wg.Wait()
 }

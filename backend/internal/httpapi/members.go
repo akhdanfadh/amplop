@@ -96,7 +96,7 @@ type changedMember struct {
 // memberChangeResponses returns the responses deactivation and reactivation
 // document beyond success.
 func memberChangeResponses(api huma.API) map[string]*huma.Response {
-	responses := adminResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "No account has this ID."
@@ -108,7 +108,6 @@ func memberChangeResponses(api huma.API) map[string]*huma.Response {
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The ID is not a positive whole number."
-	invalid.Content[problemContentType].Example = requestProblem(http.StatusUnprocessableEntity)
 
 	return responses
 }
@@ -144,7 +143,6 @@ func registerMemberList(api huma.API, handler membersHandler) {
 		Description: "Lists every account, administrators included, oldest first.",
 		Metadata:    map[string]any{accessKey: session.AccessAdmin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   adminResponses(api),
 	}, handler.handleListMembers)
 }
 

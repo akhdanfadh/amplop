@@ -1,12 +1,10 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +13,7 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/httpapi"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
@@ -112,28 +111,20 @@ func TestCancelUnknownUser(t *testing.T) {
 
 func TestCancelSeesConfirmation(t *testing.T) {
 	f := newConfirmation(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", f.state.UserID)
+	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id=$1 FOR UPDATE", f.state.UserID)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, "UPDATE user_totp SET confirmed_at=now(), last_step=1 WHERE user_id=$1", f.state.UserID)
+	_, err = tx.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=now(), last_step=1 WHERE user_id=$1", f.state.UserID)
 	require.NoError(t, err)
 
-	results := make(chan error, 1)
 	service := newTOTPService(t, f.db, time.Now)
-	go func() { results <- service.Cancel(ctx, f.state.UserID) }()
 	// Cancellation must wait for confirmation's owner lock, then read its commit.
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	require.NoError(t, tx.Commit(ctx))
+	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.Cancel(t.Context(), f.state.UserID) })
+	require.NoError(t, tx.Commit(t.Context()))
 	require.ErrorIs(t, <-results, totp.ErrAlreadyOn)
-	factor, err := f.db.ReadTOTP(ctx, f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	assert.NotNil(t, factor.ConfirmedAt)
@@ -141,45 +132,22 @@ func TestCancelSeesConfirmation(t *testing.T) {
 
 func TestCancelBeforeConfirmation(t *testing.T) {
 	f := newConfirmation(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	canceled, confirmed := make(chan error, 1), make(chan error, 1)
-	go func() {
-		canceled <- f.db.CancelTOTP(ctx, f.state.UserID, func(current *totp.Factor) error {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		return f.db.CancelTOTP(t.Context(), f.state.UserID, func(current *totp.Factor) error {
 			if current == nil || current.ConfirmedAt != nil {
 				return errors.New("expected pending enrollment")
 			}
-			close(ready)
-			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+			return pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "cancellation did not acquire the owner lock")
-	}
-	go func() {
-		_, err := f.service.Finish(ctx, f.current, f.codes.Token, session.Device{})
-		confirmed <- err
-	}()
-	require.Eventually(t, func() bool {
-		var blocked bool
-		err := f.db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%LockTOTPUser%')").Scan(&blocked)
-		return err == nil && blocked
-	}, 3*time.Second, 10*time.Millisecond)
-	unblock()
+	})
+	confirmed := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
+		return err
+	})
 
-	require.NoError(t, <-canceled)
+	require.NoError(t, finish())
 	require.ErrorIs(t, <-confirmed, totp.ErrNotPending)
-	factor, err := f.db.ReadTOTP(ctx, f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
 	require.NoError(t, err)
 	assert.Nil(t, factor)
 	assert.Equal(t, f.state, readSession(t, f.db, f.state.TokenHash))

@@ -15,6 +15,7 @@ import (
 	"amplop/internal/connectedaccount"
 	"amplop/internal/emailverification"
 	"amplop/internal/passwordreset"
+	"amplop/internal/postgrestest"
 	"amplop/internal/registration"
 	"amplop/internal/repository/postgres"
 )
@@ -45,7 +46,7 @@ func (e *expiredRows) DeleteExpired(context.Context) (int, bool, error) {
 func cleanupWorker(t *testing.T, url string, services Services) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", services, discard)
+	worker, err := NewWorker(url, "worker", services, DefaultJobs(), discard)
 	require.NoError(t, err)
 	// A run firing on the hour during a test would race with triggerCleanup.
 	require.NoError(t, dbos.PauseSchedule(worker.ctx, cleanupSchedule))
@@ -66,7 +67,7 @@ func triggerCleanup(t *testing.T, worker *Worker) (map[string]int, error) {
 
 // The worker schedules the cleanup every hour, on the hour in UTC.
 func TestCleanupSchedule(t *testing.T) {
-	worker := cleanupWorker(t, migrated(t), Services{})
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{})
 
 	schedule, err := dbos.GetSchedule(worker.ctx, cleanupSchedule)
 	require.NoError(t, err)
@@ -81,7 +82,7 @@ func TestCleanupSchedule(t *testing.T) {
 func TestCleanupBatches(t *testing.T) {
 	links := &expiredRows{batches: []int{3, 3, 1}}
 	endless := &expiredRows{batches: []int{1}, more: true}
-	worker := cleanupWorker(t, migrated(t), Services{EmailVerificationCleanup: links, RegistrationCleanup: endless})
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{EmailVerificationCleanup: links, RegistrationCleanup: endless})
 
 	deleted, err := triggerCleanup(t, worker)
 	require.NoError(t, err)
@@ -99,7 +100,7 @@ func TestCleanupError(t *testing.T) {
 	lost := errors.New("connection lost")
 	broken := &expiredRows{err: lost}
 	links := &expiredRows{batches: []int{2}}
-	worker := cleanupWorker(t, migrated(t), Services{EmailVerificationCleanup: broken, RegistrationCleanup: links})
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{EmailVerificationCleanup: broken, RegistrationCleanup: links})
 
 	_, err := triggerCleanup(t, worker)
 
@@ -114,8 +115,8 @@ func TestCleanupError(t *testing.T) {
 func TestCleanupLinks(t *testing.T) {
 	// Given links of both kinds that expired an hour or more ago, less than
 	// an hour ago, and not yet.
-	url := migrated(t)
-	db, err := postgres.Open(t.Context(), url)
+	url := postgrestest.Migrated(t)
+	db, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	conn, err := pgx.Connect(t.Context(), url)
@@ -124,7 +125,7 @@ func TestCleanupLinks(t *testing.T) {
 
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
-		"INSERT INTO users (email, password_hash, role) VALUES ('member@example.org', 'unused', 'member')",
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
 		`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		SELECT decode(hash, 'hex'), (SELECT id FROM users), 'member@example.org', expires_at - interval '24 hours', expires_at
 		FROM (VALUES ('01', $1::timestamptz - interval '1 hour'), ('02', $1 - interval '2 hours'), ('03', $1 - interval '59 minutes'), ('06', $1 + interval '1 second')) AS v(hash, expires_at)`,
@@ -185,8 +186,8 @@ func TestCleanupLinks(t *testing.T) {
 func TestCleanupConnectStates(t *testing.T) {
 	// Given states that expired an hour or more ago, less than an hour ago,
 	// and not yet.
-	url := migrated(t)
-	db, err := postgres.Open(t.Context(), url)
+	url := postgrestest.Migrated(t)
+	db, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
 	conn, err := pgx.Connect(t.Context(), url)
@@ -195,8 +196,8 @@ func TestCleanupConnectStates(t *testing.T) {
 
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
-		"INSERT INTO users (email, password_hash, role) VALUES ('member@example.org', 'unused', 'member')",
-		"INSERT INTO sessions (token_hash, user_id, expires_at) SELECT '\\x01', id, now() + interval '1 day' FROM users",
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
+		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) SELECT '\\x01', id, now(), now(), now() + interval '1 day' FROM users",
 		`INSERT INTO connect_states (state_hash, user_id, session_id, code_verifier, created_at, expires_at)
 		SELECT decode(hash, 'hex'), s.user_id, s.id, 'verifier', v.expires_at - interval '10 minutes', v.expires_at FROM sessions s,
 		(VALUES ('01', $1::timestamptz - interval '1 hour'), ('02', $1 - interval '59 minutes'), ('03', $1 + interval '1 second')) AS v(hash, expires_at)`,
@@ -243,7 +244,7 @@ func TestCleanupWorkflowRuns(t *testing.T) {
 	}
 	gone := []int{0, 2, 4, 5}
 	kept := []int{1, 3, 6, 7, 8}
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range runs {
 		_, err := triggerCleanup(t, worker)
@@ -285,7 +286,7 @@ func TestCleanupWorkflowRuns(t *testing.T) {
 // millisecond later is kept.
 func TestCleanupWorkflowRunsCutoff(t *testing.T) {
 	// Given two runs that succeeded at the cutoff and just after it.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range 2 {
 		_, err := triggerCleanup(t, worker)
@@ -329,7 +330,7 @@ func stepCounts(t *testing.T, conn *pgx.Conn, ids []string) []int {
 // deleted a full batch.
 func TestCleanupWorkflowRunsBatches(t *testing.T) {
 	// Given three runs that succeeded 8 days ago.
-	url := migrated(t)
+	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range 3 {
 		_, err := triggerCleanup(t, worker)
@@ -394,7 +395,7 @@ func workflowIDs(t *testing.T, conn *pgx.Conn) []string {
 // The hourly cleanup sweeps content no part names, after every other kind.
 func TestCleanupUnusedContent(t *testing.T) {
 	unused := &expiredRows{batches: []int{2}}
-	worker := cleanupWorker(t, migrated(t), Services{MessageContentCleanup: unused})
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{MessageContentCleanup: unused})
 
 	deleted, err := triggerCleanup(t, worker)
 	require.NoError(t, err)

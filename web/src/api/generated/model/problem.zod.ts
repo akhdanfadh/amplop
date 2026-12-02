@@ -6,6 +6,7 @@
  */
 import * as zod from 'zod';
 
+export const problemErrorsMin = 1;
 
 export const problemStatusMin = 100;
 export const problemStatusMax = 599;
@@ -16,7 +17,7 @@ export const Problem = zod.object({
   "errors": zod.array(zod.object({
   "location": zod.string(),
   "message": zod.string()
-})).min(1).optional(),
+})).min(problemErrorsMin).optional(),
   "instance": zod.string().optional(),
   "status": zod.int().min(problemStatusMin).max(problemStatusMax),
   "title": zod.string(),

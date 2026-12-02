@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"log/slog"
@@ -16,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
@@ -43,6 +43,12 @@ type confirmationFixture struct {
 	now        time.Time
 }
 
+// clock reads f.now, for a service that counts by the fixture's time,
+// e.g. a recovery.
+func (f *confirmationFixture) clock() time.Time {
+	return f.now
+}
+
 func newConfirmation(t *testing.T) *confirmationFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
@@ -52,7 +58,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	require.NoError(t, err)
 	require.Positive(t, user.ID)
 	var otherUser int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('other@example.com', 'unused', 'member') RETURNING id").Scan(&otherUser))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 	require.Positive(t, otherUser)
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
@@ -72,7 +78,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	for _, row := range []session.State{state, other, foreign} {
 		require.NoError(t, db.InsertSession(t.Context(), row))
 	}
-	sessions := session.NewService(db, account.NewService(db, ""), nil, clock)
+	sessions := session.NewService(db, account.NewService(db, "", time.Now), nil, clock)
 	current, err := sessions.Current(t.Context(), cookie)
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
@@ -215,8 +221,6 @@ func TestTOTPFinishRejected(t *testing.T) {
 
 func TestTOTPFinishParallel(t *testing.T) {
 	f := newConfirmation(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	start := make(chan struct{})
 	type result struct {
 		value session.Finished
@@ -226,7 +230,7 @@ func TestTOTPFinishParallel(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			value, err := f.service.Finish(ctx, f.current, f.codes.Token, session.Device{})
+			value, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
 			results <- result{value, err}
 		}()
 	}
@@ -234,7 +238,7 @@ func TestTOTPFinishParallel(t *testing.T) {
 
 	var accepted, denied int
 	for range 2 {
-		r := <-results
+		r := postgrestest.Receive(t, results, "a finish did not finish")
 		if errors.Is(r.err, session.ErrUnauthenticated) {
 			assert.Empty(t, r.value)
 			denied++
@@ -257,8 +261,8 @@ func TestTOTPFinishParallel(t *testing.T) {
 }
 
 func TestSessionUserIndexDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

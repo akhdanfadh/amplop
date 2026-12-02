@@ -1,6 +1,7 @@
 package smtp
 
 import (
+	"amplop/internal/smtptest"
 	"amplop/internal/systememail"
 	"encoding/base64"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/textproto"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,20 +21,19 @@ import (
 // recipient's address, in any letter case, becomes [recipient]. A refusal
 // keeps its reason and whether it is permanent.
 func TestSendRedactsReplies(t *testing.T) {
-	certificate, roots := testCertificate(t)
 	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	plain := encode("\x00" + testUsername + "\x00" + testPassword)
 	plainSignIn := func(conn *textproto.Conn) {
-		reply(conn, "250-localhost", "250 AUTH PLAIN")
-		expect(conn, "AUTH PLAIN "+plain)
-		reply(conn, "235 2.7.0 Accepted")
+		smtptest.Reply(conn, "250-localhost", "250 AUTH PLAIN")
+		smtptest.Expect(conn, "AUTH PLAIN "+plain)
+		smtptest.Reply(conn, "235 2.7.0 Accepted")
 	}
 	loginSignIn := func(conn *textproto.Conn) {
-		reply(conn, "250-localhost", "250 AUTH LOGIN")
-		expect(conn, "AUTH LOGIN "+encode(testUsername))
-		reply(conn, "334 "+encode("Password:"))
-		expect(conn, encode(testPassword))
-		reply(conn, "235 2.7.0 Accepted")
+		smtptest.Reply(conn, "250-localhost", "250 AUTH LOGIN")
+		smtptest.Expect(conn, "AUTH LOGIN "+encode(testUsername))
+		smtptest.Reply(conn, "334 "+encode("Password:"))
+		smtptest.Expect(conn, encode(testPassword))
+		smtptest.Reply(conn, "235 2.7.0 Accepted")
 	}
 	for _, c := range []struct {
 		name      string
@@ -43,48 +44,48 @@ func TestSendRedactsReplies(t *testing.T) {
 		permanent bool
 	}{
 		{"sender refusal quoting the PLAIN line", plainSignIn, func(conn *textproto.Conn) {
-			expect(conn, "MAIL")
-			reply(conn, "500 5.5.1 unknown command: AUTH PLAIN "+plain)
+			smtptest.Expect(conn, "MAIL")
+			smtptest.Reply(conn, "500 5.5.1 unknown command: AUTH PLAIN "+plain)
 		}, systememail.ReasonSender, "SMTP error 500: unknown command: AUTH PLAIN [credentials]", true},
 		{"sender refusal quoting both LOGIN lines", loginSignIn, func(conn *textproto.Conn) {
-			expect(conn, "MAIL")
-			reply(conn, "451-4.3.0 you sent "+encode(testUsername), "451 4.3.0 then "+encode(testPassword))
+			smtptest.Expect(conn, "MAIL")
+			smtptest.Reply(conn, "451-4.3.0 you sent "+encode(testUsername), "451 4.3.0 then "+encode(testPassword))
 		}, systememail.ReasonSender, "SMTP error 451: you sent [credentials]\nthen [credentials]", false},
 		{"reply without a code quoting the PLAIN line", plainSignIn, func(conn *textproto.Conn) {
-			expect(conn, "MAIL")
-			reply(conn, "unknown command AUTH PLAIN "+plain)
+			smtptest.Expect(conn, "MAIL")
+			smtptest.Reply(conn, "unknown command AUTH PLAIN "+plain)
 		}, systememail.ReasonSender, errGarbledReply.Error(), false},
 		{"recipient refusal quoting the address in another case", plainSignIn, func(conn *textproto.Conn) {
-			expect(conn, "MAIL")
-			reply(conn, "250 OK")
-			expect(conn, "RCPT")
-			reply(conn, "550 5.1.1 <ADMIN@Example.org> unknown, also admin@example.org")
+			smtptest.Expect(conn, "MAIL")
+			smtptest.Reply(conn, "250 OK")
+			smtptest.Expect(conn, "RCPT")
+			smtptest.Reply(conn, "550 5.1.1 <ADMIN@Example.org> unknown, also admin@example.org")
 		}, systememail.ReasonRecipient, "SMTP error 550: <[recipient]> unknown, also [recipient]", true},
 		{"refusal of the message quoting the address", plainSignIn, func(conn *textproto.Conn) {
-			expect(conn, "MAIL")
-			reply(conn, "250 OK")
-			expect(conn, "RCPT")
-			reply(conn, "250 OK")
-			expect(conn, "DATA")
-			reply(conn, "354 Go ahead")
+			smtptest.Expect(conn, "MAIL")
+			smtptest.Reply(conn, "250 OK")
+			smtptest.Expect(conn, "RCPT")
+			smtptest.Reply(conn, "250 OK")
+			smtptest.Expect(conn, "DATA")
+			smtptest.Reply(conn, "354 Go ahead")
 			for {
 				line, err := conn.ReadLine()
 				if err != nil || line == "." {
 					break
 				}
 			}
-			reply(conn, "554 5.7.1 message for admin@example.org rejected")
+			smtptest.Reply(conn, "554 5.7.1 message for admin@example.org rejected")
 		}, systememail.ReasonSender, "SMTP error 554: message for [recipient] rejected", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			server := scriptedTLSServer(t, certificate, func(conn *textproto.Conn) {
-				reply(conn, "220 localhost")
-				expect(conn, "EHLO")
+			server := smtptest.ScriptedTLS(t, func(conn *textproto.Conn) {
+				smtptest.Reply(conn, "220 localhost")
+				smtptest.Expect(conn, "EHLO")
 				c.signIn(conn)
 				c.after(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{roots: roots, timeout: testTimeout, hello: testHello}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: time.Now}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 

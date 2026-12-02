@@ -11,7 +11,7 @@ CREATE TABLE connected_accounts (
     refresh_token_key_id     text NOT NULL CHECK (refresh_token_key_id <> ''),
     refresh_token_ciphertext bytea NOT NULL CHECK (octet_length(refresh_token_ciphertext) > 0),
     needs_reconnect_since    timestamptz, -- NULL: the provider accepted the token when last used
-    created_at               timestamptz NOT NULL DEFAULT now(),
+    created_at               timestamptz NOT NULL,
     -- What the member calls the account, shown instead of its address; NULL
     -- until they choose one.
     name                     text CHECK (name <> '' AND char_length(name) <= 64),

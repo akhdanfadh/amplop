@@ -6,6 +6,7 @@
  */
 import * as zod from 'zod';
 
+export const conversationDetailConversationMessageCountMin = 1;
 
 
 export const ConversationDetail = zod.object({
@@ -20,7 +21,7 @@ export const ConversationDetail = zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')
 })).describe('Its newest shown message\'s From, perhaps empty.'),
-  "messageCount": zod.int().min(1).describe('How many shown messages it has.'),
+  "messageCount": zod.int().min(conversationDetailConversationMessageCountMin).describe('How many shown messages it has.'),
   "participants": zod.array(zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')

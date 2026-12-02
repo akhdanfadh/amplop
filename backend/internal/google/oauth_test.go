@@ -176,7 +176,8 @@ func TestRefreshRevoked(t *testing.T) {
 }
 
 // stubRefresh starts a token endpoint that answers every request with
-// status and body, and returns a client pointed at it.
+// status and body, and returns a client pointed at it, whose clock reads
+// testNow.
 func stubRefresh(t *testing.T, status int, body map[string]any) *Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -187,7 +188,20 @@ func stubRefresh(t *testing.T, status int, body map[string]any) *Client {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now)
+	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, func() time.Time { return testNow })
+}
+
+// A renewed access token expires expires_in after the client's clock read
+// when it asked, not after the real time.
+func TestRefreshExpiry(t *testing.T) {
+	client := stubRefresh(t, http.StatusOK, map[string]any{
+		"access_token": "access-2", "token_type": "Bearer", "expires_in": 3599,
+	})
+
+	renewal, err := client.Refresh(t.Context(), "refresh-1")
+	require.NoError(t, err)
+
+	assert.Equal(t, testNow.Add(3599*time.Second), renewal.Expiry)
 }
 
 func TestRefreshReplacement(t *testing.T) {

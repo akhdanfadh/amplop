@@ -71,7 +71,8 @@ runs it once without restarts. The worker needs the workflow tables that
 version than its DBOS needs, it stops with an error saying the system
 database is at a lower schema version, and `migrate` fixes it.
 
-The worker reads these environment variables:
+The worker reads the settings listed under
+[Configuration](#configuration). It uses these:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -84,15 +85,16 @@ The worker reads these environment variables:
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | As for `serve`: points that client at the [Google emulator](#google-emulator). |
 | `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. Serve [searches](#searching) it; the worker applies the [search index](#search-index)'s settings when it starts and keeps the index in step. |
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
+| `AMPLOP_S3_ENDPOINT`, `AMPLOP_S3_ACCESS_KEY_ID`, `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | As for `serve`: the [message content store](#message-content-store), whose bucket the worker creates when it starts. |
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
 and the ID that decide which work a worker resumes (see below), so the
 worker refuses to start while either is set.
 
-The worker runs in UTC whatever the machine's time zone, so its log times
-are UTC. DBOS names each scheduled run after its time with the local
-offset, and workers in different zones would otherwise name, and run, one
-hour's run twice.
+Every amplop command, the worker included, runs in UTC whatever the
+machine's time zone, so its log times are UTC. DBOS names each scheduled
+run after its time with the local offset, and workers in different zones
+would otherwise name, and run, one hour's run twice.
 
 The worker serves HTTP only for its health check. Once DBOS has started
 and resumed the worker's unfinished workflows, it answers every request on
@@ -860,13 +862,15 @@ generated client's type names, so renaming a payload type is a breaking
 change.
 
 Huma's operation metadata and Go response types define the API contract.
-Each operation's response helper calls `problemResponses(api, statuses...)`,
-then sets its failure descriptions and examples. Pass that map as `Responses`
-when registering the operation. The shared helper includes a `default`
-Problem response for shared errors.
-The API overview explains shared errors, shows a field-error example, and
-lists every problem type in a table that `registerProblemTypes` builds from
-the operations' examples and `sharedProblems`.
+Each operation's response helper calls `problemResponses(api, statuses...)`
+for the statuses its handler answers, then sets their descriptions and
+examples. Pass that map as `Responses` when registering the operation. A
+status sent from outside the handler, e.g. by a middleware or by Huma
+while it reads the request, is a row in `sharedProblems`, which lists it
+on every operation its rule matches. The API overview explains errors,
+shows a field-error example, and lists every problem type in a table that
+`registerProblemTypes` builds from the operations' examples and
+`sharedProblems`.
 
 The API base path is `/api/v0`; operation paths such as `/health` are
 relative to it. The OpenAPI document advertises this relative base, so it
@@ -919,16 +923,21 @@ Huma still validates request rules. `configureErrors` installs its error
 model once before API construction, so runtime responses and the exported
 OpenAPI schema describe the same public fields.
 
-Huma reports a missing property's parent location. `configureValidation` uses
-its formatter to carry the schema's field name in a private message marker.
-`publicInputError` consumes that marker to build the precise location; the
-marker never appears in public responses or OpenAPI. This relies on Huma's
-required-property formatter arguments, covered by HTTP tests when upgrading.
+`configureValidation` sets Huma's message formatter, which marks two kinds
+of message with private markers that never appear in public responses or
+OpenAPI:
 
-For numeric and length limits, the formatter records safe text alongside
-Huma's cached message. It uses schema limits, never submitted values. Responses
-look up that text without parsing English messages; unknown messages keep the
-generic fallback.
+- Huma reports a missing property's parent location, so the formatter
+  carries the schema's field name behind one marker, and
+  `publicInputError` builds the precise location from it. This relies on
+  Huma's required-property formatter arguments, covered by HTTP tests when
+  upgrading.
+- For numeric, length, and item limits, the formatter returns amplop's safe
+  text behind the other marker, written from schema limits, never from
+  submitted values. `publicInputError` keeps only marked text, or a fixed
+  entry for the few messages Huma adds without formatting them, e.g.
+  "expected integer"; any other message reads "Enter a valid value.",
+  since Huma's own can include rejected values.
 
 For known numeric and length failures, the response formatter follows the
 operation's body schema to the rejected field. Ordinary object and array paths
@@ -966,7 +975,8 @@ logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
 while the client leaves stays an unexpected 500.
 
-Stop the server with Ctrl+C or SIGTERM. It stops accepting connections and gives
+Stop the server with Ctrl+C or SIGTERM. It stops accepting connections, closes
+those that have not sent a request, e.g. a browser's preconnect, and gives
 in-flight requests up to 5 seconds to finish. The password reset link and
 the password changed notice are [background jobs](#background-work) saved
 with their request, so stopping loses neither; other email is sent inside
@@ -996,6 +1006,20 @@ its request.
 
 `export` reads none of them, so the committed document is the same on every
 machine.
+
+`serve` and the worker read their settings together, so a value only one
+of them uses still stops both when it is unusable, e.g. a malformed
+`AMPLOP_WORKER_ID`. Each then takes its port, and only after that opens
+the database, so a busy port stops it before anything starts.
+
+In PostgreSQL's `pg_stat_activity`, `serve`'s connections show as
+`amplop serve`, a worker's as `amplop worker` and its `AMPLOP_WORKER_ID`,
+e.g. `amplop worker worker`, and `migrate`'s and `recover-admin`'s as
+`amplop migrate` and `amplop recover-admin`, unless `AMPLOP_DATABASE_URL`
+or `PGAPPNAME` sets `application_name`; PostgreSQL keeps a name's first
+63 bytes, so workers whose IDs share their first 49 characters show under
+one name. The connections DBOS opens for background work show as `amplop`
+either way.
 
 ### Message content store
 
@@ -1281,8 +1305,9 @@ uses a small `httptest` stub instead:
   sets one.
 - `messages.send` keeps the `Message-ID` a client sets, where Gmail
   replaces it with its own (tested 2026-11-09), and it never times out
-  or drops a send, so the [send job](#sending-a-message)'s answers and
-  its check are tested with stubs too.
+  or drops a send by itself, so the [send job](#sending-a-message)'s
+  answers and its check are tested with stubs too. A test can make the
+  emulator's answer go missing with `Hold`, below.
 - It ignores `access_type` and `prompt` and always returns a refresh
   token.
 - It takes a label name over 255 bytes, which Gmail fails with a 500;
@@ -1296,12 +1321,34 @@ uses a small `httptest` stub instead:
 - An empty mailbox's history ID is `0`, every ID token carries an `hd`
   claim from the address's domain, and every response allows any origin.
 
-Go tests start their own emulator per test with `internal/googleemulator`,
-from the same Dockerfile, tagged `amplop-google-emulator:test` rather than
-Compose's `:local`. The first test in a run builds it, never taking an
-existing image as found, so a test cannot run a stale emulator. Docker
-answers from its cache unless `google-emulator/` changed; the first build
-needs network access for the npm registry.
+Go tests start an emulator of their own with `googleemulator.Start` and
+the test's seed. A test program runs one container of the image, built
+from the same Dockerfile with no name, unlike Compose's
+`amplop-google-emulator:local`, and started by the program's first
+`Start`. The container runs `google-emulator/control.mjs` instead of the image's entrypoint: a small
+server that starts and stops one emulator per test inside the container
+and passes each request to the emulator it names. Testcontainers' reaper
+removes the container when the `go test` command ends, so under
+`go test ./...` it outlives its program; with the reaper turned off
+(`TESTCONTAINERS_RYUK_DISABLED`), the container keeps running until
+removed by hand. Each `Start` also runs a proxy on this machine in front
+of its emulator; the proxy's address is the emulator's base URL and its
+ID tokens' issuer. Every emulator in a program signs its ID tokens with
+the same key, which amplop never checks: the token comes straight from
+Google's token endpoint.
+
+`Emulator.Hold` forces a failure at Gmail's edge through that proxy: it
+holds the reply to the next request with a given method and path, after
+the emulator has acted on it. `Accepted` waits until the reply is held,
+`Release` sends it on, and `Drop` closes the client's connection instead,
+as when Gmail sent a message and its answer never reached amplop. A reply
+still held when the test ends is dropped.
+
+The first `Start` in a run builds the image, never taking an existing
+image as found, so a test cannot run a stale emulator. Docker answers
+from its cache unless `google-emulator/` changed or the image was pruned:
+having no name, it counts as unused, and `docker images` lists it only
+with `-a`. The first build needs network access for the npm registry.
 
 ## Reverse proxies
 
@@ -3201,8 +3248,8 @@ read re-reads its stored body text too.
   own tests; this one is shared and held to the contract, because a fake
   that kept members apart less strictly than Meilisearch could let a
   test pass while mail leaked between members. `meilisearch`'s tests run
-  against the image the Compose files use, through Testcontainers, like
-  the PostgreSQL tests.
+  against the image the deployment runs, through Testcontainers, like
+  the PostgreSQL tests ([Checks](#checks)).
 
 ### Searching
 
@@ -3389,10 +3436,11 @@ serving it, e.g. a failed email send. Quote it when reporting a failed
 request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 `$request_id`, is reused unchanged; any other value is replaced.
 
-`cmd/amplop` builds one root logger with `logging.New` and passes it to every
-service and to `httpapi`. A line gets `request_id` when it is logged with
-the request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
-the `*gin.Context` itself serves.
+`cmd/amplop` builds one root logger with `logging.New`, and `server`
+passes it to every service and to `httpapi`. A line gets `request_id` when
+it is logged with the request's context, e.g.
+`logger.WarnContext(ctx, ...)`; in middleware, the `*gin.Context` itself
+serves.
 
 ## Checks
 
@@ -3402,10 +3450,17 @@ which; `make lint` runs both. `make fix-backend` applies the fixes
 [testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
-([Testcontainers](https://golang.testcontainers.org)), Gmail tests their
-own [Google emulator](#google-emulator), and the `s3` package's tests
-their own SeaweedFS, so Docker must be running; without it they fail.
-They never touch the Compose services.
+([Testcontainers](https://golang.testcontainers.org)), Gmail tests one
+[Google emulator](#google-emulator) container per test program, and the
+`s3` package's tests their own SeaweedFS, so Docker must be running;
+without it they fail. They never touch the Compose services. PostgreSQL,
+Meilisearch, and SeaweedFS run in the images `deploy/compose.yaml` pins.
+[Server tests](#server-tests) says what the server's tests start.
+Go's test cache does not see files outside `backend`, such as
+`deploy/compose.yaml` or `google-emulator/`: after changing one, run
+`go test -count=1 ./...` so cached results are not reused.
+`make test-backend-race` runs the Go tests under Go's race detector;
+`make check` does not.
 
 ## Writing tests
 
@@ -3422,30 +3477,150 @@ happens next:
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
+A package whose tests need PostgreSQL starts it in its `TestMain` with
+`postgrestest.Main`, and each test takes a database of its own:
+`postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
+a migration, `Empty` or `MigratedTo` a version. A test that checks that
+one transaction waits for another holds the first open, e.g. paused in a
+storage callback, and starts the second with `postgrestest.Blocked`,
+which returns once a query waits for a lock rather than matching the
+waiting query's text; the test's own checks show what the overlap
+changed, e.g. that the second request saw the first one's result. A test
+that checks that an operation does not wait for a lock the test holds
+runs it with `postgrestest.NotBlocked` instead. The test gives the
+operation `t.Context()`. When the waiter is not the test's own, e.g. a
+job of a worker the test started, `postgrestest.WaitForLockBy` names it
+by its connections' `application_name`, e.g. `amplop worker` and the
+worker's ID. A test that waits for its own goroutines' results takes them
+with `postgrestest.Receive`. The helpers' docs say when each fails, and
+why.
+
+A test that sends mail starts a mail server of its own with `smtptest`:
+`smtptest.Server` records the messages it accepts and refuses a step on
+request, and `smtptest.Scripted` answers from a script, for replies no
+real server sends, e.g. a garbled one. A server behind TLS presents a
+certificate from the test program's own authority, which
+`tlstest.TrustCA`, called from `TestMain`, makes the program's only
+trusted one, so a client built as amplop builds it trusts the server.
+A test that needs Gmail starts its own [Google emulator](#google-emulator)
+with `googleemulator.Start`.
+
 A test reads in three blocks split by blank lines: setup, action, and
 checks. An error check that guards the action sits right under it:
 
 ```go
-cfg, err := Load()
+cfg, err := Parse(validEnv().get)
 require.NoError(t, err)
 
 assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
 ```
 
-When a block is hard to see from its code, e.g. a fake built over
-several lines or an action that takes several steps, start each block
-with a sentence saying what it does:
+When a block is hard to see from its code, e.g. an action that takes
+several steps, start each block with a sentence saying what it does:
 
 ```go
-// Given storage that loses its connection after the update runs.
-storage := &fakeStorage{...}
+// Given a worker whose job waits for a row the test holds.
+holder := takeLocks(t, deployment, ...)
+worker := deployment.StartCopy(t, workerOptions)
+postgrestest.WaitForLockBy(t, deployment.DB, ...)
 
-// When an entry is added.
-_, err := service.Add(ctx, entry)
+// When the worker crashes, the row is let go, and a new worker starts
+// under its ID.
+worker.Crash(t)
+require.NoError(t, holder.Rollback(t.Context()))
+deployment.StartCopy(t, workerOptions)
 
-// Then the same error reaches the caller.
-require.ErrorIs(t, err, lost)
+// Then the new worker ends the job and sends its mail.
+deployment.WaitForJobs(t)
+require.Len(t, mailServer.Messages(), 1)
 ```
+
+### Where a test sits
+
+A test sits at one of six places. Five sit at boundaries that rebuilding
+the inside does not move, of four kinds: the HTTP contract, the stored
+state, the edge to an outside system (places 3 and 4), and the browser;
+the sixth is a rule. A test of an inner part is kept or written only
+where a rule deserves a pure-function test of its own.
+
+1. **The HTTP API on a real PostgreSQL** tests what a client sees: the
+   answer, its status, and what was stored. These are the
+   [server tests](#server-tests), e.g. `TestMembersJoinedAt` in
+   `internal/server/apitests`.
+2. **A storage function on a real PostgreSQL** tests locks and
+   transactions that must not interleave, e.g. `TestOutgoingLockOrder`
+   in `internal/repository/postgres`, where a connect holds the member's
+   lock while a send waits for it.
+3. **A job step, with a failure forced at the edge to an outside
+   system,** tests that mail is not lost or sent twice when a step dies,
+   e.g. `TestWorkerCrashDuringSend` in `internal/server/apitests`.
+4. **amplop's connector to an outside system, against a scripted
+   stand-in for one exchange,** tests what amplop sends and how it reads
+   each answer, e.g. `TestSendAnswers` in `internal/google`, whose
+   cases follow Gmail's documented errors. The stand-in keeps no state,
+   and each case says where its script comes from: a recorded answer,
+   the protocol's text, or a documented error.
+5. **The web app in a real browser, against a fake server,** tests what
+   a member sees and does, e.g. "saves and sends a test, from the button
+   or Enter in a field" in the web's
+   `src/features/system-email/page.browser.test.tsx`
+   ([Checks and tests](../web/README.md#checks-and-tests)).
+6. **A pure function** tests a rule, e.g. `TestParse` in
+   `internal/emailaddress`, which holds what counts as an email address.
+
+In the Go tests, a stand-in plays only what is outside amplop, e.g.
+Gmail (the [Google emulator](#google-emulator)), a mail server
+(`smtptest`, above), the search engine, the clock
+([Server tests](#server-tests)), or a failure forced at the edge to an
+outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
+amplop's own database code or services: a test on such a fake passes
+when the fake agrees, not when amplop does.
+
+### Rebuilding a part under its tests
+
+When the inside of a part is rebuilt, e.g. a feature's service or its
+storage, its tests come first:
+
+1. Write the part's tests at the places above, green on the old code,
+   and commit.
+2. Rebuild the inside, with those tests untouched, and commit.
+3. Green means the behaviour was kept.
+4. Delete the old tests and the fakes.
+
+No commit changes a part's inside and its tests at these places
+together, or step 3 would show nothing.
+
+### Server tests
+
+A server test checks what a client sees, over HTTP, from amplop's real
+server and worker on a PostgreSQL database of the test's own. It lives
+in `internal/server/apitests`: one file per feature, and one per part of
+the kit for the kit's own tests. Every test there calls `t.Parallel()`
+itself, so the package's tests run side by side, and the package's
+`TestMain` calls `servertest.Main`.
+
+A test sets up a deployment with `servertest.NewDeployment`: a database,
+a clock, and Gmail on request, with no process running. It starts copies
+of amplop on it with `deployment.StartCopy`, the server as `serve`
+builds it or a worker, one copy or several, and sends its requests with
+`deployment.Client` or a client signed in as one of the "with users"
+template's accounts, `deployment.Admin(t)` or `deployment.Member(t)`.
+Every answer those clients get is checked against the API spec the
+server exports, with [kin-openapi](https://github.com/getkin/kin-openapi).
+
+The kit's doc comments say what each part does and when it fails the
+test; `go doc -all ./internal/servertest` lists them. Start with
+`NewClient` for the requests a client sends, `SpecCheck` for what the
+check covers, `CopyOptions` and `Deployment.LaunchCopy` for a copy's
+settings and roles, `Copy` for how a copy ends, `Deployment.Clock` for
+the times that stay real, and `Deployment.WaitForJobs` for jobs.
+
+The template made its accounts a minute before the clock's start. Its
+system email settings point at port 1 on this machine, where nothing
+listens, so mail fails at connect: a test that sends mail saves its own
+`smtptest` server's settings. The per-client request limit refills by
+the clock, so under a clock that never moves, a client that sends one
+public write more than 20 times gets 429s.
 
 ## Migrations
 
@@ -3564,7 +3739,7 @@ rules.
   (which addresses count as one client), or `logging` (how loggers are
   built and tagged with the request). It is named for its rule.
 - A feature can use another feature through an interface it declares:
-  `emailverification` sends through a `mailer` interface, which `cmd/amplop`
+  `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
   rules directly: `registration` uses `account.ValidatePassword` and
   `account.User`.
@@ -3584,7 +3759,18 @@ rules.
   `messagecontent.Received`, the provider-neutral input of
   [Message parts](#message-parts).
 - `googleemulator` starts the [Google emulator](#google-emulator) for
-  tests, each with its own seed.
+  tests, each with its own seed, and holds a reply on a test's word.
+- `smtptest` runs mail servers for tests that send system email, and
+  `tlstest` gives a test program the certificate authority those
+  servers' certificates chain to.
+- `postgrestest` gives each test its own PostgreSQL database, copied
+  from a template, and waits for a query blocked on a lock.
+- `servertest` starts amplop for a test: the server, its workers, and
+  clients whose answers it checks against the API spec
+  ([Server tests](#server-tests)). Like `postgrestest` and `smtptest`,
+  it sits directly under `internal`, named for the package it tests with
+  `test` added. `server/apitests` holds the tests that use it.
+- `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
@@ -3593,14 +3779,24 @@ rules.
 - `dbos` is the technology package for [Background work](#background-work):
   it opens DBOS for the worker, registers and schedules its workflows,
   launches it, and shuts it down. Its steps call features through
-  interfaces it declares, in `dbos.Services`, which `cmd/amplop` fills, e.g.
+  interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
   with `emailverification.Cleanup`. Its `Client` saves workflows inside
   a storage transaction, from `recover-admin`, `serve`, or a worker's own
   steps: it implements `repository/postgres`'s `Workflows`, and the two
   meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
   is also named `dbos`.
-- `cmd/amplop` builds each feature's `Service` and hands it to `httpapi`
-  in `httpapi.Services`, and loads `webapp`'s build for `ServeWebApp`.
+- `server` runs amplop's two processes. `Serve` builds each feature's
+  `Service`, hands it to `httpapi` in `httpapi.Services`, loads
+  `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
+  fills `dbos.Services` and runs the worker with the waits and retries
+  it is given, `dbos.DefaultJobs` in production. Each takes its settings,
+  clock, logger, and listener as values.
+- `config` reads the settings from environment variables, or from any
+  lookup a test passes to `config.Parse`. It fills the settings no
+  variable sets with amplop's values, e.g. the content bucket.
+- `cmd/amplop` is the command line: it reads the settings, takes the
+  port, and calls `server` for `serve` and `worker`; `migrate`, `health`,
+  `export`, `recover-admin`, and `search rebuild` live there.
 
 ### Files and sections
 
@@ -3635,17 +3831,21 @@ methods are private; operations without dependencies can use plain functions.
 
 To add a feature, e.g. `account`:
 
-1. `internal/account`: types, rules, `Service`, and `Storage`, tested with
-   an in-memory `Storage`.
+1. `internal/account`: types, rules, `Service`, and `Storage`. A rule
+   worth a test of its own is a pure function, tested alone
+   ([Where a test sits](#where-a-test-sits)).
 2. A migration and `queries/account.sql`; regenerate SQLC.
-3. `repository/postgres/account.go`: the `Storage` methods, tested against
-   PostgreSQL.
+3. `repository/postgres/account.go`: the `Storage` methods. A lock or
+   transaction that must not interleave gets a test of its own against
+   PostgreSQL; the rest is tested through the operations (step 5).
 4. `httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
    Declare an `accountService` interface and a `registerAccount` entry point.
-   Test the operations with fake services. Add an `Account` field to
-   `Services` and call `registerAccount` in `New`, before
-   `registerProblemTypes`, which lists the problem types registered so far.
-5. `cmd/amplop/main.go`: set `Account` in `serve`'s `Services`.
+   Add an `Account` field to `Services` and call `registerAccount` in
+   `New`, before `documentSharedProblems` and `registerProblemTypes`, which
+   document the operations registered so far.
+5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
+   Test the operations through real requests on PostgreSQL, in a
+   [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
@@ -3664,7 +3864,7 @@ resumes at the first step without one. The rules every job follows:
   copy, and record why in a comment on the step.
 - Steps call plain feature methods. `internal/dbos` declares a small
   interface for what it calls and a field for it in `dbos.Services`, which
-  `cmd/amplop/worker.go` fills, as `serve` fills `httpapi.Services`.
+  `internal/server/worker.go` fills, as `Serve` fills `httpapi.Services`.
   `dbos.NewWorker` registers every workflow and schedule, as
   `httpapi.New` registers every operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
@@ -3684,18 +3884,24 @@ To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
 
 1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
-   batch and returns how many and whether more may remain, tested with an
-   in-memory storage, as `internal/emailverification/cleanup.go` does.
+   batch and returns how many and whether more may remain, as
+   `internal/emailverification/cleanup.go` does.
 2. `repository/postgres`: a query deleting up to a batch of expired rows
    with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
-   PostgreSQL, as `DeleteExpiredEmailVerificationLinks` is.
+   PostgreSQL with a row another transaction holds, which it skips
+   without waiting, as `DeleteExpiredEmailVerificationLinks` is.
 3. `internal/dbos`: a field in `Services`, and its entry at the end of
    `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
-4. `cmd/amplop/worker.go`: set the field to the feature's `Cleanup`.
+4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
+   Test its run in a [server test](#server-tests) that fires the
+   schedule, as `TestWorkerClock` does.
 
 For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
-workflow under a fixed name and save its schedule with
-`dbos.ApplySchedules`, both called from `NewWorker`.
+workflow under a fixed name, called from `NewWorker`, define its
+`ScheduleSpec` beside its name and cron, pass it to `dbos.ApplySchedules`,
+and add it to `Schedules` in `internal/dbos/worker.go`, which lists every
+schedule a worker saves; server tests save them paused before a worker
+starts.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):
@@ -3711,7 +3917,7 @@ For a job that runs once per request, follow the recovery notice
    `amplop.google`, and one a member waits for on Gmail, a send, on
    `amplop.google-send` (`queue.go`), so it never waits behind long
    background runs; another kind of job adds its own queue there.
-3. `cmd/amplop/worker.go`: set that field.
+3. `internal/server/worker.go`: set that field.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    `repository/postgres` implementation calls a method of the
@@ -3776,7 +3982,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   that must not act for an account gone since, e.g. one sending mail,
   checks again where it acts.
 
-Build `Access` in `cmd/amplop/worker.go` only when a Google client is
+Build `Access` in `internal/server/worker.go` only when a Google client is
 configured, as `connectedaccount.Removals` is, so the job's field in
 `dbos.Services` stays nil otherwise: a nil `*Access` stored in it would
 pass the worker's nil check.

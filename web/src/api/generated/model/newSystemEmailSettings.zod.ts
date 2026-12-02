@@ -19,6 +19,7 @@ export const newSystemEmailSettingsHostMax = 253;
 export const newSystemEmailSettingsHostRegExp = new RegExp('\\S');
 export const newSystemEmailSettingsPasswordMax = 255;
 
+export const newSystemEmailSettingsPortMin = 1;
 export const newSystemEmailSettingsPortMax = 65535;
 
 export const newSystemEmailSettingsUsernameMax = 254;
@@ -29,7 +30,7 @@ export const NewSystemEmailSettings = zod.object({
   "fromName": zod.string().max(newSystemEmailSettingsFromNameMax).regex(newSystemEmailSettingsFromNameRegExp),
   "host": zod.string().max(newSystemEmailSettingsHostMax).regex(newSystemEmailSettingsHostRegExp),
   "password": zod.string().max(newSystemEmailSettingsPasswordMax).optional().describe('Omit or leave empty to keep the saved password, if the host, port, and username are unchanged.'),
-  "port": zod.int().min(1).max(newSystemEmailSettingsPortMax),
+  "port": zod.int().min(newSystemEmailSettingsPortMin).max(newSystemEmailSettingsPortMax),
   "security": zod.enum(['tls', 'starttls', 'none']),
   "username": zod.string().max(newSystemEmailSettingsUsernameMax).optional().describe('Omit or leave empty for a server that needs no sign-in.')
 })

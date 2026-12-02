@@ -3,7 +3,6 @@ package httpapi
 import (
 	"net/http"
 	"net/netip"
-	"strconv"
 	"sync"
 	"time"
 
@@ -139,39 +138,4 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 // tooManyRequestsProblem is the response [withRateLimit] sends.
 func tooManyRequestsProblem() *problem {
 	return newProblem(http.StatusTooManyRequests, tooManyRequestsType, "Too many requests", "Too many requests in a short time.")
-}
-
-// documentRateLimits adds [withRateLimit]'s 429 to every [rateLimited]
-// operation's documented responses, beside any 429 the operation sends
-// itself. Call it once, after every operation is registered, before
-// [registerProblemTypes].
-func documentRateLimits(api huma.API) {
-	status := strconv.Itoa(http.StatusTooManyRequests)
-	for _, item := range api.OpenAPI().Paths {
-		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Options, item.Head, item.Patch, item.Trace} {
-			if op == nil || !rateLimited(op) {
-				continue
-			}
-
-			throttled, ok := op.Responses[status]
-			if !ok {
-				throttled = problemResponses(api, http.StatusTooManyRequests)[status]
-				throttled.Description = rateLimitCause
-				op.Responses[status] = throttled
-			} else {
-				throttled.Description += " " + rateLimitCause
-			}
-
-			// One response holds both problems as named examples.
-			media := throttled.Content[problemContentType]
-			if media.Examples == nil {
-				media.Examples = map[string]*huma.Example{}
-			}
-			if media.Example != nil {
-				media.Examples["throttled"] = &huma.Example{Value: media.Example}
-				media.Example = nil
-			}
-			media.Examples["tooManyRequests"] = &huma.Example{Value: tooManyRequestsProblem()}
-		}
-	}
 }

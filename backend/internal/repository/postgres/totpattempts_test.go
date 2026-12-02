@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -13,13 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
+	"amplop/internal/postgrestest"
 	"amplop/internal/totp"
 )
 
 func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
 	t.Helper()
 	var id int64
-	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", email).Scan(&id)
+	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id)
 	require.NoError(t, err)
 	require.Positive(t, id)
 	return id
@@ -37,7 +37,7 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
 			userID := totpAttemptUser(t, conn, "alice@example.com")
-			other, err := Open(t.Context(), conn.Config().ConnString())
+			other, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 			require.NoError(t, err)
 			t.Cleanup(other.Close)
 			now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
@@ -46,20 +46,18 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 			clock := func() time.Time { return now }
 			logger := slog.New(slog.DiscardHandler)
 			limiters := []*totp.Throttle{totp.NewThrottle(db, clock, logger), totp.NewThrottle(other, clock, logger)}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
 			start := make(chan struct{})
 			results := make(chan error, requests)
 			var group sync.WaitGroup
 			for i := range requests {
 				group.Go(func() {
 					<-start
-					_, err := limiters[i%len(limiters)].Begin(ctx, userID)
+					_, err := limiters[i%len(limiters)].Begin(t.Context(), userID)
 					results <- err
 				})
 			}
 			close(start)
-			group.Wait()
+			waitFor(t, &group, "a code attempt did not finish")
 			close(results)
 			var allowed, blocked int
 			for err := range results {
@@ -159,8 +157,8 @@ func TestTOTPAttemptsCommitFailure(t *testing.T) {
 }
 
 func TestTOTPAttemptsMigrationDown(t *testing.T) {
-	url := newDatabase(t)
-	provider := migratedProvider(t, url)
+	url := postgrestest.Migrated(t)
+	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())

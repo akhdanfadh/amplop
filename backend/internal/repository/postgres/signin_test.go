@@ -17,7 +17,7 @@ import (
 
 func TestStartSignInPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken)
+	accounts := account.NewService(db, setupTestToken, time.Now)
 	const password = "a long sign-in password"
 	user, err := accounts.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
@@ -60,7 +60,7 @@ func TestStartSignInPersistence(t *testing.T) {
 // and saves a session with enrollment access only.
 func TestSignInFirstAdminPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken)
+	accounts := account.NewService(db, setupTestToken, time.Now)
 	user, err := accounts.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: "admin@example.com", Password: "a long sign-in password",
 	})

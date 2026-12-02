@@ -6,11 +6,12 @@
  */
 import * as zod from 'zod';
 
+export const countNewConversationsParamsAccountMin = 1;
 
 
 export const CountNewConversationsParams = zod.object({
   "place": zod.string().describe('A view, inbox, starred, sent, all, spam, or trash, or the id of one of the account\'s labels from List Places. all is every conversation but those only in Spam or Trash; starred is the starred ones of all.'),
-  "account": zod.int().min(1).optional().describe('A connected account\'s id, to list only its conversations; every account\'s when left out.'),
+  "account": zod.int().min(countNewConversationsParamsAccountMin).optional().describe('A connected account\'s id, to list only its conversations; every account\'s when left out.'),
   "after": zod.iso.datetime({"offset":true}).describe('The date of the newest conversation the list shows.')
 })
 

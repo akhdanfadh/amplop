@@ -108,9 +108,11 @@ func (db *DB) WithWorkflows(workflows Workflows) *DB {
 const defaultConnectTimeout = 5 * time.Second
 
 // Open connects to url and checks that the database answers, so a wrong
-// URL fails at startup instead of on the first request.
-func Open(ctx context.Context, url string) (*DB, error) {
-	cfg, err := poolConfig(url)
+// URL fails at startup instead of on the first request. Its connections
+// show as name in PostgreSQL's pg_stat_activity, unless url or PGAPPNAME
+// names them already.
+func Open(ctx context.Context, url, name string) (*DB, error) {
+	cfg, err := poolConfig(url, name)
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +135,9 @@ func (db *DB) Close() {
 	db.pool.Close()
 }
 
-// poolConfig parses url into the pool's settings.
-func poolConfig(url string) (*pgxpool.Config, error) {
+// poolConfig parses url into the pool's settings, naming its connections
+// name unless url or PGAPPNAME names them already.
+func poolConfig(url, name string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -142,6 +145,10 @@ func poolConfig(url string) (*pgxpool.Config, error) {
 
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = defaultConnectTimeout
+	}
+	// The operator's own name wins: pgx has read the URL and PGAPPNAME.
+	if _, set := cfg.ConnConfig.RuntimeParams["application_name"]; !set {
+		cfg.ConnConfig.RuntimeParams["application_name"] = name
 	}
 	return cfg, nil
 }

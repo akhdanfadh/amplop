@@ -177,6 +177,13 @@ func sendSessionRequest(api *API, method, path string) *httptest.ResponseRecorde
 	return response
 }
 
+// cookieTime is the time of the tests that read a cookie's lifetime, years
+// from the real clock, so a lifetime counted by the real clock shows.
+var cookieTime = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// cookieClock is the clock that reads [cookieTime].
+func cookieClock() time.Time { return cookieTime }
+
 func postSession(api *API, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
@@ -195,10 +202,10 @@ func postSession(api *API, body string) *httptest.ResponseRecorder {
 func TestCreateSession(t *testing.T) {
 	service := &fakeSessions{issued: session.SignedIn{
 		Step:   session.SignInStepComplete,
-		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: time.Now().Add(2 * time.Hour),
+		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: cookieTime.Add(2 * time.Hour),
 	}}
 
-	response := postSession(New(discard, Services{Session: service}), signInHTTPBody)
+	response := postSession(New(discard, Services{Session: service, Now: cookieClock}), signInHTTPBody)
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"step":"complete"}}`, response.Body.String())
@@ -217,7 +224,7 @@ func TestCreateSession(t *testing.T) {
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	assert.Equal(t, "/", cookie.Path)
 	assert.Empty(t, cookie.Domain)
-	assert.InDelta(t, int((2*time.Hour)/time.Second), cookie.MaxAge, 2)
+	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
 	assert.NotContains(t, response.Body.String(), service.issued.Secret)
 }
 
@@ -334,9 +341,9 @@ func TestSessionOpenAPI(t *testing.T) {
 	for _, status := range []int{http.StatusCreated, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
 		require.NotNil(t, path.Post.Responses[strconv.Itoa(status)])
 	}
-	assert.NotNil(t, path.Post.Responses["default"])
-	assert.Len(t, path.Post.Responses, 5)
-	assert.Equal(t, problemPrefix+"account-deactivated", path.Post.Responses["403"].Content[problemContentType].Example.(*problem).Type)
+	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
+	require.NotNil(t, deactivated)
+	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
 	result := doc.Components.Schemas.Map()["SignInResult"]
 	require.NotNil(t, result)
 	require.NotNil(t, result.Properties["step"])
@@ -497,13 +504,11 @@ func TestSignOutOpenAPI(t *testing.T) {
 	assert.Equal(t, session.AccessEnrollment, op.Metadata[accessKey])
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
-	require.Len(t, op.Responses, 3)
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
 	require.NotNil(t, noContent)
 	assert.Empty(t, noContent.Content)
 	assert.NotNil(t, noContent.Headers["Set-Cookie"])
 	assert.NotNil(t, op.Responses[strconv.Itoa(http.StatusUnauthorized)])
-	assert.NotNil(t, op.Responses["default"])
 }
 
 // ========================
@@ -724,14 +729,14 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 		statuses []int
 	}{
 		{doc.Paths["/sessions"].Get, "listSessions", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden}},
-		{doc.Paths["/sessions/{id}"].Delete, "deleteSession", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict}},
+		{doc.Paths["/sessions/{id}"].Delete, "deleteSession", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}},
 		{doc.Paths["/sessions/others"].Delete, "deleteOtherSessions", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden}},
 	} {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
 		assert.Equal(t, session.AccessMember, c.op.Metadata[accessKey], c.id)
 		assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, c.op.Security, c.id)
-		want := []string{"default"}
+		want := []string{"500", "503"}
 		for _, status := range c.statuses {
 			want = append(want, strconv.Itoa(status))
 		}

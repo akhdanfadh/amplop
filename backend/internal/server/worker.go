@@ -1,0 +1,180 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"amplop/internal/account"
+	"amplop/internal/config"
+	"amplop/internal/connectedaccount"
+	"amplop/internal/dbos"
+	"amplop/internal/emailverification"
+	"amplop/internal/google"
+	"amplop/internal/mailsync"
+	"amplop/internal/meilisearch"
+	"amplop/internal/messagecontent"
+	"amplop/internal/outgoingmessage"
+	"amplop/internal/passwordreset"
+	"amplop/internal/registration"
+	"amplop/internal/repository/postgres"
+	"amplop/internal/s3"
+	"amplop/internal/search"
+	"amplop/internal/smtp"
+	"amplop/internal/systememail"
+)
+
+// backgroundSendTimeout bounds one email the worker sends. No request
+// waits for it, so a slow server gets time to answer the message, which
+// makes a send cut short there, and so possibly sent twice, rarer: RFC 5321
+// section 4.5.3.2.6 gives a server up to 10 minutes for that answer.
+const backgroundSendTimeout = 5 * time.Minute
+
+// prepareSearchTimeout bounds applying the search index's settings at
+// startup, so a Meilisearch that never answers stops the worker with an
+// error instead of holding it silent. A change to the settings reindexes
+// every message, so it allows far more than a request's 10 seconds. The
+// task goes on in Meilisearch, and the worker's next start waits for it
+// again.
+const prepareSearchTimeout = time.Minute
+
+// RunWorker runs background work with the settings in cfg until ctx is
+// cancelled, waiting and retrying as jobs says. Its services count
+// expiries by now, and date what they save and send by it; DBOS's
+// schedules, durable sleeps, retries, and run times stay on the real
+// clock. Once it runs, it answers health checks on listener, so
+// the image's amplop health checks it as it checks serve. logger receives
+// every line. RunWorker closes listener, also when it fails before
+// serving. It returns the first error, joined with any error stopping
+// DBOS.
+func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
+
+	// 1. Apply the search index's settings before any job writes to it. The
+	// worker does so, not serve: it is the index's writer, and a search
+	// index that is down then stops no one signing in.
+	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix)
+	prepareCtx, cancel := context.WithTimeout(ctx, prepareSearchTimeout)
+	err = index.Prepare(prepareCtx)
+	cancel()
+	if err != nil {
+		return err
+	}
+
+	// 2. Open the store for message content, creating its bucket if missing.
+	// The worker does so, not serve: it writes most content, and a store
+	// that is down then stops no one signing in; serve connects without
+	// asking.
+	content, err := s3.Open(ctx, s3Settings(cfg.S3))
+	if err != nil {
+		return fmt.Errorf("open object store: %w", err)
+	}
+
+	// 3. Open the database and build the services the workflows call. Its
+	// connections show as amplop worker and the worker's ID, so an operator
+	// tells them from serve's and another worker's; DBOS names its own
+	// connections after its application name, whatever the URL says. A
+	// sync write saves jobs in its transaction, e.g. the deletion of
+	// deleted messages' content, through a DBOS client: DBOS refuses a
+	// workflow's own context in a caller's transaction. Not ctx: it ends
+	// at the shutdown signal, while running steps still unwind; step 5
+	// closes the client after them.
+	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop worker "+cfg.WorkerID)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL, logger)
+	if err != nil {
+		db.Close()
+		return fmt.Errorf("open DBOS client: %w", err)
+	}
+	db = db.WithWorkflows(client)
+
+	// The mailer decrypts the saved SMTP password, and the public URL starts
+	// the notices' links and names amplop to mail servers.
+	sender := smtp.NewSender(cfg.PublicURL.Hostname(), now).WithTimeout(backgroundSendTimeout)
+	mailer := systememail.NewMailer(db, cfg.Encryption, sender, logger)
+	services := dbos.Services{
+		EmailVerificationCleanup:    emailverification.NewCleanup(db, now),
+		RegistrationCleanup:         registration.NewCleanup(db, now),
+		PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
+		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
+		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, now),
+		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, cfg.PublicURL),
+		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, now),
+		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, cfg.PublicURL),
+		MessageContent:              content,
+		MessageContentCleanup:       messagecontent.NewCleanup(content, db, now),
+	}
+	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
+	services.SearchIndex = indexer
+	services.SearchRebuild = search.NewRebuild(index, db, indexer)
+	if cfg.Google != nil {
+		// Only when configured, so the interface stays nil: removals saved
+		// while a client was configured then wait for one. Revoking and
+		// refreshing send no redirect URI, so the worker's client has none.
+		client := google.New(google.Settings{
+			ClientID:     cfg.Google.ClientID,
+			ClientSecret: cfg.Google.ClientSecret,
+			BaseURL:      cfg.Google.BaseURL,
+		}, now)
+		services.AccountRemovals = connectedaccount.NewRemovals(db, cfg.Encryption, client)
+		access := connectedaccount.NewAccess(db, cfg.Encryption, client, now)
+		services.OutgoingMessages = outgoingmessage.NewSending(db, access, client, now)
+		services.FullSyncs = mailsync.NewFullSync(db, client, access, now)
+		services.Polls = mailsync.NewPoll(db, client, access, now)
+		services.SyncSchedule = mailsync.NewSchedule(db, client, access, now)
+		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, now, logger)
+	}
+	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, jobs, logger)
+	if err != nil {
+		db.Close()
+		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
+	}
+
+	// 4. Launch DBOS: it resumes this worker's unfinished runs, then takes
+	// queued and scheduled ones. Launch shuts DBOS down itself when it
+	// fails.
+	if err := w.Launch(); err != nil {
+		db.Close()
+		return errors.Join(fmt.Errorf("launch DBOS: %w", err), client.Close())
+	}
+
+	// 5. Once step 6 returns, stop DBOS, which leaves unfinished runs
+	// pending for the next start, then the client its steps save jobs
+	// through.
+	defer func() {
+		shutdownErr := w.Shutdown()
+		// A step DBOS left running may hold a connection, and Close would
+		// wait for it; exiting frees it.
+		if shutdownErr == nil {
+			shutdownErr = client.Close()
+			db.Close()
+		}
+		err = errors.Join(err, shutdownErr)
+	}()
+
+	// 6. Answer health checks until ctx is cancelled.
+	return listen(ctx, listener, workerHealth(), logger)
+}
+
+// workerHealth returns a handler answering every request with 200 and no
+// body, including the one amplop health sends.
+func workerHealth() http.Handler {
+	// The listener exists only for health checks, so nothing needs routing.
+	return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+}
+
+// s3Settings returns the s3 package's settings for the store in cfg.
+func s3Settings(cfg config.S3) s3.Settings {
+	return s3.Settings{
+		Endpoint:        cfg.Endpoint,
+		AccessKeyID:     cfg.AccessKeyID,
+		SecretAccessKey: cfg.SecretAccessKey,
+		Bucket:          cfg.Bucket,
+	}
+}

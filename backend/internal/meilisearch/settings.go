@@ -2,6 +2,7 @@ package meilisearch
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	meili "github.com/meilisearch/meilisearch-go"
@@ -84,9 +85,19 @@ func (i *Index) Prepare(ctx context.Context) error {
 	return nil
 }
 
+// errNoPrefix refuses to list members' indexes without an index prefix.
+var errNoPrefix = errors.New("no search index prefix")
+
 // members returns the names of every member's index, page by page of
-// Meilisearch's list of indexes.
+// Meilisearch's list of indexes, or [errNoPrefix] if the index has no
+// prefix.
 func (i *Index) members(ctx context.Context) ([]string, error) {
+	// Every index starts with the empty prefix, another application's on
+	// the same server too, which Prepare would then change. amplop's
+	// choice.
+	if i.prefix == "" {
+		return nil, errNoPrefix
+	}
 	var uids []string
 	for offset := int64(0); ; offset += i.listLimit {
 		page, err := i.client.ListIndexesWithContext(ctx, &meili.IndexesQuery{Limit: i.listLimit, Offset: offset})
