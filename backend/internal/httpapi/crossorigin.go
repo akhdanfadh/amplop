@@ -12,8 +12,7 @@ func withCrossOrigin() gin.HandlerFunc {
 	protection := http.NewCrossOriginProtection()
 	return func(ctx *gin.Context) {
 		ctx.Writer.Header().Add("Vary", "Sec-Fetch-Site, Origin")
-		switch ctx.Request.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		if !crossOriginChecked(ctx.Request.Method) {
 			ctx.Next()
 			return
 		}
@@ -26,6 +25,16 @@ func withCrossOrigin() gin.HandlerFunc {
 
 		ctx.Next()
 	}
+}
+
+// crossOriginChecked reports whether [withCrossOrigin] checks a request
+// with method: a write, any method but the safe GET, HEAD, and OPTIONS.
+func crossOriginChecked(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
 }
 
 // crossOriginProblem returns the 403 for a write whose source is missing or

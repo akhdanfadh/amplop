@@ -22,11 +22,12 @@ type sessionKey struct{}
 // Missing or invalid access metadata requires admin access.
 func withAccess(api huma.API, service sessionService) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		level := operationAccess(ctx.Operation())
-		if level == session.AccessPublic {
+		op := ctx.Operation()
+		if !needsSession(op) {
 			next(ctx)
 			return
 		}
+		level := operationAccess(op)
 
 		// Keep account-specific responses out of browser and proxy HTTP caches.
 		ctx.SetHeader("Cache-Control", "no-store")
@@ -50,11 +51,11 @@ func withAccess(api huma.API, service sessionService) func(huma.Context, func(hu
 		identity := current.Identity
 		known := identity.Access >= session.AccessEnrollment && identity.Access <= session.AccessAdmin && knownRole(identity)
 		// An administrator without two-factor authentication may only set it up.
-		if known && level > session.AccessEnrollment && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
+		if known && needsTOTP(op) && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
 			writeProblem(humagin.Unwrap(ctx), totpRequiredProblem())
 			return
 		}
-		if !known || identity.Access < level || (level == session.AccessAdmin && identity.User.Role != account.RoleAdmin) {
+		if !known || identity.Access < level || (adminOnly(op) && identity.User.Role != account.RoleAdmin) {
 			writeProblem(humagin.Unwrap(ctx), forbiddenProblem())
 			return
 		}
@@ -70,6 +71,24 @@ func operationAccess(op *huma.Operation) session.Access {
 		return session.AccessAdmin
 	}
 	return level
+}
+
+// needsSession reports whether [withAccess] refuses a request to op without
+// a session.
+func needsSession(op *huma.Operation) bool {
+	return operationAccess(op) > session.AccessPublic
+}
+
+// needsTOTP reports whether [withAccess] refuses an administrator without
+// confirmed two-factor authentication on op.
+func needsTOTP(op *huma.Operation) bool {
+	return operationAccess(op) > session.AccessEnrollment
+}
+
+// adminOnly reports whether [withAccess] refuses a member on op with
+// forbidden.
+func adminOnly(op *huma.Operation) bool {
+	return operationAccess(op) == session.AccessAdmin
 }
 
 // memberAllowed reports whether identity may use member operations.
@@ -137,7 +156,7 @@ const enrollmentAccessCause = "An administrator without two-factor authenticatio
 func documentEnrollmentAccess(api huma.API) {
 	status := strconv.Itoa(http.StatusForbidden)
 	for _, op := range operations(api.OpenAPI()) {
-		if operationAccess(op) <= session.AccessEnrollment {
+		if !needsTOTP(op) {
 			continue
 		}
 
