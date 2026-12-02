@@ -484,14 +484,32 @@ func TestSendCanceledUnconfirmed(t *testing.T) {
 	assert.True(t, failed.Unconfirmed)
 }
 
-// A server that never stops replying is cut off at the size limit.
+// A server that never stops replying is cut off at the size limit, and the
+// failure reads as connect, not as the step it cut off.
 func TestSendReplyLimit(t *testing.T) {
+	// 4096 lines a write: written one at a time, the 95,000 lines to the
+	// size limit took over testTimeout under the race detector on GitHub's
+	// runner.
+	lines := bytes.Repeat([]byte("250-hello\r\n"), 4096)
 	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
-		for conn.PrintfLine("220-hello") == nil {
+		smtptest.Reply(conn, "220 localhost")
+		smtptest.Expect(conn, "EHLO")
+		smtptest.Reply(conn, "250 localhost")
+		// The flood answers MAIL, whose own reason is sender, so a lost
+		// mapping of the size limit to connect would show.
+		smtptest.Expect(conn, "MAIL")
+		for {
+			if _, err := conn.W.Write(lines); err != nil {
+				return
+			}
+			if err := conn.W.Flush(); err != nil {
+				return
+			}
 		}
 	})
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
+	// The production time limit, so only the size limit can end the send.
+	err := (&Sender{timeout: exchangeTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, testPassword, testMessage())
 
 	assert.Equal(t, systememail.ReasonConnect, failure(t, err))
 	require.ErrorIs(t, err, errTooLong)
