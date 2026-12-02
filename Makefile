@@ -172,7 +172,8 @@ WEB_TESTS := cd web && timeout -k 10s 5m pnpm test
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds.
+# fails in seconds. lint, check-backend-race, and check-web are also the
+# names of the jobs in .github/workflows/checks.yml; rename both together.
 check: fresh-backend fresh-web lint check-backend check-web check-deploy ## Everything a commit must pass
 
 lint: lint-backend lint-web ## Linters alone, in seconds
@@ -198,9 +199,16 @@ check-backend: fresh-backend ## Generated code, format, vet, dependencies, and t
 
 # Not in check: the race detector made the tests 2.4 to 2.6 times slower
 # (176 s against 417 to 461 s on an Apple M1 Max, 10 cores, November 2026).
+# -timeout stops one package's tests, counted from that package's start.
+# On GitHub's runner, with nothing saved, the slowest package took 349 s
+# and the whole job ended at 11 minutes (December 2026), so every package
+# had started by then. 15 minutes gives the slowest package 2.5 times its
+# time, and Go's own stop, which names the test and prints every
+# goroutine, still comes before the job's timeout-minutes in
+# .github/workflows/checks.yml.
 check-backend-race: fresh-backend ## check-backend with the Go tests under the race detector
 	$(GO_CHECKS)
-	go -C backend test -race ./...
+	go -C backend test -race -timeout=15m ./...
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint

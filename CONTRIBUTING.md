@@ -103,6 +103,23 @@ Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests run in Playwright's Chromium, installed
 once per machine as `web/README.md`, "Checks and tests", says.
 
+## Checks on GitHub
+
+Every pull request and every push to `dev` runs jobs on GitHub, side by
+side, each named after the `make` target it runs: `lint`,
+`check-backend-race`, and `check-web`. `make <job>` repeats a red job on
+a machine with Docker. A new push to a pull request cancels its older
+run.
+
+The goal is 15 minutes for the slowest job, on GitHub's standard
+runner. A slower check is a bug to fix. Each job is stopped at 30
+minutes, which catches a hang. If the Go job misses the goal, look first
+at the cost of hashing passwords in tests, where most of the race
+detector's extra time is expected to go; if that is not enough, pull
+requests run the Go tests without the race detector and the run on
+`dev` keeps it. Running a package's tests in parallel (`t.Parallel`) is
+the last step, taken only if the goal is still missed.
+
 ## Local services
 
 PostgreSQL, Mailpit, Meilisearch, SeaweedFS, and a Google emulator run in

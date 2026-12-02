@@ -1,0 +1,104 @@
+# The checks for every pull request and every push to dev, as jobs side
+# by side. Each job sets up its tools and runs the make target it is named
+# after, so `make <job>` repeats a red job on a laptop with Docker.
+# CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
+name: checks
+
+on:
+  pull_request:
+  # The run on dev checks what was merged without waiting or pushed
+  # directly, and saves the caches every pull request may reuse.
+  push:
+    branches: [dev]
+
+# A new push to a pull request cancels its older run. Each push to dev
+# gets a group of its own: a group holds one waiting run, and a newer one
+# would cancel it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # pnpm's store, cached by lint and restored by check-web. Outside
+  # pnpm/setup's folder (~/setup-pnpm), which it deletes before it
+  # installs pnpm.
+  PNPM_CONFIG_STORE_DIR: ~/.cache/pnpm-store
+
+jobs:
+  lint:
+    # Each job names the runner image's version, so a new Ubuntu arrives as
+    # a change of ours, not as a red run with no cause in the code.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # No Go cache here. With the same dependency files the two Go jobs
+      # share one key, a saved key is never replaced, and this job ends
+      # first, so the slower race job would never keep its compiled tests.
+      # A key of its own would add a second Go cache of about 700 MB to the
+      # repository's 10 GB for a job that is not the slowest.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # NOTE: pnpm's store is cached here, not by pnpm/setup. Its cache
+      # prunes the store before saving, and prune drops the packages pnpm
+      # copies instead of linking (ours: a patched one, and one whose
+      # install script is off), so every run downloaded them again and saved
+      # another copy of the store (https://github.com/pnpm/setup/issues/110).
+      # Go back to its cache when that issue is fixed.
+      # The key is the lockfile alone, so the store is saved once per
+      # change of it. Nothing is restored from an older lockfile's store:
+      # unpruned, it would carry every old package forward.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      # pnpm's and Node's versions come from devEngines in web/package.json.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      - run: make lint
+
+  check-backend-race:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools.sum
+      - run: make check-backend-race
+
+  check-web:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Restores the store lint saves (see there); saving the same packages
+      # here too would add a second copy to the repository's caches.
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      # Installed on every run: Playwright advises against caching it.
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: web
+      - run: make check-web
