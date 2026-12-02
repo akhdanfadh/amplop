@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
-import { NotFound, RouteError, RoutePending, StateRegion } from "./route-states";
+import { NotFound, RouteError, RoutePending, StateRegion, pendingAfterMs } from "./route-states";
 
 // app returns a router with one page at /, whose checks run beforeLoad and
 // whose content is Page, opened at address.
@@ -225,18 +225,40 @@ function slowApp(address: string) {
   });
 }
 
+// agedPage makes performance.now() read as on a page ms old from now on,
+// running on as the real one does.
+//
+// DESIGN: the test page's own age depends on the machine: on a busy one
+// it was once under 300 ms.
+function agedPage(ms: number): void {
+  const now = performance.now.bind(performance);
+  const start = now();
+  vi.spyOn(performance, "now").mockImplementation(() => ms + now() - start);
+}
+
 describe("RoutePending", () => {
-  it("shows the first load's view 300 ms after the page's start, and leaves focus alone", async () => {
-    await render(<RouterProvider router={slowApp("/settings")} />);
-    const loading = page.getByRole("status");
-    await expect.element(loading).toHaveTextContent("Loading...");
-    // The test page started long ago, so the view shows at once, as it
-    // does after a setup check that took over 300 ms. The delay is that
-    // of the animation that hides the view until then.
-    const [hide] = loading.element().getAnimations();
-    expect(hide?.effect?.getTiming().delay).toBe(0);
-    expect(document.activeElement).not.toBe(loading.element());
-  });
+  // On a new page the view shows 300 ms after the page's start; on one
+  // over 300 ms old it shows at once, as after a setup check that took
+  // over 300 ms.
+  it.each([0, 1000])(
+    "shows the first load's view 300 ms after the page's start, on a page %i ms old, and leaves focus alone",
+    async (age) => {
+      agedPage(age);
+      const before = performance.now();
+      await render(<RouterProvider router={slowApp("/settings")} />);
+      const loading = page.getByRole("status");
+      await expect.element(loading).toHaveTextContent("Loading...");
+      const after = performance.now();
+      // The delay of the animation that hides the view until then: what
+      // was left of 300 ms when RoutePending first drew, between before
+      // and after.
+      const [hide] = loading.element().getAnimations();
+      const delay = Number(hide?.effect?.getTiming().delay);
+      expect(delay).toBeLessThanOrEqual(Math.max(0, pendingAfterMs - before));
+      expect(delay).toBeGreaterThanOrEqual(Math.max(0, pendingAfterMs - after));
+      expect(document.activeElement).not.toBe(loading.element());
+    },
+  );
 
   it("shows a later load's view at once, focus kept where it is shown", async () => {
     const router = slowApp("/");
