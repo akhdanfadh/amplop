@@ -29,7 +29,7 @@ func TestAuthenticate(t *testing.T) {
 	const password = "a long sign-in password "
 	user := User{ID: 42, Email: "admin@example.com"}
 	storage := &credentialStorage{credentials: Credentials{User: user, PasswordHash: hashPassword(t, password)}}
-	service := NewService(storage, "")
+	service := NewService(storage, "", accountClock)
 
 	got, err := service.Authenticate(t.Context(), " \tADMIN@Example.COM\t", password)
 
@@ -59,7 +59,7 @@ func TestAuthenticateRejected(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &credentialStorage{credentials: c.row, err: c.err}
 
-			got, err := NewService(storage, "").Authenticate(t.Context(), user.Email, c.password)
+			got, err := NewService(storage, "", accountClock).Authenticate(t.Context(), user.Email, c.password)
 
 			require.ErrorIs(t, err, ErrInvalidCredentials)
 			assert.Zero(t, got)
@@ -82,7 +82,7 @@ func TestAuthenticateErrors(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &credentialStorage{credentials: c.row, err: c.err}
 
-			got, err := NewService(storage, "").Authenticate(t.Context(), "admin@example.com", "password")
+			got, err := NewService(storage, "", accountClock).Authenticate(t.Context(), "admin@example.com", "password")
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, got)
@@ -93,7 +93,7 @@ func TestAuthenticateErrors(t *testing.T) {
 func TestAuthenticateInvalidEmail(t *testing.T) {
 	storage := &credentialStorage{}
 
-	got, err := NewService(storage, "").Authenticate(t.Context(), "admin.example.com", "password")
+	got, err := NewService(storage, "", accountClock).Authenticate(t.Context(), "admin.example.com", "password")
 
 	require.ErrorIs(t, err, emailaddress.ErrInvalid)
 	assert.Zero(t, got)

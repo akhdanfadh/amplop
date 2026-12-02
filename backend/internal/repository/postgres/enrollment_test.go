@@ -43,6 +43,12 @@ type confirmationFixture struct {
 	now        time.Time
 }
 
+// clock reads f.now, for a service that counts by the fixture's time,
+// e.g. a recovery.
+func (f *confirmationFixture) clock() time.Time {
+	return f.now
+}
+
 func newConfirmation(t *testing.T) *confirmationFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
@@ -52,7 +58,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	require.NoError(t, err)
 	require.Positive(t, user.ID)
 	var otherUser int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('other@example.com', 'unused', 'member') RETURNING id").Scan(&otherUser))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 	require.Positive(t, otherUser)
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
@@ -72,7 +78,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	for _, row := range []session.State{state, other, foreign} {
 		require.NoError(t, db.InsertSession(t.Context(), row))
 	}
-	sessions := session.NewService(db, account.NewService(db, ""), nil, clock)
+	sessions := session.NewService(db, account.NewService(db, "", time.Now), nil, clock)
 	current, err := sessions.Current(t.Context(), cookie)
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))

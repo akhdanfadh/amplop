@@ -4,6 +4,7 @@ package account
 import (
 	"context"
 	"crypto/sha256"
+	"time"
 )
 
 // Role is an account's assigned role, separate from its current access.
@@ -44,11 +45,13 @@ type Storage interface {
 type Service struct {
 	storage   Storage
 	tokenHash *[sha256.Size]byte // nil: no setup token configured
+	now       func() time.Time
 }
 
-// NewService uses an empty token or one whose length was checked at startup.
-func NewService(storage Storage, token string) *Service {
-	service := &Service{storage: storage}
+// NewService uses an empty token or one whose length was checked at
+// startup, and dates the first administrator by now.
+func NewService(storage Storage, token string, now func() time.Time) *Service {
+	service := &Service{storage: storage, now: now}
 	if token != "" {
 		digest := sha256.Sum256([]byte(token))
 		service.tokenHash = &digest

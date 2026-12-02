@@ -84,9 +84,31 @@ type App struct {
 	Client *http.Client
 	// URL is where the server answers, e.g. http://127.0.0.1:41234.
 	URL *url.URL
-	// Clock is the clock the server and its workers count by. It starts
-	// at the program's start time, cut to the second, and moves only when
-	// the test moves it.
+	// Clock is the clock the server and its workers count by, and date
+	// what they save and send by. It starts at the program's start time,
+	// cut to the second, and moves only when the test moves it.
+	//
+	// Rows made while it stands still share one time, and sessions and
+	// outgoing messages list rows of one time in the order of their random
+	// IDs: a test that checks an order moves the clock between the rows it
+	// makes.
+	//
+	// Moving it leaves these times real:
+	//   - The emulator's ID tokens expire an hour after it issues them, by
+	//     real time, and amplop checks them by the clock: connect Gmail
+	//     before moving the clock more than an hour.
+	//   - A Retry-After date from Gmail is a real time: a moved clock
+	//     shortens the wait it asks for, to none once past it.
+	//   - DBOS fires schedules and ends durable sleeps by real time: a test
+	//     fires a schedule itself, and a sleep holds [App.WaitForJobs] for
+	//     its real length.
+	//   - DBOS dates its runs by real time, and amplop reads them by it: a
+	//     moved clock neither makes syncing look stopped nor ages runs
+	//     toward deletion.
+	//   - The object store dates content by real time: once the clock is a
+	//     day ahead, a cleanup run deletes content no message part names,
+	//     however recently it was written.
+	//   - Log lines carry real times.
 	Clock *clockwork.FakeClock
 	// DB is a pool on the test's database, for checks of what was saved.
 	DB *pgxpool.Pool

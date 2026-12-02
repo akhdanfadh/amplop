@@ -50,8 +50,8 @@ const systemEmailSavedAction = "system-email-saved"
 
 // UpdateSystemEmail saves the settings update returns for the current ones,
 // nil when none are saved, and records actorID as the administrator who saved
-// them, in one transaction.
-func (db *DB) UpdateSystemEmail(ctx context.Context, actorID int64, update func(*systememail.Record) (systememail.Record, error)) error {
+// them at the change's time, in one transaction.
+func (db *DB) UpdateSystemEmail(ctx context.Context, actorID int64, update func(*systememail.Record) (systememail.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -67,10 +67,11 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID int64, update func(
 		if err != nil {
 			return err
 		}
-		next, err := update(current)
+		change, err := update(current)
 		if err != nil {
 			return err
 		}
+		next := change.Record
 
 		// 3. Save the settings.
 		params := sqlc.UpsertSystemEmailParams{
@@ -92,7 +93,7 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID int64, update func(
 
 		// 4. Record the event. It names only the actor: no account is
 		// affected, and setting values are not recorded.
-		if err := queries.InsertAuditEvent(ctx, sqlc.InsertAuditEventParams{Action: systemEmailSavedAction, ActorUserID: &actorID}); err != nil {
+		if err := insertAuditEvent(ctx, queries, change.At, systemEmailSavedAction, &actorID, nil); err != nil {
 			return fmt.Errorf("record system email save: %w", err)
 		}
 		return nil

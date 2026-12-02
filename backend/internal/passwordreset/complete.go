@@ -22,7 +22,8 @@ type CompleteState struct {
 type CompleteChange struct {
 	PasswordHash string
 	// The notice to the owner names it, so a reset they did not ask for
-	// does not go unnoticed (OWASP's Forgot Password Cheat Sheet).
+	// does not go unnoticed (OWASP's Forgot Password Cheat Sheet). The
+	// audit event records it too.
 	ChangedAt time.Time
 }
 
@@ -36,10 +37,10 @@ type completeStorage interface {
 	// [CompleteState] for that link, and calls complete. If complete
 	// succeeds, it saves the change's password hash, deletes all the user's
 	// sessions, sign-in challenges, and reset links, deletes the sign-in
-	// attempts counted for the user's email, and records a password-reset
-	// event with the user as target and no actor, and saves the job that
-	// tells the user their password changed at the change's time, all in
-	// one transaction, and returns the user. TOTP and backup codes stay. An
+	// attempts counted for the user's email, records a password-reset event
+	// at the change's time with the user as target and no actor, and saves
+	// the job that tells the user their password changed then, all in one
+	// transaction, and returns the user. TOTP and backup codes stay. An
 	// error from complete rolls back and is returned unchanged.
 	CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte, complete func(CompleteState) (CompleteChange, error)) (account.User, error)
 }

@@ -125,7 +125,7 @@ func TestCleanupLinks(t *testing.T) {
 
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
-		"INSERT INTO users (email, password_hash, role) VALUES ('member@example.org', 'unused', 'member')",
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
 		`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
 		SELECT decode(hash, 'hex'), (SELECT id FROM users), 'member@example.org', expires_at - interval '24 hours', expires_at
 		FROM (VALUES ('01', $1::timestamptz - interval '1 hour'), ('02', $1 - interval '2 hours'), ('03', $1 - interval '59 minutes'), ('06', $1 + interval '1 second')) AS v(hash, expires_at)`,
@@ -196,8 +196,8 @@ func TestCleanupConnectStates(t *testing.T) {
 
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
-		"INSERT INTO users (email, password_hash, role) VALUES ('member@example.org', 'unused', 'member')",
-		"INSERT INTO sessions (token_hash, user_id, expires_at) SELECT '\\x01', id, now() + interval '1 day' FROM users",
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
+		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) SELECT '\\x01', id, now(), now(), now() + interval '1 day' FROM users",
 		`INSERT INTO connect_states (state_hash, user_id, session_id, code_verifier, created_at, expires_at)
 		SELECT decode(hash, 'hex'), s.user_id, s.id, 'verifier', v.expires_at - interval '10 minutes', v.expires_at FROM sessions s,
 		(VALUES ('01', $1::timestamptz - interval '1 hour'), ('02', $1 - interval '59 minutes'), ('03', $1 + interval '1 second')) AS v(hash, expires_at)`,

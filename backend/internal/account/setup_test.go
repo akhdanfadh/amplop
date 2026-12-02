@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
@@ -14,6 +15,12 @@ import (
 )
 
 const testSetupToken = "test-only-setup-token-for-account-tests"
+
+// accountNow is the time the account tests' services read.
+var accountNow = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+
+// accountClock reads accountNow.
+func accountClock() time.Time { return accountNow }
 
 type fakeStorage struct {
 	state       SetupState
@@ -70,7 +77,7 @@ func TestSetupStatus(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &fakeStorage{state: c.state}
 
-			status, err := NewService(storage, c.token).SetupStatus(t.Context())
+			status, err := NewService(storage, c.token, accountClock).SetupStatus(t.Context())
 
 			require.NoError(t, err)
 			assert.Equal(t, c.want, status)
@@ -80,7 +87,7 @@ func TestSetupStatus(t *testing.T) {
 
 func TestSetup(t *testing.T) {
 	storage := &fakeStorage{}
-	service := NewService(storage, testSetupToken)
+	service := NewService(storage, testSetupToken, accountClock)
 	input := SetupInput{
 		Token:    testSetupToken,
 		Email:    " \tADMIN@Example.COM \t",
@@ -93,6 +100,7 @@ func TestSetup(t *testing.T) {
 	assert.Equal(t, User{ID: 1, Email: "admin@example.com", Role: RoleAdmin}, user)
 	require.NotNil(t, storage.saved)
 	assert.Equal(t, user.Email, storage.saved.Email)
+	assert.Equal(t, accountNow, storage.saved.CreatedAt)
 
 	match, err := passwordhash.Verify(t.Context(), input.Password, storage.saved.PasswordHash)
 	require.NoError(t, err)
@@ -107,7 +115,7 @@ func TestSetupEmail(t *testing.T) {
 	storage := &fakeStorage{}
 	input := SetupInput{Token: testSetupToken, Email: "Mixed.Case+Tag@Example.COM", Password: "a long setup password"}
 
-	user, err := NewService(storage, testSetupToken).Setup(t.Context(), input)
+	user, err := NewService(storage, testSetupToken, accountClock).Setup(t.Context(), input)
 
 	require.NoError(t, err)
 	assert.Equal(t, "mixed.case+tag@example.com", user.Email)
@@ -119,7 +127,7 @@ func TestSetupInvalidEmail(t *testing.T) {
 	storage := &fakeStorage{}
 	input := SetupInput{Token: testSetupToken, Email: "Admin <admin@example.com>", Password: "a long setup password"}
 
-	user, err := NewService(storage, testSetupToken).Setup(t.Context(), input)
+	user, err := NewService(storage, testSetupToken, accountClock).Setup(t.Context(), input)
 
 	require.ErrorIs(t, err, emailaddress.ErrInvalid)
 	assert.Zero(t, user)
@@ -128,7 +136,7 @@ func TestSetupInvalidEmail(t *testing.T) {
 
 func TestSetupClaimedWhileHashing(t *testing.T) {
 	storage := &fakeStorage{lockedState: &SetupState{AdminExists: true}}
-	service := NewService(storage, testSetupToken)
+	service := NewService(storage, testSetupToken, accountClock)
 
 	user, err := service.Setup(t.Context(), SetupInput{
 		Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password",
@@ -162,7 +170,7 @@ func TestSetupRejected(t *testing.T) {
 			storage := &fakeStorage{state: c.state}
 			input := SetupInput{Token: c.submitted, Email: "admin@example.com"}
 
-			user, err := NewService(storage, c.configured).Setup(t.Context(), input)
+			user, err := NewService(storage, c.configured, accountClock).Setup(t.Context(), input)
 
 			require.ErrorIs(t, err, c.err)
 			assert.Zero(t, user)
@@ -174,7 +182,7 @@ func TestSetupRejected(t *testing.T) {
 func TestSetupStorageErrors(t *testing.T) {
 	lost := errors.New("connection lost")
 	storage := &fakeStorage{readErr: lost}
-	service := NewService(storage, testSetupToken)
+	service := NewService(storage, testSetupToken, accountClock)
 	input := SetupInput{Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	status, err := service.SetupStatus(t.Context())

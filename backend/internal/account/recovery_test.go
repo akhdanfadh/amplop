@@ -19,6 +19,7 @@ type recoveryStorage struct {
 	user        User
 	email       string
 	hash        string
+	at          time.Time
 	locked      *User
 	readErr     error
 	writeErr    error
@@ -35,19 +36,19 @@ func (f *recoveryStorage) ReadCredentials(_ context.Context, email string) (Cred
 	return Credentials{User: f.user}, f.readErr
 }
 
-func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(User) (string, error)) (RecoveryResult, error) {
+func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(User) (RecoveryChange, error)) (RecoveryResult, error) {
 	user := f.user
 	if f.locked != nil {
 		user = *f.locked
 	}
-	hash, err := update(user)
+	change, err := update(user)
 	if err != nil {
 		return RecoveryResult{}, err
 	}
 	if f.writeErr != nil {
 		return RecoveryResult{}, f.writeErr
 	}
-	f.hash = hash
+	f.hash, f.at = change.PasswordHash, change.At
 	return RecoveryResult{Sessions: 2}, nil
 }
 
@@ -55,7 +56,7 @@ func TestRecovery(t *testing.T) {
 	storage := &recoveryStorage{user: User{ID: 1, Email: "admin@example.com", Role: RoleAdmin}}
 	password := "a new recovery password"
 
-	result, err := NewRecovery(storage).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
+	result, err := NewRecovery(storage, accountClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
 
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", storage.email)
@@ -63,6 +64,7 @@ func TestRecovery(t *testing.T) {
 	match, err := passwordhash.Verify(t.Context(), password, storage.hash)
 	require.NoError(t, err)
 	assert.True(t, match)
+	assert.Equal(t, accountNow, storage.at)
 }
 
 func TestRecoveryRejected(t *testing.T) {
@@ -90,7 +92,7 @@ func TestRecoveryRejected(t *testing.T) {
 
 			password := cmp.Or(c.password, "a new recovery password")
 
-			result, err := NewRecovery(storage).Recover(t.Context(), email, password)
+			result, err := NewRecovery(storage, accountClock).Recover(t.Context(), email, password)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, result)
@@ -101,7 +103,7 @@ func TestRecoveryRejected(t *testing.T) {
 
 func TestRecoveryAdministrator(t *testing.T) {
 	storage := &recoveryStorage{user: User{ID: 1, Email: "admin@example.com", Role: RoleAdmin}}
-	service := NewRecovery(storage)
+	service := NewRecovery(storage, accountClock)
 
 	user, err := service.Administrator(t.Context(), " \tADMIN@Example.COM\t")
 
@@ -131,7 +133,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			blocker, err := NewRecovery(&recoveryStorage{settings: c.settings}).NoticeBlocker(t.Context())
+			blocker, err := NewRecovery(&recoveryStorage{settings: c.settings}, accountClock).NoticeBlocker(t.Context())
 			require.NoError(t, err)
 
 			assert.Equal(t, c.want, blocker)
@@ -143,7 +145,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 func TestRecoveryNoticeBlockerError(t *testing.T) {
 	lost := errors.New("connection lost")
 
-	_, err := NewRecovery(&recoveryStorage{settingsErr: lost}).NoticeBlocker(t.Context())
+	_, err := NewRecovery(&recoveryStorage{settingsErr: lost}, accountClock).NoticeBlocker(t.Context())
 
 	require.ErrorIs(t, err, lost)
 }

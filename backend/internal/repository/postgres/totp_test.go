@@ -62,7 +62,7 @@ func newTOTPService(t *testing.T, db *DB, clock func() time.Time) *totp.Service 
 func TestTOTPEnrollmentStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
 	ring := testKeyring(t)
 	now := time.Unix(1_000_000, 0).UTC()
@@ -135,7 +135,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 func TestTOTPWaitingCodesStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := account.User{Email: "alice@example.com"}
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", alice.Email).Scan(&alice.ID))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", alice.Email).Scan(&alice.ID))
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
@@ -220,7 +220,7 @@ func TestTOTPWaitingCopyWhole(t *testing.T) {
 func TestTOTPEnrollmentSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
 	finish := holdInCallback(t, conn, func(pause func() error) error {
 		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
@@ -274,7 +274,7 @@ func TestTOTPMigrationDown(t *testing.T) {
 func TestTOTPCommitFailure(t *testing.T) {
 	db, conn := setupStorage(t)
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
 	_, err := conn.Exec(t.Context(), `
   CREATE FUNCTION reject_totp() RETURNS trigger LANGUAGE plpgsql AS

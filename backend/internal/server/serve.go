@@ -46,10 +46,10 @@ import (
 // Serve connects to the database in cfg and opens a DBOS client for the
 // jobs requests save, then serves the API on listener until ctx is
 // cancelled. The services and httpapi count expiries and limits by now,
-// and date what they send by it; durations and network deadlines stay on
-// the real clock. logger receives every service's lines and one per
-// request. Serve closes listener, also when it fails before serving. It
-// returns the error that stopped it, joined with any error closing the
+// and date what they save and send by it; durations and network deadlines
+// stay on the real clock. logger receives every service's lines and one
+// per request. Serve closes listener, also when it fails before serving.
+// It returns the error that stopped it, joined with any error closing the
 // DBOS client.
 func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
@@ -75,7 +75,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	db = db.WithWorkflows(jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
-	accounts := account.NewService(db, cfg.SetupToken)
+	accounts := account.NewService(db, cfg.SetupToken, now)
 	if cfg.SetupToken != "" {
 		status, err := accounts.SetupStatus(ctx)
 		if err != nil {
@@ -91,13 +91,13 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	codeThrottle := totp.NewThrottle(db, now, logger)
 	sessions := session.NewService(db, accounts, throttle, now)
 	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
-	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption)
+	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption, now)
 	services := httpapi.Services{
 		EmailVerification:       emailverification.NewService(db, mailer, cfg.PublicURL, now),
 		Members:                 account.NewMembers(db, now),
-		SystemEmail:             systememail.NewService(db, cfg.Encryption),
+		SystemEmail:             systememail.NewService(db, cfg.Encryption, now),
 		TestMessages:            systememail.NewTestMessages(db, mailer, now),
-		Registration:            registration.NewService(db),
+		Registration:            registration.NewService(db, now),
 		RegistrationRequests:    registration.NewRequests(db, mailer, cfg.PublicURL, now, logger),
 		RegistrationCompletion:  registration.NewCompletion(db, now),
 		PasswordResetRequests:   passwordreset.NewRequests(db, now),

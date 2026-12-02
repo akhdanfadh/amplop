@@ -31,10 +31,13 @@ type CompleteState struct {
 	AccountExists bool  // an account has the email asked about
 }
 
-// CompleteChange is the password and verified time of the member to create.
+// CompleteChange is the password of the member to create, and when they
+// register.
 type CompleteChange struct {
 	PasswordHash string
-	VerifiedAt   time.Time
+	// At is when the member registers: their email is verified then, which
+	// the link proves, they join then, and the audit event records it.
+	At time.Time
 }
 
 // completeStorage creates members from registration links.
@@ -48,8 +51,9 @@ type completeStorage interface {
 	// [CompleteState] for that link and email, and calls create. If create
 	// succeeds, it creates a member with the link's email and the change,
 	// deletes every registration link to that email, and records a
-	// member-registered event, all in one transaction, and returns the
-	// member. An error from create rolls back and is returned unchanged.
+	// member-registered event at the change's time, all in one
+	// transaction, and returns the member. An error from create rolls back
+	// and is returned unchanged.
 	CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, email string, create func(CompleteState) (CompleteChange, error)) (account.User, error)
 }
 
@@ -121,7 +125,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 		if err := checkCompletion(state, email, now); err != nil {
 			return CompleteChange{}, err
 		}
-		return CompleteChange{PasswordHash: passwordHash, VerifiedAt: now}, nil
+		return CompleteChange{PasswordHash: passwordHash, At: now}, nil
 	})
 }
 

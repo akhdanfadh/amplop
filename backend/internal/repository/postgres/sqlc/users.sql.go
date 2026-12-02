@@ -33,14 +33,15 @@ func (q *Queries) HasUserEmail(ctx context.Context, email string) (bool, error) 
 }
 
 const insertAdminUser = `-- name: InsertAdminUser :one
-INSERT INTO users (email, password_hash, role)
-VALUES ($1, $2, 'admin')
+INSERT INTO users (email, password_hash, role, created_at)
+VALUES ($1, $2, 'admin', $3)
 RETURNING id, email, role
 `
 
 type InsertAdminUserParams struct {
 	Email        string
 	PasswordHash string
+	CreatedAt    time.Time
 }
 
 type InsertAdminUserRow struct {
@@ -50,15 +51,15 @@ type InsertAdminUserRow struct {
 }
 
 func (q *Queries) InsertAdminUser(ctx context.Context, arg InsertAdminUserParams) (InsertAdminUserRow, error) {
-	row := q.db.QueryRow(ctx, insertAdminUser, arg.Email, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, insertAdminUser, arg.Email, arg.PasswordHash, arg.CreatedAt)
 	var i InsertAdminUserRow
 	err := row.Scan(&i.ID, &i.Email, &i.Role)
 	return i, err
 }
 
 const insertMemberUser = `-- name: InsertMemberUser :one
-INSERT INTO users (email, password_hash, role, email_verified_at)
-VALUES ($1, $2, 'member', $3)
+INSERT INTO users (email, password_hash, role, email_verified_at, created_at)
+VALUES ($1, $2, 'member', $3, $4)
 RETURNING id, email, role
 `
 
@@ -66,6 +67,7 @@ type InsertMemberUserParams struct {
 	Email           string
 	PasswordHash    string
 	EmailVerifiedAt *time.Time
+	CreatedAt       time.Time
 }
 
 type InsertMemberUserRow struct {
@@ -75,7 +77,12 @@ type InsertMemberUserRow struct {
 }
 
 func (q *Queries) InsertMemberUser(ctx context.Context, arg InsertMemberUserParams) (InsertMemberUserRow, error) {
-	row := q.db.QueryRow(ctx, insertMemberUser, arg.Email, arg.PasswordHash, arg.EmailVerifiedAt)
+	row := q.db.QueryRow(ctx, insertMemberUser,
+		arg.Email,
+		arg.PasswordHash,
+		arg.EmailVerifiedAt,
+		arg.CreatedAt,
+	)
 	var i InsertMemberUserRow
 	err := row.Scan(&i.ID, &i.Email, &i.Role)
 	return i, err

@@ -43,7 +43,7 @@ type codeFixture struct {
 func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken)
+	accounts := account.NewService(db, setupTestToken, time.Now)
 	user, err := accounts.Setup(t.Context(), account.SetupInput{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
 	require.NoError(t, err)
 	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: time.Now().UTC().Truncate(time.Microsecond)}

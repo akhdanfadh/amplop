@@ -3571,11 +3571,11 @@ so the package's tests run side by side.
   `app.Config` holds the settings.
 - **The clock.** `app.Clock` is frozen at the program's start time, cut
   to the second, in UTC, the same in every test; the template made its
-  accounts a minute before. Only `app.Clock.Advance` moves it. A moved
-  clock does not move what amplop does not count by it: the emulator's
-  ID tokens expire by real time, so connect Gmail before moving the clock
-  more than an hour; Google's `Retry-After` dates are real times; DBOS's
-  schedules and durable sleeps run on the real clock. The per-client
+  accounts a minute before. Only `app.Clock.Advance` moves it. amplop
+  counts by it and dates what it saves and sends by it, but a few times
+  stay real, e.g. the emulator's ID tokens and DBOS's schedules;
+  `servertest.App.Clock` lists them, with what each means for a test that
+  moves the clock, and how a test checks the order of rows. The per-client
   request limit refills by the clock, so under a clock that never moves,
   a client that sends one public write more than 20 times gets 429s.
 - **Workers.** `app.StartWorker(t)` starts a worker on the same settings
@@ -3590,8 +3590,8 @@ so the package's tests run side by side.
 - **Jobs.** `app.WaitForJobs(t)` waits until no job is unfinished, those
   the jobs start included, and fails the test on a job that stays
   unfinished, naming it, or one that ended in error, unless the test
-  names its workflow as expected. A job's durable sleep holds the wait
-  for the sleep's length on the real clock.
+  names its workflow as expected. `servertest.App.Clock` says how a
+  job's durable sleep holds the wait.
 - **Logs.** The server and its workers log to the test's output and to
   `app.Logs()`, in amplop's text format. Each has stopped before the test
   ends.

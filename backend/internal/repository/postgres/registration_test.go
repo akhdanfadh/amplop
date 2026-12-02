@@ -45,7 +45,7 @@ func saveSystemEmail(t *testing.T, conn *pgx.Conn, test systemEmailTest) {
 func TestRegistrationStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
-	service := registration.NewService(db)
+	service := registration.NewService(db, func() time.Time { return requestNow })
 
 	// A new installation starts closed, without system email.
 	settings, err := service.Settings(t.Context())
@@ -84,6 +84,8 @@ func TestRegistrationStorage(t *testing.T) {
 		{Action: "registration-opened", Actor: &admin},
 		{Action: "registration-closed", Actor: &admin},
 	}, auditEvents(t, conn))
+	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "registration-opened"))
+	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "registration-closed"))
 }
 
 func TestRegistrationUpdateRollsBack(t *testing.T) {
@@ -91,8 +93,8 @@ func TestRegistrationUpdateRollsBack(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	refused := errors.New("refused")
 
-	err := db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) {
-		return "", refused
+	err := db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+		return registration.StateChange{}, refused
 	})
 
 	require.ErrorIs(t, err, refused)
@@ -119,7 +121,7 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 
 	// When an administrator opens registration meanwhile.
 	opened := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := registration.NewService(db).Save(t.Context(), admin, registration.StateOpen)
+		_, err := registration.NewService(db, time.Now).Save(t.Context(), admin, registration.StateOpen)
 		return err
 	}, "the open did not wait for the save")
 	require.NoError(t, save.Commit(t.Context()))
@@ -344,7 +346,9 @@ func TestRegistrationCloseDeletesRequests(t *testing.T) {
 			_, err = conn.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', '192.0.2.1', 'link', $1)`, requestNow)
 			require.NoError(t, err)
 
-			err = db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) { return c.state, nil })
+			err = db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+				return registration.StateChange{State: c.state, At: requestNow}, nil
+			})
 			require.NoError(t, err)
 
 			var links, attempts int
@@ -371,7 +375,9 @@ func TestRegistrationCloseWaitsForRequest(t *testing.T) {
 
 	// When an administrator closes registration meanwhile.
 	closed := postgrestest.Blocked(t, db.pool, func() error {
-		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
+		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+			return registration.StateChange{State: registration.StateClosed, At: requestNow}, nil
+		})
 	}, "the close did not wait for the request")
 	requestErr := finish()
 
@@ -405,14 +411,16 @@ func TestRegistrationComplete(t *testing.T) {
 	user, err := completion.Complete(t.Context(), first, "visitor@example.org", password)
 	require.NoError(t, err)
 
-	// The member's email is verified: following the link proved it.
+	// The member's email is verified: following the link proved it. They
+	// joined then.
 	assert.Equal(t, account.User{ID: user.ID, Email: "visitor@example.org", Role: account.RoleMember}, user)
 	var role, passwordHash string
-	var verifiedAt time.Time
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT role, email_verified_at, password_hash FROM users WHERE id = $1", user.ID).
-		Scan(&role, &verifiedAt, &passwordHash))
+	var verifiedAt, createdAt time.Time
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT role, email_verified_at, password_hash, created_at FROM users WHERE id = $1", user.ID).
+		Scan(&role, &verifiedAt, &passwordHash, &createdAt))
 	assert.Equal(t, "member", role)
 	assert.Equal(t, requestNow, verifiedAt.UTC())
+	assert.Equal(t, requestNow, createdAt.UTC())
 	ok, err := passwordhash.Verify(t.Context(), password, passwordHash)
 	require.NoError(t, err)
 	assert.True(t, ok, "the saved hash is of the password")
@@ -420,6 +428,7 @@ func TestRegistrationComplete(t *testing.T) {
 	// Every link to the email is gone; another email's stays.
 	assert.Equal(t, map[string]string{hex.EncodeToString(other[:]): "other@example.org"}, registrationLinkHashes(t, conn))
 	assert.Equal(t, []auditEvent{{Action: "member-registered", Target: &user.ID}}, auditEvents(t, conn))
+	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "member-registered"))
 
 	// So the email's other link no longer works.
 	_, err = completion.Complete(t.Context(), second, "visitor@example.org", password)
@@ -469,7 +478,7 @@ func TestRegistrationCompleteLinkEmail(t *testing.T) {
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
 	accept := func(registration.CompleteState) (registration.CompleteChange, error) {
-		return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, nil
+		return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, nil
 	}
 
 	_, err := db.CompleteRegistration(t.Context(), sha256.Sum256([]byte("unknown")), "visitor@example.org", accept)
@@ -507,7 +516,7 @@ func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) 
 
 	return holdInCallback(t, db.pool, func(pause func() error) error {
 		_, err := db.CompleteRegistration(t.Context(), hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
-			return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, pause()
+			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, pause()
 		})
 		return err
 	})
@@ -565,7 +574,9 @@ func TestRegistrationCloseWaitsForCompletion(t *testing.T) {
 
 	finish := holdCompletion(t, db, hash, "visitor@example.org")
 	closed := postgrestest.Blocked(t, db.pool, func() error {
-		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
+		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+			return registration.StateChange{State: registration.StateClosed, At: requestNow}, nil
+		})
 	}, "the close did not wait for the completion")
 
 	require.NoError(t, finish())

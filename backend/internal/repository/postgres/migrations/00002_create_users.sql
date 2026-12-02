@@ -6,7 +6,7 @@ CREATE TABLE users (
     email         text NOT NULL CHECK (char_length(email) BETWEEN 3 AND 254),
     password_hash text NOT NULL, -- Argon2id PHC string
     role          text NOT NULL CHECK (role IN ('admin', 'member')),
-    created_at    timestamptz NOT NULL DEFAULT now()
+    created_at    timestamptz NOT NULL
 );
 
 -- Preserve the delivery address while rejecting case-only account duplicates.

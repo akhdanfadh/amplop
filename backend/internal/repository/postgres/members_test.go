@@ -60,8 +60,8 @@ func newMemberAccounts(t *testing.T) memberAccounts {
 			($2, '1', 'member ciphertext', '2026-03-03T00:00:00Z', '2026-03-03T00:00:00Z')`, []any{f.admin, f.member}},
 		{"INSERT INTO totp_backup_codes (user_id, code_hash) VALUES ($1, 'backup code hash')", []any{f.member}},
 		{"INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, now())", []any{f.member}},
-		{`INSERT INTO sessions (token_hash, user_id, expires_at)
-			SELECT decode(md5(email || n), 'hex'), id, now() + interval '1 day'
+		{`INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+			SELECT decode(md5(email || n), 'hex'), id, now(), now(), now() + interval '1 day'
 			FROM users, generate_series(1, 2) AS n WHERE id = $1 OR n = 1`, []any{f.member}},
 		{`INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
 			SELECT decode(md5(email), 'hex'), id, now() + interval '5 minutes' FROM users`, nil},
@@ -215,6 +215,8 @@ func TestMembersReactivatePersistence(t *testing.T) {
 		memberEvent("member-deactivated", f.admin, f.member),
 		memberEvent("member-reactivated", f.admin, f.member),
 	}, auditEvents(t, f.conn))
+	assert.Equal(t, []time.Time{membersSaved}, auditTimes(t, f.conn, "member-deactivated"))
+	assert.Equal(t, []time.Time{membersSaved}, auditTimes(t, f.conn, "member-reactivated"))
 }
 
 // A member promoted while the deactivation waits for their lock is an

@@ -52,7 +52,7 @@ func (db *DB) UpdateSetup(ctx context.Context, update func(account.SetupState) (
 
 		// 4. Insert the administrator.
 		row, err := queries.InsertAdminUser(ctx, sqlc.InsertAdminUserParams{
-			Email: admin.Email, PasswordHash: admin.PasswordHash,
+			Email: admin.Email, PasswordHash: admin.PasswordHash, CreatedAt: admin.CreatedAt,
 		})
 		if err != nil {
 			return fmt.Errorf("insert admin user: %w", err)

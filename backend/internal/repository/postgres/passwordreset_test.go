@@ -130,7 +130,7 @@ func newResetAccounts(t *testing.T) resetAccounts {
 	insert := func(email string) int64 {
 		var id int64
 		require.NoError(t, conn.QueryRow(t.Context(),
-			"INSERT INTO users (email, password_hash, role, email_verified_at) VALUES ($1, 'old hash of '||$1, 'member', now()) RETURNING id",
+			"INSERT INTO users (email, password_hash, role, email_verified_at, created_at) VALUES ($1, 'old hash of '||$1, 'member', now(), now()) RETURNING id",
 			email).Scan(&id))
 		return id
 	}
@@ -140,7 +140,7 @@ func newResetAccounts(t *testing.T) resetAccounts {
 		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) SELECT id, '1', 'ciphertext', now(), now() FROM users",
 		"INSERT INTO totp_backup_codes (user_id, code_hash) SELECT id, 'backup code hash' FROM users",
 		"INSERT INTO totp_attempts (user_id, created_at) SELECT id, now() FROM users",
-		"INSERT INTO sessions (token_hash, user_id, expires_at) SELECT decode(md5(email), 'hex'), id, now() + interval '1 day' FROM users",
+		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) SELECT decode(md5(email), 'hex'), id, now(), now(), now() + interval '1 day' FROM users",
 		"INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) SELECT decode(md5(email), 'hex'), id, now() + interval '5 minutes' FROM users",
 		"INSERT INTO sign_in_attempts (email, client_prefix, created_at) SELECT email, '192.0.2.1', now() FROM users",
 	} {
@@ -232,6 +232,7 @@ func TestPasswordResetComplete(t *testing.T) {
 		assert.Equal(t, 1, memberRowCount(t, f.conn, table, f.member), table)
 	}
 	assert.Equal(t, []auditEvent{{Action: "password-reset", Target: &f.member}}, auditEvents(t, f.conn))
+	assert.Equal(t, []time.Time{resetNow}, auditTimes(t, f.conn, "password-reset"))
 	assert.Equal(t, []changedNotice{{UserID: f.member, ChangedAt: resetNow}}, changedNotices(t, f.conn), "the owner's notice is saved with the reset")
 	assert.Equal(t, bystander, memberSnapshot(t, f.conn, f.bystander))
 	assert.Equal(t, 1, resetSignInAttempts(t, f.conn, "bystander@example.com"))

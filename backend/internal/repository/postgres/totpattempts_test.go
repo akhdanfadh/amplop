@@ -19,7 +19,7 @@ import (
 func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
 	t.Helper()
 	var id int64
-	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", email).Scan(&id)
+	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id)
 	require.NoError(t, err)
 	require.Positive(t, id)
 	return id

@@ -46,7 +46,7 @@ func countUsers(t *testing.T, conn *pgx.Conn) int64 {
 
 func TestUsersChecks(t *testing.T) {
 	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, 'test hash', $2)"
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'test hash', $2, now())"
 	longest := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
 
 	_, err := conn.Exec(t.Context(), insert, longest, "admin")
@@ -79,7 +79,7 @@ func TestUsersChecks(t *testing.T) {
 func TestUsersEmailUnique(t *testing.T) {
 	const uniqueViolation = "23505"
 	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
 	_, err := conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash)
 	require.NoError(t, err)
 
@@ -94,7 +94,7 @@ func TestUsersEmailUnique(t *testing.T) {
 // different addresses.
 func TestUsersEmailNonASCIICase(t *testing.T) {
 	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'member')"
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
 	_, err := conn.Exec(t.Context(), insert, "élise@example.fr", setupTestHash)
 	require.NoError(t, err)
 
@@ -127,7 +127,7 @@ func TestUsersMigrationDown(t *testing.T) {
 
 func TestReadSetup(t *testing.T) {
 	db, conn := setupStorage(t)
-	const insert = "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)"
+	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, $3, now())"
 
 	state, err := db.ReadSetup(t.Context())
 	require.NoError(t, err)
@@ -148,7 +148,8 @@ func TestReadSetup(t *testing.T) {
 
 func TestUpdateSetup(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := account.NewService(db, setupTestToken)
+	setupAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
+	service := account.NewService(db, setupTestToken, func() time.Time { return setupAt })
 
 	user, err := service.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: " ADMIN@Example.COM ", Password: "a long setup password",
@@ -165,7 +166,7 @@ func TestUpdateSetup(t *testing.T) {
 	assert.Equal(t, user.Email, email)
 	assert.Regexp(t, `^\$argon2id\$v=19\$`, hash)
 	assert.Equal(t, "admin", role)
-	assert.False(t, createdAt.IsZero())
+	assert.Equal(t, setupAt, createdAt.UTC())
 
 	status, err := service.SetupStatus(t.Context())
 	require.NoError(t, err)
@@ -212,7 +213,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := account.NewService(db, setupTestToken)
+	service := account.NewService(db, setupTestToken, time.Now)
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})
@@ -266,7 +267,7 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		CREATE CONSTRAINT TRIGGER reject_setup AFTER INSERT ON users
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
-	service := account.NewService(db, setupTestToken)
+	service := account.NewService(db, setupTestToken, time.Now)
 	input := account.SetupInput{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	user, err := service.Setup(t.Context(), input)

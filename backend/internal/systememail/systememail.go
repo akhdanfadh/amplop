@@ -85,16 +85,24 @@ type Record struct {
 	Revision    int64
 }
 
+// Change is what [Storage.UpdateSystemEmail] saves: the record, and when
+// the administrator saved it, which the audit event records.
+type Change struct {
+	Record Record
+	At     time.Time
+}
+
 // Storage keeps the one configuration row.
 type Storage interface {
 	// ReadSystemEmail returns the saved record, nil when none is saved.
 	ReadSystemEmail(ctx context.Context) (*Record, error)
 
 	// UpdateSystemEmail serializes writers, loads the record (nil if absent),
-	// calls update, saves its result, and records that actorID saved the
-	// settings, all in one transaction. The event holds no setting values.
+	// calls update, saves the record it returns, and records that actorID
+	// saved the settings at its time, all in one transaction. The event holds
+	// no setting values.
 	// An error from update rolls back and is returned unchanged.
-	UpdateSystemEmail(ctx context.Context, actorID int64, update func(*Record) (Record, error)) error
+	UpdateSystemEmail(ctx context.Context, actorID int64, update func(*Record) (Change, error)) error
 }
 
 type sealer interface {
@@ -105,11 +113,13 @@ type sealer interface {
 type Service struct {
 	storage    Storage
 	encryption sealer
+	now        func() time.Time
 }
 
-// NewService supplies storage and the keys that encrypt the password.
-func NewService(storage Storage, encryption sealer) *Service {
-	return &Service{storage: storage, encryption: encryption}
+// NewService supplies storage, the keys that encrypt the password, and the
+// clock that dates saves.
+func NewService(storage Storage, encryption sealer, now func() time.Time) *Service {
+	return &Service{storage: storage, encryption: encryption, now: now}
 }
 
 // Settings returns the saved settings, nil when none are saved.
@@ -149,7 +159,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 
 	// 3. Under the lock, decide which password to keep, and save.
 	var saved Record
-	err = s.storage.UpdateSystemEmail(ctx, actorID, func(current *Record) (Record, error) {
+	err = s.storage.UpdateSystemEmail(ctx, actorID, func(current *Record) (Change, error) {
 		// Keeping the password for another server would let an administrator
 		// send it there and read it, so a moved account needs it again.
 		password := sealed
@@ -158,7 +168,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 			password = current.Password
 		}
 		if input.Username != "" && password == nil {
-			return Record{}, ErrPasswordRequired
+			return Change{}, ErrPasswordRequired
 		}
 		saved = Record{
 			Server:      input.Server,
@@ -166,7 +176,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 			FromAddress: input.FromAddress,
 			FromName:    input.FromName,
 		}
-		return saved, nil
+		return Change{Record: saved, At: s.now().UTC()}, nil
 	})
 	if err != nil {
 		return Settings{}, err

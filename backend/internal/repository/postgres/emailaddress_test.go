@@ -68,7 +68,7 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 
 	// Then a case variant of that user's email is refused, and a new
 	// uppercase email is allowed.
-	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('ADMIN@example.com', 'unused', 'member')")
+	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('ADMIN@example.com', 'unused', 'member', now())")
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, uniqueViolation, pgErr.Code)

@@ -26,7 +26,7 @@ func verificationUser(t *testing.T, conn *pgx.Conn, email string) int64 {
 
 	var id int64
 	require.NoError(t, conn.QueryRow(t.Context(),
-		"INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", email).Scan(&id))
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id))
 	return id
 }
 
@@ -277,6 +277,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	assert.Nil(t, emailVerifiedAt(t, conn, other))
 	assert.Equal(t, []emailverification.Link{othersLink}, savedVerificationLinks(t, conn))
 	assert.Equal(t, []auditEvent{{Action: "email-verified", Target: &user}}, auditEvents(t, conn))
+	assert.Equal(t, []time.Time{verificationNow}, auditTimes(t, conn, "email-verified"))
 }
 
 // A link for a verified user deletes the links and keeps the verified time,

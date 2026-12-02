@@ -7,14 +7,16 @@ package sqlc
 
 import (
 	"context"
+	"time"
 )
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
-INSERT INTO audit_events (action, actor_user_id, target_user_id)
-VALUES ($1, $2, $3)
+INSERT INTO audit_events (occurred_at, action, actor_user_id, target_user_id)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertAuditEventParams struct {
+	OccurredAt   time.Time
 	Action       string
 	ActorUserID  *int64
 	TargetUserID *int64
@@ -23,6 +25,11 @@ type InsertAuditEventParams struct {
 // A NULL actor is the host operator, or someone without a session, e.g. the
 // holder of an email verification link; a NULL target is no account.
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventParams) error {
-	_, err := q.db.Exec(ctx, insertAuditEvent, arg.Action, arg.ActorUserID, arg.TargetUserID)
+	_, err := q.db.Exec(ctx, insertAuditEvent,
+		arg.OccurredAt,
+		arg.Action,
+		arg.ActorUserID,
+		arg.TargetUserID,
+	)
 	return err
 }

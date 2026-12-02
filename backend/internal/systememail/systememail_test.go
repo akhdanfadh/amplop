@@ -15,7 +15,8 @@ import (
 
 type memoryStorage struct {
 	record *Record
-	actors []int64 // one per committed save
+	actors []int64     // one per committed save
+	times  []time.Time // one per committed save
 	err    error
 }
 
@@ -23,15 +24,17 @@ func (m *memoryStorage) ReadSystemEmail(context.Context) (*Record, error) {
 	return m.record, m.err
 }
 
-func (m *memoryStorage) UpdateSystemEmail(_ context.Context, actorID int64, update func(*Record) (Record, error)) error {
+func (m *memoryStorage) UpdateSystemEmail(_ context.Context, actorID int64, update func(*Record) (Change, error)) error {
 	if m.err != nil {
 		return m.err
 	}
-	next, err := update(m.record)
+	change, err := update(m.record)
 	if err != nil {
 		return err
 	}
 	// Like the table: a save clears the tested time and is a new revision.
+	next := change.Record
+	m.times = append(m.times, change.At)
 	next.TestedAt, next.Revision = nil, 1
 	if m.record != nil {
 		next.Revision = m.record.Revision + 1
@@ -106,7 +109,7 @@ func storedSignIn() *Record {
 }
 
 func TestSystemEmailNotConfigured(t *testing.T) {
-	service := NewService(&memoryStorage{}, &fakeKeyring{})
+	service := NewService(&memoryStorage{}, &fakeKeyring{}, func() time.Time { return testNow })
 
 	settings, err := service.Settings(t.Context())
 	require.NoError(t, err)
@@ -116,7 +119,7 @@ func TestSystemEmailNotConfigured(t *testing.T) {
 
 func TestSystemEmailSave(t *testing.T) {
 	storage, sealer := &memoryStorage{}, &fakeKeyring{}
-	service := NewService(storage, sealer)
+	service := NewService(storage, sealer, func() time.Time { return testNow })
 
 	saved, err := service.Save(t.Context(), adminID, inputWithSignIn())
 	require.NoError(t, err)
@@ -131,6 +134,7 @@ func TestSystemEmailSave(t *testing.T) {
 	require.NotNil(t, storage.record)
 	assert.Equal(t, &Password{KeyID: "1", Ciphertext: []byte("sealed:" + signInOwner + ":app password")}, storage.record.Password)
 	assert.Equal(t, []int64{adminID}, storage.actors, "the save names its administrator")
+	assert.Equal(t, []time.Time{testNow}, storage.times, "the save is dated by the clock")
 	read, err := service.Settings(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, &saved, read)
@@ -142,7 +146,7 @@ func TestSystemEmailSaveFromAddress(t *testing.T) {
 	input.FromAddress = " \tAmplop@Example.COM\t"
 	storage := &memoryStorage{}
 
-	saved, err := NewService(storage, &fakeKeyring{}).Save(t.Context(), adminID, input)
+	saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
 
 	assert.Equal(t, "amplop@example.com", saved.FromAddress)
@@ -162,7 +166,7 @@ func TestSystemEmailSaveWithoutSignIn(t *testing.T) {
 			storage := &memoryStorage{record: storedSignIn()}
 			input := Input{Server: Server{Host: "smtp.example.com", Port: 587, Security: security}, FromAddress: "amplop@example.com", FromName: "amplop"}
 
-			saved, err := NewService(storage, &fakeKeyring{}).Save(t.Context(), adminID, input)
+			saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 			require.NoError(t, err)
 
 			assert.False(t, saved.HasPassword)
@@ -180,7 +184,7 @@ func TestSystemEmailSaveKeepsPassword(t *testing.T) {
 	input := inputWithSignIn()
 	input.Password, input.Security, input.FromName = "", SecurityTLS, "Mail"
 
-	saved, err := NewService(storage, sealer).Save(t.Context(), adminID, input)
+	saved, err := NewService(storage, sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
 
 	assert.True(t, saved.HasPassword)
@@ -193,7 +197,7 @@ func TestSystemEmailSaveKeepsPassword(t *testing.T) {
 func TestSystemEmailSaveReplacesPassword(t *testing.T) {
 	storage := &memoryStorage{record: storedSignIn()}
 
-	_, err := NewService(storage, &fakeKeyring{}).Save(t.Context(), adminID, inputWithSignIn())
+	_, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, inputWithSignIn())
 	require.NoError(t, err)
 
 	require.NotNil(t, storage.record)
@@ -205,7 +209,7 @@ func TestSystemEmailSaveClearsTested(t *testing.T) {
 	input := inputWithSignIn()
 	input.Password = ""
 
-	saved, err := NewService(storage, &fakeKeyring{}).Save(t.Context(), adminID, input)
+	saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
 
 	assert.Nil(t, saved.TestedAt)
@@ -219,7 +223,7 @@ func TestSystemEmailSaveLongestPassword(t *testing.T) {
 	input := inputWithSignIn()
 	input.Password = strings.Repeat("é", 127) + "a" // 255 bytes
 
-	_, err := NewService(storage, sealer).Save(t.Context(), adminID, input)
+	_, err := NewService(storage, sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
 
 	assert.Equal(t, []byte(input.Password), sealer.plaintext)
@@ -266,7 +270,7 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 			stored := storedSignIn()
 			storage, sealer := &memoryStorage{record: stored}, &fakeKeyring{}
 
-			saved, err := NewService(storage, sealer).Save(t.Context(), adminID, c.input)
+			saved, err := NewService(storage, sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, c.input)
 			require.ErrorIs(t, err, c.want)
 
 			assert.Empty(t, saved)
@@ -298,7 +302,7 @@ func TestSystemEmailSavePasswordRequired(t *testing.T) {
 			input.Password = ""
 			c.change(&input)
 
-			saved, err := NewService(storage, &fakeKeyring{}).Save(t.Context(), adminID, input)
+			saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 			require.ErrorIs(t, err, ErrPasswordRequired)
 
 			assert.Empty(t, saved)
@@ -319,7 +323,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 		{"encryption", &memoryStorage{}, &fakeKeyring{err: failure}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			saved, err := NewService(c.storage, c.sealer).Save(t.Context(), adminID, inputWithSignIn())
+			saved, err := NewService(c.storage, c.sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, inputWithSignIn())
 			require.ErrorIs(t, err, failure)
 
 			assert.Empty(t, saved)
@@ -331,7 +335,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 func TestSystemEmailSettingsFailure(t *testing.T) {
 	failure := errors.New("storage unavailable")
 
-	settings, err := NewService(&memoryStorage{err: failure}, &fakeKeyring{}).Settings(t.Context())
+	settings, err := NewService(&memoryStorage{err: failure}, &fakeKeyring{}, func() time.Time { return testNow }).Settings(t.Context())
 	require.ErrorIs(t, err, failure)
 
 	assert.Nil(t, settings)

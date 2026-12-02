@@ -89,7 +89,7 @@ func TestNewTemplate(t *testing.T) {
 			return err
 		}
 		defer conn.Close(context.Background())
-		_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alex@example.com', 'hash', 'member')")
+		_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alex@example.com', 'hash', 'member', now())")
 		return err
 	})
 	require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestNewTemplateFillFails(t *testing.T) {
 func TestMigrated(t *testing.T) {
 	first, second := connect(t, postgrestest.Migrated(t)), connect(t, postgrestest.Migrated(t))
 
-	_, err := first.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alex@example.com', 'hash', 'member')")
+	_, err := first.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alex@example.com', 'hash', 'member', now())")
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count(t, first, "SELECT count(*) FROM users"))
@@ -462,7 +462,7 @@ func (r *failureRecorder) message() string {
 func holdUserRow(t *testing.T, url string) pgx.Tx {
 	t.Helper()
 	conn := connect(t, url)
-	_, err := conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alex@example.com', 'hash', 'member')")
+	_, err := conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alex@example.com', 'hash', 'member', now())")
 	require.NoError(t, err)
 	holder, err := conn.Begin(t.Context())
 	require.NoError(t, err)

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,15 +17,31 @@ func auditEventUser(t *testing.T, conn *pgx.Conn) int64 {
 	t.Helper()
 
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('admin@example.com', 'unused', 'admin') RETURNING id").Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now()) RETURNING id").Scan(&id))
 	return id
+}
+
+// auditTimes lists when each audit event with action happened, oldest
+// first, in UTC.
+func auditTimes(t *testing.T, conn *pgx.Conn, action string) []time.Time {
+	t.Helper()
+
+	rows, err := conn.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = $1 ORDER BY id", action)
+	require.NoError(t, err)
+	times, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (time.Time, error) {
+		var at time.Time
+		err := row.Scan(&at)
+		return at.UTC(), err
+	})
+	require.NoError(t, err)
+	return times
 }
 
 // An event names an actor, a target, or both, never neither.
 func TestAuditEventChecks(t *testing.T) {
 	conn := migratedConn(t)
 	id := auditEventUser(t, conn)
-	const insert = "INSERT INTO audit_events (action, actor_user_id, target_user_id) VALUES ('test', $1, $2)"
+	const insert = "INSERT INTO audit_events (occurred_at, action, actor_user_id, target_user_id) VALUES (now(), 'test', $1, $2)"
 
 	for _, c := range []struct {
 		name          string
@@ -57,7 +74,7 @@ func TestAuditEventMigration(t *testing.T) {
 	id := auditEventUser(t, conn)
 	_, err = provider.DownTo(t.Context(), 13)
 	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "INSERT INTO audit_events (action, user_id) VALUES ('admin-recovered', $1)", id)
+	_, err = conn.Exec(t.Context(), "INSERT INTO audit_events (occurred_at, action, user_id) VALUES (now(), 'admin-recovered', $1)", id)
 	require.NoError(t, err)
 
 	// Up: the recovery event becomes a target with no actor.
@@ -66,8 +83,8 @@ func TestAuditEventMigration(t *testing.T) {
 	assert.Equal(t, []auditEvent{{Action: "admin-recovered", Target: &id}}, auditEvents(t, conn))
 
 	// Down: a settings save and the actor of a two-party event are lost.
-	_, err = conn.Exec(t.Context(), `INSERT INTO audit_events (action, actor_user_id, target_user_id)
-		VALUES ('system-email-saved', $1, NULL), ('both', $1, $1)`, id)
+	_, err = conn.Exec(t.Context(), `INSERT INTO audit_events (occurred_at, action, actor_user_id, target_user_id)
+		VALUES (now(), 'system-email-saved', $1, NULL), (now(), 'both', $1, $1)`, id)
 	require.NoError(t, err)
 	_, err = provider.DownTo(t.Context(), 13)
 	require.NoError(t, err)

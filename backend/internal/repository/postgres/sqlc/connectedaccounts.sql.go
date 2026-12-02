@@ -97,10 +97,10 @@ func (q *Queries) InsertAccountRemoval(ctx context.Context, arg InsertAccountRem
 
 const insertConnectedAccount = `-- name: InsertConnectedAccount :one
 INSERT INTO connected_accounts (id, user_id, provider, email, oauth_subject,
-    refresh_token_key_id, refresh_token_ciphertext, color)
+    refresh_token_key_id, refresh_token_ciphertext, created_at, color)
 OVERRIDING SYSTEM VALUE
 VALUES ($1, $2, $3, $4, $5,
-    $6, $7, (
+    $6, $7, $8, (
         SELECT slot::smallint FROM generate_series(1, 8) AS slot
         ORDER BY (SELECT count(*) FROM connected_accounts other
             WHERE other.user_id = $2 AND other.color = slot), slot
@@ -118,6 +118,7 @@ type InsertConnectedAccountParams struct {
 	OauthSubject           string
 	RefreshTokenKeyID      string
 	RefreshTokenCiphertext []byte
+	CreatedAt              time.Time
 }
 
 type InsertConnectedAccountRow struct {
@@ -144,6 +145,7 @@ func (q *Queries) InsertConnectedAccount(ctx context.Context, arg InsertConnecte
 		arg.OauthSubject,
 		arg.RefreshTokenKeyID,
 		arg.RefreshTokenCiphertext,
+		arg.CreatedAt,
 	)
 	var i InsertConnectedAccountRow
 	err := row.Scan(

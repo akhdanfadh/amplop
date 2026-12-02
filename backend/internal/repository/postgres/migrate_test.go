@@ -163,6 +163,22 @@ func TestMigrateDown(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// No time column of amplop's has a default: every insert passes the time
+// of the clock amplop counts by, which a database default would replace
+// with the database's own.
+func TestMigrateNoTimeDefaults(t *testing.T) {
+	conn := migratedConn(t)
+
+	rows, err := conn.Query(t.Context(), `SELECT table_name || '.' || column_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND data_type = 'timestamp with time zone' AND column_default IS NOT NULL
+		ORDER BY 1`)
+	require.NoError(t, err)
+	defaults, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+
+	assert.Empty(t, defaults, "a time column has a default: drop it, and insert the time the feature is given")
+}
+
 // gooseProvider returns a Goose provider for the database at url, e.g. to
 // undo its migrations.
 func gooseProvider(t *testing.T, url string) *goose.Provider {

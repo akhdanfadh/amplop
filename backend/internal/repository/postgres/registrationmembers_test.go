@@ -144,7 +144,7 @@ func TestCompletionPassesMemberLock(t *testing.T) {
 	// When a completion runs meanwhile, then it commits first.
 	err := postgrestest.NotBlocked(t, f.db.pool, func() error {
 		_, err := f.db.CompleteRegistration(t.Context(), hash, registeredEmail, func(registration.CompleteState) (registration.CompleteChange, error) {
-			return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, nil
+			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, nil
 		})
 		return err
 	}, "the completion waited for the member's row lock")

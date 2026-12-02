@@ -6,13 +6,13 @@ LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
 SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin');
 
 -- name: InsertAdminUser :one
-INSERT INTO users (email, password_hash, role)
-VALUES (@email, @password_hash, 'admin')
+INSERT INTO users (email, password_hash, role, created_at)
+VALUES (@email, @password_hash, 'admin', @created_at)
 RETURNING id, email, role;
 
 -- name: InsertMemberUser :one
-INSERT INTO users (email, password_hash, role, email_verified_at)
-VALUES (@email, @password_hash, 'member', @email_verified_at)
+INSERT INTO users (email, password_hash, role, email_verified_at, created_at)
+VALUES (@email, @password_hash, 'member', @email_verified_at, @created_at)
 RETURNING id, email, role;
 
 -- name: ReadUserCredentials :one

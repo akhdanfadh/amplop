@@ -49,10 +49,10 @@ DELETE FROM send_attempts WHERE user_id = @user_id AND created_at <= @since;
 -- name: InsertOutgoingMessage :one
 INSERT INTO outgoing_messages (connected_account_id, from_address,
     to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id,
-    in_reply_to, internet_references, provider_thread_id)
+    in_reply_to, internet_references, provider_thread_id, created_at)
 VALUES (@connected_account_id, @from_address,
     @to_addresses, @cc_addresses, @bcc_addresses, @subject, @body, @amplop_message_id,
-    @in_reply_to, @internet_references, @provider_thread_id)
+    @in_reply_to, @internet_references, @provider_thread_id, @created_at)
 RETURNING id, status, created_at;
 
 -- name: ReadOutgoingMessage :one

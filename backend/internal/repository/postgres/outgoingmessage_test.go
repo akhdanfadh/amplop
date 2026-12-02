@@ -95,8 +95,10 @@ func (o outgoingMessagesTest) countOutgoingMessages(t *testing.T) int64 {
 
 func TestOutgoingMessageStorage(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
+	sentAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
+	messages := outgoingmessage.NewService(o.db, o.service, func() time.Time { return sentAt })
 
-	created, err := o.messages.Create(t.Context(), o.member, o.draft())
+	created, err := messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 
 	assert.Equal(t, o.account, created.ConnectedAccountID)
@@ -107,8 +109,8 @@ func TestOutgoingMessageStorage(t *testing.T) {
 	assert.Empty(t, created.Failure)
 	assert.Empty(t, created.ProviderMessageID)
 	assert.Nil(t, created.SentAt)
-	assert.WithinDuration(t, time.Now(), created.CreatedAt, time.Minute)
-	read, err := o.messages.Get(t.Context(), o.member, created.ID)
+	assert.Equal(t, sentAt, created.CreatedAt.UTC())
+	read, err := messages.Get(t.Context(), o.member, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, created, read)
 }
@@ -626,8 +628,8 @@ func TestOutgoingMessageKeyRace(t *testing.T) {
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 	var first uuid.UUID
 	require.NoError(t, tx.QueryRow(t.Context(), `INSERT INTO outgoing_messages (connected_account_id, from_address,
-		to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id)
-		VALUES ($1, 'alex@example.com', '[{"name": "", "address": "a@example.com"}]', '[]', '[]', '', '', '<x@example.com>')
+		to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id, created_at)
+		VALUES ($1, 'alex@example.com', '[{"name": "", "address": "a@example.com"}]', '[]', '[]', '', '', '<x@example.com>', now())
 		RETURNING id`, o.account).Scan(&first))
 	_, err = tx.Exec(t.Context(), "INSERT INTO outgoing_message_keys (user_id, idempotency_key, message_id) VALUES ($1, $2, $3)",
 		o.member, draft.IdempotencyKey, first)

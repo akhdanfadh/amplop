@@ -51,7 +51,9 @@ func (m Member) AllowedActions() []MemberAction {
 // saves nothing.
 type MemberChange struct {
 	Action MemberAction
-	At     time.Time // when the deactivation happens, for [MemberDeactivate]
+	// At is when the change happens: the deactivation's time for
+	// [MemberDeactivate], and the audit event's for either action.
+	At time.Time
 }
 
 // MemberStorage keeps accounts' status for administrators.
@@ -62,10 +64,9 @@ type MemberStorage interface {
 	// UpdateMember locks the member's account, reads it, and calls update.
 	// For [MemberDeactivate] it saves the time and deletes the member's
 	// sessions, sign-in challenges, email verification links, and password
-	// reset links; for
-	// [MemberReactivate] it clears the time. Either change records an audit
-	// event with actorID as actor and the member as target, all in one
-	// transaction. It returns the member as saved. A missing member returns
+	// reset links; for [MemberReactivate] it clears the time. Either change
+	// records an audit event at the change's time, with actorID as actor and
+	// the member as target, all in one transaction. It returns the member as saved. A missing member returns
 	// [ErrUserNotFound]. An error from update rolls back and is returned
 	// unchanged.
 	UpdateMember(ctx context.Context, actorID, memberID int64, update func(Member) (MemberChange, error)) (Member, error)
@@ -79,7 +80,7 @@ type Members struct {
 }
 
 // NewMembers returns a [Members] service that saves through storage and dates
-// deactivations with now.
+// status changes with now.
 func NewMembers(storage MemberStorage, now func() time.Time) *Members {
 	return &Members{storage: storage, now: now}
 }
@@ -118,6 +119,6 @@ func (m *Members) Reactivate(ctx context.Context, actorID, memberID int64) (Memb
 		if member.DeactivatedAt == nil {
 			return MemberChange{}, nil
 		}
-		return MemberChange{Action: MemberReactivate}, nil
+		return MemberChange{Action: MemberReactivate, At: m.now().UTC()}, nil
 	})
 }

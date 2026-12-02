@@ -31,7 +31,7 @@ func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('admin@example.com', 'unused', 'admin')")
+	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
 	require.NoError(t, err)
 
 	client, err := NewClient(t.Context(), url, discard)
@@ -61,7 +61,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 	db, conn, url := clientStack(t)
 
 	// When an administrator is recovered.
-	_, err := account.NewRecovery(db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err := account.NewRecovery(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	// Then its notice waits in the queue until a worker sends it.
@@ -93,7 +93,7 @@ func TestClientRecoveryRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When an administrator is recovered.
-	_, err = account.NewRecovery(db).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err = account.NewRecovery(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 	// Then the recovery fails and no notice is saved.
 	require.ErrorContains(t, err, "recovery rejected")
@@ -116,7 +116,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		_, err := account.NewRecovery(db).Recover(ctx, "admin@example.com", "a new recovery password")
+		_, err := account.NewRecovery(db, time.Now).Recover(ctx, "admin@example.com", "a new recovery password")
 		return err
 	}, "the recovery did not wait for the workflow table")
 
@@ -320,7 +320,7 @@ func connectAdmin(t *testing.T, db *postgres.DB, conn *pgx.Conn) (connectedaccou
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))
 	identity := connectedaccount.Identity{Subject: "100000000000000000001", Email: "admin@example.com"}
-	return connectedaccount.NewService(db, ring).Connect(t.Context(), admin, identity, "refresh-1")
+	return connectedaccount.NewService(db, ring, time.Now).Connect(t.Context(), admin, identity, "refresh-1")
 }
 
 // Connecting an account saves its sync on the Google queue, with the

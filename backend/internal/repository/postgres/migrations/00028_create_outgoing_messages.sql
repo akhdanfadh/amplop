@@ -44,7 +44,7 @@ CREATE TABLE outgoing_messages (
     -- thread it is sent into, set when saved; otherwise once it is sent.
     provider_message_id  text CHECK (provider_message_id <> ''),
     provider_thread_id   text CHECK (provider_thread_id <> ''),
-    created_at           timestamptz NOT NULL DEFAULT now(), -- also the Date header
+    created_at           timestamptz NOT NULL, -- also the Date header
     sent_at              timestamptz, -- when Gmail accepted it
     -- The copy a member sent again of this failed or unknown message; set
     -- once, so sending it again twice returns the same copy.

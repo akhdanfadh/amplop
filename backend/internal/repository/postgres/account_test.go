@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +31,7 @@ func TestReadCredentials(t *testing.T) {
 
 func TestAccountAuthentication(t *testing.T) {
 	db, _ := setupStorage(t)
-	service := account.NewService(db, setupTestToken)
+	service := account.NewService(db, setupTestToken, time.Now)
 	const password = "a long sign-in password"
 	user, err := service.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
@@ -51,7 +52,7 @@ func TestAccountAuthentication(t *testing.T) {
 
 func TestReadUser(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken)
+	accounts := account.NewService(db, setupTestToken, time.Now)
 	user, err := accounts.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: "Admin@example.com", Password: "a long setup password",
 	})

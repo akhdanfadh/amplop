@@ -200,8 +200,8 @@ func TestSessionDeviceStorage(t *testing.T) {
 	assert.Equal(t, 1, agents, "an empty User-Agent is stored as NULL")
 	assert.Equal(t, 1, addrs, "an unknown address is stored as NULL")
 
-	_, err := db.pool.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at, user_agent)
-		VALUES ('\x01', $1, now() + interval '1 day', '')`, state.UserID)
+	_, err := db.pool.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day', '')`, state.UserID)
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, checkViolation, pgErr.Code, "empty User-Agent")
@@ -222,7 +222,7 @@ func newUserSessions(t *testing.T) userSessions {
 	t.Helper()
 	db, state := sessionStorage(t)
 	var otherUser int64
-	require.NoError(t, db.pool.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('other@example.com', 'unused', 'member') RETURNING id").Scan(&otherUser))
+	require.NoError(t, db.pool.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	f := userSessions{db: db, current: state}
@@ -440,9 +440,9 @@ func TestSessionDevicesMigration(t *testing.T) {
 	_, err = provider.DownTo(t.Context(), beforeDevices)
 	require.NoError(t, err)
 	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('a@example.com', 'unused', 'member') RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at)
-		VALUES ('\x01', $1, now() + interval '1 day')`, userID)
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
+	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
 	_, err = provider.Up(t.Context())
@@ -472,9 +472,9 @@ func TestSessionIDsMigration(t *testing.T) {
 	_, err = provider.DownTo(t.Context(), beforeIDs)
 	require.NoError(t, err)
 	var userID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('a@example.com', 'unused', 'member') RETURNING id").Scan(&userID))
-	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, expires_at)
-		VALUES ('\x01', $1, now() + interval '1 day'), ('\x02', $1, now() + interval '1 day')`, userID)
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
+	_, err = conn.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day'), ('\x02', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
 	_, err = provider.Up(t.Context())

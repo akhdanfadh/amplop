@@ -50,6 +50,7 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 			OauthSubject:           account.Subject,
 			RefreshTokenKeyID:      credential.KeyID,
 			RefreshTokenCiphertext: credential.Ciphertext,
+			CreatedAt:              account.CreatedAt,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return connectedaccount.ErrAlreadyConnected

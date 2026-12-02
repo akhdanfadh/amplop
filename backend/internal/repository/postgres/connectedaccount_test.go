@@ -135,7 +135,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 		db:          db,
 		conn:        conn,
 		ring:        ring,
-		service:     connectedaccount.NewService(db, ring),
+		service:     connectedaccount.NewService(db, ring, time.Now),
 		member:      insertConnectingMember(t, conn, "member@example.com"),
 		otherMember: insertConnectingMember(t, conn, "other@example.com"),
 	}
@@ -145,7 +145,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 func insertConnectingMember(t *testing.T, conn *pgx.Conn, email string) int64 {
 	t.Helper()
 	var id int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'member') RETURNING id", email).Scan(&id))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", email).Scan(&id))
 	return id
 }
 
@@ -185,8 +185,10 @@ var (
 
 func TestConnectedAccountStorage(t *testing.T) {
 	c := newConnectedAccountsTest(t)
+	connectedAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
+	service := connectedaccount.NewService(c.db, c.ring, func() time.Time { return connectedAt })
 
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
 	assert.Equal(t, c.member, account.UserID)
@@ -194,7 +196,7 @@ func TestConnectedAccountStorage(t *testing.T) {
 	assert.Equal(t, "alex@example.com", account.Email)
 	assert.Equal(t, alexIdentity.Subject, account.Subject)
 	assert.Nil(t, account.NeedsReconnectSince)
-	assert.WithinDuration(t, time.Now(), account.CreatedAt, time.Minute)
+	assert.Equal(t, connectedAt, account.CreatedAt)
 	_, ciphertext := c.storedCiphertext(t, account.ID)
 	assert.NotContains(t, string(ciphertext), "refresh-1", "the token is stored sealed")
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
@@ -234,8 +236,8 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	failed := errors.New("queue unavailable")
 
-	_, err := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{syncErr: failed}), c.ring).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, err := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{syncErr: failed}), c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 
 	require.ErrorIs(t, err, failed)
 	require.ErrorIs(t, plainErr, errNoWorkflows)
@@ -449,8 +451,8 @@ func TestAccountColorConcurrent(t *testing.T) {
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('amplop.account-color:' || $1::bigint::text, 0))", c.member)
 	require.NoError(t, err)
-	_, err = tx.Exec(t.Context(), `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color)
-		VALUES ($1, 'gmail', 'other@example.com', 'sub-other', '1', '\x01', 1)`, c.member)
+	_, err = tx.Exec(t.Context(), `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, 'gmail', 'other@example.com', 'sub-other', '1', '\x01', 1, now())`, c.member)
 	require.NoError(t, err)
 
 	// When this connect starts, and the other commits once it waits.
@@ -527,9 +529,9 @@ func TestDisconnectRollback(t *testing.T) {
 	require.NoError(t, err)
 	failed := errors.New("enqueue failed")
 
-	_, removalErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{removalErr: failed}), c.ring).Disconnect(t.Context(), c.member, account.ID)
-	_, contentErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{contentErr: failed}), c.ring).Disconnect(t.Context(), c.member, account.ID)
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring).Disconnect(t.Context(), c.member, account.ID)
+	_, removalErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{removalErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, contentErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{contentErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
 
 	require.ErrorIs(t, removalErr, failed)
 	require.ErrorIs(t, contentErr, failed)
@@ -558,8 +560,8 @@ func TestConnectedAccountUserDeleted(t *testing.T) {
 // skips it cannot either.
 func TestConnectedAccountsChecks(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	const insert = `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color)
-		VALUES ($1, $2, $3, $4, '1', $5, 1)`
+	const insert = `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, $2, $3, $4, '1', $5, 1, now())`
 	cases := []struct {
 		name, provider, email, subject string
 		ciphertext                     []byte

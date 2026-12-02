@@ -12,10 +12,10 @@ SELECT pg_advisory_xact_lock(hashtextextended('amplop.account-color:' || (@user_
 -- provider's subject. The account takes the lowest of the eight colours
 -- the user's other accounts use least.
 INSERT INTO connected_accounts (id, user_id, provider, email, oauth_subject,
-    refresh_token_key_id, refresh_token_ciphertext, color)
+    refresh_token_key_id, refresh_token_ciphertext, created_at, color)
 OVERRIDING SYSTEM VALUE
 VALUES (@id, @user_id, @provider, @email, @oauth_subject,
-    @refresh_token_key_id, @refresh_token_ciphertext, (
+    @refresh_token_key_id, @refresh_token_ciphertext, @created_at, (
         SELECT slot::smallint FROM generate_series(1, 8) AS slot
         ORDER BY (SELECT count(*) FROM connected_accounts other
             WHERE other.user_id = @user_id AND other.color = slot), slot

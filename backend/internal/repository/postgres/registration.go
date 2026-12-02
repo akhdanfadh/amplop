@@ -39,7 +39,7 @@ func (db *DB) ReadRegistration(ctx context.Context) (registration.Record, error)
 // registration state and whether system email passed a test, and records
 // actorID as the administrator who set it, in one transaction. Closing also
 // deletes every registration attempt and link.
-func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func(registration.Record) (registration.State, error)) error {
+func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func(registration.Record) (registration.StateChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -58,13 +58,13 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		}
 
 		// 3. Let update decide.
-		state, err := update(registration.Record{State: registrationState(open), SystemEmailTested: tested})
+		change, err := update(registration.Record{State: registrationState(open), SystemEmailTested: tested})
 		if err != nil {
 			return err
 		}
 
 		// 4. Save the state.
-		open = state == registration.StateOpen
+		open = change.State == registration.StateOpen
 		if err := queries.UpdateRegistration(ctx, open); err != nil {
 			return fmt.Errorf("save registration: %w", err)
 		}
@@ -75,7 +75,7 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		if open {
 			action = registrationOpenedAction
 		}
-		if err := queries.InsertAuditEvent(ctx, sqlc.InsertAuditEventParams{Action: action, ActorUserID: &actorID}); err != nil {
+		if err := insertAuditEvent(ctx, queries, change.At, action, &actorID, nil); err != nil {
 			return fmt.Errorf("record registration save: %w", err)
 		}
 		if open {
@@ -258,7 +258,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 		// 6. Insert the member. The link decides the email, whatever the
 		// caller passed.
 		inserted, err := queries.InsertMemberUser(ctx, sqlc.InsertMemberUserParams{
-			Email: state.Link.Email, PasswordHash: change.PasswordHash, EmailVerifiedAt: &change.VerifiedAt,
+			Email: state.Link.Email, PasswordHash: change.PasswordHash, EmailVerifiedAt: &change.At, CreatedAt: change.At,
 		})
 		if err != nil {
 			return fmt.Errorf("insert member user: %w", err)
@@ -272,9 +272,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 
 		// 8. Record the event. No session is needed to complete: whoever
 		// holds the link acts, so the event names no actor.
-		if err := queries.InsertAuditEvent(ctx, sqlc.InsertAuditEventParams{
-			Action: memberRegisteredAction, TargetUserID: &inserted.ID,
-		}); err != nil {
+		if err := insertAuditEvent(ctx, queries, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
 			return fmt.Errorf("record member registration: %w", err)
 		}
 		user = account.User{ID: inserted.ID, Email: inserted.Email, Role: account.Role(inserted.Role)}

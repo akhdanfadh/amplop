@@ -23,7 +23,7 @@ func challengeStorage(t *testing.T) (*DB, *pgx.Conn, session.Challenge) {
 		TokenHash: sha256.Sum256([]byte("test-only-challenge-secret")),
 		ExpiresAt: time.Date(2026, time.October, 29, 12, 5, 0, 0, time.UTC),
 	}
-	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&state.UserID)
+	err := conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&state.UserID)
 	require.NoError(t, err)
 	require.NoError(t, sqlc.New(conn).InsertSignInChallenge(t.Context(), sqlc.InsertSignInChallengeParams{
 		TokenHash: state.TokenHash[:], UserID: state.UserID, ExpiresAt: state.ExpiresAt,
@@ -154,7 +154,7 @@ func TestChallengePruning(t *testing.T) {
 	_, conn, state := challengeStorage(t)
 	queries := sqlc.New(conn)
 	var otherID int64
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('bob@example.com', 'unused', 'member') RETURNING id").Scan(&otherID))
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('bob@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherID))
 	liveHash, otherHash := sha256.Sum256([]byte("live-proof")), sha256.Sum256([]byte("other-proof"))
 	for _, row := range []sqlc.InsertSignInChallengeParams{
 		{UserID: state.UserID, TokenHash: liveHash[:], ExpiresAt: state.ExpiresAt.Add(time.Microsecond)},

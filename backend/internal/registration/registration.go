@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 )
 
 // State is whether an administrator has opened registration.
@@ -55,6 +56,13 @@ type Record struct {
 	SystemEmailTested bool
 }
 
+// StateChange is what [Storage.UpdateRegistration] saves: the state, and
+// when the administrator set it, which the audit event records.
+type StateChange struct {
+	State State
+	At    time.Time
+}
+
 // Settings is registration as shown to administrators.
 type Settings struct {
 	Status            Status
@@ -69,20 +77,22 @@ type Storage interface {
 
 	// UpdateRegistration locks the state, loads it, calls update, saves the
 	// state update returns, and records that actorID opened or closed
-	// registration, all in one transaction. Closing also deletes every
-	// registration attempt and link. An error from update rolls back and is
-	// returned unchanged.
-	UpdateRegistration(ctx context.Context, actorID int64, update func(Record) (State, error)) error
+	// registration at its time, all in one transaction. Closing also
+	// deletes every registration attempt and link. An error from update
+	// rolls back and is returned unchanged.
+	UpdateRegistration(ctx context.Context, actorID int64, update func(Record) (StateChange, error)) error
 }
 
 // Service reads and saves the registration state.
 type Service struct {
 	storage Storage
+	now     func() time.Time
 }
 
-// NewService returns a [Service] that keeps the state in storage.
-func NewService(storage Storage) *Service {
-	return &Service{storage: storage}
+// NewService returns a [Service] that keeps the state in storage and dates
+// its saves by now.
+func NewService(storage Storage, now func() time.Time) *Service {
+	return &Service{storage: storage, now: now}
 }
 
 // Settings returns the saved state as a [Status], whether the system email
@@ -113,12 +123,12 @@ func (s *Service) Save(ctx context.Context, actorID int64, state State) (Setting
 	// 2. Under the lock, refuse opening with untested system email, and
 	// save.
 	var saved Record
-	err := s.storage.UpdateRegistration(ctx, actorID, func(current Record) (State, error) {
+	err := s.storage.UpdateRegistration(ctx, actorID, func(current Record) (StateChange, error) {
 		if state == StateOpen && !slices.Contains(allowedActions(current), ActionOpen) {
-			return "", ErrSystemEmailNotTested
+			return StateChange{}, ErrSystemEmailNotTested
 		}
 		saved = Record{State: state, SystemEmailTested: current.SystemEmailTested}
-		return state, nil
+		return StateChange{State: state, At: s.now().UTC()}, nil
 	})
 	if err != nil {
 		return Settings{}, err

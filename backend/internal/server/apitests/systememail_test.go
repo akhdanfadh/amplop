@@ -13,6 +13,21 @@ import (
 	"amplop/internal/servertest"
 )
 
+// Saving the system email settings records an audit event at the server
+// clock's time.
+func TestSystemEmailSaveAudited(t *testing.T) {
+	t.Parallel()
+	app := servertest.Start(t, servertest.Options{})
+	app.Clock.Advance(30 * time.Minute)
+
+	useMailServer(t, app, app.Admin(t))
+
+	var occurred time.Time
+	err := app.DB.QueryRow(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'system-email-saved' ORDER BY id DESC LIMIT 1").Scan(&occurred)
+	require.NoError(t, err)
+	assert.Equal(t, app.Clock.Now(), occurred.UTC())
+}
+
 // The test message is dated by the server's clock.
 func TestSystemEmailTestMessageDate(t *testing.T) {
 	t.Parallel()

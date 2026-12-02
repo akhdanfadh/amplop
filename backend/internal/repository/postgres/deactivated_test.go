@@ -47,17 +47,19 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, "")
+	accounts := account.NewService(db, "", time.Now)
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now),
 		members:  account.NewMembers(db, time.Now),
 	}
+	// The accounts joined before a member a test registers at requestNow.
+	joined := requestNow.Add(-time.Hour)
 	require.NoError(t, conn.QueryRow(t.Context(),
-		"INSERT INTO users (email, password_hash, role) VALUES ('admin@example.com', 'unused', 'admin') RETURNING id").Scan(&f.admin))
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', $1) RETURNING id", joined).Scan(&f.admin))
 	require.NoError(t, conn.QueryRow(t.Context(),
-		"INSERT INTO users (email, password_hash, role) VALUES ('member@example.com', $1, 'member') RETURNING id",
-		hashPassword(t, deactivatedPassword)).Scan(&f.member))
+		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.com', $1, 'member', $2) RETURNING id",
+		hashPassword(t, deactivatedPassword), joined).Scan(&f.member))
 	if withTOTP {
 		_, err := conn.Exec(t.Context(),
 			"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', now(), now())", f.member)

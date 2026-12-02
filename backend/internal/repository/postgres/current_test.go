@@ -16,7 +16,7 @@ import (
 
 func TestCurrentPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken)
+	accounts := account.NewService(db, setupTestToken, time.Now)
 	const password = "a long sign-in password"
 	user, err := accounts.Setup(t.Context(), account.SetupInput{
 		Token: setupTestToken, Email: "Admin@example.com", Password: password,
@@ -93,7 +93,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_session_delete();`)
 	require.NoError(t, err)
 	clock := func() time.Time { return state.LastUsedAt.Add(7 * 24 * time.Hour) }
-	service := session.NewService(db, account.NewService(db, ""), nil, clock)
+	service := session.NewService(db, account.NewService(db, "", time.Now), nil, clock)
 
 	identity, err := service.Current(t.Context(), secret)
 

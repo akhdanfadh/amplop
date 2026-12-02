@@ -22,8 +22,9 @@ const (
 // unknown account.
 type memberStorage struct {
 	members map[int64]Member
-	actors  []int64 // the actor of each saved change
-	err     error   // returned instead of reading or saving
+	actors  []int64     // the actor of each saved change
+	times   []time.Time // the time of each saved change
+	err     error       // returned instead of reading or saving
 }
 
 func (s *memberStorage) ReadMembers(context.Context) ([]Member, error) {
@@ -59,6 +60,7 @@ func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64,
 	}
 	s.members[memberID] = member
 	s.actors = append(s.actors, actorID)
+	s.times = append(s.times, change.At)
 	return member, nil
 }
 
@@ -104,7 +106,7 @@ func TestMembersDeactivateRepeated(t *testing.T) {
 }
 
 // Reactivating a deactivated member clears the time, by the acting
-// administrator.
+// administrator, at the time it happened.
 func TestMembersReactivate(t *testing.T) {
 	storage, members := newMembers()
 	earlier := membersNow.Add(-time.Hour)
@@ -118,6 +120,7 @@ func TestMembersReactivate(t *testing.T) {
 	assert.Nil(t, got.DeactivatedAt)
 	assert.Equal(t, storage.members[membersMemberID], got)
 	assert.Equal(t, []int64{membersAdminID}, storage.actors)
+	assert.Equal(t, []time.Time{membersNow}, storage.times)
 }
 
 // Reactivating an active member succeeds and changes nothing.

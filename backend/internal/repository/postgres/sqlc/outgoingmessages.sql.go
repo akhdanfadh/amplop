@@ -30,10 +30,10 @@ func (q *Queries) DeleteOldSendAttempts(ctx context.Context, arg DeleteOldSendAt
 const insertOutgoingMessage = `-- name: InsertOutgoingMessage :one
 INSERT INTO outgoing_messages (connected_account_id, from_address,
     to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id,
-    in_reply_to, internet_references, provider_thread_id)
+    in_reply_to, internet_references, provider_thread_id, created_at)
 VALUES ($1, $2,
     $3, $4, $5, $6, $7, $8,
-    $9, $10, $11)
+    $9, $10, $11, $12)
 RETURNING id, status, created_at
 `
 
@@ -49,6 +49,7 @@ type InsertOutgoingMessageParams struct {
 	InReplyTo          *string
 	InternetReferences []string
 	ProviderThreadID   *string
+	CreatedAt          time.Time
 }
 
 type InsertOutgoingMessageRow struct {
@@ -70,6 +71,7 @@ func (q *Queries) InsertOutgoingMessage(ctx context.Context, arg InsertOutgoingM
 		arg.InReplyTo,
 		arg.InternetReferences,
 		arg.ProviderThreadID,
+		arg.CreatedAt,
 	)
 	var i InsertOutgoingMessageRow
 	err := row.Scan(&i.ID, &i.Status, &i.CreatedAt)

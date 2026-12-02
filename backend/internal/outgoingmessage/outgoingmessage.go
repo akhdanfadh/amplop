@@ -299,6 +299,8 @@ type NewMessage struct {
 	Threading
 	// ProviderThreadID is the Gmail thread a reply is sent into, or empty.
 	ProviderThreadID string
+	// CreatedAt is when the member asked to send it, which dates it.
+	CreatedAt time.Time
 }
 
 // Answered is the synchronized message a reply answers, as storage reads it.
@@ -708,9 +710,9 @@ func (s *Service) checkSender(userID int64, sender Sender) error {
 	return nil
 }
 
-// newMessage returns content as a message to save from sender, or an
-// [*attemptlimit.Error] wrapping [ErrThrottled] when the member's attempts
-// leave no room at now.
+// newMessage returns content as a message to save from sender, dated now,
+// or an [*attemptlimit.Error] wrapping [ErrThrottled] when the member's
+// attempts leave no room at now.
 func newMessage(sender Sender, attempts []time.Time, now time.Time, content Content) (NewMessage, error) {
 	if wait := attemptlimit.Wait(attempts, now, shortSendLimit, longSendLimit); wait > 0 {
 		return NewMessage{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
@@ -719,7 +721,7 @@ func newMessage(sender Sender, attempts []time.Time, now time.Time, content Cont
 	if err != nil {
 		return NewMessage{}, err
 	}
-	return NewMessage{From: sender.Email, Content: content, AmplopMessageID: messageID, Threading: Threading{References: []string{}}}, nil
+	return NewMessage{From: sender.Email, Content: content, AmplopMessageID: messageID, Threading: Threading{References: []string{}}, CreatedAt: now}, nil
 }
 
 // sameAnswered reports whether a and b name the same answered message, or
