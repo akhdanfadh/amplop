@@ -44,30 +44,33 @@ func TestTimeout(t *testing.T) {
 	assert.LessOrEqual(t, elapsed, 10*d)
 }
 
-// Every Huma operation gets the deadline.
+// Every Huma operation gets the deadline: the request time it is given,
+// or the default.
 func TestRequestTimeout(t *testing.T) {
-	a := New(discard, Services{})
+	for given, want := range map[time.Duration]time.Duration{0: requestTimeout, -time.Second: requestTimeout, time.Minute: time.Minute} {
+		a := New(discard, Services{RequestTimeout: given})
 
-	var deadline time.Time
-	var ok bool
-	huma.Register(a.api, huma.Operation{
-		OperationID: "getDeadline",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
-		Method:      http.MethodGet,
-		Path:        "/deadline",
-	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		deadline, ok = ctx.Deadline()
-		return nil, nil
-	})
+		var deadline time.Time
+		var ok bool
+		huma.Register(a.api, huma.Operation{
+			OperationID: "getDeadline",
+			Metadata:    map[string]any{accessKey: session.AccessPublic},
+			Method:      http.MethodGet,
+			Path:        "/deadline",
+		}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+			deadline, ok = ctx.Deadline()
+			return nil, nil
+		})
 
-	before := time.Now()
-	a.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v0/deadline", nil))
-	after := time.Now()
+		before := time.Now()
+		a.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v0/deadline", nil))
+		after := time.Now()
 
-	// The middleware set it during the request: requestTimeout after a
-	// moment between before and after.
-	require.True(t, ok, "no deadline set")
-	assert.WithinRange(t, deadline, before.Add(requestTimeout), after.Add(requestTimeout))
+		// The middleware set it during the request: want after a moment
+		// between before and after.
+		require.True(t, ok, "no deadline set")
+		assert.WithinRange(t, deadline, before.Add(want), after.Add(want), "given %v", given)
+	}
 }
 
 // shortTimeout is a request's time in tests that wait for it to run out.
@@ -79,7 +82,7 @@ const shortTimeout = 20 * time.Millisecond
 func timeoutAPI(t *testing.T, d time.Duration, wait func(ctx context.Context) error) (*API, *bytes.Buffer) {
 	t.Helper()
 	var out bytes.Buffer
-	a := newAPI(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil))), Services{}, d)
+	a := New(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil))), Services{RequestTimeout: d})
 	huma.Register(a.api, huma.Operation{
 		OperationID: "getWait",
 		Metadata:    map[string]any{accessKey: session.AccessPublic},

@@ -10,9 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// requestTimeout bounds each request's work, e.g. its database queries.
-// It stays below the server's 30s WriteTimeout, so the handler still has
-// time to write its error response.
+// requestTimeout bounds each request's work, e.g. its database queries,
+// unless [Services.RequestTimeout] gives another. It stays below serve's
+// 30s WriteTimeout, so a request that runs out still has time to write its
+// answer.
 const requestTimeout = 10 * time.Second
 
 // serviceBusyType is the problem of a request that timed out.

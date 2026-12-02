@@ -64,6 +64,10 @@ type Services struct {
 	// Now is the clock httpapi counts cookie lifetimes and rate limits by;
 	// pass the one the services count by. Nil is [time.Now].
 	Now func() time.Time
+	// RequestTimeout bounds each request's work, e.g. its database queries;
+	// a request still working then answers 503. Zero or less is amplop's
+	// own limit; only a test sets another.
+	RequestTimeout time.Duration
 }
 
 // New registers operations; logger receives one line per request. Build it
@@ -71,11 +75,11 @@ type Services struct {
 // request_id.
 // Create all APIs and register all operations before serving requests.
 func New(logger *slog.Logger, services Services) *API {
-	return newAPI(logger, services, requestTimeout)
-}
+	timeout := services.RequestTimeout
+	if timeout <= 0 {
+		timeout = requestTimeout
+	}
 
-// newAPI is [New] with timeout as each request's time.
-func newAPI(logger *slog.Logger, services Services, timeout time.Duration) *API {
 	// Tells Huma to construct errors using our problem model.
 	configureErrors()
 
@@ -156,7 +160,7 @@ func newAPI(logger *slog.Logger, services Services, timeout time.Duration) *API 
 	registerOutgoingMessages(api, services.OutgoingMessages, providers)
 	registerMessageContent(api, services.MessageContent)
 	registerConversations(api, logger, services.Conversations, services.ConversationActions)
-	registerSearch(api, logger, services.Search)
+	registerSearch(api, logger, services.Search, timeout)
 	registerLabels(api, services.Labels)
 
 	documentRateLimits(api)
