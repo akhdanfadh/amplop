@@ -3514,20 +3514,80 @@ require.NoError(t, err)
 assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
 ```
 
-When a block is hard to see from its code, e.g. a fake built over
-several lines or an action that takes several steps, start each block
-with a sentence saying what it does:
+When a block is hard to see from its code, e.g. an action that takes
+several steps, start each block with a sentence saying what it does:
 
 ```go
-// Given storage that loses its connection after the update runs.
-storage := &fakeStorage{...}
+// Given a worker whose job waits for a row the test holds.
+holder := takeLocks(t, deployment, ...)
+worker := deployment.StartCopy(t, workerOptions)
+postgrestest.WaitForLockBy(t, deployment.DB, ...)
 
-// When an entry is added.
-_, err := service.Add(ctx, entry)
+// When the worker crashes, the row is let go, and a new worker starts
+// under its ID.
+worker.Crash(t)
+require.NoError(t, holder.Rollback(t.Context()))
+deployment.StartCopy(t, workerOptions)
 
-// Then the same error reaches the caller.
-require.ErrorIs(t, err, lost)
+// Then the new worker ends the job and sends its mail.
+deployment.WaitForJobs(t)
+require.Len(t, mailServer.Messages(), 1)
 ```
+
+### Where a test sits
+
+A test sits at one of six places. Five are boundaries that rebuilding the
+inside does not move: the HTTP contract, the stored state, the edge to an
+outside system, and the browser; the sixth is a rule. A test of an inner
+part is kept or written only where a rule deserves a pure-function test
+of its own.
+
+1. **The HTTP API on a real PostgreSQL** tests what a client sees: the
+   answer, its status, and what was stored. These are the
+   [server tests](#server-tests), e.g. `TestMembersJoinedAt` in
+   `internal/server/apitests`.
+2. **A storage function on a real PostgreSQL** tests locks and
+   transactions that must not interleave, e.g. `TestOutgoingLockOrder`
+   in `internal/repository/postgres`, where a connect holds the member's
+   lock while a send waits for it.
+3. **A job step, with a failure forced at the edge to an outside
+   system,** tests that mail is not lost or sent twice when a step dies,
+   e.g. `TestWorkerCrashDuringSend` in `internal/server/apitests`.
+4. **amplop's connector to an outside system, against a scripted
+   stand-in for one exchange,** tests what amplop sends and how it reads
+   each answer, e.g. `TestSendAnswers` in `internal/google`, whose
+   cases follow Gmail's documented errors. The stand-in keeps no state,
+   and each case says where its script comes from: a recorded answer,
+   the protocol's text, or a documented error.
+5. **The web app in a real browser, against a fake server,** tests what
+   a member sees and does, e.g. "saves and sends a test, from the button
+   or Enter in a field" in the web's
+   `src/features/system-email/page.browser.test.tsx`
+   ([Checks and tests](../web/README.md#checks-and-tests)).
+6. **A pure function** tests a rule, e.g. `TestParse` in
+   `internal/emailaddress`, which holds what counts as an email address.
+
+In the Go tests, a stand-in plays only what is outside amplop, e.g.
+Gmail (the [Google emulator](#google-emulator)), a mail server
+(`smtptest`, above), the search engine, the clock
+([Server tests](#server-tests)), or a failure forced at the edge to an
+outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
+amplop's own database code or services: a test on such a fake passes
+when the fake agrees, not when amplop does.
+
+### Rebuilding a part under its tests
+
+When the inside of a part is rebuilt, e.g. a feature's service or its
+storage, its tests come first:
+
+1. Write the part's tests at the places above, green on the old code,
+   and commit.
+2. Rebuild the inside, with those tests untouched, and commit.
+3. Green means the behaviour was kept.
+4. Delete the old tests and the fakes.
+
+No commit changes a part's inside and its tests at these places
+together, or step 3 would show nothing.
 
 ### Server tests
 
@@ -3830,18 +3890,21 @@ methods are private; operations without dependencies can use plain functions.
 
 To add a feature, e.g. `account`:
 
-1. `internal/account`: types, rules, `Service`, and `Storage`, tested with
-   an in-memory `Storage`.
+1. `internal/account`: types, rules, `Service`, and `Storage`. A rule
+   worth a test of its own is a pure function, tested alone
+   ([Where a test sits](#where-a-test-sits)).
 2. A migration and `queries/account.sql`; regenerate SQLC.
-3. `repository/postgres/account.go`: the `Storage` methods, tested against
-   PostgreSQL.
+3. `repository/postgres/account.go`: the `Storage` methods. A lock or
+   transaction that must not interleave gets a test of its own against
+   PostgreSQL; the rest is tested through the operations (step 5).
 4. `httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
    Declare an `accountService` interface and a `registerAccount` entry point.
-   Test the operations with fake services. Add an `Account` field to
-   `Services` and call `registerAccount` in `New`, before
-   `documentSharedProblems` and `registerProblemTypes`, which document the
-   operations registered so far.
+   Add an `Account` field to `Services` and call `registerAccount` in
+   `New`, before `documentSharedProblems` and `registerProblemTypes`, which
+   document the operations registered so far.
 5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
+   Test the operations through real requests on PostgreSQL, in a
+   [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
 
 Each step can be its own commit.
@@ -3880,14 +3943,17 @@ To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
 
 1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
-   batch and returns how many and whether more may remain, tested with an
-   in-memory storage, as `internal/emailverification/cleanup.go` does.
+   batch and returns how many and whether more may remain, as
+   `internal/emailverification/cleanup.go` does.
 2. `repository/postgres`: a query deleting up to a batch of expired rows
    with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
-   PostgreSQL, as `DeleteExpiredEmailVerificationLinks` is.
+   PostgreSQL with a row another transaction holds, which it skips
+   without waiting, as `DeleteExpiredEmailVerificationLinks` is.
 3. `internal/dbos`: a field in `Services`, and its entry at the end of
    `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
+   Test its run in a [server test](#server-tests) that fires the
+   schedule, as `TestWorkerClock` does.
 
 For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
 workflow under a fixed name, called from `NewWorker`, define its
