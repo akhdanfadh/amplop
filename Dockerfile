@@ -8,9 +8,7 @@
 # uses the same bytes. To update one, change its tag and look up the new
 # digest, e.g.:
 #   docker buildx imagetools inspect golang:1.27.3-trixie --format '{{.Manifest.Digest}}'
-# Keep pnpm's version equal to devEngines.packageManager in
-# web/package.json; otherwise pnpm downloads that version itself on every
-# build.
+# make lint checks the versions that must match the projects'.
 # NOTE: Each reference sits in its FROM line, not in an ARG: Dependabot
 # reads only FROM lines
 # (https://github.com/dependabot/dependabot-core/issues/2057).

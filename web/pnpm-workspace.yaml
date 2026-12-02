@@ -2,8 +2,8 @@
 # returns 404. Every `vitest` import must get the Vitest that `vp test`
 # runs, or tests see two copies of `expect` and mocks.
 # Why: https://viteplus.dev/guide/local-cli
-# Upgrade: `pnpm update vite-plus@<new>`, then `pnpm exec vp migrate`, then
-# set @vitest/browser-playwright to vitest's version.
+# vite, vite-plus, vitest, and @vitest/browser-playwright move together;
+# make lint checks them and prints the upgrade steps.
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
   vite-plus: 1.6.0

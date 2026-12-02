@@ -6,8 +6,7 @@ go 1.27.3
 
 tool (
 	github.com/air-verse/air
-	// Keep the goose version below equal to go.mod's, so the CLI and
-	// amplop migrate track migrations the same way.
+	// Its version follows go.mod's goose; make lint checks.
 	github.com/pressly/goose/v3/cmd/goose
 	github.com/sqlc-dev/sqlc/cmd/sqlc
 )

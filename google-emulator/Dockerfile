@@ -9,9 +9,8 @@
 # per Go test program, which starts an emulator for each test with that
 # test's seed.
 
-# Base images, pinned by version and by digest, as in the repository's
-# Dockerfile, which says how to look up a digest. Keep pnpm's version
-# equal to devEngines.packageManager in package.json and to the web's.
+# Base images are pinned by version and by digest, as in the repository's
+# Dockerfile, which says how they are updated and checked.
 #
 # emulate as pnpm-lock.yaml pins it, with amplop's patch applied (see
 # pnpm-workspace.yaml). emulate runs no install scripts, so this needs no

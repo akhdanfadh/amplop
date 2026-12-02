@@ -26,7 +26,7 @@ require (
 	github.com/moby/moby/api v1.55.0
 	github.com/moby/moby/client v0.5.1
 	github.com/pquerna/otp v1.5.0
-	github.com/pressly/goose/v3 v3.28.0 // keep equal to tools.mod's goose
+	github.com/pressly/goose/v3 v3.28.0 // tools.mod's goose follows; make lint checks
 	github.com/prometheus/client_golang v1.24.1
 	github.com/rs/zerolog v1.35.1
 	github.com/stretchr/testify v1.12.1

@@ -91,15 +91,18 @@ web half of it, each without its linters; `make check-backend-race` runs
 `check-backend` with the Go tests under Go's race detector, which reports
 two goroutines touching the same memory, and `make check` leaves it out
 because it makes the tests much slower. `make check-deploy` tests
-`deploy/upgrade.sh`'s order and rollbacks with
-[bats](https://github.com/bats-core/bats-core), which `npx` fetches on
-a machine's first run. `make check-app` builds the image, starts it
+`deploy/upgrade.sh`'s order and rollbacks, and `make check-versions`
+that each rule of `make lint`'s version check still fails on its drift,
+with [bats](https://github.com/bats-core/bats-core), which `npx` fetches
+on a machine's first run. `make check-app` builds the image, starts it
 with `deploy/compose.yaml` as a stack of its own, and walks the first
 administrator's setup, two-factor setup, and the inbox in Chromium,
 failing on anything the browser blocks; `make check` leaves it out, since
-it takes minutes. `make lint` runs the linters alone; its first run
-builds golangci-lint and go-arch-lint. `make test-backend-race` runs the
-Go tests under Go's race detector, which `make check` leaves out
+it takes minutes. `make lint` runs the linters alone, and checks that
+versions which must match do, e.g. pnpm's in the Dockerfiles and the
+`package.json` files; its first run builds golangci-lint and
+go-arch-lint. `make test-backend-race` runs the Go tests under Go's race
+detector, which `make check` leaves out
 ([Checks](backend/README.md#checks)). `make check` also fails when
 generated code, e.g. `api/generated/openapi.json`, is out of date with
 its source, and names the command that updates it.

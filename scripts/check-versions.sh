@@ -1,0 +1,214 @@
+#!/bin/sh
+# Fails if versions that must move together differ, and prints what
+# differs and the commands that fix it; never edits files. The checks
+# hold each upgrade to all its places:
+# - goose in backend/go.mod and backend/tools.mod
+# - Go in Dockerfile's golang image and both module files
+# - pnpm in both Dockerfiles' images and the three package.json files
+# - Vite+ and the Vitest it bundles in web/pnpm-workspace.yaml's catalog
+# - Meilisearch's image and volume name in both Compose files
+# Runs from any folder. Example:
+#   scripts/check-versions.sh
+set -eu
+
+cd "$(dirname "$0")/.."
+
+failed=0
+
+# fail prints its arguments as one problem, a line each.
+fail() {
+	failed=1
+	printf '%s\n' "$@" "" >&2
+}
+
+# from_tag FILE IMAGE prints the tag of IMAGE in Dockerfile FILE's FROM
+# line, e.g. 1.27.3-trixie for from_tag Dockerfile golang, or nothing if no
+# FROM line names IMAGE.
+from_tag() {
+	# Docker has no command that reads a Dockerfile without building it, so
+	# this matches the line: FROM <image>:<tag>[@sha256:<digest>] [AS <stage>]
+	sed -n "s|^FROM $2:\([^@ ]*\).*|\1|p" "$1"
+}
+
+# The files are read with the Node that web's packages install, not with
+# pnpm: pnpm started in a folder whose devEngines names another pnpm
+# downloads that one and writes it into the folder's lockfile, and pnpm
+# exec installs web's packages first when they are out of date. On
+# GitHub, pnpm/setup installs that Node for the whole machine and web's
+# packages without it (pnpm install --no-runtime), so it is the node on
+# PATH there.
+node=web/node_modules/.bin/node
+if [ ! -x "$node" ]; then
+	node=node
+fi
+if [ ! -d web/node_modules/yaml ] || ! command -v "$node" > /dev/null; then
+	echo "web's packages are missing. Install them first: cd web && pnpm install" >&2
+	exit 1
+fi
+
+if ! command -v docker > /dev/null; then
+	echo "docker is missing: the Meilisearch check reads the Compose files with docker compose config. Install Docker, or its CLI with the Compose plugin." >&2
+	exit 1
+fi
+
+# json FILE PATH prints the value at PATH in JSON file FILE, e.g.
+# json web/package.json .version.
+json() {
+	"$node" -p "require('./$1')$2"
+}
+
+# goose: the CLI the Makefile's db targets run comes from tools.mod, amplop
+# migrate from go.mod. Both must track migrations the same way.
+goose_app=$(go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
+goose_tools=$(go -C backend list -modfile=tools.mod -m -f '{{.Version}}' github.com/pressly/goose/v3)
+if [ "$goose_app" != "$goose_tools" ]; then
+	fail "goose differs: backend/go.mod has $goose_app, backend/tools.mod has $goose_tools." \
+		"Set tools.mod's to go.mod's:" \
+		"  cd backend && go get -modfile=tools.mod -tool github.com/pressly/goose/v3/cmd/goose@$goose_app"
+fi
+
+# Go: the image builds the binary amplop ships, and GitHub's checks test
+# with go.mod's version (setup-go reads it), so both name one release.
+# The tools build with the same Go; a newer go line in tools.mod would
+# make Go fetch another toolchain to run them.
+go_tag=$(from_tag Dockerfile golang)
+go_image=${go_tag%%-*}
+go_app=$(go -C backend list -m -f '{{.GoVersion}}')
+go_tools=$(go -C backend list -modfile=tools.mod -m -f '{{.GoVersion}}')
+if [ -z "$go_image" ]; then
+	fail "Dockerfile has no FROM line for the golang image; this check reads its tag."
+elif [ "$go_image" != "$go_app" ] || [ "$go_image" != "$go_tools" ]; then
+	fail "Go differs: Dockerfile's golang image has $go_image, backend/go.mod has $go_app, backend/tools.mod has $go_tools." \
+		"Set both module files to the image's:" \
+		"  cd backend && go get go@$go_image && go get -modfile=tools.mod go@$go_image" \
+		"Or change the image's tag and digest in Dockerfile's FROM line to match them."
+fi
+
+# pnpm: each image runs pnpm install, and a pnpm other than the one
+# devEngines names downloads that one on every build. The three projects
+# name the same pnpm, so one update moves them all: amplop's own choice.
+pnpm_image=$(from_tag Dockerfile ghcr.io/pnpm/pnpm)
+pnpm_emulator_image=$(from_tag google-emulator/Dockerfile ghcr.io/pnpm/pnpm)
+pnpm_web=$(json web/package.json .devEngines.packageManager.version)
+pnpm_emulator=$(json google-emulator/package.json .devEngines.packageManager.version)
+pnpm_landing=$(json site/landing/package.json .devEngines.packageManager.version)
+if [ -z "$pnpm_image" ]; then
+	fail "Dockerfile has no FROM line for the ghcr.io/pnpm/pnpm image; this check reads its tag."
+else
+	# One line for each place that differs from Dockerfile's image. The
+	# install records the new pnpm in the folder's lockfile.
+	fix=""
+	if [ "$pnpm_emulator_image" != "$pnpm_image" ]; then
+		fix="$fix
+  change the tag and digest in google-emulator/Dockerfile's FROM line to Dockerfile's"
+	fi
+	for place in "web $pnpm_web" "google-emulator $pnpm_emulator" "site/landing $pnpm_landing"; do
+		if [ "${place#* }" != "$pnpm_image" ]; then
+			fix="$fix
+  (cd ${place%% *} && pnpm pkg set devEngines.packageManager.version=$pnpm_image && pnpm install --lockfile-only)"
+		fi
+	done
+	if [ -n "$fix" ]; then
+		fail "pnpm differs: Dockerfile's image has $pnpm_image, google-emulator/Dockerfile's $pnpm_emulator_image, devEngines.packageManager in web/package.json $pnpm_web, google-emulator/package.json $pnpm_emulator, site/landing/package.json $pnpm_landing." \
+			"Set each to Dockerfile's, from the repository root:${fix}"
+	fi
+fi
+
+# Vite+: web's catalog names the Vite+ build twice (vite-plus, and the
+# vite alias every vite import resolves to) and the Vitest it bundles twice
+# (vitest, and the browser provider, which asks for that exact Vitest).
+# web/pnpm-workspace.yaml's NOTE says why each import must get them.
+# catalog NAME prints NAME's entry in web/pnpm-workspace.yaml's catalog,
+# parsed by yaml, a dev package web declares for this check.
+catalog() {
+	"$node" -e '
+		const { parse } = require("./web/node_modules/yaml");
+		const text = require("fs").readFileSync("web/pnpm-workspace.yaml", "utf8");
+		console.log(parse(text).catalog[process.argv[1]] ?? "missing");' "$1"
+}
+vite_plus=$(catalog vite-plus)
+vite_alias=$(catalog vite)
+vitest=$(catalog vitest)
+browser_playwright=$(catalog @vitest/browser-playwright)
+# The Vitest a Vite+ release bundles is the exact version its package asks
+# for; only an installed copy says it without asking the registry.
+vite_plus_installed=$(json web/node_modules/vite-plus/package.json .version 2>/dev/null || true)
+vitest_bundled=$(json web/node_modules/vite-plus/package.json .dependencies.vitest 2>/dev/null || true)
+# The Vitest the catalog must name: the one the installed vite-plus
+# bundles, or the catalog's own when that install is out of date.
+if [ "$vite_plus_installed" = "$vite_plus" ]; then
+	vitest_wanted=$vitest_bundled
+else
+	vitest_wanted=$vitest
+	fail "web/node_modules has vite-plus ${vite_plus_installed:-missing}, the catalog $vite_plus, so the Vitest it bundles is unknown." \
+		"Install the catalog's: cd web && pnpm install"
+fi
+# One line for each catalog entry that differs from vite-plus's.
+differs=""
+if [ "$vite_alias" != "npm:@voidzero-dev/vite-plus-core@$vite_plus" ]; then
+	differs="$differs
+  vite is $vite_alias, not npm:@voidzero-dev/vite-plus-core@$vite_plus"
+fi
+if [ "$vitest" != "$vitest_wanted" ]; then
+	differs="$differs
+  vitest is $vitest, but vite-plus $vite_plus bundles $vitest_wanted"
+fi
+if [ -n "$differs" ]; then
+	if [ "$browser_playwright" != "$vitest_wanted" ]; then
+		differs="$differs
+  @vitest/browser-playwright is $browser_playwright, not $vitest_wanted"
+	fi
+	fail "web/pnpm-workspace.yaml's catalog has vite-plus $vite_plus, but:$differs" \
+		"Upgrade Vite+ as one, in web/:" \
+		"  pnpm update vite-plus@$vite_plus" \
+		"  pnpm exec vp migrate" \
+		"then set @vitest/browser-playwright in pnpm-workspace.yaml's catalog to the vitest that vp migrate set."
+elif [ "$browser_playwright" != "$vitest_wanted" ]; then
+	fail "web/pnpm-workspace.yaml's catalog has @vitest/browser-playwright $browser_playwright, but vitest $vitest_wanted." \
+		"Set @vitest/browser-playwright in the catalog to $vitest_wanted."
+fi
+
+# Meilisearch: a version refuses to open data another version wrote, so
+# each Compose file names the data volume after the image's version, and a
+# new version starts on a new, empty volume (deploy/upgrade.sh deletes the
+# old ones). Both files run the same image, which the Go tests read from
+# deploy/compose.yaml.
+# meili prints the meilisearch service's image, its data volume's name, and
+# that name again if the top-level volumes key has it, else "missing",
+# space-separated, as Compose itself reads the file. Without interpolation
+# Compose needs none of the file's settings.
+meili() {
+	docker compose -f "$1" config --no-interpolate --format json |
+		"$node" -e '
+			let text = "";
+			process.stdin.on("data", (chunk) => (text += chunk));
+			process.stdin.on("end", () => {
+				const service = JSON.parse(text).services.meilisearch;
+				const data = service.volumes.find((v) => v.target === "/meili_data");
+				const declared = data.source in (JSON.parse(text).volumes ?? {});
+				console.log(service.image, data.source, declared ? data.source : "missing");
+			});'
+}
+meili_dev=$(meili compose.yaml)
+meili_deploy=$(meili deploy/compose.yaml)
+if [ "${meili_dev%% *}" != "${meili_deploy%% *}" ]; then
+	fail "Meilisearch differs: compose.yaml runs ${meili_dev%% *}, deploy/compose.yaml ${meili_deploy%% *}." \
+		"Set both to one tag and digest."
+fi
+for place in "compose.yaml $meili_dev" "deploy/compose.yaml $meili_deploy"; do
+	# shellcheck disable=SC2086 # split the fields meili printed
+	set -- $place
+	file=$1 image=$2 volume=$3 declared=$4
+	# getmeili/meilisearch:v1.56.1@sha256:<digest> has version 1.56.1.
+	tag=${image%@*}
+	version=${tag##*:}
+	version=${version#v}
+	if [ "$volume" != "meilisearch-$version" ] || [ "$declared" != "$volume" ]; then
+		fail "Meilisearch's volume in $file is $volume (top-level volumes key: $declared), but its image is $version." \
+			"Rename the volume to meilisearch-$version in both places in $file: the" \
+			"meilisearch service's volumes line and the top-level volumes key. The new" \
+			"name starts a new, empty index, which amplop rebuilds."
+	fi
+done
+
+exit "$failed"
