@@ -53,8 +53,9 @@ would be cached the same way and its changes not seen.
 
 Go sends the built app with a Content-Security-Policy; its value is in
 [Security headers](../backend/README.md#security-headers). The
-development server sends none, so `make check-app` is the one check that
-runs the built app under the policy. It fails on anything blocked on
+development server sends none, so `make check-app` ("Checks on GitHub" in
+[CONTRIBUTING.md](../CONTRIBUTING.md#checks-on-github)) is the one check
+that runs the built app under the policy. It fails on anything blocked on
 the pages its walk visits (`e2e/app.spec.ts`); after a change to any
 other page, check its console in the built app by hand. What the policy
 lets through:
