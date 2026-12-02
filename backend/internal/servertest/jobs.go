@@ -28,7 +28,8 @@ var (
 // still unfinished after jobsWait, naming it. A worker copy must be
 // running ([Worker]). It also fails the test if a run ended in error,
 // unless its workflow is one of expectedFailures, e.g.
-// "amplop.password-reset-link"; a failed run is reported once.
+// "amplop.password-reset-link"; a failed run is reported once, here or
+// when the test ends ([NewDeployment]).
 //
 // A run that sleeps, e.g. the send job waiting before it looks for an
 // unanswered message, holds it for its sleep on the real clock, which the
@@ -38,7 +39,14 @@ func (d *Deployment) WaitForJobs(t testing.TB, expectedFailures ...string) {
 	client, err := d.jobs()
 	require.NoError(t, err)
 	require.NoError(t, waitForJobs(client, jobsWait))
+	d.reportFailedRuns(t, client, expectedFailures)
+}
 
+// reportFailedRuns fails t for each job run through client that ended in
+// error and that the deployment has not reported before, unless its
+// workflow is one of expected. Every such run counts as reported after.
+func (d *Deployment) reportFailedRuns(t testing.TB, client dbos.Client, expected []string) {
+	t.Helper()
 	runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(failed...), dbos.WithFilterLoadInput(false))
 	require.NoError(t, err)
 	d.mu.Lock()
@@ -48,7 +56,7 @@ func (d *Deployment) WaitForJobs(t testing.TB, expectedFailures ...string) {
 			continue
 		}
 		d.accepted[run.ID] = true
-		if !slices.Contains(expectedFailures, run.Name) {
+		if !slices.Contains(expected, run.Name) {
 			report = append(report, run)
 		}
 	}
@@ -56,6 +64,26 @@ func (d *Deployment) WaitForJobs(t testing.TB, expectedFailures ...string) {
 	for _, run := range report {
 		t.Errorf("job run %s of %s ended %s: %v", run.ID, run.Name, run.Status, run.Error)
 	}
+}
+
+// closeJobs fails the deployment's test for each job run that ended in
+// error and that no [Deployment.WaitForJobs] reported, then closes the
+// kit's DBOS client. It does nothing if the client was never opened, as
+// a worker's launch, [Deployment.Jobs], and [Deployment.WaitForJobs] open
+// it: without a worker no run ends, and without the client the test
+// cancelled none. Once it has run, the client stays closed.
+//
+// DESIGN: it runs after every copy has stopped, and reads only runs that
+// ended in error, never unfinished ones. A run that a stop or a crash cut
+// stays pending: DBOS records no outcome for a workflow its own shutdown
+// cancels, and a crashed copy can write nothing.
+func (d *Deployment) closeJobs() {
+	d.jobsOnce.Do(func() { d.jobsErr = errors.New("servertest: the deployment's test has ended") })
+	if d.jobsClient == nil {
+		return
+	}
+	defer dbosShutdown(d.jobsClient)
+	d.reportFailedRuns(d.t, d.jobsClient, nil)
 }
 
 // failedRuns returns an error naming every job run through client that

@@ -105,7 +105,7 @@ func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtp
 
 // askResetLink asks api for a password reset link for email, as the web
 // app does, which saves a job for a worker.
-func askResetLink(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, email string) {
+func askResetLink(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, email string) {
 	t.Helper()
 	resp := post(t, deployment.Client, api.URL.JoinPath("/api/v0/password-reset/links").String(), `{"email":"`+email+`"}`)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)

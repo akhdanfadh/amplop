@@ -129,8 +129,10 @@ type Deployment struct {
 // NewDeployment sets up a deployment for the test: a database of its own,
 // a clock, a search index prefix and a bucket of its own, and Gmail if
 // options ask for it. It runs no copy of the server. It fails the test if
-// any of these cannot be set up. The search indexes under the prefix are
-// deleted when the test ends, after every copy has stopped.
+// any of these cannot be set up. When the test ends, after every copy has
+// stopped, it fails the test for each job run that ended in error and
+// that no [Deployment.WaitForJobs] reported, and deletes the search
+// indexes under the prefix.
 func NewDeployment(t testing.TB, options Options) *Deployment {
 	t.Helper()
 
@@ -171,6 +173,9 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	d.DB, err = pgxpool.New(t.Context(), dbURL)
 	require.NoError(t, err)
 	t.Cleanup(d.DB.Close)
+	// 3. Report the job runs that failed, once every copy, which a later
+	// cleanup stops, has stopped.
+	t.Cleanup(d.closeJobs)
 	d.Client = NewClient(t)
 	return d
 }
@@ -277,13 +282,10 @@ func mustParse(raw string) *url.URL {
 }
 
 // jobs returns the DBOS client the kit reads the test's jobs through,
-// opened on first use and closed when the test ends.
+// opened on first use and closed when the test ends ([Deployment.closeJobs]).
 func (d *Deployment) jobs() (dbos.Client, error) {
 	d.jobsOnce.Do(func() {
 		d.jobsClient, d.jobsErr = newJobsClient(d.dbURL)
-		if d.jobsErr == nil {
-			d.t.Cleanup(func() { dbosShutdown(d.jobsClient) })
-		}
 	})
 	return d.jobsClient, d.jobsErr
 }
