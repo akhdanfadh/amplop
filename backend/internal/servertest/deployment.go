@@ -40,9 +40,8 @@ const (
 )
 
 // fixedSettings are the environment variables a copy's settings may not
-// set: the kit sets them for every copy. The database is the deployment's,
-// and the template's secrets and links depend on the keys and the public
-// URL.
+// set: the kit sets them for every copy, for the reason
+// [CopyOptions.Settings] gives.
 var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_PUBLIC_URL", "AMPLOP_ENCRYPTION_KEYS"}
 
 // deleteIndexesWait bounds the deletion of a test's search indexes, each
