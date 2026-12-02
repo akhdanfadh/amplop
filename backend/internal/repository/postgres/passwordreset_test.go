@@ -325,29 +325,26 @@ func TestPasswordResetCompleteNoticeRollsBack(t *testing.T) {
 // user as deactivated, so it is not sent to an account just closed.
 func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		_, err := f.db.UpdateMember(ctx, f.admin, f.member, func(account.Member) (account.MemberChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
 			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
 		})
 		return err
 	})
 
 	// When the notice reads the member, and the deactivation commits.
-	read := make(chan passwordreset.NoticeState, 1)
-	go func() {
-		state, err := f.db.ReadPasswordChangedNotice(ctx, f.member)
-		assert.NoError(t, err)
-		read <- state
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the notice did not wait for the deactivation")
+	var state passwordreset.NoticeState
+	read := postgrestest.Blocked(t, f.db.pool, func() (err error) {
+		state, err = f.db.ReadPasswordChangedNotice(t.Context(), f.member)
+		return err
+	}, "the notice did not wait for the deactivation")
 	require.NoError(t, finish())
 
 	// Then it reads the member as deactivated.
-	assert.False(t, (<-read).Active)
+	require.NoError(t, <-read)
+	assert.False(t, state.Active)
 }
 
 // The notice reads the user's current email and whether they are active;
@@ -367,41 +364,6 @@ func TestPasswordChangedNoticeRead(t *testing.T) {
 	assert.Equal(t, passwordreset.NoticeState{Email: "member@example.com", Active: true}, member)
 	assert.Equal(t, passwordreset.NoticeState{Email: "moved@example.com"}, moved)
 	assert.Equal(t, passwordreset.NoticeState{}, gone)
-}
-
-// holdInCallback runs run in a goroutine and waits until run calls the
-// pause function it is given, from a storage callback that holds a lock.
-// pause returns nil once finish is called, or the context's error if ctx
-// ends first; the test's cleanup lets it return too. finish returns run's
-// error.
-func holdInCallback(t *testing.T, ctx context.Context, run func(pause func() error) error) (finish func() error) {
-	t.Helper()
-
-	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
-	go func() {
-		done <- run(func() error {
-			close(ready)
-			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-	select {
-	case <-ready:
-	case err := <-done:
-		require.FailNow(t, "run ended before its callback", "error: %v", err)
-	case <-ctx.Done():
-		require.FailNow(t, "run did not reach its callback")
-	}
-	return func() error {
-		releaseOnce()
-		return <-done
-	}
 }
 
 // resetPasswordHash returns the member's saved password hash.
@@ -427,12 +389,10 @@ func eventActions(events []auditEvent) []string {
 func TestPasswordResetCompleteSerializes(t *testing.T) {
 	f := newResetAccounts(t)
 	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a completion that holds the member's lock in its callback.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		_, err := f.db.CompletePasswordReset(ctx, hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
 			return passwordreset.CompleteChange{PasswordHash: "first"}, pause()
 		})
 		return err
@@ -440,21 +400,21 @@ func TestPasswordResetCompleteSerializes(t *testing.T) {
 
 	// When a second completion of the link starts, and the first then
 	// commits.
-	seen, secondDone := make(chan passwordreset.CompleteState, 1), make(chan error, 1)
-	go func() {
-		_, err := f.db.CompletePasswordReset(ctx, hash, func(state passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			seen <- state
+	var seen *passwordreset.CompleteState
+	secondDone := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(state passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
+			seen = &state
 			return passwordreset.CompleteChange{}, passwordreset.ErrLinkInvalid
 		})
-		secondDone <- err
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the second completion did not wait for the first")
+		return err
+	}, "the second completion did not wait for the first")
 	firstErr := finish()
 
 	// Then the second sees no link.
 	require.NoError(t, firstErr)
 	require.ErrorIs(t, <-secondDone, passwordreset.ErrLinkInvalid)
-	assert.Nil(t, (<-seen).Link)
+	require.NotNil(t, seen, "the second completion's callback did not run")
+	assert.Nil(t, seen.Link)
 	assert.Equal(t, "first", resetPasswordHash(t, f.conn, f.member))
 }
 
@@ -464,24 +424,20 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	secret, _ := saveResetLink(t, f.conn, f.member, "member@example.com")
 	before := resetPasswordHash(t, f.conn, f.member)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		_, err := f.db.UpdateMember(ctx, f.admin, f.member, func(account.Member) (account.MemberChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
 			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
 		})
 		return err
 	})
 
 	// When a completion waits for the lock, and the deactivation commits.
-	resetDone := make(chan error, 1)
-	go func() {
-		_, err := resetCompletion(t, f.db.WithWorkflows(noticeWorkflows{}), func() time.Time { return resetNow }).Complete(ctx, secret, "member@example.com", resetPassword)
-		resetDone <- err
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the completion did not wait for the deactivation")
+	resetDone := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := resetCompletion(t, f.db.WithWorkflows(noticeWorkflows{}), func() time.Time { return resetNow }).Complete(t.Context(), secret, "member@example.com", resetPassword)
+		return err
+	}, "the completion did not wait for the deactivation")
 	deactivateErr := finish()
 
 	// Then the completion is refused and the old password stays.
@@ -497,24 +453,20 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a completion that holds the member's lock.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		_, err := f.db.WithWorkflows(noticeWorkflows{}).CompletePasswordReset(ctx, hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.WithWorkflows(noticeWorkflows{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
 			return passwordreset.CompleteChange{PasswordHash: "reset"}, pause()
 		})
 		return err
 	})
 
 	// When a deactivation waits for the lock, and the completion commits.
-	deactivateDone := make(chan error, 1)
-	go func() {
-		_, err := f.members.Deactivate(ctx, f.admin, f.member)
-		deactivateDone <- err
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the deactivation did not wait for the completion")
+	deactivateDone := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+		return err
+	}, "the deactivation did not wait for the completion")
 	resetErr := finish()
 
 	// Then both commit, the reset first.
@@ -741,37 +693,36 @@ func TestPasswordResetRequestRefused(t *testing.T) {
 // one; another client's do not wait.
 func TestPasswordResetRequestSerializes(t *testing.T) {
 	f := newResetAccounts(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	since := resetNow.Add(-24 * time.Hour)
-	record := func(client string, seen chan<- []time.Time) error {
-		return f.db.RecordPasswordResetRequest(ctx, client, "member@example.com", since, func(times []time.Time) (time.Time, error) {
-			seen <- times
+	record := func(client string, seen *[]time.Time) error {
+		return f.db.RecordPasswordResetRequest(t.Context(), client, "member@example.com", since, func(times []time.Time) (time.Time, error) {
+			// Not nil even when empty, so the checks below tell an empty
+			// list from a callback that never ran.
+			*seen = append([]time.Time{}, times...)
 			return resetNow, nil
 		})
 	}
 
 	// Given a request from one client that holds its lock.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		return f.db.RecordPasswordResetRequest(ctx, "192.0.2.1/32", "member@example.com", since, func([]time.Time) (time.Time, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		return f.db.RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "member@example.com", since, func([]time.Time) (time.Time, error) {
 			return resetNow, pause()
 		})
 	})
 
 	// When another client asks, and then the same client asks again.
-	otherSeen := make(chan []time.Time, 1)
-	require.NoError(t, record("198.51.100.9/32", otherSeen))
-	sameSeen, sameDone := make(chan []time.Time, 1), make(chan error, 1)
-	go func() { sameDone <- record("192.0.2.1/32", sameSeen) }()
-	postgrestest.WaitForLock(t, f.db.pool, "the same client's request did not wait")
+	var otherSeen, sameSeen []time.Time
+	require.NoError(t, postgrestest.NotBlocked(t, f.db.pool, func() error { return record("198.51.100.9/32", &otherSeen) }, "the other client's request waited"))
+	sameDone := postgrestest.Blocked(t, f.db.pool, func() error { return record("192.0.2.1/32", &sameSeen) }, "the same client's request did not wait")
 	firstErr := finish()
 
 	// Then the other client did not wait, and the same client's second
 	// request counted the first.
 	require.NoError(t, firstErr)
 	require.NoError(t, <-sameDone)
-	assert.Empty(t, <-otherSeen)
-	assert.Equal(t, []time.Time{resetNow}, <-sameSeen)
+	require.NotNil(t, otherSeen, "the other client's callback did not run")
+	assert.Empty(t, otherSeen)
+	assert.Equal(t, []time.Time{resetNow}, sameSeen)
 }
 
 // The link step reads the account with the ID, whether it may reset, and
@@ -903,17 +854,15 @@ func TestPasswordResetLinkRollsBack(t *testing.T) {
 // every link.
 func TestPasswordResetLinkSerializes(t *testing.T) {
 	f := newResetAccounts(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	since := resetNow.Add(-24 * time.Hour)
 	ids := make([]int64, 2)
 	for i := range ids {
-		ids[i] = recordResetRequest(t, ctx, f, "192.0.2.1/32", "member@example.com")
+		ids[i] = recordResetRequest(t, t.Context(), f, "192.0.2.1/32", "member@example.com")
 	}
 
 	// Given a link step that holds the member's lock and sends a link.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		return f.db.CreatePasswordResetLink(ctx, ids[0], f.member, since, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		return f.db.CreatePasswordResetLink(t.Context(), ids[0], f.member, since, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			return passwordreset.LinkChange{
 				Link: &passwordreset.Link{TokenHash: sha256.Sum256([]byte("first")), CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
 			}, pause()
@@ -921,20 +870,19 @@ func TestPasswordResetLinkSerializes(t *testing.T) {
 	})
 
 	// When a second one for the member starts, and the first commits.
-	seen, secondDone := make(chan passwordreset.LinkState, 1), make(chan error, 1)
-	go func() {
-		secondDone <- f.db.CreatePasswordResetLink(ctx, ids[1], f.member, since, func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
-			seen <- state
+	var seen passwordreset.LinkState
+	secondDone := postgrestest.Blocked(t, f.db.pool, func() error {
+		return f.db.CreatePasswordResetLink(t.Context(), ids[1], f.member, since, func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
+			seen = state
 			return passwordreset.LinkChange{}, nil
 		})
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the second link step did not wait for the first")
+	}, "the second link step did not wait for the first")
 	firstErr := finish()
 
 	// Then the second sees the first's link.
 	require.NoError(t, firstErr)
 	require.NoError(t, <-secondDone)
-	assert.Equal(t, []time.Time{resetNow}, (<-seen).LinksSent)
+	assert.Equal(t, []time.Time{resetNow}, seen.LinksSent)
 }
 
 // A link step that waits for a deactivation holding the account's lock sees
@@ -943,12 +891,10 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET email_verified_at = now() WHERE id = $1", f.member)
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, ctx, func(pause func() error) error {
-		_, err := f.db.UpdateMember(ctx, f.admin, f.member, func(account.Member) (account.MemberChange, error) {
+	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
 			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
 		})
 		return err
@@ -956,20 +902,18 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 
 	// When a link step for the member waits for the lock, and the
 	// deactivation commits.
-	seen, linkDone := make(chan passwordreset.LinkState, 1), make(chan error, 1)
-	go func() {
-		linkDone <- f.db.CreatePasswordResetLink(ctx, 1, f.member, resetNow.Add(-24*time.Hour), func(state passwordreset.LinkState) (passwordreset.LinkChange, error) {
-			seen <- state
+	var state passwordreset.LinkState
+	linkDone := postgrestest.Blocked(t, f.db.pool, func() error {
+		return f.db.CreatePasswordResetLink(t.Context(), 1, f.member, resetNow.Add(-24*time.Hour), func(seen passwordreset.LinkState) (passwordreset.LinkChange, error) {
+			state = seen
 			return passwordreset.LinkChange{}, nil
 		})
-	}()
-	postgrestest.WaitForLock(t, f.db.pool, "the link step did not wait for the deactivation")
+	}, "the link step did not wait for the deactivation")
 	deactivateErr := finish()
 
 	// Then the link step reads the account as deactivated.
 	require.NoError(t, deactivateErr)
 	require.NoError(t, <-linkDone)
-	state := <-seen
 	require.NotNil(t, state.Account)
 	assert.True(t, state.Account.Deactivated)
 }
@@ -1034,7 +978,11 @@ func TestPasswordResetCleanupLinks(t *testing.T) {
 	// When the cleanup runs one link at a time, until it deletes none.
 	var batches []int
 	for range 3 {
-		deleted, err := f.db.DeleteExpiredPasswordResetLinks(t.Context(), resetNow, 1)
+		var deleted int
+		err := postgrestest.NotBlocked(t, f.db.pool, func() (err error) {
+			deleted, err = f.db.DeleteExpiredPasswordResetLinks(t.Context(), resetNow, 1)
+			return err
+		}, "the cleanup waited for the held link")
 		require.NoError(t, err)
 		batches = append(batches, deleted)
 	}

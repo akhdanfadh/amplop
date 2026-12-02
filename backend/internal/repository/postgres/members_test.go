@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -222,21 +221,16 @@ func TestMembersReactivatePersistence(t *testing.T) {
 // administrator by the time it runs, so nothing changes.
 func TestMembersRoleRecheck(t *testing.T) {
 	f := newMemberAccounts(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "UPDATE users SET role = 'admin' WHERE id = $1", f.member)
+	_, err = tx.Exec(t.Context(), "UPDATE users SET role = 'admin' WHERE id = $1", f.member)
 	require.NoError(t, err)
-	results := make(chan error, 1)
-	go func() {
-		_, err := f.service.Deactivate(ctx, f.admin, f.member)
-		results <- err
-	}()
-
-	postgrestest.WaitForLock(t, f.db.pool)
-	require.NoError(t, tx.Commit(ctx))
+	results := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+		return err
+	})
+	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-results, account.ErrAdminTarget)
 	var deactivated bool

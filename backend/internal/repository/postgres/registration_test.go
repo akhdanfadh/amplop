@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -109,25 +108,21 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
 	saveSystemEmail(t, conn, tested)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
 	// Given a system email save that has cleared the tested time but not
 	// committed.
-	save, err := conn.Begin(ctx)
+	save, err := conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer save.Rollback(context.Background()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = save.Exec(ctx, "UPDATE system_email SET tested_at = NULL")
+	_, err = save.Exec(t.Context(), "UPDATE system_email SET tested_at = NULL")
 	require.NoError(t, err)
 
 	// When an administrator opens registration meanwhile.
-	opened := make(chan error, 1)
-	go func() {
-		_, err := registration.NewService(db).Save(ctx, admin, registration.StateOpen)
-		opened <- err
-	}()
-	postgrestest.WaitForLock(t, db.pool, "the open did not wait for the save")
-	require.NoError(t, save.Commit(ctx))
+	opened := postgrestest.Blocked(t, db.pool, func() error {
+		_, err := registration.NewService(db).Save(t.Context(), admin, registration.StateOpen)
+		return err
+	}, "the open did not wait for the save")
+	require.NoError(t, save.Commit(t.Context()))
 
 	// Then the open is refused and nothing is recorded.
 	require.ErrorIs(t, <-opened, registration.ErrSystemEmailNotTested)
@@ -267,41 +262,23 @@ func TestRegistrationRequestOldAttempts(t *testing.T) {
 // limit counts every request.
 func TestRegistrationRequestSerializes(t *testing.T) {
 	db, _ := setupStorage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 	first := registration.Attempt{Email: "a@example.org", ClientPrefix: "192.0.2.1", Outcome: registration.OutcomeLink, CreatedAt: requestNow}
 	var seen []registration.Attempt
 
-	go func() {
-		firstDone <- db.RequestRegistration(ctx, "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
-			close(ready)
-			select {
-			case <-release:
-				return registration.RequestChange{Attempt: first}, nil
-			case <-ctx.Done():
-				return registration.RequestChange{}, ctx.Err()
-			}
+	finish := holdInCallback(t, db.pool, func(pause func() error) error {
+		return db.RequestRegistration(t.Context(), "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
+			return registration.RequestChange{Attempt: first}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first request did not reach its callback")
-	}
-	go func() {
-		secondDone <- db.RequestRegistration(ctx, "b@example.org", requestNow.Add(-24*time.Hour), func(state registration.RequestState) (registration.RequestChange, error) {
+	})
+	secondDone := postgrestest.Blocked(t, db.pool, func() error {
+		return db.RequestRegistration(t.Context(), "b@example.org", requestNow.Add(-24*time.Hour), func(state registration.RequestState) (registration.RequestChange, error) {
 			seen = state.Attempts
 			return registration.RequestChange{Attempt: first}, nil
 		})
-	}()
-	postgrestest.WaitForLock(t, db.pool, "second request did not wait for the first")
-	releaseFirst()
+	}, "second request did not wait for the first")
+	firstErr := finish()
 
-	require.NoError(t, <-firstDone)
+	require.NoError(t, firstErr)
 	require.NoError(t, <-secondDone)
 	assert.Equal(t, []registration.Attempt{first}, seen)
 }
@@ -382,42 +359,24 @@ func TestRegistrationCloseDeletesRequests(t *testing.T) {
 func TestRegistrationCloseWaitsForRequest(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseRequest := sync.OnceFunc(func() { close(release) })
-	defer releaseRequest()
-	requested, closed := make(chan error, 1), make(chan error, 1)
 	link := registration.Link{TokenHash: sha256.Sum256([]byte("secret")), Email: "a@example.org", CreatedAt: requestNow, ExpiresAt: requestNow.Add(24 * time.Hour)}
 	attempt := registration.Attempt{Email: "a@example.org", ClientPrefix: "192.0.2.1", Outcome: registration.OutcomeLink, CreatedAt: requestNow}
 
 	// Given a request holding the lock, about to save its link.
-	go func() {
-		requested <- db.RequestRegistration(ctx, "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
-			close(ready)
-			select {
-			case <-release:
-				return registration.RequestChange{Attempt: attempt, Link: &link}, nil
-			case <-ctx.Done():
-				return registration.RequestChange{}, ctx.Err()
-			}
+	finish := holdInCallback(t, db.pool, func(pause func() error) error {
+		return db.RequestRegistration(t.Context(), "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
+			return registration.RequestChange{Attempt: attempt, Link: &link}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "the request did not reach its callback")
-	}
+	})
 
 	// When an administrator closes registration meanwhile.
-	go func() {
-		closed <- db.UpdateRegistration(ctx, admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
-	}()
-	postgrestest.WaitForLock(t, db.pool, "the close did not wait for the request")
-	releaseRequest()
+	closed := postgrestest.Blocked(t, db.pool, func() error {
+		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
+	}, "the close did not wait for the request")
+	requestErr := finish()
 
 	// Then the close deletes what the request saved.
-	require.NoError(t, <-requested)
+	require.NoError(t, requestErr)
 	require.NoError(t, <-closed)
 	assert.Empty(t, registrationLinkHashes(t, conn))
 }
@@ -543,33 +502,15 @@ func TestRegistrationCompleteRollsBack(t *testing.T) {
 // holdCompletion starts [DB.CompleteRegistration] for hash and email, waits
 // until its callback runs, and returns a function that lets the callback
 // accept and waits for the result.
-func holdCompletion(t *testing.T, ctx context.Context, db *DB, hash [sha256.Size]byte, email string) func() error {
+func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) func() error {
 	t.Helper()
 
-	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	releaseOnce := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseOnce)
-	go func() {
-		_, err := db.CompleteRegistration(ctx, hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
-			close(ready)
-			select {
-			case <-release:
-				return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, nil
-			case <-ctx.Done():
-				return registration.CompleteChange{}, ctx.Err()
-			}
+	return holdInCallback(t, db.pool, func(pause func() error) error {
+		_, err := db.CompleteRegistration(t.Context(), hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
+			return registration.CompleteChange{PasswordHash: "unused", VerifiedAt: requestNow}, pause()
 		})
-		done <- err
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "the completion did not reach its callback")
-	}
-	return func() error {
-		releaseOnce()
-		return <-done
-	}
+		return err
+	})
 }
 
 // A second submission waits for the first, then sees its account: the first
@@ -578,23 +519,19 @@ func TestRegistrationCompleteSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := holdCompletion(t, ctx, db, hash, "visitor@example.org")
-	seen, secondDone := make(chan registration.CompleteState, 1), make(chan error, 1)
-	go func() {
-		_, err := db.CompleteRegistration(ctx, hash, "visitor@example.org", func(state registration.CompleteState) (registration.CompleteChange, error) {
-			seen <- state
+	finish := holdCompletion(t, db, hash, "visitor@example.org")
+	var state registration.CompleteState
+	secondDone := postgrestest.Blocked(t, db.pool, func() error {
+		_, err := db.CompleteRegistration(t.Context(), hash, "visitor@example.org", func(seen registration.CompleteState) (registration.CompleteChange, error) {
+			state = seen
 			return registration.CompleteChange{}, registration.ErrAccountExists
 		})
-		secondDone <- err
-	}()
-	postgrestest.WaitForLock(t, db.pool, "the second completion did not wait for the first")
+		return err
+	}, "the second completion did not wait for the first")
 
 	require.NoError(t, finish())
 	require.ErrorIs(t, <-secondDone, registration.ErrAccountExists)
-	state := <-seen
 	assert.Nil(t, state.Link)
 	assert.True(t, state.AccountExists)
 }
@@ -605,18 +542,14 @@ func TestSetupWaitsForCompletion(t *testing.T) {
 	db, conn := setupStorage(t)
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := holdCompletion(t, ctx, db, hash, "visitor@example.org")
-	setup := make(chan error, 1)
-	go func() {
-		_, err := db.UpdateSetup(ctx, func(account.SetupState) (account.NewAdmin, error) {
+	finish := holdCompletion(t, db, hash, "visitor@example.org")
+	setup := postgrestest.Blocked(t, db.pool, func() error {
+		_, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
 			return account.NewAdmin{Email: "admin@example.org", PasswordHash: "unused"}, nil
 		})
-		setup <- err
-	}()
-	postgrestest.WaitForLock(t, db.pool, "setup did not wait for the completion")
+		return err
+	}, "setup did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-setup)
@@ -629,15 +562,11 @@ func TestRegistrationCloseWaitsForCompletion(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := holdCompletion(t, ctx, db, hash, "visitor@example.org")
-	closed := make(chan error, 1)
-	go func() {
-		closed <- db.UpdateRegistration(ctx, admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
-	}()
-	postgrestest.WaitForLock(t, db.pool, "the close did not wait for the completion")
+	finish := holdCompletion(t, db, hash, "visitor@example.org")
+	closed := postgrestest.Blocked(t, db.pool, func() error {
+		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.State, error) { return registration.StateClosed, nil })
+	}, "the close did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-closed)
@@ -654,16 +583,12 @@ func TestSystemEmailSaveWaitsForCompletion(t *testing.T) {
 	db, conn := setupStorage(t)
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := holdCompletion(t, ctx, db, hash, "visitor@example.org")
-	saved := make(chan error, 1)
-	go func() {
-		_, err := db.pool.Exec(ctx, "UPDATE system_email SET tested_at = NULL")
-		saved <- err
-	}()
-	postgrestest.WaitForLock(t, db.pool, "the save did not wait for the completion")
+	finish := holdCompletion(t, db, hash, "visitor@example.org")
+	saved := postgrestest.Blocked(t, db.pool, func() error {
+		_, err := db.pool.Exec(t.Context(), "UPDATE system_email SET tested_at = NULL")
+		return err
+	}, "the save did not wait for the completion")
 
 	require.NoError(t, finish())
 	require.NoError(t, <-saved)
@@ -690,7 +615,11 @@ func TestRegistrationCleanup(t *testing.T) {
 	// When the cleanup runs one link at a time, until it deletes none.
 	var batches []int
 	for range 3 {
-		deleted, err := db.DeleteExpiredRegistrationLinks(t.Context(), requestNow, 1)
+		var deleted int
+		err := postgrestest.NotBlocked(t, db.pool, func() (err error) {
+			deleted, err = db.DeleteExpiredRegistrationLinks(t.Context(), requestNow, 1)
+			return err
+		}, "the cleanup waited for the held link")
 		require.NoError(t, err)
 		batches = append(batches, deleted)
 	}

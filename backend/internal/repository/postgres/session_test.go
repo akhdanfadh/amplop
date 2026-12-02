@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -119,13 +118,11 @@ func TestSessionConcurrentTouch(t *testing.T) {
 	var touches atomic.Int32
 	start := make(chan struct{})
 	errs := make(chan error, requests)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	var group sync.WaitGroup
 	for range requests {
 		group.Go(func() {
 			<-start
-			errs <- db.UpdateSession(ctx, state.TokenHash, func(stored session.State) (session.Change, error) {
+			errs <- db.UpdateSession(t.Context(), state.TokenHash, func(stored session.State) (session.Change, error) {
 				if now.Sub(stored.LastUsedAt) < time.Hour {
 					return session.Change{Action: session.Keep}, nil
 				}
@@ -135,7 +132,7 @@ func TestSessionConcurrentTouch(t *testing.T) {
 		})
 	}
 	close(start)
-	group.Wait()
+	waitFor(t, &group, "a session update did not finish")
 	close(errs)
 	for err := range errs {
 		require.NoError(t, err)
@@ -399,25 +396,21 @@ func TestDeleteUserOtherSessionsRejected(t *testing.T) {
 // instead of locking some rows first and deadlocking.
 func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 	f := newUserSessions(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tx, err := f.db.pool.Begin(ctx)
+	tx, err := f.db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
+	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])
+	_, err = tx.Exec(t.Context(), "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])
 	require.NoError(t, err)
 
-	done := make(chan error, 1)
-	go func() {
-		_, err := f.db.DeleteUserOtherSessions(ctx, f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
-		done <- err
-	}()
-	postgrestest.WaitForLock(t, f.db.pool)
-	_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
+	done := postgrestest.Blocked(t, f.db.pool, func() error {
+		_, err := f.db.DeleteUserOtherSessions(t.Context(), f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
+		return err
+	})
+	_, err = tx.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
 	require.NoError(t, err)
-	require.NoError(t, tx.Commit(ctx))
+	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-done, session.ErrNotFound, "the kept session was replaced meanwhile")
 }

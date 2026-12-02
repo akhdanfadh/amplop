@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -159,42 +158,24 @@ func TestEmailVerificationRequestMissingUser(t *testing.T) {
 func TestEmailVerificationRequestSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	user := verificationUser(t, conn, "user@example.com")
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 	first := verificationLink(user, "first", time.Minute)
 	var seen emailverification.RequestState
 
 	// Given a first request holding the user's lock.
-	go func() {
-		firstDone <- db.RequestEmailVerification(ctx, user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
-			close(ready)
-			select {
-			case <-release:
-				return emailverification.RequestChange{Link: first, ExpiredBy: verificationNow}, nil
-			case <-ctx.Done():
-				return emailverification.RequestChange{}, ctx.Err()
-			}
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
+			return emailverification.RequestChange{Link: first, ExpiredBy: verificationNow}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first request did not reach its callback")
-	}
+	})
 
 	// When a second request starts and waits, then the first finishes.
-	go func() {
-		secondDone <- db.RequestEmailVerification(ctx, user, verificationRequestRecording(&seen, verificationLink(user, "second", 0)))
-	}()
-	postgrestest.WaitForLock(t, conn, "second request did not wait on the user lock")
-	releaseFirst()
+	secondDone := postgrestest.Blocked(t, conn, func() error {
+		return db.RequestEmailVerification(t.Context(), user, verificationRequestRecording(&seen, verificationLink(user, "second", 0)))
+	}, "second request did not wait on the user lock")
+	firstErr := finish()
 
 	// Then the second request read the first's link.
-	require.NoError(t, <-firstDone)
+	require.NoError(t, firstErr)
 	require.NoError(t, <-secondDone)
 	assert.Equal(t, []time.Time{first.CreatedAt}, utcTimes(seen.LinksCreatedAt))
 }
@@ -354,43 +335,25 @@ func TestEmailVerificationRedeemSerializes(t *testing.T) {
 	user := verificationUser(t, conn, "user@example.com")
 	link := verificationLink(user, "link", time.Minute)
 	insertVerificationLink(t, conn, link)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 
 	// Given a first redeem holding the user's lock.
-	go func() {
-		firstDone <- db.RedeemEmailVerification(ctx, link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
-			close(ready)
-			select {
-			case <-release:
-				return emailverification.RedeemChange{VerifiedAt: &verificationNow}, nil
-			case <-ctx.Done():
-				return emailverification.RedeemChange{}, ctx.Err()
-			}
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return db.RedeemEmailVerification(t.Context(), link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
+			return emailverification.RedeemChange{VerifiedAt: &verificationNow}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first redeem did not reach its callback")
-	}
+	})
 
 	// When a second redeem of the same link starts and waits, then the first
 	// finishes.
-	go func() {
-		secondDone <- db.RedeemEmailVerification(ctx, link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
+	secondDone := postgrestest.Blocked(t, conn, func() error {
+		return db.RedeemEmailVerification(t.Context(), link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
 			return emailverification.RedeemChange{VerifiedAt: &verificationNow}, nil
 		})
-	}()
-	postgrestest.WaitForLock(t, conn, "second redeem did not wait on the user lock")
-	releaseFirst()
+	}, "second redeem did not wait on the user lock")
+	firstErr := finish()
 
 	// Then only the first verified, and it recorded one event.
-	require.NoError(t, <-firstDone)
+	require.NoError(t, firstErr)
 	require.ErrorIs(t, <-secondDone, emailverification.ErrLinkInvalid)
 	assert.Equal(t, []auditEvent{{Action: "email-verified", Target: &user}}, auditEvents(t, conn))
 }
@@ -494,7 +457,11 @@ func TestEmailVerificationCleanup(t *testing.T) {
 	// When the cleanup runs one link at a time, until it deletes none.
 	var batches []int
 	for range 3 {
-		deleted, err := db.DeleteExpiredEmailVerificationLinks(t.Context(), verificationNow, 1)
+		var deleted int
+		err := postgrestest.NotBlocked(t, db.pool, func() (err error) {
+			deleted, err = db.DeleteExpiredEmailVerificationLinks(t.Context(), verificationNow, 1)
+			return err
+		}, "the cleanup waited for the held link")
 		require.NoError(t, err)
 		batches = append(batches, deleted)
 	}

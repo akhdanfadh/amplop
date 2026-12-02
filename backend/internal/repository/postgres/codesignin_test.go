@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -193,16 +192,18 @@ func TestCodeSignInParallel(t *testing.T) {
 			if kind == "backup" {
 				code = "abcde-fghjk"
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
 			start, results := make(chan struct{}), make(chan error, 2)
 			for _, secret := range []string{first.Secret, second.Secret} {
-				go func() { <-start; _, err := f.codes.Complete(ctx, secret, code, session.Device{}); results <- err }()
+				go func() {
+					<-start
+					_, err := f.codes.Complete(t.Context(), secret, code, session.Device{})
+					results <- err
+				}()
 			}
 			close(start)
 			var accepted, rejected int
 			for range 2 {
-				err := <-results
+				err := postgrestest.Receive(t, results, "a sign-in did not finish")
 				if errors.Is(err, totp.ErrInvalidCode) {
 					rejected++
 					continue
@@ -260,27 +261,19 @@ func TestPasswordEnrollmentRace(t *testing.T) {
 	f := newCodeFixture(t)
 	_, err := f.conn.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=NULL WHERE user_id=$1", f.userID)
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tx, err := f.conn.Begin(ctx)
+	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", f.userID)
+	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id=$1 FOR UPDATE", f.userID)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, "UPDATE user_totp SET confirmed_at=$1 WHERE user_id=$2", f.now, f.userID)
+	_, err = tx.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=$1 WHERE user_id=$2", f.now, f.userID)
 	require.NoError(t, err)
-	type result struct {
-		issued session.SignedIn
-		err    error
-	}
-	done := make(chan result, 1)
-	go func() {
-		issued, err := f.sessions.StartSignIn(ctx, "alice@example.com", codeSignInPassword, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
-		done <- result{issued, err}
-	}()
-	postgrestest.WaitForLock(t, f.db.pool)
-	require.NoError(t, tx.Commit(ctx))
-	completed := <-done
-	require.NoError(t, completed.err)
-	assert.Equal(t, session.SignInStepTOTP, completed.issued.Step, "read the confirmed factor after acquiring the owner lock")
+	var issued session.SignedIn
+	done := postgrestest.Blocked(t, f.db.pool, func() (err error) {
+		issued, err = f.sessions.StartSignIn(t.Context(), "alice@example.com", codeSignInPassword, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
+		return err
+	})
+	require.NoError(t, tx.Commit(t.Context()))
+	require.NoError(t, <-done)
+	assert.Equal(t, session.SignInStepTOTP, issued.Step, "read the confirmed factor after acquiring the owner lock")
 }

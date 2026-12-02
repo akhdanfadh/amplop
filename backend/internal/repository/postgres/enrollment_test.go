@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"log/slog"
@@ -216,8 +215,6 @@ func TestTOTPFinishRejected(t *testing.T) {
 
 func TestTOTPFinishParallel(t *testing.T) {
 	f := newConfirmation(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	start := make(chan struct{})
 	type result struct {
 		value session.Finished
@@ -227,7 +224,7 @@ func TestTOTPFinishParallel(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			value, err := f.service.Finish(ctx, f.current, f.codes.Token, session.Device{})
+			value, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
 			results <- result{value, err}
 		}()
 	}
@@ -235,7 +232,7 @@ func TestTOTPFinishParallel(t *testing.T) {
 
 	var accepted, denied int
 	for range 2 {
-		r := <-results
+		r := postgrestest.Receive(t, results, "a finish did not finish")
 		if errors.Is(r.err, session.ErrUnauthenticated) {
 			assert.Empty(t, r.value)
 			denied++

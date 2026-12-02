@@ -433,40 +433,27 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
-	locked := make(chan struct{})
-	proceed := make(chan struct{})
-	updated := make(chan error, 1)
-	go func() {
+	finish := holdInCallback(t, o.conn, func(pause func() error) error {
 		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(outgoingmessage.SendState) (outgoingmessage.Transition, error) {
-			close(locked)
-			// Or the test's end: a callback still paused holds its
-			// connection, and closing the pool would wait for it forever.
-			select {
-			case <-proceed:
-			case <-t.Context().Done():
-			}
 			return outgoingmessage.Transition{
 				Status:      outgoingmessage.StatusFailed,
 				Failure:     outgoingmessage.FailureSenderChanged,
 				SenderEmail: "alex.renamed@example.com",
-			}, nil
+			}, pause()
 		})
-		updated <- err
-	}()
-	<-locked
+		return err
+	})
 
 	// When the member disconnects the account meanwhile.
-	disconnected := make(chan error, 1)
-	go func() {
+	disconnected := postgrestest.Blocked(t, o.conn, func() error {
 		_, err := o.service.Disconnect(t.Context(), o.member, o.account)
-		disconnected <- err
-	}()
-	postgrestest.WaitForLock(t, o.conn)
-	close(proceed)
+		return err
+	})
+	updateErr := finish()
 
 	// Then the step saves, and the disconnect deletes the account and the
 	// message after it, with no deadlock.
-	require.NoError(t, <-updated)
+	require.NoError(t, updateErr)
 	require.NoError(t, <-disconnected)
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
@@ -484,22 +471,20 @@ func TestOutgoingSenderDeactivated(t *testing.T) {
 	_, err = deactivation.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", o.member)
 	require.NoError(t, err)
 
-	// When a send step updates the message meanwhile.
-	seen := make(chan bool, 1)
-	done := make(chan error, 1)
-	go func() {
+	// When a send step updates the message meanwhile, and waits.
+	var seen bool
+	done := postgrestest.Blocked(t, o.conn, func() error {
 		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
-			seen <- state.SenderDeactivated
+			seen = state.SenderDeactivated
 			return outgoingmessage.Transition{Status: state.Status}, nil
 		})
-		done <- err
-	}()
+		return err
+	})
 
-	// Then it waits for the deactivation, and sees it once committed.
-	postgrestest.WaitForLock(t, o.conn)
+	// Then, once the deactivation commits, it sees it.
 	require.NoError(t, deactivation.Commit(t.Context()))
 	require.NoError(t, <-done)
-	assert.True(t, <-seen)
+	assert.True(t, seen)
 }
 
 // A send, a connect, and a disconnect of the same account at once all
@@ -512,55 +497,30 @@ func TestOutgoingLockOrder(t *testing.T) {
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 	state := newConnectState(o.member, insertConnectingSession(t, o.conn, o.member), o.account)
-	memberLocked := make(chan struct{})
-	release := make(chan struct{})
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- o.db.InsertConnectState(t.Context(), o.member, func([]time.Time) (connectedaccount.ConnectState, error) {
-			close(memberLocked)
-			// Or the test's end: a callback still paused holds its
-			// connection, and closing the pool would wait for it forever.
-			select {
-			case <-release:
-			case <-t.Context().Done():
-			}
-			return state, nil
+	finishConnect := holdInCallback(t, o.conn, func(pause func() error) error {
+		return o.db.InsertConnectState(t.Context(), o.member, func([]time.Time) (connectedaccount.ConnectState, error) {
+			return state, pause()
 		})
-	}()
-	<-memberLocked
-	sendDone := make(chan error, 1)
-	go func() {
+	})
+	sendDone := postgrestest.Blocked(t, o.conn, func() error {
 		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
 			return outgoingmessage.Transition{Status: outgoingmessage.StatusSending}, nil
 		})
-		sendDone <- err
-	}()
-	postgrestest.WaitForLock(t, o.conn)
+		return err
+	})
 
 	// When the account is disconnected, and then the connect goes on.
-	disconnectDone := make(chan error, 1)
-	go func() {
+	disconnectErr := postgrestest.NotBlocked(t, o.conn, func() error {
 		_, err := o.service.Disconnect(t.Context(), o.member, o.account)
-		disconnectDone <- err
-	}()
-	var disconnectErr error
-	select {
-	case disconnectErr = <-disconnectDone:
-	case <-time.After(3 * time.Second):
-		t.Error("the disconnect waited for the send")
-		close(release)
-		disconnectErr = <-disconnectDone
-		release = nil
-	}
-	if release != nil {
-		close(release)
-	}
+		return err
+	}, "the disconnect waited for the send")
+	connectErr := finishConnect()
 
 	// Then the disconnect wins without waiting, the send finds the message
 	// gone, and nothing deadlocks.
 	require.NoError(t, disconnectErr)
 	require.ErrorIs(t, <-sendDone, outgoingmessage.ErrNotFound)
-	if connectErr := <-connectDone; connectErr != nil {
+	if connectErr != nil {
 		assert.NotContains(t, connectErr.Error(), "deadlock")
 	}
 }
@@ -672,13 +632,11 @@ func TestOutgoingMessageKeyRace(t *testing.T) {
 	_, err = tx.Exec(t.Context(), "INSERT INTO outgoing_message_keys (user_id, idempotency_key, message_id) VALUES ($1, $2, $3)",
 		o.member, draft.IdempotencyKey, first)
 	require.NoError(t, err)
-	done := make(chan error, 1)
 
-	go func() {
+	done := postgrestest.Blocked(t, o.conn, func() error {
 		_, err := o.messages.Create(context.WithoutCancel(t.Context()), o.member, draft)
-		done <- err
-	}()
-	postgrestest.WaitForLock(t, o.conn)
+		return err
+	})
 	require.NoError(t, tx.Commit(t.Context()))
 
 	require.ErrorIs(t, <-done, outgoingmessage.ErrKeyReused, "the first message has other content")
@@ -888,32 +846,20 @@ func TestOutgoingMessageDismiss(t *testing.T) {
 }
 
 // holdDismissal starts dismissing the member's message original and holds
-// its transaction, the row locked, until the returned finish runs, or ctx
-// ends, e.g. when a failed test returns; finish returns what it saved.
-func (o outgoingMessagesTest) holdDismissal(t *testing.T, ctx context.Context, original uuid.UUID, at time.Time) func() (outgoingmessage.Message, error) {
+// its transaction, the row locked, until the returned finish runs, or the
+// test ends; finish returns what it saved.
+func (o outgoingMessagesTest) holdDismissal(t *testing.T, original uuid.UUID, at time.Time) func() (outgoingmessage.Message, error) {
 	t.Helper()
-	holding, release := make(chan struct{}), make(chan struct{})
-	type result struct {
-		message outgoingmessage.Message
-		err     error
-	}
-	done := make(chan result, 1)
-	go func() {
-		message, err := o.db.DismissOutgoingMessage(ctx, o.member, original, at, func(outgoingmessage.Message) (bool, error) {
-			close(holding)
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
-			return true, nil
+	var message outgoingmessage.Message
+	finish := holdInCallback(t, o.db.pool, func(pause func() error) (err error) {
+		message, err = o.db.DismissOutgoingMessage(t.Context(), o.member, original, at, func(outgoingmessage.Message) (bool, error) {
+			return true, pause()
 		})
-		done <- result{message, err}
-	}()
-	<-holding
+		return err
+	})
 	return func() (outgoingmessage.Message, error) {
-		close(release)
-		r := <-done
-		return r.message, r.err
+		err := finish()
+		return message, err
 	}
 }
 
@@ -921,22 +867,18 @@ func (o outgoingMessagesTest) holdDismissal(t *testing.T, ctx context.Context, o
 func TestOutgoingMessageDismissSerializes(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	original := o.failedMessage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 
-	finish := o.holdDismissal(t, ctx, original.ID, at)
-	second := make(chan outgoingmessage.Message, 1)
-	go func() {
-		message, err := o.messages.Dismiss(ctx, o.member, original.ID)
-		assert.NoError(t, err)
-		second <- message
-	}()
-	postgrestest.WaitForLock(t, o.db.pool, "the second Dismiss waits for the first")
+	finish := o.holdDismissal(t, original.ID, at)
+	var again outgoingmessage.Message
+	second := postgrestest.Blocked(t, o.db.pool, func() (err error) {
+		again, err = o.messages.Dismiss(t.Context(), o.member, original.ID)
+		return err
+	}, "the second Dismiss waits for the first")
 	first, err := finish()
 	require.NoError(t, err)
 
-	again := <-second
+	require.NoError(t, <-second)
 	require.NotNil(t, again.DismissedAt)
 	assert.True(t, at.Equal(*again.DismissedAt), "the first time stays")
 	assert.Equal(t, first.DismissedAt, again.DismissedAt)
@@ -947,20 +889,16 @@ func TestOutgoingMessageDismissSerializes(t *testing.T) {
 func TestOutgoingMessageDismissThenSendAgain(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	original := o.failedMessage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 
-	finish := o.holdDismissal(t, ctx, original.ID, time.Now())
-	copied := make(chan outgoingmessage.Message, 1)
-	go func() {
-		message, err := o.messages.SendAgain(ctx, o.member, original.ID, nil)
-		assert.NoError(t, err)
-		copied <- message
-	}()
-	postgrestest.WaitForLock(t, o.db.pool, "Send again waits for the Dismiss")
+	finish := o.holdDismissal(t, original.ID, time.Now())
+	var madeCopy outgoingmessage.Message
+	copied := postgrestest.Blocked(t, o.db.pool, func() (err error) {
+		madeCopy, err = o.messages.SendAgain(t.Context(), o.member, original.ID, nil)
+		return err
+	}, "Send again waits for the Dismiss")
 	_, err := finish()
 	require.NoError(t, err)
-	madeCopy := <-copied
+	require.NoError(t, <-copied)
 
 	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
 	require.NoError(t, err)

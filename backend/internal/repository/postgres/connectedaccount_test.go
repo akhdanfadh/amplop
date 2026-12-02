@@ -454,17 +454,16 @@ func TestAccountColorConcurrent(t *testing.T) {
 	require.NoError(t, err)
 
 	// When this connect starts, and the other commits once it waits.
-	connected := make(chan connectedaccount.Account, 1)
-	go func() {
-		account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
-		assert.NoError(t, err)
-		connected <- account
-	}()
-	postgrestest.WaitForLock(t, c.db.pool)
+	var connected connectedaccount.Account
+	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
+		connected, err = c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+		return err
+	})
 	require.NoError(t, tx.Commit(t.Context()))
 
 	// Then it takes the next colour.
-	assert.Equal(t, 2, (<-connected).Color)
+	require.NoError(t, <-done)
+	assert.Equal(t, 2, connected.Color)
 }
 
 func TestConnectedAccountListEmpty(t *testing.T) {
@@ -638,31 +637,22 @@ func TestAccountAccess(t *testing.T) {
 	t.Run("deactivating", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, _ := c.connectAlex(t)
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		tx, err := c.conn.Begin(ctx)
+		tx, err := c.conn.Begin(t.Context())
 		require.NoError(t, err)
 		defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-		_, err = tx.Exec(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
+		_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
 		require.NoError(t, err)
-		_, err = tx.Exec(ctx, "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
+		_, err = tx.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
 		require.NoError(t, err)
-		type result struct {
-			state connectedaccount.AccessState
-			err   error
-		}
-		done := make(chan result, 1)
-		go func() {
-			state, err := c.db.ReadConnectedAccountAccess(ctx, account.ID)
-			done <- result{state, err}
-		}()
+		var state connectedaccount.AccessState
+		done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
+			state, err = c.db.ReadConnectedAccountAccess(t.Context(), account.ID)
+			return err
+		})
+		require.NoError(t, tx.Commit(t.Context()))
 
-		postgrestest.WaitForLock(t, c.db.pool)
-		require.NoError(t, tx.Commit(ctx))
-		read := <-done
-
-		require.NoError(t, read.err)
-		assert.True(t, read.state.Deactivated)
+		require.NoError(t, <-done)
+		assert.True(t, state.Deactivated)
 	})
 }
 

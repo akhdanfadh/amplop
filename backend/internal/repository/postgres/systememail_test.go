@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
@@ -164,44 +163,30 @@ func TestSystemEmailUpdate(t *testing.T) {
 func TestSystemEmailUpdateSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 	first := systememail.Record{Server: systememail.Server{Host: "first.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
 	var seen *systememail.Record
 
-	go func() {
-		firstDone <- db.UpdateSystemEmail(ctx, admin, func(*systememail.Record) (systememail.Record, error) {
-			close(ready)
-			select {
-			case <-release:
-				return first, nil
-			case <-ctx.Done():
-				return systememail.Record{}, ctx.Err()
-			}
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Record, error) {
+			return first, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first save did not reach its callback")
-	}
-	read, err := db.ReadSystemEmail(ctx)
+	})
+	var read *systememail.Record
+	err := postgrestest.NotBlocked(t, conn, func() (err error) {
+		read, err = db.ReadSystemEmail(t.Context())
+		return err
+	}, "reads stay available while a save holds the lock")
 	require.NoError(t, err, "reads stay available while a save holds the lock")
 	assert.Nil(t, read)
-	go func() {
-		secondDone <- db.UpdateSystemEmail(ctx, admin, func(current *systememail.Record) (systememail.Record, error) {
+	secondDone := postgrestest.Blocked(t, conn, func() error {
+		return db.UpdateSystemEmail(t.Context(), admin, func(current *systememail.Record) (systememail.Record, error) {
 			seen = current
 			return first, nil
 		})
-	}()
-	postgrestest.WaitForLock(t, conn, "second save did not wait on the table lock")
-	releaseFirst()
+	}, "second save did not wait on the table lock")
+	firstErr := finish()
 
-	require.NoError(t, <-firstDone)
+	require.NoError(t, firstErr)
 	require.NoError(t, <-secondDone)
 	first.Revision = 1
 	assert.Equal(t, &first, seen)

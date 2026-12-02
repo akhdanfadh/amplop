@@ -3473,12 +3473,20 @@ A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
 a migration, `Empty` or `MigratedTo` a version. A test that checks that
-one transaction waits for another calls `postgrestest.WaitForLock`
-rather than matching the waiting query's text, and its own checks show
-what the overlap changed, e.g. that the second request saw the first
-one's result. When the test runs amplop's processes on its database,
-whose jobs may wait for locks too, `postgrestest.WaitForLockBy` names the
-waiter by its connections' `application_name`, e.g. `amplop serve`.
+one transaction waits for another holds the first open, e.g. paused in a
+storage callback, and starts the second with `postgrestest.Blocked`,
+which returns once a query waits for a lock rather than matching the
+waiting query's text; the test's own checks show what the overlap
+changed, e.g. that the second request saw the first one's result. A test
+that checks that an operation does not wait for a lock the test holds
+runs it with `postgrestest.NotBlocked` instead. The test gives the
+operation `t.Context()`. When the waiter is not the test's own, e.g. a
+job of a worker the test started, `postgrestest.WaitForLockBy` names it
+by its connections' `application_name`, e.g. `amplop worker` and the
+worker's ID. A test that waits for its own goroutines' results takes them
+with `postgrestest.Receive`. PostgreSQL ends any lock wait at twice the
+helpers' time limit, so a wait no helper watches fails by name too. The
+helpers' docs say when each fails, and why.
 
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on

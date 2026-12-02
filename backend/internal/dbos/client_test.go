@@ -115,30 +115,21 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() {
+	done := postgrestest.Blocked(t, observer, func() error {
 		_, err := account.NewRecovery(db).Recover(ctx, "admin@example.com", "a new recovery password")
-		done <- err
-	}()
-	postgrestest.WaitForLock(t, observer, "the recovery did not wait for the workflow table")
+		return err
+	}, "the recovery did not wait for the workflow table")
 
 	// When the recovery is cancelled.
 	cancel()
 
 	// Then it fails at once, changing nothing, and the database closes.
-	select {
-	case err := <-done:
-		require.Error(t, err)
-	case <-time.After(wait):
-		t.Fatal("the recovery still waits for the lock")
-	}
+	// Canceled, not any error: PostgreSQL's own lock timeout would also end
+	// a recovery that ignored the cancel.
+	require.ErrorIs(t, postgrestest.Receive(t, done, "the recovery still waits for the lock"), context.Canceled)
 	closed := make(chan struct{})
 	go func() { db.Close(); close(closed) }()
-	select {
-	case <-closed:
-	case <-time.After(wait):
-		t.Fatal("closing the database still waits for the enqueue")
-	}
+	postgrestest.Receive(t, closed, "closing the database still waits for the enqueue")
 	require.NoError(t, lock.Rollback(t.Context()))
 	var events int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events").Scan(&events))

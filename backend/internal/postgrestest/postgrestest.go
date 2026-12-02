@@ -353,22 +353,6 @@ func WaitForLockBy(t testing.TB, db Querier, application string, msgAndArgs ...a
 	waitForLock(t, name, application, 0, nil, fmt.Sprintf("no query of a session named %q waited for a lock", application), msgAndArgs...)
 }
 
-// WaitForLock waits until a query in db's database waits for a lock, e.g.
-// for a row another transaction of the test holds, and fails the test if
-// none does within timeLimit, listing what the database's sessions do. db
-// and msgAndArgs are as for [Blocked], which runs the waiting operation
-// itself and also fails at once when it ends without waiting.
-func WaitForLock(t testing.TB, db Querier, msgAndArgs ...any) {
-	t.Helper()
-
-	name, err := databaseName(t.Context(), db)
-	if err != nil {
-		require.NoError(t, err, msgAndArgs...)
-		return
-	}
-	waitForLock(t, name, "", 0, nil, "no query waited for a lock", msgAndArgs...)
-}
-
 // Receive returns the next value on ch, e.g. a result a test's goroutine
 // sends. It fails the test as a hang after timeLimit if none comes,
 // saying msgAndArgs, as in testify's checks, and then returns the zero

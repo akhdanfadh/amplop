@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -35,18 +34,16 @@ func TestAttemptsParallel(t *testing.T) {
 			limiters := []*session.Throttle{session.NewThrottle(db, clock), session.NewThrottle(other, clock)}
 			start := make(chan struct{})
 			errs := make(chan error, c.requests)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
 			var group sync.WaitGroup
 			for i := range c.requests {
 				group.Go(func() {
 					<-start
-					_, err := limiters[i%len(limiters)].Begin(ctx, c.email(i), netip.MustParseAddr("192.0.2.1"))
+					_, err := limiters[i%len(limiters)].Begin(t.Context(), c.email(i), netip.MustParseAddr("192.0.2.1"))
 					errs <- err
 				})
 			}
 			close(start)
-			group.Wait()
+			waitFor(t, &group, "a sign-in attempt did not finish")
 			close(errs)
 			var allowed, blocked int
 			for err := range errs {

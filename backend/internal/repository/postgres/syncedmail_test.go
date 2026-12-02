@@ -646,15 +646,14 @@ func TestSyncedMailDisconnect(t *testing.T) {
 func TestSyncedMailWriteDisconnect(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
 	ctx := t.Context()
-	disconnected := make(chan error, 1)
+	var disconnected <-chan error
 
 	_, writeErr := s.db.UpdateSyncedMail(ctx, s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
 		// The write holds the sync state; the disconnect starts and waits.
-		go func() {
+		disconnected = postgrestest.Blocked(t, s.db.pool, func() error {
 			_, err := s.db.pool.Exec(ctx, "DELETE FROM connected_accounts WHERE id = $1", s.account)
-			disconnected <- err
-		}()
-		postgrestest.WaitForLock(t, s.db.pool)
+			return err
+		})
 		// Saving a message checks the sync state it belongs to, which the
 		// write holds. Checking the account's row, which the disconnect
 		// holds, would deadlock.

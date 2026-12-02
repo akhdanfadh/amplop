@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -47,20 +46,18 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 			clock := func() time.Time { return now }
 			logger := slog.New(slog.DiscardHandler)
 			limiters := []*totp.Throttle{totp.NewThrottle(db, clock, logger), totp.NewThrottle(other, clock, logger)}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
 			start := make(chan struct{})
 			results := make(chan error, requests)
 			var group sync.WaitGroup
 			for i := range requests {
 				group.Go(func() {
 					<-start
-					_, err := limiters[i%len(limiters)].Begin(ctx, userID)
+					_, err := limiters[i%len(limiters)].Begin(t.Context(), userID)
 					results <- err
 				})
 			}
 			close(start)
-			group.Wait()
+			waitFor(t, &group, "a code attempt did not finish")
 			close(results)
 			var allowed, blocked int
 			for err := range results {

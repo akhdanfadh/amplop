@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -18,9 +17,8 @@ import (
 )
 
 const (
-	setupTestHash    = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
-	setupTestToken   = "test-only-setup-token-for-postgres-tests"
-	setupTestTimeout = 5 * time.Second
+	setupTestHash  = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
+	setupTestToken = "test-only-setup-token-for-postgres-tests"
 )
 
 type setupResult struct {
@@ -178,61 +176,43 @@ func TestUpdateSetup(t *testing.T) {
 // table lock. After commit, the second callback must see the new admin.
 func TestUpdateSetupSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
-	ready, release := make(chan struct{}), make(chan struct{})
-	releaseFirst := sync.OnceFunc(func() { close(release) })
-	defer releaseFirst()
-	firstDone, secondDone := make(chan setupResult, 1), make(chan setupResult, 1)
-
-	go func() {
-		user, err := db.UpdateSetup(ctx, func(account.SetupState) (account.NewAdmin, error) {
-			close(ready)
-			select {
-			case <-release:
-				return account.NewAdmin{Email: "first@example.com", PasswordHash: setupTestHash}, nil
-			case <-ctx.Done():
-				return account.NewAdmin{}, ctx.Err()
-			}
+	var first account.User
+	finish := holdInCallback(t, conn, func(pause func() error) (err error) {
+		first, err = db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
+			return account.NewAdmin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
 		})
-		firstDone <- setupResult{user: user, err: err}
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first claim did not reach its callback")
-	}
+		return err
+	})
 
-	state, err := db.ReadSetup(ctx)
+	var state account.SetupState
+	err := postgrestest.NotBlocked(t, conn, func() (err error) {
+		state, err = db.ReadSetup(t.Context())
+		return err
+	}, "status reads must remain available while claiming")
 	require.NoError(t, err, "status reads must remain available while claiming")
 	assert.False(t, state.AdminExists)
 
-	go func() {
-		user, err := db.UpdateSetup(ctx, func(state account.SetupState) (account.NewAdmin, error) {
+	var second account.User
+	secondDone := postgrestest.Blocked(t, conn, func() (err error) {
+		second, err = db.UpdateSetup(t.Context(), func(state account.SetupState) (account.NewAdmin, error) {
 			if state.AdminExists {
 				return account.NewAdmin{}, account.ErrSetupDone
 			}
 			return account.NewAdmin{Email: "second@example.com", PasswordHash: setupTestHash}, nil
 		})
-		secondDone <- setupResult{user: user, err: err}
-	}()
+		return err
+	}, "second claim did not wait on the table lock")
 
-	postgrestest.WaitForLock(t, conn, "second claim did not wait on the table lock")
-
-	releaseFirst()
-	first, second := <-firstDone, <-secondDone
-	require.NoError(t, first.err)
-	assert.Equal(t, "first@example.com", first.user.Email)
-	require.ErrorIs(t, second.err, account.ErrSetupDone)
-	assert.Zero(t, second.user)
+	require.NoError(t, finish())
+	require.ErrorIs(t, <-secondDone, account.ErrSetupDone)
+	assert.Equal(t, "first@example.com", first.Email)
+	assert.Zero(t, second)
 	assert.Equal(t, int64(1), countUsers(t, conn))
 }
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
 	service := account.NewService(db, setupTestToken)
-	ctx, cancel := context.WithTimeout(t.Context(), setupTestTimeout)
-	defer cancel()
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})
@@ -240,14 +220,14 @@ func TestSetupConcurrent(t *testing.T) {
 	for i, email := range emails {
 		wg.Go(func() {
 			<-start
-			results[i].user, results[i].err = service.Setup(ctx, account.SetupInput{
+			results[i].user, results[i].err = service.Setup(t.Context(), account.SetupInput{
 				Token: setupTestToken, Email: email, Password: "a long setup password",
 			})
 		})
 	}
 
 	close(start)
-	wg.Wait()
+	waitFor(t, &wg, "a setup did not finish")
 
 	winners := 0
 	for _, result := range results {

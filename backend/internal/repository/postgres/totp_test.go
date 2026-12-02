@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -223,46 +222,25 @@ func TestTOTPEnrollmentSerializes(t *testing.T) {
 	var id int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role) VALUES ('alice@example.com', 'unused', 'member') RETURNING id").Scan(&id))
 	require.Positive(t, id)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	ready, release, secondStarted := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-	go func() {
-		firstDone <- db.UpdateTOTP(ctx, id, func(current totp.Record) (totp.Change, error) {
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
 			if current.Factor != nil {
 				return totp.Change{}, errors.New("expected no factor")
 			}
-			close(ready)
-			select {
-			case <-release:
-				return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1}}, nil
-			case <-ctx.Done():
-				return totp.Change{}, ctx.Err()
-			}
+			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1}}, pause()
 		})
-	}()
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		require.FailNow(t, "first update did not acquire lock")
-	}
-	go func() {
-		close(secondStarted)
-		secondDone <- db.UpdateTOTP(ctx, id, func(current totp.Record) (totp.Change, error) {
+	})
+	secondDone := postgrestest.Blocked(t, conn, func() error {
+		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
 			if current.Factor == nil || string(current.Factor.Ciphertext) != "first ciphertext" {
 				return totp.Change{}, errors.New("did not see committed factor")
 			}
 			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("second ciphertext"), LastStep: -1}}, nil
 		})
-	}()
-	<-secondStarted
-	postgrestest.WaitForLock(t, conn)
-	unblock()
-	require.NoError(t, <-firstDone)
+	})
+	require.NoError(t, finish())
 	require.NoError(t, <-secondDone)
-	final, err := db.ReadTOTP(ctx, id)
+	final, err := db.ReadTOTP(t.Context(), id)
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	assert.Equal(t, "second ciphertext", string(final.Ciphertext))

@@ -1,10 +1,9 @@
 package postgres
 
 import (
-	"context"
 	"errors"
+	"fmt"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -114,45 +113,50 @@ func TestBackupCodeParallel(t *testing.T) {
 	userID := backupCodeUser(t, conn, "alice@example.com")
 	queries := sqlc.New(conn)
 	require.NoError(t, queries.InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: userID, CodeHash: "stored-hash"}))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	ready, start := make(chan error, 2), make(chan struct{})
 	results := make(chan error, 2)
-	for range 2 {
-		go func() {
-			results <- pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-				q := sqlc.New(tx)
-				rows, err := q.ReadTOTPBackupCodes(ctx, userID)
-				if err == nil && len(rows) != 1 {
-					err = errors.New("expected one backup-code candidate")
-				}
-				ready <- err
+	consume := func() error {
+		return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			rows, err := q.ReadTOTPBackupCodes(t.Context(), userID)
+			if err == nil && len(rows) != 1 {
+				err = errors.New("expected one backup-code candidate")
+			}
+			ready <- err
+			if err != nil {
+				return err
+			}
+			select {
+			case <-start:
+			case <-t.Context().Done():
+				return t.Context().Err()
+			}
+			_, err = q.ConsumeTOTPBackupCode(t.Context(), sqlc.ConsumeTOTPBackupCodeParams{UserID: userID, ID: rows[0].ID})
+			return err
+		})
+	}
+	// Both transactions have the same candidate before either can consume it.
+	err := postgrestest.NotBlocked(t, conn, func() error {
+		for range 2 {
+			go func() { results <- consume() }()
+		}
+		for range 2 {
+			select {
+			case err := <-ready:
 				if err != nil {
 					return err
 				}
-				select {
-				case <-start:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-				_, err = q.ConsumeTOTPBackupCode(ctx, sqlc.ConsumeTOTPBackupCodeParams{UserID: userID, ID: rows[0].ID})
-				return err
-			})
-		}()
-	}
-	// Both transactions have the same candidate before either can consume it.
-	for range 2 {
-		select {
-		case err := <-ready:
-			require.NoError(t, err)
-		case <-ctx.Done():
-			require.FailNow(t, "both consumers did not read the candidate")
+			case err := <-results:
+				return fmt.Errorf("a consumer ended before reading the candidate: %w", err)
+			}
 		}
-	}
+		return nil
+	}, "a consumer's read waited for the other's")
+	require.NoError(t, err)
 	close(start)
 	var accepted, rejected int
 	for range 2 {
-		err := <-results
+		err := postgrestest.Receive(t, results, "a consumer did not finish")
 		if errors.Is(err, pgx.ErrNoRows) {
 			rejected++
 			continue

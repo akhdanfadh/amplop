@@ -1,10 +1,8 @@
 package postgres
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -124,47 +122,31 @@ func TestChallengeRollback(t *testing.T) {
 
 func TestChallengeParallel(t *testing.T) {
 	db, conn, state := challengeStorage(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	locked, release := make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
 	consume := func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
-		_, err := queries.LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
+		_, err := queries.LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
 		if err != nil {
 			return err
 		}
-		_, err = queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
+		_, err = queries.DeleteSignInChallenge(t.Context(), sqlc.DeleteSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
 		return err
 	}
 
-	go func() {
-		firstDone <- pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-			if _, err := sqlc.New(tx).LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]}); err != nil {
+	finish := holdInCallback(t, conn, func(pause func() error) error {
+		return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if _, err := sqlc.New(tx).LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]}); err != nil {
 				return err
 			}
-			close(locked)
-			select {
-			case <-release:
-				return consume(tx)
-			case <-ctx.Done():
-				return ctx.Err()
+			if err := pause(); err != nil {
+				return err
 			}
+			return consume(tx)
 		})
-	}()
-	select {
-	case <-locked:
-	case <-ctx.Done():
-		require.FailNow(t, "first consumer did not lock challenge")
-	}
-	go func() { secondDone <- pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, consume) }()
+	})
 
 	// Prove the second consumer waits before the first commits deletion.
-	postgrestest.WaitForLock(t, conn)
-	unblock()
-	require.NoError(t, <-firstDone)
+	secondDone := postgrestest.Blocked(t, conn, func() error { return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, consume) })
+	require.NoError(t, finish())
 	require.ErrorIs(t, <-secondDone, pgx.ErrNoRows)
 }
 
