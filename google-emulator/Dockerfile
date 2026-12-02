@@ -22,9 +22,9 @@ FROM ${PNPM_IMAGE} AS install
 WORKDIR /emulator
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
-# No cache mount, unlike the repository's Dockerfile: Testcontainers builds
-# with Docker's classic builder, which has none, and four packages download
-# quickly.
+# No cache mount, unlike the repository's Dockerfile: the Go tests build
+# with Docker's classic builder, the build API's default, which has none,
+# and four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
 
 FROM ${NODE_IMAGE}

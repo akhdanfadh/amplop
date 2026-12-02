@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,17 +16,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/moby/moby/api/types/build"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/jsonstream"
 	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client/pkg/jsonmessage"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 const (
-	// [imageRepo] and [imageTag] name the image built from google-emulator/;
-	// Compose's is :local.
-	imageRepo = "amplop-google-emulator"
-	imageTag  = "test"
 	// controlPort is where the image's control server listens.
 	controlPort = "4000/tcp"
 	// startTimeout is how long the container may take to answer.
@@ -154,7 +154,7 @@ func refusal(resp *http.Response) error {
 	return fmt.Errorf("the emulator's control server answered %s: %s", resp.Status, text)
 }
 
-// buildImage builds the image from google-emulator/ and returns its tag, or
+// buildImage builds the image from google-emulator/ and returns its ID, or
 // the build's error. Only the first call in a test program builds; later
 // calls return the same result.
 //
@@ -164,23 +164,65 @@ func refusal(resp *http.Response) error {
 // google-emulator/ changed; the first build needs network access for the
 // npm registry. Skipping the tests when no image is there, the
 // alternative, would let make check pass with no Gmail test run.
+//
+// DESIGN: the image has no name, and the program starts it by its ID.
+// Several test programs build at once, and with Docker's containerd image
+// store, moving a name to a newly built image deletes the name and then
+// creates it: a container started by name in between fails with "No such
+// image", and two builds that finish together fail with "already exists".
+// A name per program avoids that too, but each run would then leave
+// another named image behind, or, if the image were removed when the
+// program ends, take the build cache with it.
 var buildImage = sync.OnceValues(func() (string, error) {
 	provider, err := testcontainers.NewDockerProvider()
 	if err != nil {
 		return "", err
 	}
 	defer provider.Close() //nolint:errcheck // Only releases the Docker client; the build reports its own result.
-	return provider.BuildImage(context.Background(), &testcontainers.ContainerRequest{
+	request := testcontainers.ContainerRequest{
 		FromDockerfile: testcontainers.FromDockerfile{
 			Context: contextDir(),
-			Repo:    imageRepo,
-			Tag:     imageTag,
 			// Without it the image carries this run's session label, and
-			// Testcontainers deletes it, and the build cache with it, when
-			// the run ends.
+			// Testcontainers' reaper deletes it, and the build cache with
+			// it, when the run ends.
 			KeepImage: true,
 		},
-	})
+	}
+	// Testcontainers' options carry the build context, less what
+	// .dockerignore lists, and Docker Hub's credentials from the Docker
+	// configuration, which the base images' pulls use.
+	options, err := request.BuildOptions()
+	if err != nil {
+		return "", err
+	}
+	if archive, ok := options.Context.(io.Closer); ok {
+		defer archive.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
+	}
+	// They always name the image, as [testcontainers.DockerProvider.BuildImage]
+	// does; this build must leave it unnamed.
+	options.Tags = nil
+	response, err := provider.Client().ImageBuild(context.Background(), options.Context, options)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
+	var id string
+	err = jsonmessage.DisplayStream(response.Body, io.Discard, jsonmessage.WithAuxCallback(func(m jsonstream.Message) {
+		// The classic builder reports each stage's image ID and BuildKit
+		// the result's, so the last one is the built image. Other aux
+		// data, such as BuildKit's trace, does not decode as a result.
+		var result build.Result
+		if json.Unmarshal(*m.Aux, &result) == nil && result.ID != "" {
+			id = result.ID
+		}
+	}))
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", errors.New("the Docker build reported no image ID")
+	}
+	return id, nil
 })
 
 // containerOutput returns the start of c's output, prefixed for an error

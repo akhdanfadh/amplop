@@ -1318,10 +1318,10 @@ uses a small `httptest` stub instead:
   claim from the address's domain, and every response allows any origin.
 
 Go tests start an emulator of their own with `googleemulator.Start` and
-the test's seed. A test program runs one container of the image, from
-the same Dockerfile, tagged `amplop-google-emulator:test` rather than
-Compose's `:local`, and started by the program's first `Start`. It runs
-`google-emulator/control.mjs` instead of the image's entrypoint: a small
+the test's seed. A test program runs one container of the image, built
+from the same Dockerfile with no name, unlike Compose's
+`amplop-google-emulator:local`, and started by the program's first
+`Start`. The container runs `google-emulator/control.mjs` instead of the image's entrypoint: a small
 server that starts and stops one emulator per test inside the container
 and passes each request to the emulator it names. Testcontainers' reaper
 removes the container when the program ends; with the reaper turned off
@@ -1341,8 +1341,9 @@ still held when the test ends is dropped.
 
 The first `Start` in a run builds the image, never taking an existing
 image as found, so a test cannot run a stale emulator. Docker answers
-from its cache unless `google-emulator/` changed; the first build needs
-network access for the npm registry.
+from its cache unless `google-emulator/` changed or the image was pruned:
+having no name, it counts as unused, and `docker images` lists it only
+with `-a`. The first build needs network access for the npm registry.
 
 ## Reverse proxies
 

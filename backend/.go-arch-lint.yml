@@ -25,7 +25,7 @@ vendors:
   clockwork:       { in: github.com/jonboulle/clockwork }
   css-parse:       { in: [github.com/tdewolff/parse/v2, github.com/tdewolff/parse/v2/**] }
   dbos-sdk:        { in: github.com/dbos-inc/dbos-transact-golang/dbos }
-  docker:          { in: github.com/moby/moby/api/** }
+  docker:          { in: [github.com/moby/moby/api/**, github.com/moby/moby/client/**] }
   errgroup:        { in: golang.org/x/sync/errgroup }
   gatedio:         { in: github.com/hashicorp/go-gatedio }
   gin:             { in: github.com/gin-gonic/gin }
