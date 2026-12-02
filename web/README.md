@@ -1495,28 +1495,17 @@ What a test author must know about a fake clock in browser mode
 
 - Call `fakeClock()` before the test renders. A timer the app set on the
   real clock stays real.
-- Vitest's own waits run on the real clock: a retrying assertion still
-  retries, and a hanging test still times out.
-- `expect.element` and `expect.poll` leave the clock alone when they
-  pass at the first look. Each failed look moves it: `expect.poll` by
-  50 ms, `expect.element` by 0, 20, 50, 100, 100, then 500 ms a look
-  while its element is missing. So while an assertion waits, fake time
-  runs about as fast as real time, in steps of up to 500 ms.
-  `vi.waitFor`, and so `waitFor` (`src/test/wait.ts`), moves it 50 ms
-  before every look, the first too; `repeatUntil` moves it 50 ms for
-  every 50 ms of real time it waits, its act's time included.
-- An action on an element (`click`, `fill`, `hover`) moves the clock
-  50 ms for each 50 ms of real time it takes: usually nothing, more on
-  a busy machine. `userEvent.keyboard`, `userEvent.tab`,
-  `page.viewport`, and `locator.elements()` never move it. A check that
-  something has not happened yet, e.g. no tooltip at 499 ms, holds only
-  with nothing but those between the clock's moves; `pointTo`
-  (`src/test/pointer.ts`) hovers without a round trip for that.
-- TanStack Query hands a result to its components through
-  `setTimeout(0)`, so under a fake clock an answer, or the page a click
-  opens, shows only once the clock moves, by any amount. A retrying
-  assertion does that by itself. So wait for what an action shows before
-  moving the clock past the next timer.
+- Only `clock.advance` moves the clock. A retrying wait
+  (`expect.element`, `expect.poll`, and `waitFor` and `repeatUntil` from
+  `src/test/wait.ts`) and an action on an element run on the real clock
+  and leave the fake one where it is. So a check that a timer fired holds
+  only after the clock moved by the app's own constant, and a check that
+  something has not happened yet needs no margin.
+- A zero-delay timer runs on the real clock, as in a browser. TanStack
+  Query hands a result to its components through `setTimeout(0)`, so an
+  answer shows while a retrying assertion waits; `clock.advance` waits for
+  one round of them, so a plain `expect` after a read needs
+  `await clock.advance(0)` first.
 - A poll that comes due while its read is still running joins that read.
   Between two polls, wait for the first one's answer: what it shows, or
   `client.isFetching()` back at 0.

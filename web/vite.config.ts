@@ -131,8 +131,9 @@ export default defineConfig({
         test: {
           name: "browser",
           include: browserTests,
-          // A plain vi.useFakeTimers() fakes what fakeClock does, so the
-          // page's frames stay real and it keeps drawing.
+          // A vi.useFakeTimers() with no list of its own fakes only the
+          // timers and date fakeClock fakes, so the page's frames stay real
+          // and it keeps drawing.
           fakeTimers: { toFake: [...fakedTimers] },
           // In this order: browser-setup.ts's cleanup after each test
           // must run before setup.ts's checks, and the later file's
@@ -403,9 +404,10 @@ export default defineConfig({
           "no-restricted-properties": ["error", zodEmail],
         },
       },
-      // A browser test moves fake time only with fakeClock()'s advance
-      // (src/test/clock.ts), which waits for the page to draw what the
-      // timers changed; Vitest's own moves return before it has. It waits
+      // A browser test fakes the clock with fakeClock() and moves fake time
+      // with its advance (src/test/clock.ts), which waits for the page to
+      // draw what the timers changed; Vitest's own moves return before it
+      // has, and its own fake timers let waits move them. It waits
       // with src/test/wait.ts, which has the browser tests' budget
       // (wait-budget.ts); vi.waitFor's and vi.waitUntil's own is 1 s.
       {
@@ -433,6 +435,8 @@ export default defineConfig({
               ),
               waitFor: "Wait with waitFor from @/test/wait, which has the browser tests' budget.",
               waitUntil: "Wait with waitFor from @/test/wait, which has the browser tests' budget.",
+              useFakeTimers:
+                "Fake the clock with fakeClock() from @/test/clock, which no wait moves.",
             },
           ],
           // Refuses an async check passed to wait.ts's waitFor or
