@@ -38,8 +38,8 @@ const templateName = "amplop_template"
 // the bound only decides how long a failing test takes to say so.
 var lockWait = 10 * time.Second
 
-// Migrations moves a database between migration versions, for [Main].
-type Migrations struct {
+// Options says how [Main] prepares a package's PostgreSQL.
+type Options struct {
 	// Up applies every migration to the database at url, logging to
 	// logger: repository/postgres's Migrate.
 	Up func(ctx context.Context, url string, logger *slog.Logger) error
@@ -47,6 +47,10 @@ type Migrations struct {
 	// [MigratedTo]; the workflow tables Up adds stay. Nil when no test of
 	// the package asks for one.
 	DownTo func(ctx context.Context, url string, version int64) error
+	// MaxConnections is PostgreSQL's max_connections, for a package whose
+	// tests run side by side, each with servers holding pools of their
+	// own. Zero keeps PostgreSQL's default of 100.
+	MaxConnections int
 }
 
 // The package's PostgreSQL, set by [Main].
@@ -55,29 +59,33 @@ var (
 	// and drop the tests' databases and to watch them for lock waits.
 	admin *pgxpool.Pool
 	// adminURL is admin's URL, whose path each test's database replaces.
-	adminURL   *url.URL
-	migrations Migrations
+	adminURL *url.URL
+	options  Options
 )
 
 // Main starts PostgreSQL in the image deploy/compose.yaml runs, migrates
-// the template with [Migrations.Up], runs the package's tests, and stops
+// the template with [Options.Up], runs the package's tests, and stops
 // PostgreSQL. A package's TestMain calls it:
 //
 //	func TestMain(m *testing.M) {
-//		postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate})
+//		postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
 //	}
 //
 // It stops the test program if PostgreSQL does not start or the template
 // cannot be migrated.
-func Main(m *testing.M, given Migrations) {
+func Main(m *testing.M, given Options) {
 	ctx := context.Background()
-	migrations = given
+	options = given
 
 	image, err := deployimage.Ref("postgres")
 	if err != nil {
 		log.Fatal(err)
 	}
-	container, err := tcpostgres.Run(ctx, image, tcpostgres.BasicWaitStrategies())
+	settings := []testcontainers.ContainerCustomizer{tcpostgres.BasicWaitStrategies()}
+	if options.MaxConnections > 0 {
+		settings = append(settings, testcontainers.WithCmdArgs("-c", fmt.Sprintf("max_connections=%d", options.MaxConnections)))
+	}
+	container, err := tcpostgres.Run(ctx, image, settings...)
 	if err != nil {
 		log.Fatalf("start PostgreSQL (is Docker running?): %v", err)
 	}
@@ -119,7 +127,7 @@ func prepare(ctx context.Context, container *tcpostgres.PostgresContainer) error
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+templateName); err != nil {
 		return err
 	}
-	if err := migrations.Up(ctx, databaseURL(templateName), slog.New(slog.DiscardHandler)); err != nil {
+	if err := options.Up(ctx, databaseURL(templateName), slog.New(slog.DiscardHandler)); err != nil {
 		return fmt.Errorf("migrate the template: %w", err)
 	}
 
@@ -156,13 +164,13 @@ func Empty(t *testing.T) string {
 // at version, e.g. to save rows in the shape a later migration changes. It
 // is a copy of the template with the later migrations undone, so the
 // workflow tables stay. It is dropped when the test ends. It fails the
-// test if the package's TestMain gave [Main] no [Migrations.DownTo].
+// test if the package's TestMain gave [Main] no [Options.DownTo].
 func MigratedTo(t *testing.T, version int64) string {
 	t.Helper()
-	require.NotNil(t, migrations.DownTo, "this package's TestMain gives postgrestest.Main no DownTo")
+	require.NotNil(t, options.DownTo, "this package's TestMain gives postgrestest.Main no DownTo")
 
 	dbURL := Migrated(t)
-	require.NoError(t, migrations.DownTo(t.Context(), dbURL, version))
+	require.NoError(t, options.DownTo(t.Context(), dbURL, version))
 	return dbURL
 }
 

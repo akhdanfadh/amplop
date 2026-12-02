@@ -19,8 +19,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate, DownTo: downTo})
+	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: downTo, MaxConnections: maxConnections})
 }
+
+// maxConnections is a value other than PostgreSQL's default of 100, so
+// [TestMainMaxConnections] sees it applied.
+const maxConnections = 150
 
 // downTo undoes migrations from the files on disk, as repository/postgres's
 // tests do from the embedded ones.
@@ -48,6 +52,17 @@ func TestMainClosesTemplate(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, allowed)
+}
+
+// PostgreSQL starts with the max_connections the package's TestMain asks
+// for, so a package whose tests run side by side has room for their pools.
+func TestMainMaxConnections(t *testing.T) {
+	conn := connect(t, postgrestest.Migrated(t))
+
+	var value string
+	require.NoError(t, conn.QueryRow(t.Context(), "SHOW max_connections").Scan(&value))
+
+	assert.Equal(t, fmt.Sprint(maxConnections), value)
 }
 
 // A migrated database has amplop's tables and the workflow tables, and

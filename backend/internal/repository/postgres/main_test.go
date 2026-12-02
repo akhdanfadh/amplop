@@ -12,7 +12,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Migrations{Up: Migrate, DownTo: downTo})
+	postgrestest.Main(m, postgrestest.Options{Up: Migrate, DownTo: downTo})
 }
 
 // downTo undoes the migrations above version at url.

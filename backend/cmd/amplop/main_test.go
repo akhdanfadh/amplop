@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate})
+	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
 }
 
 // startCommand runs the command, serve or worker, until the test ends, and

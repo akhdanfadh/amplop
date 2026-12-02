@@ -11,5 +11,5 @@ import (
 var discard = slog.New(slog.DiscardHandler)
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Migrations{Up: postgres.Migrate})
+	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
 }
