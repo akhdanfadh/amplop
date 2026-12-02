@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
@@ -87,6 +86,12 @@ func needsTOTP(op *huma.Operation) bool {
 
 // adminOnly reports whether [withAccess] refuses a member on op with
 // forbidden.
+//
+// DESIGN: no other operation can answer forbidden, because no session
+// [withAccess] gets reaches its other forbidden refusals: an administrator
+// without two-factor authentication has enrollment access and is refused
+// with totp-required first, and a session of an unknown role fails the
+// session check before access is compared.
 func adminOnly(op *huma.Operation) bool {
 	return operationAccess(op) == session.AccessAdmin
 }
@@ -103,7 +108,8 @@ func knownRole(identity session.Identity) bool {
 
 const unauthenticatedType = problemPrefix + "unauthenticated"
 
-// unauthenticatedDescription documents every 401 unauthenticated response.
+// unauthenticatedDescription is the unauthenticated row's summary in
+// [sharedProblems], which describes every operation's 401.
 const unauthenticatedDescription = "No valid session identifies a current account. The session cookie is cleared."
 
 // unauthenticatedProblem is the safe response for a missing or invalid
@@ -129,55 +135,4 @@ func totpRequiredProblem() *problem {
 func forbiddenProblem() *problem {
 	return newProblem(http.StatusForbidden, problemPrefix+"forbidden",
 		"Access denied", "You do not have access to this operation.")
-}
-
-// adminResponses documents the failures every administrator operation shares.
-func adminResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	responses := problemResponses(api, append([]int{http.StatusUnauthorized, http.StatusForbidden}, statuses...)...)
-
-	unauthorized := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthorized.Description = unauthenticatedDescription
-	unauthorized.Content[problemContentType].Example = unauthenticatedProblem()
-
-	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
-	forbidden.Description = "The account is not an administrator."
-	forbidden.Content[problemContentType].Example = forbiddenProblem()
-	return responses
-}
-
-// enrollmentAccessCause says why [withAccess] refuses an operation with 403
-// totp-required.
-const enrollmentAccessCause = "An administrator without two-factor authentication may only set it up."
-
-// documentEnrollmentAccess adds [withAccess]'s 403 totp-required to every
-// operation that needs more than enrollment access, beside any 403 the
-// operation sends itself. Call it once, after every operation is
-// registered, before [registerProblemTypes].
-func documentEnrollmentAccess(api huma.API) {
-	status := strconv.Itoa(http.StatusForbidden)
-	for _, op := range operations(api.OpenAPI()) {
-		if !needsTOTP(op) {
-			continue
-		}
-
-		refused, ok := op.Responses[status]
-		if !ok {
-			refused = problemResponses(api, http.StatusForbidden)[status]
-			refused.Description = enrollmentAccessCause
-			op.Responses[status] = refused
-		} else {
-			refused.Description += " " + enrollmentAccessCause
-		}
-
-		// One response holds every 403 as named examples.
-		media := refused.Content[problemContentType]
-		if media.Examples == nil {
-			media.Examples = map[string]*huma.Example{}
-		}
-		if media.Example != nil {
-			media.Examples["refused"] = &huma.Example{Value: media.Example}
-			media.Example = nil
-		}
-		media.Examples["totpRequired"] = &huma.Example{Value: totpRequiredProblem()}
-	}
 }

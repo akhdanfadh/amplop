@@ -184,7 +184,7 @@ func outgoingMessageProblem(err error) error {
 // outgoingMessageResponses documents the failures of an operation on one
 // message.
 func outgoingMessageResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	responses := memberResponses(api, append([]int{http.StatusNotFound}, statuses...)...)
+	responses := problemResponses(api, append([]int{http.StatusNotFound}, statuses...)...)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no outgoing message with this id."
 	notFound.Content[problemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrNotFound)
@@ -337,7 +337,7 @@ var (
 )
 
 func outgoingMessageSendResponses(api huma.API) map[string]*huma.Response {
-	responses := memberResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
@@ -346,7 +346,6 @@ func outgoingMessageSendResponses(api huma.API) map[string]*huma.Response {
 		"noRecipients":     {Value: outgoingMessageSendProblem(outgoingmessage.ErrNoRecipients)},
 		"noAccount":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrAccountNotFound)},
 		"keyReused":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrKeyReused)},
-		"invalidInput":     {Value: requestProblem(http.StatusUnprocessableEntity)},
 		"invalidRecipient": {Value: outgoingMessageSendProblem(&outgoingmessage.RecipientError{Field: outgoingmessage.FieldCc, Index: 2})},
 	}
 	return responses
@@ -450,7 +449,7 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 }
 
 func replyResponses(api huma.API) map[string]*huma.Response {
-	responses := memberResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
@@ -463,7 +462,6 @@ func replyResponses(api huma.API) map[string]*huma.Response {
 		"noRecipients": {Value: replyProblem(outgoingmessage.ErrNoRecipients)},
 		"noAccount":    {Value: replyProblem(outgoingmessage.ErrAccountNotFound)},
 		"keyReused":    {Value: replyProblem(outgoingmessage.ErrKeyReused)},
-		"invalidInput": {Value: requestProblem(http.StatusUnprocessableEntity)},
 	}
 	return responses
 }
@@ -494,7 +492,6 @@ func registerOutgoingMessageList(api huma.API, handler outgoingMessageHandler) {
 		Description: "Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.",
 		Metadata:    map[string]any{accessKey: session.AccessMember},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   memberResponses(api),
 	}, handler.handleListOutgoingMessages)
 }
 
@@ -615,7 +612,6 @@ func sendAgainResponses(api huma.API) map[string]*huma.Response {
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
 		"noRecipients":     {Value: sendAgainProblem(outgoingmessage.ErrNoRecipients)},
 		"replySubject":     {Value: sendAgainProblem(outgoingmessage.ErrReplySubject)},
-		"invalidInput":     {Value: requestProblem(http.StatusUnprocessableEntity)},
 		"invalidRecipient": {Value: sendAgainProblem(&outgoingmessage.RecipientError{Field: outgoingmessage.FieldTo, Index: 0})},
 	}
 	return responses

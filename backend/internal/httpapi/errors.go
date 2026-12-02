@@ -11,8 +11,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// problemResponses keeps shared errors under default, without Huma's
-// automatic 422 and 500 entries from [huma.Operation.Errors].
+// problemResponses returns a Problem Details response for each of an
+// operation's own statuses, the ones its handler answers, described by
+// the status's name until the operation describes it. A 429 or 503 also
+// documents Retry-After. [documentSharedProblems] adds the statuses sent
+// from outside the handler.
 //
 // NOTE: never set [huma.Operation.Errors]: once it lists anything, Huma
 // adds a 500, and a 422 for an operation with a body or path parameters,
@@ -20,9 +23,7 @@ import (
 // response this helper set for it.
 func problemResponses(api huma.API, statuses ...int) map[string]*huma.Response {
 	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[problem](), true, "")
-	responses := map[string]*huma.Response{
-		"default": {Description: "Other errors. See Shared errors in the API overview."},
-	}
+	responses := map[string]*huma.Response{}
 	for _, status := range statuses {
 		responses[strconv.Itoa(status)] = &huma.Response{Description: http.StatusText(status)}
 	}

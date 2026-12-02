@@ -379,9 +379,9 @@ func TestSystemEmailOpenAPI(t *testing.T) {
 		id        string
 		statuses  []string
 	}{
-		{doc.Paths["/system-email"].Get, "getSystemEmail", []string{"200", "401", "403", "default"}},
-		{doc.Paths["/system-email"].Put, "saveSystemEmail", []string{"200", "401", "403", "422", "default"}},
-		{doc.Paths["/system-email/test-message"].Post, "sendSystemEmailTestMessage", []string{"200", "401", "403", "409", "422", "default"}},
+		{doc.Paths["/system-email"].Get, "getSystemEmail", []string{"200", "401", "403", "500", "503"}},
+		{doc.Paths["/system-email"].Put, "saveSystemEmail", []string{"200", "400", "401", "403", "408", "413", "415", "422", "500", "503"}},
+		{doc.Paths["/system-email/test-message"].Post, "sendSystemEmailTestMessage", []string{"200", "400", "401", "403", "408", "409", "413", "415", "422", "500", "503"}},
 	} {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
@@ -393,9 +393,9 @@ func TestSystemEmailOpenAPI(t *testing.T) {
 		}
 		assert.ElementsMatch(t, op.statuses, statuses, op.id)
 	}
-	forbidden := doc.Paths["/system-email"].Get.Responses["403"].Content[problemContentType].Examples
-	assert.Equal(t, forbiddenProblem(), forbidden["refused"].Value)
-	assert.Equal(t, totpRequiredProblem(), forbidden["totpRequired"].Value)
+	forbidden := examplesAt(doc, doc.Paths["/system-email"].Get, http.StatusForbidden)
+	assert.Equal(t, forbiddenProblem(), forbidden["forbidden"])
+	assert.Equal(t, totpRequiredProblem(), forbidden["totpRequired"])
 	schemas := doc.Components.Schemas.Map()
 	require.NotNil(t, schemas["NewSystemEmailSettings"])
 	assert.True(t, schemas["NewSystemEmailSettings"].Properties["password"].WriteOnly)

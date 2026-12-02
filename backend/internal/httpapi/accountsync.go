@@ -61,7 +61,7 @@ func accountSyncOf(report mailsync.Report) accountSync {
 }
 
 func registerAccountSync(api huma.API, handler connectedAccountHandler) {
-	responses := memberResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
 	accountNotFoundResponse(responses)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]

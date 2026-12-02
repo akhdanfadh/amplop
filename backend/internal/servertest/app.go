@@ -71,6 +71,10 @@ type Options struct {
 	// template's secrets and links depend on them. The search index prefix
 	// and the bucket, which no variable sets, are always the test's own.
 	Settings map[string]string
+	// RequestTimeout, if set, is each request's time, which the server's
+	// settings carry to its API, e.g. for a test of a request that runs out
+	// of it.
+	RequestTimeout time.Duration
 }
 
 // App is amplop started for one test.
@@ -140,6 +144,9 @@ func Start(t testing.TB, options Options) *App {
 	cfg, cleanup, err := newConfig(t.Context(), dbURL, a.Gmail, options.Settings)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, cleanup()) })
+	if options.RequestTimeout != 0 {
+		cfg.RequestTimeout = options.RequestTimeout
+	}
 	a.Config = cfg
 	a.DB, err = pgxpool.New(t.Context(), dbURL)
 	require.NoError(t, err)

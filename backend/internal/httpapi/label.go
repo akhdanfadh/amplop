@@ -125,7 +125,7 @@ func labelResponses(api huma.API, notFound string, notFoundExample error, invali
 	if invalid != nil {
 		statuses = append(statuses, http.StatusUnprocessableEntity)
 	}
-	responses := memberResponses(api, statuses...)
+	responses := problemResponses(api, statuses...)
 
 	missing := responses[strconv.Itoa(http.StatusNotFound)]
 	missing.Description = notFound

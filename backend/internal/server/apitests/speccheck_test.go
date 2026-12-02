@@ -163,7 +163,31 @@ func TestSpecCheck(t *testing.T) {
 		"a 202 sent as 201": {
 			method: http.MethodPost, path: "/api/v0/password-reset/links", body: `{"email":"kate@example.org"}`,
 			edit:   func(resp *http.Response) { resp.StatusCode = http.StatusCreated },
-			status: http.StatusCreated, failure: "Content-Type has unexpected value",
+			status: http.StatusCreated, failure: "status is not supported",
+		},
+		"a status the operation does not list, with a valid problem": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			editBody: func(body map[string]any) {
+				delete(body, "data")
+				body["type"], body["status"], body["title"], body["detail"] = "/api/v0/problems/session-is-current", 409, "Session is current", "Sign out instead."
+			},
+			edit: func(resp *http.Response) {
+				resp.StatusCode = http.StatusConflict
+				resp.Header.Set("Content-Type", "application/problem+json")
+			},
+			status: http.StatusConflict, failure: "status is not supported",
+		},
+		"a 503 without Retry-After": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			editBody: func(body map[string]any) {
+				delete(body, "data")
+				body["type"], body["status"], body["title"], body["detail"] = "/api/v0/problems/service-busy", 503, "Service busy", "The server is busy and could not finish the request in time."
+			},
+			edit: func(resp *http.Response) {
+				resp.StatusCode = http.StatusServiceUnavailable
+				resp.Header.Set("Content-Type", "application/problem+json")
+			},
+			status: http.StatusServiceUnavailable, failure: "Retry-After",
 		},
 	}
 	for name, c := range cases {

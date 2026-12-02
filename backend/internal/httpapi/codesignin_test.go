@@ -149,6 +149,7 @@ func TestCodeSessionOpenAPI(t *testing.T) {
 	assert.Equal(t, []map[string][]string{{challengeSecuritySchemeName: {}}}, path.Post.Security)
 	assert.Empty(t, path.Post.Parameters, "the browser supplies the HttpOnly cookie automatically")
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])
-	require.NotNil(t, path.Post.Responses["403"])
-	assert.Equal(t, problemPrefix+"account-deactivated", path.Post.Responses["403"].Content[problemContentType].Example.(*problem).Type)
+	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
+	require.NotNil(t, deactivated)
+	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
 }

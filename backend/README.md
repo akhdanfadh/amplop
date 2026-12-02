@@ -862,13 +862,15 @@ generated client's type names, so renaming a payload type is a breaking
 change.
 
 Huma's operation metadata and Go response types define the API contract.
-Each operation's response helper calls `problemResponses(api, statuses...)`,
-then sets its failure descriptions and examples. Pass that map as `Responses`
-when registering the operation. The shared helper includes a `default`
-Problem response for shared errors.
-The API overview explains shared errors, shows a field-error example, and
-lists every problem type in a table that `registerProblemTypes` builds from
-the operations' examples and `sharedProblems`.
+Each operation's response helper calls `problemResponses(api, statuses...)`
+for the statuses its handler answers, then sets their descriptions and
+examples. Pass that map as `Responses` when registering the operation. A
+status sent from outside the handler, e.g. by a middleware or by Huma
+while it reads the request, is a row in `sharedProblems`, which lists it
+on every operation its rule matches. The API overview explains errors,
+shows a field-error example, and lists every problem type in a table that
+`registerProblemTypes` builds from the operations' examples and
+`sharedProblems`.
 
 The API base path is `/api/v0`; operation paths such as `/health` are
 relative to it. The OpenAPI document advertises this relative base, so it
@@ -3542,7 +3544,10 @@ so the package's tests run side by side.
   server exports, with
   [kin-openapi](https://github.com/getkin/kin-openapi): an answer that
   breaks it fails the test and still reaches it. `servertest.SpecCheck`
-  says what the check covers, and adds it to a client a test builds.
+  says what the check covers, and adds it to a client a test builds. The
+  check does not compare an answer's problem type with the operation's
+  examples; `servertest.ListedProblemTypes` gives those types, for a test
+  that expects a documented one.
 - **Accounts.** By default a test's database is a copy of the "with
   users" template, made once per test program through the API: an
   administrator with two-factor authentication (`servertest.AdminEmail`)
@@ -3558,9 +3563,11 @@ so the package's tests run side by side.
   kit's, e.g. `AMPLOP_SETUP_TOKEN`; the encryption keys and the public URL
   stay the kit's, since the template's secrets and links depend on them.
   `Options.Gmail` starts a Google emulator with the given seed and points
-  the server at it (`app.Gmail`). Each test has its own search index
-  prefix and bucket, in the program's one Meilisearch and SeaweedFS,
-  which no setting changes; its indexes are deleted when it ends.
+  the server at it (`app.Gmail`). `Options.RequestTimeout` gives each
+  request its own time in place of amplop's, e.g. for a request that runs
+  out of it. Each test has its own search index prefix and bucket, in the
+  program's one Meilisearch and SeaweedFS, which no setting changes; its
+  indexes are deleted when it ends.
   `app.Config` holds the settings.
 - **The clock.** `app.Clock` is frozen at the program's start time, cut
   to the second, in UTC, the same in every test; the template made its
@@ -3812,7 +3819,8 @@ To add a feature, e.g. `account`:
    Declare an `accountService` interface and a `registerAccount` entry point.
    Test the operations with fake services. Add an `Account` field to
    `Services` and call `registerAccount` in `New`, before
-   `registerProblemTypes`, which lists the problem types registered so far.
+   `documentSharedProblems` and `registerProblemTypes`, which document the
+   operations registered so far.
 5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
 6. Regenerate `api/generated/openapi.json`.
 

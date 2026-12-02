@@ -60,7 +60,6 @@ func registerSetupStatus(api huma.API, handler accountHandler) {
 		Summary:     "Get Setup Status",
 		Tags:        []string{tagSetup},
 		Description: "Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.",
-		Responses:   setupStatusResponses(api),
 	}, handler.handleGetSetupStatus)
 }
 
@@ -71,10 +70,6 @@ func (h accountHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (
 		return nil, err
 	}
 	return respondData(setupStatus{Status: status}), nil
-}
-
-func setupStatusResponses(api huma.API) map[string]*huma.Response {
-	return problemResponses(api)
 }
 
 // ========================

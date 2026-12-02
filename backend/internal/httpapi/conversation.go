@@ -147,7 +147,7 @@ func placeProblem(err error) error {
 // placeResponses documents the failures of an operation on places, and
 // those of more statuses.
 func placeResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	responses := memberResponses(api, append([]int{http.StatusNotFound}, statuses...)...)
+	responses := problemResponses(api, append([]int{http.StatusNotFound}, statuses...)...)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no label with the place's id, or no connected account with the account filter's id."
 	// OpenAPI allows example or examples, not both (3.1, Media Type Object).
@@ -299,9 +299,8 @@ func registerPlaceList(api huma.API, handler conversationHandler) {
 		Tags:        []string{tagConversations},
 		Description: "Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. " +
 			"A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: memberResponses(api),
+		Metadata: map[string]any{accessKey: session.AccessMember},
+		Security: []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListPlaces)
 }
 
@@ -378,7 +377,7 @@ type conversationDetail struct {
 }
 
 func registerConversationRead(api huma.API, handler conversationHandler) {
-	responses := memberResponses(api, http.StatusNotFound)
+	responses := problemResponses(api, http.StatusNotFound)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no conversation with this id."
 	notFound.Content[problemContentType].Example = conversationReadProblem(conversation.ErrNotFound)
@@ -485,7 +484,7 @@ func conversationActionProblem(err error) error {
 }
 
 func registerConversationAction(api huma.API, handler conversationHandler) {
-	responses := memberResponses(api, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
 	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)
@@ -705,7 +704,7 @@ func conversationChangesProblem(err error) error {
 }
 
 func registerConversationChanges(api huma.API, handler conversationHandler) {
-	responses := memberResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
 	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)

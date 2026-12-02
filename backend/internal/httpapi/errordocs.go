@@ -1,19 +1,21 @@
 package httpapi
 
-const errorDocs = `## Shared errors
+const errorDocs = `## Errors
 
 Errors use application/problem+json. The HTTP status describes the broad
 failure; type identifies the specific problem. The body includes type,
 status, title, and detail. Quote the X-Request-ID response header when
 reporting a failure.
 
-Each operation documents its specific failures with examples. Its default
-response covers the shared ones, which Problem types below marks Any, using
-the same Problem schema. A 405 lists the route's methods in the Allow
-header.
+Each operation lists every status it may answer, with examples of its
+problems. A problem sent from outside the operation's own work, e.g. a
+refused session or a request that timed out, is defined once under
+components and referenced; Problem types below says which requests each
+one answers. A route that matches no operation answers 404, or 405
+with the route's methods in the Allow header.
 
-Body errors apply to operations that accept a body. A default response
-describes the body format, not a replacement HTTP status.
+A client that closed only its sending side may still receive 499, which
+no operation lists; treat it as any unknown 4xx, a 400.
 
 Write requests require Sec-Fetch-Site or Origin. Command-line clients can
 send an Origin matching the request's target.

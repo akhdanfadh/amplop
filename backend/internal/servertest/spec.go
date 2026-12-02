@@ -103,11 +103,9 @@ type reporter interface {
 //
 // It checks answers to amplop's operations against the operation's
 // response for the status, with its headers and body, including uuid and
-// uri values. It fails on a status the operation does not list, but every
-// operation lists a default response, a problem, so any answer shaped as
-// a problem passes the status check. An answer with a status kin-openapi
-// does not check (301, 304, 307, 308) must have its status listed by the
-// operation itself. A problem's status member must be the answer's status.
+// uri values. It fails on a status the operation does not list; an answer
+// with a status kin-openapi does not check (301, 304, 307, 308) fails the
+// same way. A problem's status member must be the answer's status.
 // An answer under the API's path that no operation sends, e.g. a 404 for
 // an unknown address or any answer to a HEAD request, which no operation
 // takes, must be a problem. It skips pages outside the API
@@ -193,13 +191,57 @@ func validateAnswer(r *http.Request, resp *http.Response, body []byte) error {
 	return validateProblemStatus(resp, body)
 }
 
+// ListedProblemTypes returns the problem types the API spec shows as
+// examples on the operation r asks for, at status, reading a shared
+// example where the operation refers to one. It returns none when the
+// operation lists no problem at status, and an error when no operation
+// takes r.
+//
+// DESIGN: [SpecCheck] judges an answer's status, headers, and schema, not
+// its problem type, since an operation's own type needs no example unless
+// a client compares it. A test that expects a problem the operation
+// documents, e.g. one sent from outside its handler, asks for this.
+func ListedProblemTypes(r *http.Request, status int) ([]string, error) {
+	spec, err := programSpec()
+	if err != nil {
+		return nil, fmt.Errorf("read the API spec: %w", err)
+	}
+	route, _, err := spec.router.FindRoute(r)
+	if err != nil {
+		return nil, err
+	}
+	response := route.Operation.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		return nil, nil
+	}
+	media := response.Value.Content.Get(problemContentType)
+	if media == nil {
+		return nil, nil
+	}
+	var types []string
+	add := func(value any) {
+		if problem, ok := value.(map[string]any); ok {
+			if typ, ok := problem["type"].(string); ok {
+				types = append(types, typ)
+			}
+		}
+	}
+	add(media.Example)
+	// The loader has followed each reference to components/examples.
+	for _, example := range media.Examples {
+		if example != nil && example.Value != nil {
+			add(example.Value.Value)
+		}
+	}
+	return types, nil
+}
+
 // uncheckedStatuses are the statuses whose answers kin-openapi's
 // ValidateResponse passes without a look (openapi3filter's
 // validate_response.go).
 var uncheckedStatuses = []int{http.StatusMovedPermanently, http.StatusNotModified, http.StatusTemporaryRedirect, http.StatusPermanentRedirect}
 
-// validateListed returns an error unless op lists resp's status itself,
-// not through its default response.
+// validateListed returns an error unless op lists resp's status.
 func validateListed(op *openapi3.Operation, resp *http.Response) error {
 	if listed := op.Responses.Status(resp.StatusCode); listed == nil || listed.Value == nil {
 		return fmt.Errorf("the operation does not list status %d", resp.StatusCode)

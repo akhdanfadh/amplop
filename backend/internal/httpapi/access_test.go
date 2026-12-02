@@ -174,10 +174,8 @@ func TestAccessDeclarations(t *testing.T) {
 	assert.Equal(t, session.AccessEnrollment, current.Metadata[accessKey])
 	assert.Equal(t, "getCurrentSession", current.OperationID)
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, current.Security)
-	require.Len(t, current.Responses, 3)
 	assert.NotNil(t, current.Responses[strconv.Itoa(http.StatusOK)])
-	assert.NotNil(t, current.Responses[strconv.Itoa(http.StatusUnauthorized)])
-	assert.NotNil(t, current.Responses["default"])
+	assert.Equal(t, unauthenticatedProblem(), examplesAt(doc, current, http.StatusUnauthorized)["unauthenticated"])
 	scheme := doc.Components.SecuritySchemes[sessionSecuritySchemeName]
 	require.NotNil(t, scheme)
 	assert.Equal(t, "cookie", scheme.In)
@@ -198,17 +196,12 @@ func TestEnrollmentAccessDocumented(t *testing.T) {
 
 	var enrollment []string
 	for _, op := range operations(doc) {
-		refused := op.Responses[strconv.Itoa(http.StatusForbidden)]
+		examples := examplesAt(doc, op, http.StatusForbidden)
 		if operationAccess(op) > session.AccessEnrollment {
-			require.NotNil(t, refused, op.OperationID)
-			assert.Contains(t, refused.Description, enrollmentAccessCause, op.OperationID)
-			examples := refused.Content[problemContentType].Examples
-			assert.Equal(t, totpRequiredProblem(), examples["totpRequired"].Value, op.OperationID)
+			assert.Equal(t, totpRequiredProblem(), examples["totpRequired"], op.OperationID)
 			continue
 		}
-		if refused != nil {
-			assert.NotContains(t, refused.Content[problemContentType].Examples, "totpRequired", op.OperationID)
-		}
+		assert.NotContains(t, examples, "totpRequired", op.OperationID)
 		if operationAccess(op) == session.AccessEnrollment {
 			enrollment = append(enrollment, op.OperationID)
 		}
@@ -219,6 +212,5 @@ func TestEnrollmentAccessDocumented(t *testing.T) {
 	}, enrollment)
 
 	// Turning off keeps its own refusal beside it.
-	disable := doc.Paths[totpPath+"/disable"].Post.Responses[strconv.Itoa(http.StatusForbidden)]
-	assert.Contains(t, disable.Content[problemContentType].Examples, "refused")
+	assert.Contains(t, examplesAt(doc, doc.Paths[totpPath+"/disable"].Post, http.StatusForbidden), "totpDisableForbidden")
 }

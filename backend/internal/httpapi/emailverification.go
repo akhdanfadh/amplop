@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"strconv"
 
@@ -70,8 +69,7 @@ func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Con
 }
 
 func emailVerificationRequestResponses(api huma.API) map[string]*huma.Response {
-	responses := totpStatusResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway))
+	responses := problemResponses(api, http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The address is already verified, or no system email settings are saved."
@@ -156,15 +154,11 @@ func (h emailVerificationHandler) handleRedeemEmailVerification(ctx context.Cont
 }
 
 func emailVerificationRedeemResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusNotFound)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown, used, expired, or was sent to an address the account no longer has."
 	notFound.Content[problemContentType].Example = emailVerificationRedeemProblem(emailverification.ErrLinkInvalid)
-
-	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
-	invalid.Description = "The request inputs are invalid."
-	invalid.Content[problemContentType].Example = requestProblem(http.StatusUnprocessableEntity)
 	return responses
 }
 

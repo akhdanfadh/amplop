@@ -341,9 +341,9 @@ func TestSessionOpenAPI(t *testing.T) {
 	for _, status := range []int{http.StatusCreated, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
 		require.NotNil(t, path.Post.Responses[strconv.Itoa(status)])
 	}
-	assert.NotNil(t, path.Post.Responses["default"])
-	assert.Len(t, path.Post.Responses, 5)
-	assert.Equal(t, problemPrefix+"account-deactivated", path.Post.Responses["403"].Content[problemContentType].Example.(*problem).Type)
+	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
+	require.NotNil(t, deactivated)
+	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
 	result := doc.Components.Schemas.Map()["SignInResult"]
 	require.NotNil(t, result)
 	require.NotNil(t, result.Properties["step"])
@@ -504,13 +504,11 @@ func TestSignOutOpenAPI(t *testing.T) {
 	assert.Equal(t, session.AccessEnrollment, op.Metadata[accessKey])
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
-	require.Len(t, op.Responses, 3)
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
 	require.NotNil(t, noContent)
 	assert.Empty(t, noContent.Content)
 	assert.NotNil(t, noContent.Headers["Set-Cookie"])
 	assert.NotNil(t, op.Responses[strconv.Itoa(http.StatusUnauthorized)])
-	assert.NotNil(t, op.Responses["default"])
 }
 
 // ========================
@@ -731,14 +729,14 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 		statuses []int
 	}{
 		{doc.Paths["/sessions"].Get, "listSessions", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden}},
-		{doc.Paths["/sessions/{id}"].Delete, "deleteSession", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict}},
+		{doc.Paths["/sessions/{id}"].Delete, "deleteSession", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}},
 		{doc.Paths["/sessions/others"].Delete, "deleteOtherSessions", []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden}},
 	} {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
 		assert.Equal(t, session.AccessMember, c.op.Metadata[accessKey], c.id)
 		assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, c.op.Security, c.id)
-		want := []string{"default"}
+		want := []string{"500", "503"}
 		for _, status := range c.statuses {
 			want = append(want, strconv.Itoa(status))
 		}

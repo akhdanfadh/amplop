@@ -163,8 +163,7 @@ func New(logger *slog.Logger, services Services) *API {
 	registerSearch(api, logger, services.Search, timeout)
 	registerLabels(api, services.Labels)
 
-	documentRateLimits(api)
-	documentEnrollmentAccess(api)
+	documentSharedProblems(api)
 	registerProblemTypes(api)
 
 	return &API{router: router, api: api}

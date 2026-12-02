@@ -204,22 +204,17 @@ func TestRetryAfterDocumented(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 
 	counts := map[int]int{}
-	for path, item := range doc.Paths {
-		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch} {
-			if op == nil {
+	for _, op := range operations(doc) {
+		for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+			response := responseAt(doc, op, status)
+			if response == nil {
 				continue
 			}
-			for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
-				response := op.Responses[strconv.Itoa(status)]
-				if response == nil {
-					continue
-				}
-				counts[status]++
-				header := response.Headers[retryAfterHeader]
-				require.NotNil(t, header, "%s %d", path, status)
-				assert.True(t, header.Required, "%s %d", path, status)
-				assert.Equal(t, huma.TypeInteger, header.Schema.Type, "%s %d", path, status)
-			}
+			counts[status]++
+			header := response.Headers[retryAfterHeader]
+			require.NotNil(t, header, "%s %d", op.Path, status)
+			assert.True(t, header.Required, "%s %d", op.Path, status)
+			assert.Equal(t, huma.TypeInteger, header.Schema.Type, "%s %d", op.Path, status)
 		}
 	}
 	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")

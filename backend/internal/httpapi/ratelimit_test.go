@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -113,27 +112,17 @@ func TestRateLimitedOperations(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 
 	var limited []string
-	for _, item := range doc.Paths {
-		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch} {
-			if op == nil {
-				continue
-			}
-			response := op.Responses[strconv.Itoa(http.StatusTooManyRequests)]
-			if !rateLimited(op) {
-				// Only limited operations document the limiter's 429.
-				if response != nil {
-					assert.NotContains(t, response.Content[problemContentType].Examples, "tooManyRequests", op.OperationID)
-				}
-				continue
-			}
-			limited = append(limited, op.OperationID)
-
-			// Each documents the 429, beside any of its own.
-			require.NotNil(t, response, op.OperationID)
-			assert.Contains(t, response.Description, rateLimitCause, op.OperationID)
-			examples := response.Content[problemContentType].Examples
-			assert.Equal(t, tooManyRequestsProblem(), examples["tooManyRequests"].Value, op.OperationID)
+	for _, op := range operations(doc) {
+		examples := examplesAt(doc, op, http.StatusTooManyRequests)
+		if !rateLimited(op) {
+			// Only limited operations document the limiter's 429.
+			assert.NotContains(t, examples, "tooManyRequests", op.OperationID)
+			continue
 		}
+		limited = append(limited, op.OperationID)
+
+		// Each documents the 429, beside any of its own.
+		assert.Equal(t, tooManyRequestsProblem(), examples["tooManyRequests"], op.OperationID)
 	}
 	assert.ElementsMatch(t, []string{
 		"createFirstAdmin", "createSession", "createSessionWithCode", "redeemEmailVerification",
@@ -141,8 +130,7 @@ func TestRateLimitedOperations(t *testing.T) {
 	}, limited)
 
 	// Sign-in keeps its own throttle example.
-	signIn := doc.Paths[sessionsPath].Post.Responses[strconv.Itoa(http.StatusTooManyRequests)]
-	assert.Contains(t, signIn.Content[problemContentType].Examples, "throttled")
+	assert.Contains(t, examplesAt(doc, doc.Paths[sessionsPath].Post, http.StatusTooManyRequests), "signInThrottled")
 	assert.Contains(t, doc.Components.Schemas.Map()[problemTypeSchemaName].Enum, tooManyRequestsType)
 }
 

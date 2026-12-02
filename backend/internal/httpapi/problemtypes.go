@@ -3,7 +3,6 @@ package httpapi
 import (
 	"fmt"
 	"maps"
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,27 +13,6 @@ import (
 // problemTypeSchemaName names the contract's list of problem types.
 const problemTypeSchemaName = "ProblemType"
 
-// sharedProblems returns the problems any operation can answer, whether or
-// not it shows them as examples: request failures, the cross-origin refusal,
-// the refusal of a request of a kind the operation does not answer, and a
-// request that timed out.
-func sharedProblems() []*problem {
-	problems := []*problem{crossOriginProblem(), fetchDestProblem(), serviceBusyProblem()}
-	for _, status := range []int{
-		http.StatusBadRequest,
-		http.StatusNotFound,
-		http.StatusMethodNotAllowed,
-		http.StatusRequestTimeout,
-		http.StatusRequestEntityTooLarge,
-		http.StatusUnsupportedMediaType,
-		http.StatusUnprocessableEntity,
-		http.StatusInternalServerError,
-	} {
-		problems = append(problems, requestProblem(status))
-	}
-	return problems
-}
-
 // problemType is one problem type the contract documents.
 type problemType struct {
 	status int
@@ -42,6 +20,8 @@ type problemType struct {
 	// tags names the groups of the operations that show it as an example,
 	// in the order doc lists them; it is nil for a shared type.
 	tags []string
+	// answeredBy says which requests a shared type answers.
+	answeredBy string
 }
 
 // registerProblemTypes documents every problem type an operation shows in
@@ -102,8 +82,8 @@ func problemTypes(doc *huma.OpenAPI) map[string]problemType {
 		slices.SortFunc(found.tags, func(a, b string) int { return order[a] - order[b] })
 		types[p.Type] = found
 	}
-	for _, p := range sharedProblems() {
-		types[p.Type] = problemType{status: p.Status, title: p.Title}
+	for _, s := range sharedProblems() {
+		types[s.problem.Type] = problemType{status: s.problem.Status, title: s.problem.Title, answeredBy: s.answeredBy}
 	}
 	return types
 }
@@ -117,7 +97,7 @@ type problemExample struct {
 
 // problemExamples returns every Problem Details example in doc's operation
 // responses, in no particular order. An example that is not a *problem is
-// left out.
+// left out, as is a reference to a shared one.
 func problemExamples(doc *huma.OpenAPI) []problemExample {
 	var examples []problemExample
 	add := func(op *huma.Operation, example any) {
@@ -145,14 +125,14 @@ func problemExamples(doc *huma.OpenAPI) []problemExample {
 func problemTypesTable(names []string, types map[string]problemType) string {
 	var b strings.Builder
 	b.WriteString("\n## Problem types\n\n" +
-		"Every problem type this API documents. Any marks a shared type, which\n" +
-		"an operation can answer without documenting it; the others list the\n" +
-		"groups whose operations document them.\n\n" +
+		"Every problem type this API documents. A shared type says which\n" +
+		"requests it answers; the others name the groups whose operations\n" +
+		"document them.\n\n" +
 		"| Type | Status | Title | Answered by |\n" +
 		"| --- | --- | --- | --- |\n")
 	for _, name := range names {
 		typ := types[name]
-		where := "Any"
+		where := typ.answeredBy
 		if typ.tags != nil {
 			where = strings.Join(typ.tags, ", ")
 		}

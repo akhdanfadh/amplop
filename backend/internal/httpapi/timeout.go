@@ -55,6 +55,10 @@ func requestTimedOut(ctx context.Context, errs []error) bool {
 // clientClosedStatus is the status a request whose client left answers
 // with: nginx's 499 Client Closed Request, which no HTTP standard defines.
 // A client rarely receives it, e.g. one that closed only its sending side.
+//
+// DESIGN: no operation lists it. The client has left, and one that only
+// half-closed reads a 4xx status it does not know as 400 (RFC 9110,
+// section 15).
 const clientClosedStatus = 499
 
 // clientClosedType is the problem of a request whose client left.

@@ -255,8 +255,8 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 		id       string
 		statuses []string
 	}{
-		{passwordResetLinksPath, "requestPasswordResetLink", []string{"202", "422", "429", "default"}},
-		{passwordResetRedeemPath, "redeemPasswordResetLink", []string{"200", "404", "422", "429", "default"}},
+		{passwordResetLinksPath, "requestPasswordResetLink", []string{"202", "400", "403", "408", "413", "415", "422", "429", "500", "503"}},
+		{passwordResetRedeemPath, "redeemPasswordResetLink", []string{"200", "400", "403", "404", "408", "413", "415", "422", "429", "500", "503"}},
 	} {
 		item := doc.Paths[c.path]
 		require.NotNil(t, item, c.path)

@@ -68,7 +68,6 @@ func registerSystemEmailSettings(api huma.API, handler systemEmailHandler) {
 		Description: "The instance's own sender, separate from members' mailboxes. The password is never returned.",
 		Metadata:    map[string]any{accessKey: session.AccessAdmin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   adminResponses(api),
 	}, handler.handleGetSystemEmail)
 }
 
@@ -149,14 +148,13 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 }
 
 func systemEmailSaveResponses(api huma.API) map[string]*huma.Response {
-	responses := adminResponses(api, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusUnprocessableEntity)
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid or do not fit together."
 	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
 		"cleartextUsername":       {Value: systemEmailSaveProblem(systememail.ErrCleartextUsername)},
 		"passwordWithoutUsername": {Value: systemEmailSaveProblem(systememail.ErrPasswordWithoutUsername)},
 		"passwordRequired":        {Value: systemEmailSaveProblem(systememail.ErrPasswordRequired)},
-		"invalidInput":            {Value: requestProblem(http.StatusUnprocessableEntity)},
 	}
 	return responses
 }
@@ -239,7 +237,7 @@ func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struc
 }
 
 func testMessageResponses(api huma.API) map[string]*huma.Response {
-	responses := adminResponses(api, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No system email settings are saved."
@@ -247,7 +245,6 @@ func testMessageResponses(api huma.API) map[string]*huma.Response {
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The recipient is missing or not a single email address."
-	invalid.Content[problemContentType].Example = requestProblem(http.StatusUnprocessableEntity)
 	return responses
 }
 

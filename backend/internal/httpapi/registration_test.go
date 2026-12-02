@@ -437,8 +437,8 @@ func TestRegistrationLinksOpenAPI(t *testing.T) {
 		id        string
 		statuses  []string
 	}{
-		{doc.Paths[registrationLinksPath].Post, "requestRegistrationLink", []string{"200", "409", "422", "429", "502", "default"}},
-		{doc.Paths[registrationRedeemPath].Post, "redeemRegistrationLink", []string{"201", "404", "409", "422", "429", "default"}},
+		{doc.Paths[registrationLinksPath].Post, "requestRegistrationLink", []string{"200", "400", "403", "408", "409", "413", "415", "422", "429", "500", "502", "503"}},
+		{doc.Paths[registrationRedeemPath].Post, "redeemRegistrationLink", []string{"201", "400", "403", "404", "408", "409", "413", "415", "422", "429", "500", "503"}},
 	} {
 		require.NotNil(t, c.operation, c.id)
 		assert.Equal(t, c.id, c.operation.OperationID)

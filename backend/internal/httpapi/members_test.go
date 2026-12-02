@@ -217,13 +217,13 @@ func TestMembersAccess(t *testing.T) {
 
 func TestMembersOpenAPI(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
-	change := []string{"200", "401", "403", "404", "409", "422", "default"}
+	change := []string{"200", "401", "403", "404", "409", "422", "500", "503"}
 	for _, op := range []struct {
 		operation *huma.Operation
 		id        string
 		statuses  []string
 	}{
-		{doc.Paths["/members"].Get, "listMembers", []string{"200", "401", "403", "default"}},
+		{doc.Paths["/members"].Get, "listMembers", []string{"200", "401", "403", "500", "503"}},
 		{doc.Paths["/members/{id}/deactivate"].Post, "deactivateMember", change},
 		{doc.Paths["/members/{id}/reactivate"].Post, "reactivateMember", change},
 	} {
