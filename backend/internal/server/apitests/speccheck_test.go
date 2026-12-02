@@ -90,6 +90,13 @@ func TestSpecCheck(t *testing.T) {
 		}
 	}
 
+	// A page, as the web app's server would send one, in place of the
+	// server's answer.
+	page := func(resp *http.Response) {
+		resp.StatusCode = http.StatusOK
+		resp.Header.Set("Content-Type", "text/html; charset=utf-8")
+	}
+
 	cases := map[string]struct {
 		before   func(t *testing.T)
 		client   *http.Client // the administrator when nil
@@ -184,6 +191,39 @@ func TestSpecCheck(t *testing.T) {
 			method: http.MethodGet, path: "/api/v0/connected-accounts/google/callback", query: "state=x",
 			edit:   func(resp *http.Response) { resp.Header.Del("Location") },
 			status: http.StatusSeeOther, failure: `"Location"`,
+		},
+		"a page at a later version's address": {
+			method: http.MethodGet, path: "/api/v1/sessions",
+			edit:   page,
+			status: http.StatusOK, failure: "text/html",
+		},
+		"a page at /api": {
+			method: http.MethodGet, path: "/api",
+			edit:   page,
+			status: http.StatusOK, failure: "text/html",
+		},
+		"a page at /api/v0": {
+			method: http.MethodGet, path: "/api/v0",
+			edit:   page,
+			status: http.StatusOK, failure: "text/html",
+		},
+		"the spec, untouched": {
+			method: http.MethodGet, path: "/api/v0/openapi.json",
+			status: http.StatusOK,
+		},
+		"a page under the spec's address": {
+			method: http.MethodGet, path: "/api/v0/openapi.json/x",
+			edit:   page,
+			status: http.StatusOK, failure: "text/html",
+		},
+		"a HEAD answer, untouched": {
+			method: http.MethodHead, path: "/api/v0/sessions",
+			status: http.StatusMethodNotAllowed,
+		},
+		"a HEAD answer that is no problem": {
+			method: http.MethodHead, path: "/api/v0/sessions",
+			edit:   func(resp *http.Response) { resp.Header.Set("Content-Type", "text/html") },
+			status: http.StatusMethodNotAllowed, failure: "text/html",
 		},
 		"a 503 without Retry-After": {
 			method: http.MethodGet, path: "/api/v0/sessions",

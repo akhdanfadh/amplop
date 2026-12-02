@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"uuid"
@@ -36,8 +35,6 @@ type apiSpec struct {
 	// problem is the schema of an error with no operation, e.g. a 404 for
 	// an unknown address.
 	problem *openapi3.Schema
-	// prefix starts every operation's path, e.g. /api/v0.
-	prefix string
 	// contractPaths are Huma's own routes that serve the spec and its
 	// docs, which the spec does not list.
 	contractPaths []string
@@ -83,11 +80,16 @@ var programSpec = sync.OnceValues(func() (*apiSpec, error) {
 
 	prefix := doc.Servers[0].URL
 	defaults := huma.DefaultConfig("", "")
+	contractPaths := []string{prefix + defaults.DocsPath}
+	// Huma serves the spec at OpenAPIPath with each of these endings
+	// (NewAPI in Huma's api.go), and nothing under them.
+	for _, ending := range []string{".json", "-3.0.json", ".yaml", "-3.0.yaml"} {
+		contractPaths = append(contractPaths, prefix+defaults.OpenAPIPath+ending)
+	}
 	return &apiSpec{
 		router:        router,
 		problem:       problem.Value,
-		prefix:        prefix,
-		contractPaths: []string{prefix + defaults.OpenAPIPath, prefix + defaults.DocsPath},
+		contractPaths: contractPaths,
 	}, nil
 })
 
@@ -106,13 +108,14 @@ type reporter interface {
 // uri values. It fails on a status the operation does not list; an answer
 // with a status kin-openapi does not check (301, 304, 307, 308) fails the
 // same way. A problem's status member must be the answer's status.
-// An answer under the API's path that no operation sends, e.g. a 404 for
-// an unknown address or any answer to a HEAD request, which no operation
-// takes, must be a problem. It skips pages outside the API
-// and the routes that serve the spec and its docs. It does not check
-// idn-email or uri-reference values: the server's own rule for addresses
-// is what a check would have to repeat, and almost any text is a URI
-// reference.
+// An answer at a path the server keeps for the API ([httpapi.IsAPIPath])
+// that no operation sends, e.g. a 404 for an unknown address or any
+// answer to a HEAD request, which no operation takes, must be a problem;
+// an answer to HEAD has no body, so only its Content-Type says so. It
+// skips pages outside the API and the routes that serve the spec and its
+// docs. It does not check idn-email or uri-reference values: the
+// server's own rule for addresses is what a check would have to repeat,
+// and almost any text is a URI reference.
 //
 // A check runs while its test runs: an answer comes only from a server
 // the test started, which stops in the test's cleanups. A request sent
@@ -158,19 +161,13 @@ func validateAnswer(r *http.Request, resp *http.Response, body []byte) error {
 	if err != nil {
 		return fmt.Errorf("read the API spec: %w", err)
 	}
-	path := r.URL.Path
-	if !strings.HasPrefix(path, spec.prefix+"/") {
+	if !httpapi.IsAPIPath(r.URL.Path) || slices.Contains(spec.contractPaths, r.URL.Path) {
 		return nil
-	}
-	for _, contract := range spec.contractPaths {
-		if strings.HasPrefix(path, contract) {
-			return nil
-		}
 	}
 
 	route, params, err := spec.router.FindRoute(r)
 	if err != nil {
-		return validateProblem(spec, resp, body)
+		return validateProblem(spec, r, resp, body)
 	}
 	if slices.Contains(uncheckedStatuses, resp.StatusCode) {
 		return validateListed(route.Operation, resp)
@@ -249,11 +246,16 @@ func validateListed(op *openapi3.Operation, resp *http.Response) error {
 	return nil
 }
 
-// validateProblem returns why resp, with body, is not a problem as the
-// spec's schema describes it, with the answer's status, or nil if it is.
-func validateProblem(spec *apiSpec, resp *http.Response, body []byte) error {
+// validateProblem returns why resp, with body, the answer to r, is not a
+// problem as the spec's schema describes it, with the answer's status, or
+// nil if it is. An answer to HEAD has no body (RFC 9110, section 9.3.2),
+// so only its Content-Type is checked.
+func validateProblem(spec *apiSpec, r *http.Request, resp *http.Response, body []byte) error {
 	if mediaType(resp) != problemContentType {
 		return fmt.Errorf("an answer no operation sends has Content-Type %q, not %s", resp.Header.Get("Content-Type"), problemContentType)
+	}
+	if r.Method == http.MethodHead {
+		return nil
 	}
 	var value any
 	if err := json.Unmarshal(body, &value); err != nil {
