@@ -117,6 +117,11 @@ type reporter interface {
 // server's own rule for addresses is what a check would have to repeat,
 // and almost any text is a URI reference.
 //
+// It also fails an answer of 500, the server's answer to an error no
+// handler mapped, unless the request expects it ([ExpectStatus]): an
+// operation lists 500, so the spec alone passes one, but it is never the
+// right answer to a request the test did not set up to fail.
+//
 // A check runs while its test runs: an answer comes only from a server
 // the test started, which stops in the test's cleanups. A request sent
 // from a goroutine that outlives its test fails to connect.
@@ -147,11 +152,43 @@ func (s specCheck) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return resp, err
 	}
-	if err := validateAnswer(r, resp, body); err != nil {
+	if err := errors.Join(validateAnswer(r, resp, body), validateExpected(r, resp)); err != nil {
 		s.report.Helper()
 		s.report.Errorf("%s %s answered %d against the API spec: %v\nbody: %s", r.Method, r.URL.Path, resp.StatusCode, err, body)
 	}
 	return resp, nil
+}
+
+// mustExpect are the statuses [SpecCheck] fails unless the request
+// expects them.
+var mustExpect = []int{http.StatusInternalServerError}
+
+// expectedKey is the request context's key for the statuses
+// [ExpectStatus] adds.
+type expectedKey struct{}
+
+// ExpectStatus returns a copy of r that expects an answer of status, so
+// [SpecCheck] passes one where it fails it by default: a 500, e.g. for a
+// test that breaks the database on purpose. Only that request expects
+// it: a 500 to another request of the same test still fails the test.
+// The spec's own check of the answer stays.
+func ExpectStatus(r *http.Request, status int) *http.Request {
+	expected, _ := r.Context().Value(expectedKey{}).([]int)
+	expected = append(slices.Clip(expected), status)
+	return r.WithContext(context.WithValue(r.Context(), expectedKey{}, expected))
+}
+
+// validateExpected returns an error if resp has a status r must expect
+// and does not, or nil.
+func validateExpected(r *http.Request, resp *http.Response) error {
+	if !slices.Contains(mustExpect, resp.StatusCode) {
+		return nil
+	}
+	expected, _ := r.Context().Value(expectedKey{}).([]int)
+	if slices.Contains(expected, resp.StatusCode) {
+		return nil
+	}
+	return fmt.Errorf("an answer of %d to a request that does not expect one; a test that means it marks the request with servertest.ExpectStatus", resp.StatusCode)
 }
 
 // validateAnswer returns why resp, with body, the answer to r, does not

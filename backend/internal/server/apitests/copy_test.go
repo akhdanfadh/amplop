@@ -106,9 +106,14 @@ func TestCopyCrash(t *testing.T) {
 	var member int64
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT id FROM users WHERE email = $1", servertest.MemberEmail).Scan(&member))
 	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE id = $1 FOR UPDATE", member)
+	// The crash cuts the request's query, so an answer, if one comes, is a
+	// 500.
+	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(member, 10), "deactivate").String(), nil)
+	require.NoError(t, err)
+	request = servertest.ExpectStatus(request, http.StatusInternalServerError)
 	answered := make(chan error, 1)
 	go func() {
-		resp, err := admin.Post(api.URL.JoinPath("/api/v0/members", strconv.FormatInt(member, 10), "deactivate").String(), "application/json", nil)
+		resp, err := admin.Do(request)
 		if err == nil {
 			resp.Body.Close()
 		}

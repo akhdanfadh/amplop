@@ -188,6 +188,8 @@ func TestSharedProblems(t *testing.T) {
 			}
 			request, err := http.NewRequestWithContext(t.Context(), c.method, api.URL.String()+c.path, strings.NewReader(c.body))
 			require.NoError(t, err)
+			// The case's status is what the request expects, a 500 included.
+			request = servertest.ExpectStatus(request, c.status)
 			request.Header.Set("Content-Type", "application/json")
 			for name, value := range c.header {
 				request.Header.Set(name, value)

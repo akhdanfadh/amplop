@@ -105,6 +105,7 @@ func TestSpecCheck(t *testing.T) {
 		path     string
 		query    string
 		body     string
+		expect   int // a status the request expects ([servertest.ExpectStatus]); 0 for none
 		editBody func(body map[string]any)
 		edit     func(*http.Response)
 		status   int    // what the test sees
@@ -225,6 +226,16 @@ func TestSpecCheck(t *testing.T) {
 			edit:   func(resp *http.Response) { resp.Header.Set("Content-Type", "text/html") },
 			status: http.StatusMethodNotAllowed, failure: "text/html",
 		},
+		"a 500 the request does not expect": {
+			method: http.MethodGet, path: "/api/v0/sessions",
+			editBody: internalError, edit: asInternalError,
+			status: http.StatusInternalServerError, failure: "does not expect",
+		},
+		"a 500 the request expects": {
+			method: http.MethodGet, path: "/api/v0/sessions", expect: http.StatusInternalServerError,
+			editBody: internalError, edit: asInternalError,
+			status: http.StatusInternalServerError,
+		},
 		"a 503 without Retry-After": {
 			method: http.MethodGet, path: "/api/v0/sessions",
 			editBody: func(body map[string]any) {
@@ -264,6 +275,9 @@ func TestSpecCheck(t *testing.T) {
 				target.RawQuery = c.query
 				request, err := http.NewRequest(c.method, target.String(), strings.NewReader(c.body))
 				require.NoError(t, err)
+				if c.expect != 0 {
+					request = servertest.ExpectStatus(request, c.expect)
+				}
 				request.Header.Set("Content-Type", "application/json")
 				request.Header.Set("Sec-Fetch-Site", "same-origin")
 				if c.dest != "" {
@@ -286,4 +300,51 @@ func TestSpecCheck(t *testing.T) {
 			assert.Contains(t, check.Messages(), c.failure)
 		})
 	}
+}
+
+// internalError makes body the problem amplop answers for an error no
+// handler mapped.
+func internalError(body map[string]any) {
+	clear(body)
+	body["type"], body["status"], body["title"], body["detail"] = "/api/v0/problems/internal-error", 500, "Internal error", "Something went wrong on our side."
+}
+
+// asInternalError makes resp a problem of status 500, as amplop answers
+// an error no handler mapped.
+func asInternalError(resp *http.Response) {
+	resp.StatusCode = http.StatusInternalServerError
+	resp.Header.Set("Content-Type", "application/problem+json")
+}
+
+// A request that expects a 500 lets only its own answer be one: a second
+// 500 in the same test, to a request that does not expect it, still
+// fails the test.
+func TestExpectStatus(t *testing.T) {
+	t.Parallel()
+
+	// Given a client whose every answer turns into a 500.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	target := api.URL.JoinPath("/api/v0/health").String()
+	var statuses []int
+
+	// When it sends a request that expects a 500, then one that does not.
+	check := record(t, func(t testing.TB) {
+		client := &http.Client{Transport: servertest.SpecCheck(t, editAnswers{editBody: internalError, edit: asInternalError})}
+		for _, expect := range []bool{true, false} {
+			request, err := http.NewRequest(http.MethodGet, target, nil)
+			require.NoError(t, err)
+			request.Header.Set("Sec-Fetch-Site", "same-origin")
+			if expect {
+				request = servertest.ExpectStatus(request, http.StatusInternalServerError)
+			}
+			resp, err := client.Do(request)
+			require.NoError(t, err)
+			statuses = append(statuses, readAnswer(t, resp).StatusCode)
+		}
+	})
+
+	// Then only the second fails the test.
+	assert.Equal(t, []int{http.StatusInternalServerError, http.StatusInternalServerError}, statuses)
+	assert.Equal(t, 1, strings.Count(check.Messages(), "does not expect"), check.Messages())
 }
