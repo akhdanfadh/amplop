@@ -905,9 +905,9 @@ The contract lists problem types in the `ProblemType` schema:
 `registerProblemTypes` collects every type an operation shows in a response
 example, plus the shared types the API overview's table covers. A type a
 handler maps but no operation documents is missing from the list, so
-document each mapped problem with an example. `Problem.type` is any of the
-listed types or any other URI reference, so clients still accept a type the
-list lacks.
+document each mapped problem with an example. `Problem.type` is any URI
+reference, so clients still accept a type the list lacks; its
+`x-known-types` extension links the list.
 
 Optional `errors` is a nonempty list of rejected inputs. Each entry has a
 `location` and safe `message`, without `value`. Missing required fields have
