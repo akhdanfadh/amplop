@@ -143,9 +143,11 @@ func stuck(ctx dbos.Context, _ string) (string, error) {
 	}, dbos.WithStepName("stuck"))
 }
 
-// [Worker.Shutdown] returns within its budget even when a step ignores
-// cancellation, so the process exits before its container is killed.
-func TestWorkerShutdownBudget(t *testing.T) {
+// [Worker.Shutdown] gives up on a step that ignores cancellation: DBOS
+// stops waiting for it once its stage time is over, and the error says
+// work was left running. The process then exits before its container is
+// killed.
+func TestWorkerShutdownStuckStep(t *testing.T) {
 	// Given a worker running a step that ignores cancellation.
 	secondStarted = make(chan struct{}, 1)
 	stuckGate = make(chan struct{})
@@ -161,10 +163,11 @@ func TestWorkerShutdownBudget(t *testing.T) {
 
 	// When it shuts down.
 	start := time.Now()
-	_ = worker.Shutdown()
+	err = worker.Shutdown()
 
-	// Then Shutdown returns within the budget.
+	// Then Shutdown returns in time, saying it left work running.
 	assert.Less(t, time.Since(start), shutdownBudget+time.Second)
+	assert.ErrorIs(t, err, ErrShutdownUnfinished)
 }
 
 // receive waits up to [wait] for a value on ch, failing the test with what

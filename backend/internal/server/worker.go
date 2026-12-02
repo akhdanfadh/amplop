@@ -149,8 +149,8 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	// through.
 	defer func() {
 		shutdownErr := w.Shutdown()
-		// A step still running past the shutdown budget may hold a
-		// connection, and Close would wait for it; exiting frees it.
+		// A step DBOS left running may hold a connection, and Close would
+		// wait for it; exiting frees it.
 		if shutdownErr == nil {
 			shutdownErr = client.Close()
 			db.Close()

@@ -41,14 +41,19 @@ const (
 	// running workflows to unwind.
 	stageTimeout = 3 * time.Second
 
-	// shutdownBudget bounds all of [Worker.Shutdown]. With serve's 5-second limit
-	// for the health listener it stays inside the worker's 15-second stop
-	// grace period in deploy/compose.yaml.
+	// shutdownBudget bounds all of [Worker.Shutdown]. With serve's 5-second
+	// limit for the health listener it stays inside the worker's 15-second
+	// stop grace period in deploy/compose.yaml.
 	shutdownBudget = 7 * time.Second
 )
 
-// errShutdownBudget reports a DBOS shutdown that outlasted [shutdownBudget].
-var errShutdownBudget = errors.New("DBOS did not shut down in time; unfinished workflows resume at the next start")
+// ErrShutdownUnfinished reports a DBOS shutdown that returned with work
+// still running in the process, e.g. a step past the time DBOS gives each
+// stage of its shutdown, or the whole shutdown past the time
+// [Worker.Shutdown] gives it. The caller exits without waiting for that
+// work; a step still running may go on saving and sending until the
+// process ends, under the worker's ID.
+var ErrShutdownUnfinished = errors.New("DBOS did not shut down in time; unfinished workflows resume at the next start")
 
 // overrides are DBOS's environment variables that replace the
 // application version and executor ID set in its configuration.
@@ -217,16 +222,22 @@ func (w *Worker) Launch() error {
 // Shutdown stops new work and cancels running workflows, which stay pending and
 // resume on the next [Worker.Launch] with the same id. It waits up to
 // stageTimeout for each stage of DBOS's shutdown and up to shutdownBudget in
-// all. It returns DBOS's error, or errShutdownBudget if DBOS is still shutting
-// down; the caller then exits without waiting for it.
+// all. It returns [ErrShutdownUnfinished], joined with DBOS's error if
+// DBOS returned one, if DBOS left work running or is still shutting down;
+// the caller then exits without waiting for it.
 func (w *Worker) Shutdown() error {
 	done := make(chan error, 1)
 	go func() { done <- dbos.Shutdown(w.ctx, stageTimeout) }()
 
 	select {
 	case err := <-done:
-		return err
+		// DBOS returns an error only when a stage outlasted stageTimeout,
+		// naming what it left running.
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrShutdownUnfinished, err)
+		}
+		return nil
 	case <-time.After(shutdownBudget):
-		return errShutdownBudget
+		return ErrShutdownUnfinished
 	}
 }
