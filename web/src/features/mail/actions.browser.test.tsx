@@ -1,5 +1,5 @@
 import { createLiveQueryCollection } from "@tanstack/react-db";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { getListPlacesQueryKey } from "@/api/generated/amplop";
 import type { PlaceCount } from "@/api/generated/model";
 import { clearAccountCache } from "@/features/auth/session-cache";
@@ -9,6 +9,7 @@ import { data, held } from "@/test/server";
 import { runAction, type ActionMail } from "./actions";
 import { mailData, placeKey, refreshNewest, toConversation } from "./conversations";
 import { placeWhere } from "./rules";
+import { waitFor } from "@/test/wait";
 
 const inbox: PlaceCount = { accountId: 1, name: null, parent: null, place: "inbox", unread: 1 };
 
@@ -150,9 +151,9 @@ describe("runAction", () => {
     });
 
     const first = runAction(mail, { action: "read", ids: [rows[0].id] });
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() => expect(answers).toHaveLength(1));
     const second = runAction(mail, { action: "read", ids: [rows[1].id] });
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await waitFor(() => expect(answers).toHaveLength(2));
     // The newer answer first, then the older, which counts one unread.
     answers[1]();
     await second;
@@ -215,7 +216,7 @@ describe("runAction", () => {
       return answer;
     });
     const first = runAction(mail, { action: "star", ids: [row.id] });
-    await vi.waitFor(() => expect(applied).toBe(true));
+    await waitFor(() => expect(applied).toBe(true));
     // Waits for the first's answer.
     const second = runAction(mail, { action: "unstar", ids: [row.id] });
 

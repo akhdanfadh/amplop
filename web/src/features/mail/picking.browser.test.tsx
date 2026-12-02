@@ -1,11 +1,12 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { ConversationRow } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
+import { repeatUntil } from "@/test/wait";
 
 let api: MailApi;
 
@@ -402,7 +403,7 @@ describe("picking", () => {
     await open(rows);
     // Each move to the last row loads the next page, until the end.
     const end = page.getByText("That's everything amplop has copied.", { exact: false });
-    await vi.waitFor(
+    await repeatUntil(
       async () => {
         const last = list()
           .getByRole("row", { name: /Subject \d+,/ })
@@ -410,9 +411,8 @@ describe("picking", () => {
           .element();
         if (last instanceof HTMLElement) last.focus();
         await userEvent.keyboard("{End}");
-        expect(end.query()).not.toBeNull();
       },
-      { timeout: 10_000 },
+      () => expect(end.query()).not.toBeNull(),
     );
     const first = list().getByRole("row").first().element();
     if (first instanceof HTMLElement) first.focus();
@@ -444,9 +444,7 @@ describe("picking", () => {
     // oxlint-enable no-await-in-loop
     expect(api.actions.map((a) => a.ids.length)).toEqual([25, 25, 25, 25, 20]);
     await expect
-      .poll(() => api.requests.filter((r) => r === "/api/v0/conversations/changes").length, {
-        timeout: 5000,
-      })
+      .poll(() => api.requests.filter((r) => r === "/api/v0/conversations/changes").length)
       .toBe(5);
     await expect.element(row("Subject 119")).toBeVisible();
   });

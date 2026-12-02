@@ -6,6 +6,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 import { messageServer } from "./src/test/message-server";
 import { defaultViewport } from "./src/test/viewport";
 import { fakedTimers } from "./src/test/faked-timers";
+import { waitBudgetMs } from "./src/test/wait-budget";
 
 // Written by the router plugin; it asks to be left unformatted and unlinted.
 const generated = ["src/routeTree.gen.ts"];
@@ -137,6 +138,8 @@ export default defineConfig({
           // must run before setup.ts's checks, and the later file's
           // afterEach runs first.
           setupFiles: ["src/test/setup.ts", "src/test/browser-setup.ts"],
+          // One budget for every retrying wait (wait-budget.ts).
+          expect: { poll: { timeout: waitBudgetMs } },
           browser: {
             enabled: true,
             headless: true,
@@ -402,30 +405,48 @@ export default defineConfig({
       },
       // A browser test moves fake time only with fakeClock()'s advance
       // (src/test/clock.ts), which waits for the page to draw what the
-      // timers changed; Vitest's own moves return before it has.
+      // timers changed; Vitest's own moves return before it has. It waits
+      // with src/test/wait.ts, which has the browser tests' budget
+      // (wait-budget.ts); vi.waitFor's and vi.waitUntil's own is 1 s.
       {
         files: browserTests,
         rules: {
           "vitest/no-restricted-vi-methods": [
             "error",
-            Object.fromEntries(
-              [
-                "advanceTimersByTime",
-                "advanceTimersByTimeAsync",
-                "advanceTimersToNextFrame",
-                "advanceTimersToNextTimer",
-                "advanceTimersToNextTimerAsync",
-                "runAllTimers",
-                "runAllTimersAsync",
-                "runOnlyPendingTimers",
-                "runOnlyPendingTimersAsync",
-                "setTimerTickMode",
-              ].map((method) => [
-                method,
-                "Move fake time with fakeClock()'s advance, which waits for the page to draw.",
-              ]),
-            ),
+            {
+              ...Object.fromEntries(
+                [
+                  "advanceTimersByTime",
+                  "advanceTimersByTimeAsync",
+                  "advanceTimersToNextFrame",
+                  "advanceTimersToNextTimer",
+                  "advanceTimersToNextTimerAsync",
+                  "runAllTimers",
+                  "runAllTimersAsync",
+                  "runOnlyPendingTimers",
+                  "runOnlyPendingTimersAsync",
+                  "setTimerTickMode",
+                ].map((method) => [
+                  method,
+                  "Move fake time with fakeClock()'s advance, which waits for the page to draw.",
+                ]),
+              ),
+              waitFor: "Wait with waitFor from @/test/wait, which has the browser tests' budget.",
+              waitUntil: "Wait with waitFor from @/test/wait, which has the browser tests' budget.",
+            },
           ],
+          // Refuses an async check passed to wait.ts's waitFor or
+          // repeatUntil's reached: an expect.element in it waits for the
+          // test's remaining time, so the wait around it would never look
+          // twice. In browser tests it also refuses a promise as a
+          // condition and an async event handler. Gaps: repeatUntil's act
+          // is async by design, so an expect.element there passes; an
+          // async expect.poll callback passes, and so does a per-call
+          // timeout on expect.poll; neither rule reaches a
+          // helper outside a browser test, e.g. in src/test; and vi's
+          // methods under another name, e.g. destructured, pass the rule
+          // above.
+          "typescript/no-misused-promises": "error",
         },
       },
     ],

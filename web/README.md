@@ -1502,7 +1502,9 @@ What a test author must know about a fake clock in browser mode
   50 ms, `expect.element` by 0, 20, 50, 100, 100, then 500 ms a look
   while its element is missing. So while an assertion waits, fake time
   runs about as fast as real time, in steps of up to 500 ms.
-  `vi.waitFor` moves it 50 ms before every look, the first too.
+  `vi.waitFor`, and so `waitFor` (`src/test/wait.ts`), moves it 50 ms
+  before every look, the first too; `repeatUntil` moves it 50 ms for
+  every 50 ms of real time it waits, its act's time included.
 - An action on an element (`click`, `fill`, `hover`) moves the clock
   50 ms for each 50 ms of real time it takes: usually nothing, more on
   a busy machine. `userEvent.keyboard`, `userEvent.tab`,

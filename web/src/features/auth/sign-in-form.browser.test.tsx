@@ -7,6 +7,7 @@ import type { SignInResult } from "@/api/generated/model";
 import { data, fakeServer, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { SignInForm } from "./sign-in-form";
+import { waitFor } from "@/test/wait";
 
 const created = 201;
 const unauthorized = 401;
@@ -67,7 +68,7 @@ async function signIn() {
   await userEvent.type(email(), "ana@example.com");
   await userEvent.type(password(), "a long password");
   await userEvent.click(page.getByRole("button", { name: "Sign in" }));
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(shown.server.requests.map((asked) => `${asked.method} ${asked.path}`)).toContain(
       "POST /api/v0/sessions",
     ),
@@ -100,7 +101,7 @@ describe("SignInForm", () => {
 
     signedInWith.answer.send(signedIn(step));
 
-    await vi.waitFor(() => expect(signedInWith[callback]).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(signedInWith[callback]).toHaveBeenCalledTimes(1));
   });
 
   it.each(["complete", "totp"] as const)(
@@ -111,7 +112,7 @@ describe("SignInForm", () => {
       // The member follows "Forgot password?" while the request runs.
       await screen.unmount();
       answer.send(signedIn(step));
-      await vi.waitFor(() => expect(client.isMutating()).toBe(0));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
       // The awaited code resumes a task after the request settles.
       await new Promise((resolve) => setTimeout(resolve, 0));
 

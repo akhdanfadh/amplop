@@ -16,6 +16,7 @@ import { RequestError } from "@/components/request-error";
 import { listedAccount } from "@/test/mail-api";
 import { useAppForm } from "./app-form";
 import { useFormRequest } from "./request";
+import { waitFor } from "@/test/wait";
 
 const unprocessable = 422;
 const fields = ["email", "password"] as const;
@@ -294,7 +295,7 @@ describe("a form request", () => {
 
     await userEvent.click(submit());
 
-    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
   it("ignores an answer that comes after its form is gone", async () => {
@@ -303,7 +304,7 @@ describe("a form request", () => {
     const { onDone, screen } = await show(send);
     await fill();
     await userEvent.click(submit());
-    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await waitFor(() => expect(send).toHaveBeenCalled());
 
     // The member follows a link away while the request runs.
     await screen.unmount();
@@ -551,7 +552,7 @@ describe("the text, choice, and password kinds", () => {
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.click(saveOnly());
 
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ mode: "none" }), "save"),
     );
   });
@@ -594,7 +595,7 @@ describe("the text, choice, and password kinds", () => {
 
     await userEvent.type(host(), "smtp.example.com{Enter}");
 
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.anything(), "test"));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.anything(), "test"));
   });
 });
 

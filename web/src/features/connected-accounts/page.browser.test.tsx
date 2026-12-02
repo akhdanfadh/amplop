@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -25,6 +25,7 @@ import {
   type Server,
 } from "@/test/server";
 import { idleRefresh, syncNowRefresh } from "./sync";
+import { waitFor } from "@/test/wait";
 
 const accepted = 202;
 const unauthorized = 401;
@@ -482,7 +483,7 @@ describe("Connected accounts", () => {
 
     // The dialog is still opening when it first shows, so the boxes are
     // read again on every look.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const box = dialog.element().getBoundingClientRect();
       for (const button of dialog.getByRole("button").elements()) {
         const edge = button.getBoundingClientRect();
