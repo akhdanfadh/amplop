@@ -168,7 +168,13 @@ FRESH := scripts/check-fresh.sh
 # page never fails on its own, since its timer runs on that page, so the
 # run is stopped here instead; -k force-kills the test runner if it does
 # not stop.
-WEB_TESTS := cd web && timeout -k 10s 5m pnpm test
+#
+# DEBUG=vite:deps logs what Vite's dependency optimizer does, one line
+# with a warm cache and about ten with a cold one, as on GitHub, so the
+# next time a test file fails to load the log shows whether Vite changed
+# its dependencies mid-run. Remove it once that failure's cause is found
+# and fixed.
+WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
