@@ -192,3 +192,44 @@ func workflowStatus(t *testing.T, url, id string) string {
 	require.NoError(t, err)
 	return status
 }
+
+// everyScheduleServices returns services that make a worker save every
+// schedule.
+func everyScheduleServices() Services {
+	return Services{
+		FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{},
+		MessageBodies: &fakeBodies{}, SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{},
+	}
+}
+
+// A schedule paused before a worker starts stays paused through the start,
+// so a paused schedule never fires on its own: a worker saves its
+// schedules again at every start.
+func TestWorkerKeepsPausedSchedules(t *testing.T) {
+	// Given every schedule saved by one start and then paused.
+	url := postgrestest.Migrated(t)
+	first, err := NewWorker(url, "worker", everyScheduleServices(), DefaultJobs(), discard)
+	require.NoError(t, err)
+	saved, err := dbos.ListSchedules(first.ctx)
+	require.NoError(t, err)
+	require.Len(t, saved, 4)
+	var names []string
+	for _, schedule := range saved {
+		names = append(names, schedule.ScheduleName)
+		require.NoError(t, dbos.PauseSchedule(first.ctx, schedule.ScheduleName))
+	}
+	require.NoError(t, first.Shutdown())
+
+	// When a worker starts again.
+	second, err := NewWorker(url, "worker", everyScheduleServices(), DefaultJobs(), discard)
+	require.NoError(t, err)
+	require.NoError(t, second.Launch())
+	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
+
+	// Then every schedule is still paused.
+	for _, name := range names {
+		schedule, err := dbos.GetSchedule(second.ctx, name)
+		require.NoError(t, err)
+		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, name)
+	}
+}
