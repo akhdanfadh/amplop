@@ -42,7 +42,7 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-backend-race check-web check-deploy lint lint-backend lint-web \
+	check check-backend check-backend-race check-web check-deploy check-app lint lint-backend lint-web \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	fix fix-backend fix-web
@@ -236,6 +236,13 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # runs it; npm never lets a published version be published again.
 check-deploy: ## The upgrade script's order and rollbacks
 	npx --yes bats@1.13.0 deploy/upgrade.bats
+
+# Not in check: it builds the image and starts the whole stack, minutes
+# with nothing saved, and needs Playwright's Chromium. It runs
+# check-deploy first, the other check of the deploy files, so one command
+# covers both.
+check-app: check-deploy ## The built image through setup, in Chromium
+	scripts/check-app.sh
 
 test: test-backend test-web ## Run all tests
 

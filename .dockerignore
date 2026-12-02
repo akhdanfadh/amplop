@@ -6,12 +6,15 @@
 !web/
 
 # Inside those, leave out what each machine makes for itself: installed
-# packages, build output, binaries, and caches. The Dockerfile builds them.
+# packages, build output, binaries, caches, and test results. The
+# Dockerfile builds what it needs.
 **/node_modules
 **/dist
 backend/bin
 backend/tmp
 **/.cache
+**/.playwright
+**/.vitest
 **/*.log
 
 # Local settings, possibly secrets.

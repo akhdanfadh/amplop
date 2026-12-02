@@ -53,9 +53,11 @@ would be cached the same way and its changes not seen.
 
 Go sends the built app with a Content-Security-Policy; its value is in
 [Security headers](../backend/README.md#security-headers). The
-development server sends none. When a change touches any of these, run
-`make backend-build`, start `backend/bin/amplop serve`, and check that the
-browser console logs no Content Security Policy violation:
+development server sends none, so `make check-app` is the one check that
+runs the built app under the policy. It fails on anything blocked on
+the pages its walk visits (`e2e/app.spec.ts`); after a change to any
+other page, check its console in the built app by hand. What the policy
+lets through:
 
 - Scripts: only the build's own files and the shell's inline scripts run.
   No inline event attributes such as `onclick`.
@@ -1273,8 +1275,11 @@ file names each takes:
   mode](https://vitest.dev/guide/browser/)), for components and anything
   that needs focus, pointer events, layout, or storage.
 
-The browser project needs Playwright's Chromium, once per machine and
-again after a Playwright upgrade. From `web`:
+`e2e/` holds the built-app check, which `make check-app` runs with
+Playwright Test and `pnpm test` leaves out.
+
+The browser project and `make check-app` need Playwright's Chromium, once
+per machine and again after a Playwright upgrade. From `web`:
 
 ```sh
 pnpm exec playwright install chromium
