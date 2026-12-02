@@ -52,7 +52,8 @@ func messagesTotal(t *testing.T, service *gmail.Service) int64 {
 }
 
 // A held reply waits while the emulator already has the message and other
-// requests pass; Release sends it on, and a later send is not held.
+// requests pass; [HeldReply.Release] sends it on, and a later send is not
+// held.
 func TestHoldRelease(t *testing.T) {
 	e, service, send := startSending(t)
 	held := e.Hold(t, http.MethodPost, sendPath)
@@ -77,8 +78,8 @@ func TestHoldRelease(t *testing.T) {
 	assert.Equal(t, int64(3), messagesTotal(t, service))
 }
 
-// Drop closes the client's connection: the emulator sent the message, and
-// the client gets no answer at all.
+// [HeldReply.Drop] closes the client's connection: the emulator sent the
+// message, and the client gets no answer at all.
 func TestHoldDrop(t *testing.T) {
 	e, service, send := startSending(t)
 	held := e.Hold(t, http.MethodPost, sendPath)

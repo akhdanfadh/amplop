@@ -40,9 +40,9 @@ type HeldReply struct {
 	// err is why the request got no reply to hold, e.g. the emulator
 	// could not be reached; nil once the reply is held.
 	err error
-	// decided turns true at the first Release or Drop, or at the test's
-	// end, which then sends on decision: true sends the reply on, false
-	// drops it.
+	// decided turns true at the first [HeldReply.Release] or
+	// [HeldReply.Drop], or at the test's end, which then sends on
+	// decision: true sends the reply on, false drops it.
 	decided  atomic.Bool
 	decision chan bool
 }
@@ -65,9 +65,9 @@ type HeldReply struct {
 // NOTE: Go's [http.Transport] sends a request again when its connection
 // was used before and closes with no answer, if the request has no body
 // (or can make it again) and is a GET, HEAD, OPTIONS, or TRACE, or carries
-// an Idempotency-Key or X-Idempotency-Key header. After a Drop, such a
-// request's second try is not held: the client gets the emulator's answer
-// to it.
+// an Idempotency-Key or X-Idempotency-Key header. After
+// [HeldReply.Drop], such a request's second try is not held: the client
+// gets the emulator's answer to it.
 func (e *Emulator) Hold(t testing.TB, method, path string) *HeldReply {
 	t.Helper()
 

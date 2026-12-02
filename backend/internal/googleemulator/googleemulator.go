@@ -21,7 +21,7 @@ import (
 )
 
 // requestTimeout bounds each request this package makes: to the control
-// server, and Consent's and Revoke's.
+// server, and those of [Emulator.Consent] and [Emulator.Revoke].
 const requestTimeout = 10 * time.Second
 
 // Seed is the emulator's starting state. It needs at least one client:

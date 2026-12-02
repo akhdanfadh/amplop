@@ -47,8 +47,8 @@ func TestTwoCopies(t *testing.T) {
 	assert.Equal(t, http.StatusOK, readAnswer(t, resp).StatusCode)
 }
 
-// LaunchCopy returns before the copy answers: here while the copy's start
-// waits for the users table, which the test holds.
+// [servertest.Deployment.LaunchCopy] returns before the copy answers: here
+// while the copy's start waits for the users table, which the test holds.
 func TestLaunchCopy(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
@@ -63,9 +63,9 @@ func TestLaunchCopy(t *testing.T) {
 }
 
 // A copy whose run ends by itself, here a worker whose search engine does
-// not answer, gives the run's error: WaitExit returns it, StartCopy fails
-// the test with it, and a copy that ended so, unwaited for, fails the test
-// when the test ends.
+// not answer, gives the run's error: [servertest.Copy.WaitExit] returns
+// it, [servertest.Deployment.StartCopy] fails the test with it, and a copy
+// that ended so, unwaited for, fails the test when the test ends.
 func TestCopyExit(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
