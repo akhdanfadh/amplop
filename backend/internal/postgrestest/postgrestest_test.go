@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,18 @@ func TestMainClosesTemplate(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, allowed)
+}
+
+// PostgreSQL ends a lock wait at twice the helpers' time limit, two
+// minutes, so a wait no helper watches fails by name instead of hanging
+// the package.
+func TestMainLockTimeout(t *testing.T) {
+	conn := connect(t, postgrestest.Migrated(t))
+
+	var value string
+	require.NoError(t, conn.QueryRow(t.Context(), "SHOW lock_timeout").Scan(&value))
+
+	assert.Equal(t, "2min", value)
 }
 
 // PostgreSQL starts with the max_connections the package's TestMain asks
@@ -166,10 +179,11 @@ func TestMigratedDropped(t *testing.T) {
 	assert.Equal(t, int64(0), left)
 }
 
-// [postgrestest.WaitForLock] returns only once another connection waits.
-// One that returned early would let every locking test release its lock
-// before the other query reached it, and pass without testing anything.
-func TestWaitForLock(t *testing.T) {
+// [postgrestest.Blocked] returns only once op waits, and its channel gives
+// op's result once the lock is free. One that returned early would let
+// every locking test release its lock before the other query reached it,
+// and pass without testing anything.
+func TestBlocked(t *testing.T) {
 	// Given a transaction holding the one user's row.
 	url := postgrestest.Migrated(t)
 	holder := holdUserRow(t, url)
@@ -177,44 +191,180 @@ func TestWaitForLock(t *testing.T) {
 	holderPID, waiterPID := holder.Conn().PgConn().PID(), waiter.PgConn().PID()
 
 	// When another connection asks for the row, after a pause that gives
-	// a WaitForLock that returns early the time to return.
-	done := askUserRow(t, waiter, 300*time.Millisecond)
-	postgrestest.WaitForLock(t, observer, "the second read did not wait")
+	// a Blocked that returns early the time to return.
+	done := postgrestest.Blocked(t, observer, askUserRow(t, waiter, 300*time.Millisecond), "the second read did not wait")
 
-	// Then the read waits for the holder when WaitForLock returns, and goes
-	// on once the row is free.
+	// Then the read waits for the holder when Blocked returns, and goes on
+	// once the row is free.
 	var blocked bool
 	err := observer.QueryRow(t.Context(), "SELECT $1::int = ANY (pg_blocking_pids($2))", holderPID, waiterPID).Scan(&blocked)
 	require.NoError(t, err)
-	assert.True(t, blocked, "WaitForLock returned before the read waited")
+	assert.True(t, blocked, "Blocked returned before the read waited")
 	require.NoError(t, holder.Commit(t.Context()))
 	require.NoError(t, <-done)
 }
 
-// [postgrestest.WaitForLock] fails when no query of its database waits: a
-// transaction that holds a row is not waiting, nor is a read waiting in
-// another database. One that let the test go on would let a locking test
-// pass without its transactions overlapping.
-func TestWaitForLockFails(t *testing.T) {
-	// Given a held row that nothing asks for, and a read waiting for a row
-	// held in another database.
+// [postgrestest.Blocked] counts the queries already waiting when op
+// starts, and returns only once op waits too. One that counted the
+// earlier wait would return before op waited, so a test that holds two
+// waiters would release its lock before the second reached it.
+func TestBlockedNewWaits(t *testing.T) {
+	// Given a read waiting for a held row.
+	url := postgrestest.Migrated(t)
+	holder := holdUserRow(t, url)
+	observer := connect(t, url)
+	firstDone := postgrestest.Blocked(t, observer, askUserRow(t, connect(t, url), 0), "the first read did not wait")
+	second := connect(t, url)
+
+	// When a second read asks for the row, after a pause that gives a
+	// Blocked that counts the first read the time to return.
+	secondDone := postgrestest.Blocked(t, observer, askUserRow(t, second, 300*time.Millisecond), "the second read did not wait")
+
+	// Then the second read waits when Blocked returns, behind the holder or
+	// the first read.
+	var blocked bool
+	err := observer.QueryRow(t.Context(), "SELECT cardinality(pg_blocking_pids($1)) > 0", second.PgConn().PID()).Scan(&blocked)
+	require.NoError(t, err)
+	assert.True(t, blocked, "Blocked returned before the second read waited")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, <-firstDone)
+	require.NoError(t, <-secondDone)
+}
+
+// [postgrestest.Blocked] fails at once when op ends without waiting,
+// naming op's error, rather than when its time limit passes: an operation
+// that took no lock fails the test the moment it shows it.
+func TestBlockedEnded(t *testing.T) {
+	observer := connect(t, postgrestest.Migrated(t))
+	refused := errors.New("refused by the test")
+	test := &failureRecorder{TB: t}
+
+	done := postgrestest.Blocked(test, observer, func() error { return refused }, "the op did not wait")
+
+	assert.True(t, test.failed, "Blocked passed an op that ended without waiting")
+	assert.Contains(t, test.message(), "op ended without waiting for a lock; it returned refused by the test")
+	assert.Contains(t, test.message(), "the op did not wait")
+	require.ErrorIs(t, <-done, refused, "the channel still gives op's error")
+}
+
+// [postgrestest.Blocked] fails when op neither ends nor waits for a lock
+// within its time limit, and lists what the database's sessions do. A
+// read waiting in another database does not count: one that let the test
+// go on would let a locking test pass without its transactions
+// overlapping. Nor does a transaction that holds a row.
+func TestBlockedHangs(t *testing.T) {
+	// Given a held row that nothing asks for, a read waiting for a row held
+	// in another database, and a connection to the test's database for a
+	// sleep the test can stop.
 	url := postgrestest.Migrated(t)
 	holdUserRow(t, url)
 	other := postgrestest.Migrated(t)
 	otherHolder := holdUserRow(t, other)
-	otherDone := askUserRow(t, connect(t, other), 0)
-	postgrestest.WaitForLock(t, connect(t, other), "the other database's read did not wait")
-	observer := connect(t, url)
-	postgrestest.SetLockWait(t, 300*time.Millisecond)
+	otherDone := postgrestest.Blocked(t, connect(t, other), askUserRow(t, connect(t, other), 0), "the other database's read did not wait")
+	sleeper, observer := connect(t, url), connect(t, url)
+	stop, cancel := context.WithCancel(t.Context())
+	postgrestest.SetTimeLimit(t, 300*time.Millisecond)
 	test := &failureRecorder{TB: t}
 
-	// When WaitForLock watches the first database.
-	postgrestest.WaitForLock(test, observer)
+	// When Blocked runs a sleep that lasts until the test stops it.
+	done := postgrestest.Blocked(test, observer, func() error {
+		_, err := sleeper.Exec(stop, "SELECT pg_sleep(60)")
+		return err
+	})
 
-	// Then it fails the test.
-	assert.True(t, test.failed, "WaitForLock passed with no query waiting in its database")
+	// Then it fails, listing the sleeping query.
+	assert.True(t, test.failed, "Blocked passed with no query waiting in its database")
+	assert.Contains(t, test.message(), "op neither ended nor waited for a lock in 300ms")
+	assert.Contains(t, test.message(), "SELECT pg_sleep(60)")
+	cancel()
+	require.Error(t, <-done)
 	require.NoError(t, otherHolder.Commit(t.Context()))
 	require.NoError(t, <-otherDone)
+}
+
+// [postgrestest.NotBlocked] passes an op that ends without waiting for a
+// lock and returns its error, even while another query waits from before
+// it started.
+func TestNotBlocked(t *testing.T) {
+	// Given a read waiting for a held row.
+	url := postgrestest.Migrated(t)
+	holder := holdUserRow(t, url)
+	observer := connect(t, url)
+	readDone := postgrestest.Blocked(t, observer, askUserRow(t, connect(t, url), 0), "the read did not wait")
+	other := connect(t, url)
+	refused := errors.New("refused by the test")
+	test := &failureRecorder{TB: t}
+
+	// When NotBlocked runs a query that takes no lock.
+	err := postgrestest.NotBlocked(test, observer, func() error {
+		if _, err := other.Exec(t.Context(), "SELECT count(*) FROM users"); err != nil {
+			return err
+		}
+		return refused
+	})
+
+	// Then it passes and returns the op's error.
+	assert.False(t, test.failed, test.message())
+	require.ErrorIs(t, err, refused)
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, <-readDone)
+}
+
+// [postgrestest.NotBlocked] fails at once when op waits for a lock, and
+// lists what the database's sessions do, rather than when its time limit
+// passes. One that let the test go on would pass an operation that waits
+// for a lock it must not need.
+func TestNotBlockedWaits(t *testing.T) {
+	// Given a held row.
+	url := postgrestest.Migrated(t)
+	holder := holdUserRow(t, url)
+	observer := connect(t, url)
+	ask := askUserRow(t, connect(t, url), 0)
+	asked := make(chan error, 1)
+	test := &failureRecorder{TB: t}
+
+	// When NotBlocked runs a read of it.
+	err := postgrestest.NotBlocked(test, observer, func() error {
+		err := ask()
+		asked <- err
+		return err
+	}, "the read waited")
+
+	// Then it fails, saying the read waited, before the row is free.
+	assert.True(t, test.failed, "NotBlocked passed an op that waited for a lock")
+	require.Error(t, err)
+	assert.Contains(t, test.message(), "a query waited for a lock while op ran: 0 waited when it started, 1 then")
+	assert.Contains(t, test.message(), "waiting for Lock/transactionid")
+	assert.Contains(t, test.message(), "the read waited")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, <-asked)
+}
+
+// [postgrestest.NotBlocked] fails when op neither ends nor waits for a
+// lock within its time limit, and lists what the database's sessions do.
+func TestNotBlockedHangs(t *testing.T) {
+	// Given a connection for a sleep the test can stop.
+	url := postgrestest.Migrated(t)
+	sleeper, observer := connect(t, url), connect(t, url)
+	stop, cancel := context.WithCancel(t.Context())
+	slept := make(chan error, 1)
+	postgrestest.SetTimeLimit(t, 300*time.Millisecond)
+	test := &failureRecorder{TB: t}
+
+	// When NotBlocked runs a sleep that lasts until the test stops it.
+	err := postgrestest.NotBlocked(test, observer, func() error {
+		_, err := sleeper.Exec(stop, "SELECT pg_sleep(60)")
+		slept <- err
+		return err
+	})
+
+	// Then it fails as a hang, listing the sleeping query.
+	assert.True(t, test.failed, "NotBlocked passed an op that never ended")
+	require.Error(t, err)
+	assert.Contains(t, test.message(), "op neither ended nor waited for a lock in 300ms")
+	assert.Contains(t, test.message(), "SELECT pg_sleep(60)")
+	cancel()
+	require.Error(t, <-slept)
 }
 
 // [postgrestest.WaitForLockBy] waits only for a session with the name it
@@ -224,49 +374,88 @@ func TestWaitForLockBy(t *testing.T) {
 	// Given a held row that a session named other waits for.
 	url := postgrestest.Migrated(t)
 	holder := holdUserRow(t, url)
-	otherDone := askUserRow(t, connect(t, url+"&application_name=other"), 0)
-	postgrestest.WaitForLock(t, connect(t, url), "the other session did not wait")
+	otherDone := postgrestest.Blocked(t, connect(t, url), askUserRow(t, connect(t, url+"&application_name=other"), 0), "the other session did not wait")
 	observer := connect(t, url)
-	postgrestest.SetLockWait(t, 300*time.Millisecond)
-	test := &failureRecorder{TB: t}
 
 	// When WaitForLockBy watches for a session named mine, before and after
-	// one asks for the row.
-	postgrestest.WaitForLockBy(test, observer, "mine")
-	failedBefore := test.failed
-	mineDone := askUserRow(t, connect(t, url+"&application_name=mine"), 0)
+	// one asks for the row; the first watch, expected to fail, has a short
+	// time limit, and the second the full one.
+	var failedBefore bool
+	var messageBefore string
+	t.Run("before", func(t *testing.T) {
+		postgrestest.SetTimeLimit(t, 300*time.Millisecond)
+		test := &failureRecorder{TB: t}
+		postgrestest.WaitForLockBy(test, observer, "mine")
+		failedBefore, messageBefore = test.failed, test.message()
+	})
+	mineDone := background(askUserRow(t, connect(t, url+"&application_name=mine"), 0))
 	postgrestest.WaitForLockBy(t, observer, "mine", "the session named mine did not wait")
 
 	// Then only the named session's wait counts.
 	assert.True(t, failedBefore, "WaitForLockBy counted another session's wait")
+	assert.Contains(t, messageBefore, `no query of a session named "mine" waited for a lock in 300ms`)
 	require.NoError(t, holder.Commit(t.Context()))
 	require.NoError(t, <-otherDone)
 	require.NoError(t, <-mineDone)
 }
 
-// [postgrestest.WaitForLock] fails when its check cannot run, e.g. on a
-// closed connection. One that went on would pass without a wait.
-func TestWaitForLockCheckFails(t *testing.T) {
+// [postgrestest.WaitForLockBy] fails when it cannot read the waiting
+// queries, e.g. on a closed connection. One that went on would pass
+// without a wait.
+func TestWaitForLockByReadFails(t *testing.T) {
 	closed := connect(t, postgrestest.Migrated(t))
 	require.NoError(t, closed.Close(t.Context()))
-	postgrestest.SetLockWait(t, 100*time.Millisecond)
+	postgrestest.SetTimeLimit(t, 100*time.Millisecond)
 	test := &failureRecorder{TB: t}
 
-	postgrestest.WaitForLock(test, closed)
+	postgrestest.WaitForLockBy(test, closed, "mine")
 
-	assert.True(t, test.failed, "WaitForLock passed on checks that failed")
+	assert.True(t, test.failed, "WaitForLockBy passed on reads that failed")
+}
+
+// [postgrestest.Receive] returns the value a goroutine sends.
+func TestReceive(t *testing.T) {
+	ch := make(chan int, 1)
+	go func() { ch <- 7 }()
+
+	got := postgrestest.Receive(t, ch, "the goroutine sent nothing")
+
+	assert.Equal(t, 7, got)
+}
+
+// [postgrestest.Receive] fails as a hang when no value comes within its
+// time limit, saying what did not come.
+func TestReceiveHangs(t *testing.T) {
+	postgrestest.SetTimeLimit(t, 100*time.Millisecond)
+	test := &failureRecorder{TB: t}
+
+	got := postgrestest.Receive(test, make(chan int), "the goroutine sent nothing")
+
+	assert.True(t, test.failed, "Receive passed with no value")
+	assert.Contains(t, test.message(), "no value came in 100ms")
+	assert.Contains(t, test.message(), "the goroutine sent nothing")
+	assert.Zero(t, got)
 }
 
 // failureRecorder is a test that records a failure instead of ending, so a
-// test can check that a helper fails.
+// test can check that a helper fails and what it says.
 type failureRecorder struct {
 	testing.TB
-	failed bool
+	failed   bool
+	messages []string
 }
 
-func (r *failureRecorder) Errorf(string, ...any) { r.failed = true }
+func (r *failureRecorder) Errorf(format string, args ...any) {
+	r.failed = true
+	r.messages = append(r.messages, fmt.Sprintf(format, args...))
+}
 
 func (r *failureRecorder) FailNow() { r.failed = true }
+
+// message returns every failure message recorded, joined.
+func (r *failureRecorder) message() string {
+	return strings.Join(r.messages, "\n")
+}
 
 // holdUserRow saves one user at url and returns a transaction that holds
 // its row, rolled back when the test ends if still open.
@@ -282,15 +471,20 @@ func holdUserRow(t *testing.T, url string) pgx.Tx {
 	return holder
 }
 
-// askUserRow asks for the user's row on waiter in the background, after
-// a pause in which waiter runs a query that waits for no lock. The channel
-// gets the read's error once the row is free.
-func askUserRow(t *testing.T, waiter *pgx.Conn, pause time.Duration) <-chan error {
-	done := make(chan error, 1)
-	go func() {
+// askUserRow returns an operation that asks for the user's row on waiter,
+// after a pause in which waiter runs a query that waits for no lock, and
+// returns the read's error once the row is free.
+func askUserRow(t *testing.T, waiter *pgx.Conn, pause time.Duration) func() error {
+	return func() error {
 		_, err := waiter.Exec(context.WithoutCancel(t.Context()), fmt.Sprintf("SELECT pg_sleep(%g); SELECT id FROM users FOR UPDATE", pause.Seconds()))
-		done <- err
-	}()
+		return err
+	}
+}
+
+// background runs op in a goroutine; the channel gives its error.
+func background(op func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- op() }()
 	return done
 }
 
