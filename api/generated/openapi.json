@@ -3754,6 +3754,7 @@
                 }
               },
               "Location": {
+                "required": true,
                 "schema": {
                   "description": "The web app's /connected-accounts page with an outcome parameter.",
                   "type": "string"

@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -164,6 +165,7 @@ func New(logger *slog.Logger, services Services) *API {
 	registerLabels(api, services.Labels)
 
 	documentSharedProblems(api)
+	requireRedirectLocations(api.OpenAPI())
 	registerProblemTypes(api)
 
 	return &API{router: router, api: api}
@@ -198,6 +200,24 @@ func handleNoRoute(ctx *gin.Context) {
 // still sets the Allow header, e.g. "GET".
 func handleNoMethod(ctx *gin.Context) {
 	writeProblem(ctx, requestProblem(http.StatusMethodNotAllowed))
+}
+
+// requireRedirectLocations marks the Location header required on every
+// redirect response an operation in doc documents.
+//
+// DESIGN: Huma documents a header field of an operation's output as
+// optional. A redirect without Location sends the browser nowhere (RFC
+// 9110, section 15.4), and every redirect amplop answers sets one, so the
+// contract says so, and a check of an answer against it fails one that
+// does not.
+func requireRedirectLocations(doc *huma.OpenAPI) {
+	for _, op := range operations(doc) {
+		for status, response := range op.Responses {
+			if location := response.Headers["Location"]; location != nil && strings.HasPrefix(status, "3") {
+				location.Required = true
+			}
+		}
+	}
 }
 
 // operations returns every operation in doc.

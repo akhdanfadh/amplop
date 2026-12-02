@@ -96,6 +96,7 @@ func TestSpecCheck(t *testing.T) {
 		dest     string       // Sec-Fetch-Dest, the web app's when empty
 		method   string
 		path     string
+		query    string
 		body     string
 		editBody func(body map[string]any)
 		edit     func(*http.Response)
@@ -178,6 +179,12 @@ func TestSpecCheck(t *testing.T) {
 			},
 			status: http.StatusConflict, failure: "status is not supported",
 		},
+		"a 303 without Location": {
+			dest:   "document",
+			method: http.MethodGet, path: "/api/v0/connected-accounts/google/callback", query: "state=x",
+			edit:   func(resp *http.Response) { resp.Header.Del("Location") },
+			status: http.StatusSeeOther, failure: `"Location"`,
+		},
 		"a 503 without Retry-After": {
 			method: http.MethodGet, path: "/api/v0/sessions",
 			editBody: func(body map[string]any) {
@@ -213,7 +220,9 @@ func TestSpecCheck(t *testing.T) {
 						return http.ErrUseLastResponse
 					},
 				}
-				request, err := http.NewRequest(c.method, api.URL.JoinPath(c.path).String(), strings.NewReader(c.body))
+				target := api.URL.JoinPath(c.path)
+				target.RawQuery = c.query
+				request, err := http.NewRequest(c.method, target.String(), strings.NewReader(c.body))
 				require.NoError(t, err)
 				request.Header.Set("Content-Type", "application/json")
 				request.Header.Set("Sec-Fetch-Site", "same-origin")
