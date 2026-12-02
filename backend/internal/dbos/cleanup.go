@@ -26,6 +26,14 @@ const (
 	maxCleanupBatches = 100
 )
 
+// cleanupScheduleSpec is the hourly cleanup's schedule, read in UTC.
+var cleanupScheduleSpec = dbos.ScheduleSpec{
+	ScheduleName: cleanupSchedule,
+	Schedule:     cleanupCron,
+	CronTimezone: "UTC",
+	WorkflowName: cleanupWorkflow,
+}
+
 // expired deletes one bounded batch of a feature's expired rows, e.g.
 // emailverification.Cleanup.
 type expired interface {
@@ -78,12 +86,7 @@ func (w *Worker) registerCleanup(cleanups []cleanup) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(cleanupWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{{
-		ScheduleName: cleanupSchedule,
-		Schedule:     cleanupCron,
-		CronTimezone: "UTC",
-		WorkflowName: cleanupWorkflow,
-	}})
+	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{cleanupScheduleSpec})
 }
 
 // runCleanup runs the cleanup once: it deletes each cleanup's expired rows

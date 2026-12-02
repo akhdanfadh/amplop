@@ -26,6 +26,14 @@ const (
 	syncCron = "0 * * * * *"
 )
 
+// syncScheduleSpec is synchronization's schedule, read in UTC.
+var syncScheduleSpec = dbos.ScheduleSpec{
+	ScheduleName: syncSchedule,
+	Schedule:     syncCron,
+	CronTimezone: "UTC",
+	WorkflowName: syncScheduleWorkflow,
+}
+
 // SyncInput is the sync workflow's input: the account it synchronizes.
 //
 // DESIGN: Each step takes its own access token, so the input holds no
@@ -109,12 +117,7 @@ func (w *Worker) registerSyncSchedule(due dueSyncs) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(syncScheduleWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{{
-		ScheduleName: syncSchedule,
-		Schedule:     syncCron,
-		CronTimezone: "UTC",
-		WorkflowName: syncScheduleWorkflow,
-	}})
+	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{syncScheduleSpec})
 }
 
 // startDueSyncs enqueues a sync run for each account due picks, and returns

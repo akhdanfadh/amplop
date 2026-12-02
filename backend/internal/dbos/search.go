@@ -119,6 +119,15 @@ const (
 	searchRebuildCron = "0 0 3 * * *"
 )
 
+// searchRebuildScheduleSpec is the nightly search rebuild's schedule,
+// read in UTC.
+var searchRebuildScheduleSpec = dbos.ScheduleSpec{
+	ScheduleName: searchRebuildSchedule,
+	Schedule:     searchRebuildCron,
+	CronTimezone: "UTC",
+	WorkflowName: searchRebuildScheduleWorkflow,
+}
+
 // searchMemberRebuildInput is a member's search rebuild workflow's input:
 // the member whose index it rebuilds.
 type searchMemberRebuildInput struct {
@@ -169,12 +178,7 @@ func (w *Worker) registerSearchRebuild(rebuild searchRebuild) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, scheduled, dbos.WithWorkflowName(searchRebuildScheduleWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{{
-		ScheduleName: searchRebuildSchedule,
-		Schedule:     searchRebuildCron,
-		CronTimezone: "UTC",
-		WorkflowName: searchRebuildScheduleWorkflow,
-	}})
+	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{searchRebuildScheduleSpec})
 }
 
 // runSearchRebuild rebuilds every member's index: it lists the owners rebuild

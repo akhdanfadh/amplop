@@ -3770,8 +3770,10 @@ rows of a new table, as password reset's links and attempts were added:
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
 
 For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
-workflow under a fixed name and save its schedule with
-`dbos.ApplySchedules`, both called from `NewWorker`.
+workflow under a fixed name, called from `NewWorker`, define its
+`ScheduleSpec` beside its name and cron, pass it to `dbos.ApplySchedules`,
+and add it to `Schedules` in `internal/dbos/worker.go`, which lists every
+schedule a worker saves.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):

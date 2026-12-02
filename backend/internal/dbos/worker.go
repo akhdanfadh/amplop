@@ -90,6 +90,14 @@ type Worker struct {
 	logger *slog.Logger
 }
 
+// Schedules returns every schedule a worker may save, e.g. for a test that
+// saves them paused before a worker starts. A worker saves those whose
+// workflows it runs and deletes the others; a saved schedule keeps its
+// status, so one paused before the start stays paused.
+func Schedules() []dbos.ScheduleSpec {
+	return []dbos.ScheduleSpec{cleanupScheduleSpec, syncScheduleSpec, messageBodiesScheduleSpec, searchRebuildScheduleSpec}
+}
+
 // NewWorker opens DBOS on the database at url as the executor id, without
 // migrating it, registers amplop's workflows calling services, waiting and
 // retrying as jobs says, registers the queues they run on, and saves their
