@@ -3449,6 +3449,7 @@ Database tests start their own throwaway PostgreSQL in Docker
 `s3` package's tests their own SeaweedFS, so Docker must be running;
 without it they fail. They never touch the Compose services. PostgreSQL,
 Meilisearch, and SeaweedFS run in the images `deploy/compose.yaml` pins.
+[Server tests](#server-tests) says what the server's tests start.
 Go's test cache does not see files outside `backend`, such as
 `deploy/compose.yaml` or `google-emulator/`: after changing one, run
 `go test -count=1 ./...` so cached results are not reused.
@@ -3513,6 +3514,72 @@ _, err := service.Add(ctx, entry)
 // Then the same error reaches the caller.
 require.ErrorIs(t, err, lost)
 ```
+
+### Server tests
+
+A test of what a client sees lives in `internal/server/apitests`: one
+file per feature, and one per part of the kit for the kit's own tests. It
+starts amplop with `servertest.Start`: the real server, as
+`serve` builds it, on a database of the test's own, answering on a
+loopback port at `app.URL`. Every test there calls `t.Parallel()` itself,
+so the package's tests run side by side.
+
+- **Requests.** `app.Client` sends requests as the web app's `fetch()`
+  calls do: with `Sec-Fetch-Site: same-origin`, `Sec-Fetch-Mode: cors`,
+  and `Sec-Fetch-Dest: empty`, unless a request sets its own, or sets one
+  to `""` to send none. It keeps cookies and follows no redirect.
+  `app.Admin(t)` and `app.Member(t)` return clients signed in as the
+  accounts below.
+- **Accounts.** By default a test's database is a copy of the "with
+  users" template, made once per test program through the API: an
+  administrator with two-factor authentication (`servertest.AdminEmail`)
+  and a member (`servertest.MemberEmail`), each signed in, so each
+  account's sessions list holds the template's session.
+  `app.AdminCode(t)` gives the administrator's authenticator code. The
+  template's system email settings point at port 1 on this machine, where
+  nothing listens, so mail fails at connect: a test that sends mail saves
+  its own `smtptest` server's settings. `servertest.Options{Empty: true}`
+  starts from a migrated database with no accounts instead, e.g. for
+  setup.
+- **Settings.** `Options.Settings` sets environment variables over the
+  kit's, e.g. `AMPLOP_SETUP_TOKEN`; the encryption keys and the public URL
+  stay the kit's, since the template's secrets and links depend on them.
+  `Options.Gmail` starts a Google emulator with the given seed and points
+  the server at it (`app.Gmail`). Each test has its own search index
+  prefix and bucket, in the program's one Meilisearch and SeaweedFS,
+  which no setting changes; its indexes are deleted when it ends.
+  `app.Config` holds the settings.
+- **The clock.** `app.Clock` is frozen at the program's start time, cut
+  to the second, in UTC, the same in every test; the template made its
+  accounts a minute before. Only `app.Clock.Advance` moves it. A moved
+  clock does not move what amplop does not count by it: the emulator's
+  ID tokens expire by real time, so connect Gmail before moving the clock
+  more than an hour; Google's `Retry-After` dates are real times; DBOS's
+  schedules and durable sleeps run on the real clock. The per-client
+  request limit refills by the clock, so under a clock that never moves,
+  a client that sends one public write more than 20 times gets 429s.
+- **Workers.** `app.StartWorker(t)` starts a worker on the same settings
+  and clock, with every wait and retry shortened to milliseconds.
+  `Stop` stops it as a signal does. `Crash` cuts its connections to
+  PostgreSQL first, so a running job can save nothing it has not sent
+  yet: a send whose answer Gmail returns while the worker shuts down
+  stays sending, where a stop saves the answer. `Restart` starts it again
+  under its ID, so it resumes its unfinished jobs. Every schedule is
+  saved paused before a worker starts, so none fires on its own; a test
+  fires one with `dbos.TriggerSchedule` through `app.Jobs(t)`.
+- **Jobs.** `app.WaitForJobs(t)` waits until no job is unfinished, those
+  the jobs start included, and fails the test on a job that stays
+  unfinished, naming it, or one that ended in error, unless the test
+  names its workflow as expected. A job's durable sleep holds the wait
+  for the sleep's length on the real clock.
+- **Logs.** The server and its workers log to the test's output and to
+  `app.Logs()`, in amplop's text format. Each has stopped before the test
+  ends.
+
+The package's `TestMain` calls `servertest.Main`, which counts time in
+UTC, trusts the test certificate authority, and starts one PostgreSQL,
+Meilisearch, and SeaweedFS for the package; a test that asks for Gmail
+starts a Google emulator in the program's one emulator container.
 
 ## Migrations
 
@@ -3657,6 +3724,11 @@ rules.
   servers' certificates chain to.
 - `postgrestest` gives each test its own PostgreSQL database, copied
   from a template, and waits for a query blocked on a lock.
+- `servertest` starts amplop for a test: the server, its workers, and
+  clients that send requests as the web app does
+  ([Server tests](#server-tests)). Like `postgrestest` and `smtptest`,
+  it sits directly under `internal`, named for the package it tests with
+  `test` added. `server/apitests` holds the tests that use it.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
@@ -3780,7 +3852,8 @@ For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
 workflow under a fixed name, called from `NewWorker`, define its
 `ScheduleSpec` beside its name and cron, pass it to `dbos.ApplySchedules`,
 and add it to `Schedules` in `internal/dbos/worker.go`, which lists every
-schedule a worker saves.
+schedule a worker saves; server tests save them paused before a worker
+starts.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):

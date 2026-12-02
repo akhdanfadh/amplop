@@ -2,9 +2,9 @@
 // system email: [Server], an SMTP server on go-smtp that records the
 // messages it accepts and refuses a step on request, and [Scripted], one
 // that answers from a script, for replies a real server would not send.
-// Each test starts its own. A server behind TLS presents
-// [tlstest.Certificate], so the test program's TestMain calls
-// [tlstest.TrustCA]. Only tests import it.
+// A test starts its own, or [Server.Serve] runs one for a program's shared
+// setup. A server behind TLS presents [tlstest.Certificate], so the test
+// program's TestMain calls [tlstest.TrustCA].
 package smtptest
 
 import (
@@ -59,32 +59,48 @@ type Message struct {
 func (s *Server) Start(t testing.TB) systememail.Server {
 	t.Helper()
 
+	settings, stop, err := s.Serve()
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	return settings
+}
+
+// Serve is [Server.Start] for code that runs outside a test, e.g. a test
+// program's shared setup: it serves until stop is called. It returns an
+// error if it cannot listen or, behind TLS, has no certificate.
+func (s *Server) Serve() (settings systememail.Server, stop func(), err error) {
 	// go-smtp creates the session at the greeting, so the name is known.
 	server := gosmtp.NewServer(gosmtp.BackendFunc(func(c *gosmtp.Conn) (gosmtp.Session, error) {
 		return &session{server: s, hello: c.Hostname()}, nil
 	}))
 	server.Domain = "localhost"
 	server.ErrorLog = log.New(io.Discard, "", 0) // refused handshakes are expected
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	switch s.Security {
-	case systememail.SecurityTLS:
-		listener = tls.NewListener(listener, tlsConfig(t))
-	case systememail.SecuritySTARTTLS:
-		if !s.NoSTARTTLS {
-			server.TLSConfig = tlsConfig(t)
+	var config *tls.Config
+	if s.Security == systememail.SecurityTLS || (s.Security == systememail.SecuritySTARTTLS && !s.NoSTARTTLS) {
+		if config, err = tlsConfig(); err != nil {
+			return systememail.Server{}, nil, err
 		}
 	}
-	go server.Serve(listener) //nolint:errcheck // Serve returns nil after Close; one that stops early fails the test on the greeting.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return systememail.Server{}, nil, err
+	}
+	switch s.Security {
+	case systememail.SecurityTLS:
+		listener = tls.NewListener(listener, config)
+	case systememail.SecuritySTARTTLS:
+		server.TLSConfig = config
+	}
+	go server.Serve(listener) //nolint:errcheck // Serve returns nil after Close; one that stops early fails the greeting.
 	// Close closes only the listeners Serve has taken, which it may not
 	// have yet when a test ends at once, so the listener is closed too.
-	t.Cleanup(func() {
+	stop = func() {
 		server.Close()   //nolint:errcheck // A test's server: a failed close loses nothing.
 		listener.Close() //nolint:errcheck // Closed already once Serve took it.
-	})
+	}
 
 	port := listener.Addr().(*net.TCPAddr).Port
-	return systememail.Server{Host: "127.0.0.1", Port: port, Security: s.Security, Username: Username}
+	return systememail.Server{Host: "127.0.0.1", Port: port, Security: s.Security, Username: Username}, stop, nil
 }
 
 // Messages returns the messages s has accepted, oldest first.
@@ -94,11 +110,14 @@ func (s *Server) Messages() []Message {
 	return append([]Message(nil), s.received...)
 }
 
-// tlsConfig returns a server configuration with the program's certificate.
-func tlsConfig(t testing.TB) *tls.Config {
-	t.Helper()
-
-	return &tls.Config{Certificates: []tls.Certificate{tlstest.Certificate(t)}}
+// tlsConfig returns a server configuration with the program's certificate,
+// or the error getting it.
+func tlsConfig() (*tls.Config, error) {
+	certificate, err := tlstest.ServerCertificate()
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Config{Certificates: []tls.Certificate{certificate}}, nil
 }
 
 // session is one client's conversation with a [Server].
@@ -204,7 +223,8 @@ func Scripted(t testing.TB, script func(*textproto.Conn)) systememail.Server {
 func ScriptedTLS(t testing.TB, script func(*textproto.Conn)) systememail.Server {
 	t.Helper()
 
-	config := tlsConfig(t)
+	config, err := tlsConfig()
+	require.NoError(t, err)
 	server := serve(t, func(conn net.Conn) net.Conn { return tls.Server(conn, config) }, script)
 	server.Security = systememail.SecurityTLS
 	return server

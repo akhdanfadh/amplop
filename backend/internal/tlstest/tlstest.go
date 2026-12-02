@@ -1,7 +1,7 @@
 // Package tlstest gives a test program one certificate authority, trusted
 // in place of the system's, and a server certificate it signs, so a client
 // built as amplop builds it, trusting the system's certificates, reaches a
-// stand-in over TLS. Only tests import it.
+// stand-in over TLS.
 package tlstest
 
 import (
@@ -120,8 +120,20 @@ func TrustCA() (remove func(), err error) {
 func Certificate(t testing.TB) tls.Certificate {
 	t.Helper()
 
-	require.True(t, trusted.Load(), "call tlstest.TrustCA from the package's TestMain")
-	k, err := programKeys()
+	certificate, err := ServerCertificate()
 	require.NoError(t, err)
-	return k.server
+	return certificate
+}
+
+// ServerCertificate is [Certificate] for code that runs outside a test,
+// e.g. a test program's shared setup. It returns an error instead.
+func ServerCertificate() (tls.Certificate, error) {
+	if !trusted.Load() {
+		return tls.Certificate{}, errors.New("tlstest: call tlstest.TrustCA from the package's TestMain")
+	}
+	k, err := programKeys()
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return k.server, nil
 }

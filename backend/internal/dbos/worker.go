@@ -22,8 +22,10 @@ import (
 )
 
 const (
-	// appName labels DBOS's database connections and recorded workflows.
-	appName = "amplop"
+	// AppName labels DBOS's database connections and recorded workflows,
+	// and names the application that owns amplop's schedules and queues: a
+	// DBOS client of amplop's work, e.g. a test's, opens with it.
+	AppName = "amplop"
 
 	// applicationVersion is the version DBOS records on each workflow. A
 	// worker resumes only workflows of its own version.
@@ -129,7 +131,7 @@ func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger
 	// workflow cancelled by anything but its own Shutdown as CANCELLED,
 	// which no worker resumes.
 	dbosCtx, err := dbos.NewContext(context.Background(), dbos.Config{
-		AppName:            appName,
+		AppName:            AppName,
 		DatabaseURL:        url,
 		ApplicationVersion: applicationVersion,
 		ExecutorID:         id,

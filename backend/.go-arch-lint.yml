@@ -22,10 +22,12 @@ excludeFiles:
 
 vendors:
   aws-sdk:         { in: github.com/aws/aws-sdk-go-v2/** }
+  clockwork:       { in: github.com/jonboulle/clockwork }
   css-parse:       { in: [github.com/tdewolff/parse/v2, github.com/tdewolff/parse/v2/**] }
   dbos-sdk:        { in: github.com/dbos-inc/dbos-transact-golang/dbos }
   docker:          { in: github.com/moby/moby/api/** }
   errgroup:        { in: golang.org/x/sync/errgroup }
+  gatedio:         { in: github.com/hashicorp/go-gatedio }
   gin:             { in: github.com/gin-gonic/gin }
   gmail:           { in: google.golang.org/api/** }
   go-message:      { in: [github.com/emersion/go-message, github.com/emersion/go-message/**] }
@@ -41,13 +43,16 @@ vendors:
   password-hash:   { in: [golang.org/x/crypto/argon2, golang.org/x/sync/semaphore] }
   pgerrcode:       { in: github.com/jackc/pgerrcode }
   pgx:             { in: [github.com/jackc/pgx/v5, github.com/jackc/pgx/v5/**] }
+  prometheus:      { in: github.com/prometheus/client_golang/prometheus }
   rate:            { in: golang.org/x/time/rate }
   term:            { in: golang.org/x/term }
   testcerts:       { in: github.com/madflojo/testcerts }
   testcontainers:  { in: [github.com/testcontainers/testcontainers-go, github.com/testcontainers/testcontainers-go/**] }
   testify:         { in: github.com/stretchr/testify/** }
+  toxiproxy:       { in: github.com/Shopify/toxiproxy/v2 }
   useragent:       { in: github.com/medama-io/go-useragent }
   yaml:            { in: go.yaml.in/yaml/v3 }
+  zerolog:         { in: github.com/rs/zerolog }
 
 components:
   # The command; the processes it runs, where server builds every Service
@@ -100,6 +105,7 @@ components:
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
+  servertest:          { in: internal/servertest }
   smtptest:            { in: internal/smtptest }
   tlstest:             { in: internal/tlstest }
 
@@ -272,6 +278,33 @@ deps:
   searchtest:
     mayDependOn: [search]
     canUse: [testify]
+  servertest:
+    mayDependOn:
+      - config
+      - dbos
+      - deployimage
+      - googleemulator
+      - httpapi
+      - meilisearch
+      - postgres
+      - postgrestest
+      - s3
+      - server
+      - smtptest
+      - systememail
+      - tlstest
+    canUse:
+      - clockwork
+      - dbos-sdk
+      - gatedio
+      - gin
+      - otp
+      - pgx
+      - prometheus
+      - testcontainers
+      - testify
+      - toxiproxy
+      - zerolog
   smtptest:
     mayDependOn: [systememail, tlstest]
     canUse: [go-sasl, go-smtp, testify]

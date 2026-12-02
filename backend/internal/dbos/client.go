@@ -43,7 +43,7 @@ func NewClient(ctx context.Context, url string, logger *slog.Logger) (*Client, e
 	// 2. Open the DBOS client on the URL pgx accepted.
 	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
 		DatabaseURL: url,
-		AppName:     appName,
+		AppName:     AppName,
 		// DBOS logs the URL, hiding only a password written before the host.
 		Logger: logging.WithoutAttrs(logger, "database_url"),
 	})
