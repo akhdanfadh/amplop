@@ -132,6 +132,12 @@ jobs:
           require-lockfile: true
       - run: pnpm exec playwright install chromium
         working-directory: web
+      # For check-versions, which compiles nothing: a Go cache here would
+      # add a third Go cache of about 700 MB (see lint's comment).
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
       # The image is built with nothing saved between runs. GitHub's cache
       # for Docker's layers made the job slower: installed web packages took
       # as long to download as to install, compiled Go stays in cache

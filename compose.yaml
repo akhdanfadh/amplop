@@ -62,8 +62,8 @@ services:
     ports:
       - 127.0.0.1:${AMPLOP_GOOGLE_EMULATOR_PORT:-4000}:4000
 
-  # The search index, pinned like deploy/compose.yaml's; change both
-  # together.
+  # The search index, pinned like deploy/compose.yaml's, which make lint
+  # checks.
   meilisearch:
     image: getmeili/meilisearch:v1.56.1@sha256:b7ba431bf6f9b26cc86132798f3640964147a699cf23f026b74c6c05dbb1d60d
     environment:

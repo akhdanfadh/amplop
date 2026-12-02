@@ -42,7 +42,7 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --out
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-backend-race check-web check-deploy check-app lint lint-backend lint-web \
+	check check-backend check-backend-race check-web check-deploy check-versions check-app lint lint-backend lint-web lint-versions \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	fix fix-backend fix-web
@@ -181,9 +181,9 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # fails in seconds. lint, check-backend-race, check-web, and check-app are
 # also the names of the jobs in .github/workflows/checks.yml; rename both
 # together.
-check: fresh-backend fresh-web lint check-backend check-web check-deploy ## Everything a commit must pass
+check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions ## Everything a commit must pass
 
-lint: lint-backend lint-web ## Linters alone, in seconds
+lint: lint-versions lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -220,6 +220,12 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
 
+# Needs web's packages installed, as lint-web does: it reads them with
+# web's Node and checks the Vitest the installed vite-plus bundles. Needs
+# Docker's CLI too: docker compose config reads the Compose files.
+lint-versions: ## Versions that must move together, e.g. pnpm in the Dockerfiles and package.json
+	scripts/check-versions.sh
+
 # web-build also regenerates the route tree.
 fresh-web:
 	$(FRESH) web/src/api/generated $(MAKE) generate-web
@@ -231,18 +237,27 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	cd web && pnpm exec vp fmt --check
 	$(WEB_TESTS)
 
-# A fake docker stands in for Docker, so it runs without Docker; npx
-# fetches bats on a machine's first run, and may ask the registry again
-# even once it is cached. The version is pinned here, the one place that
-# runs it; npm never lets a published version be published again.
+# The shell tests' runner. npx fetches bats on a machine's first run, and
+# may ask the registry again even once it is cached. The version is pinned
+# here, the one place that names it; npm never lets a published version be
+# published again.
+BATS := npx --yes bats@1.13.0
+
+# A fake docker stands in for Docker, so it runs without Docker.
 check-deploy: ## The upgrade script's order and rollbacks
-	npx --yes bats@1.13.0 deploy/upgrade.bats
+	$(BATS) deploy/upgrade.bats
+
+# Each rule of lint-versions on a copy of the files it reads, with one
+# value changed; needs what lint-versions needs.
+check-versions: ## The version check's rules, each on a changed copy
+	$(BATS) scripts/check-versions.bats
 
 # Not in check: it builds the image and starts the whole stack, minutes
 # with nothing saved, and needs Playwright's Chromium. It runs
-# check-deploy first, the other check of the deploy files, so GitHub's
-# check-app job covers both.
-check-app: check-deploy ## The built image in Chromium: setup, then every page that needs no mail
+# check-deploy, the other check of the deploy files, and check-versions
+# first, so GitHub's check-app job, which has Docker and web's packages,
+# covers them too.
+check-app: check-deploy check-versions ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
 
 test: test-backend test-web ## Run all tests
