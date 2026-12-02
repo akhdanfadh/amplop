@@ -1,9 +1,8 @@
 // The events a mouse sends, for pointTo and pointAway.
 const mouse = { bubbles: true, pointerType: "mouse", pointerId: 1, isPrimary: true };
 
-// pointTo moves a mouse onto element at once, inside the page. Playwright's
-// own hover is a round trip, during which a test's fake clock keeps moving,
-// further the busier the machine.
+// pointTo moves a mouse onto element at once, inside the page, with no
+// round trip to Playwright as its own hover takes.
 export function pointTo(element: Element): void {
   element.dispatchEvent(new PointerEvent("pointerover", mouse));
   element.dispatchEvent(new PointerEvent("pointerenter", { ...mouse, bubbles: false }));

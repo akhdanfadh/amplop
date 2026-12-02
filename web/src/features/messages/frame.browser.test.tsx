@@ -166,6 +166,7 @@ describe("watch", () => {
   it("fails on a body that never finishes", async () => {
     // Only the date, not fakeClock: moving that 16 s would run the frame's
     // 100 ms poll 160 times; the poll keeps its real timer.
+    // oxlint-disable-next-line vitest/no-restricted-vi-methods -- only the date is fake, so no wait moves a timer.
     vi.useFakeTimers({ toFake: ["Date"] });
     const view = show("stall");
     await expect.poll(() => view.frame.contentDocument?.body?.textContent).toContain("start");

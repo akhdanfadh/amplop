@@ -1,4 +1,4 @@
-import { vi } from "vite-plus/test";
+import { onTestFinished, vi } from "vite-plus/test";
 import { fakedTimers } from "./faked-timers";
 
 // Clock moves the running test's fake clock. advance moves it by ms,
@@ -28,38 +28,22 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 // the test moves the clock.
 //
 // What a test author must know, each checked on Vitest 5.1 by a test
-// that read Date.now() around the call, and in @vitest/browser's
-// context.js and locators, and vitest's expect.poll and vi.waitFor:
+// that read Date.now() around the call (clock.browser.test.tsx holds
+// the first two):
 //
+//   - Only advance moves the clock. A retrying wait (`expect.element`,
+//     `expect.poll`, wait.ts's waits) and an action on an element run on
+//     the real clock and never move this one, so a check that a timer
+//     fired holds only after advance by the app's own constant, and a
+//     check that something has not happened yet needs no margin.
+//   - A timer due now still runs while a wait waits. A zero-delay timer
+//     is no timer of this clock: it runs on the real one, as in a
+//     browser, e.g. TanStack Query's `setTimeout(0)`, which hands each
+//     result to its components. advance waits for one round of them, so a
+//     plain `expect` after a read needs `await clock.advance(0)` first; a
+//     longer chain finishes while a retrying assertion waits.
 //   - Call it before the test renders: a timer the app set on the real
 //     clock stays real.
-//   - Vitest's own waits run on the real clock, so a retrying assertion
-//     still retries and a hanging test still times out.
-//   - `expect.element` and `expect.poll` leave the clock alone when they
-//     pass at the first look. Each failed look moves it: `expect.poll`
-//     by its interval, 50 ms; `expect.element`, while its element is
-//     missing, by 0, 20, 50, 100, 100, then 500 ms a look. So fake time
-//     runs about as fast as real time while an assertion waits, and can
-//     overshoot by up to 500 ms: an element due after 300 ms was found
-//     with the clock 770 ms on.
-//   - `vi.waitFor`, and so wait.ts's waitFor, moves the clock 50 ms
-//     before every look, the first too; repeatUntil moves it 50 ms for
-//     every 50 ms of real time it waits, even while an async callback is
-//     still running.
-//   - An action on an element (`click`, `fill`, `hover`, on a locator or
-//     through `userEvent`) moves the clock 50 ms for each 50 ms of real
-//     time it takes: usually 0, sometimes 50 or more on a busy machine.
-//     `userEvent.keyboard`, `userEvent.tab`, `page.viewport`, and
-//     `locator.elements()` never move it.
-//   - So a check that something has NOT happened yet holds only with a
-//     margin wider than those steps, or with nothing between the clock's
-//     moves but calls that never move it. pointTo (pointer.ts) hovers
-//     without a round trip for that.
-//   - TanStack Query hands each result to its components through
-//     `setTimeout(0)`: under a fake clock a read's answer shows only once
-//     the clock moves, by any amount, 0 included. A retrying assertion
-//     does that by itself; a plain `expect` needs `await
-//     clock.advance(0)` first.
 //   - A poll that comes due while its read is still running joins that
 //     read (TanStack Query starts no second one). Between two polls,
 //     wait for the first one's answer.
@@ -71,10 +55,50 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 //     fails as a timeout. A fake server's handler that waits with
 //     setTimeout waits on this clock too.
 export function fakeClock(): Clock {
+  if (vi.advanceTimersByTime !== realAdvance) throw new Error("fakeClock() is called once a test.");
+  // A failing afterEach before setup.ts's would otherwise leave the next
+  // test on this clock.
+  onTestFinished(realClock);
+  const native = {
+    set: globalThis.setTimeout.bind(globalThis),
+    clear: globalThis.clearTimeout.bind(globalThis),
+  };
   vi.useFakeTimers({ toFake: [...fakedTimers] });
+  const fake = globalThis.setTimeout;
+  const pending = new Set<ReturnType<typeof setTimeout>>();
+  // A zero-delay timer is no wait, so it stays the browser's own: it runs
+  // as soon as the page is free, in a browser's order, cleared, thrown
+  // and reported as a real one is. A delay under 1 ms is 0 to a browser.
+  // Vitest's default shouldClearNativeTimers lets clearTimeout clear it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- it takes every call form setTimeout does and passes it on.
+  globalThis.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (Number(ms) >= 1 || typeof handler !== "function") return fake(handler, ms, ...args);
+    const id = native.set(() => {
+      pending.delete(id);
+      handler(...args);
+    }, 0);
+    pending.add(id);
+    return id;
+  }) as typeof setTimeout;
+  dropZeroDelays = () => {
+    for (const id of pending) native.clear(id);
+    pending.clear();
+  };
+  // NOTE: Vitest's waits and actions move fake time by calling
+  // vi.advanceTimersByTime, which its source does but its docs do not
+  // promise: from expect.poll, vi.waitFor, the element lookup, and while
+  // a browser command runs. Here it runs only the timers due now, so a
+  // wait never lets a timer fire late. realClock puts it back. If an
+  // upgrade moves time another way, clock.browser.test.tsx fails.
+  vi.advanceTimersByTime = () => {
+    realAdvance.call(vi, 0);
+    return vi;
+  };
   return {
     advance: async (ms) => {
       await vi.advanceTimersByTimeAsync(ms);
+      // One round of the zero-delay timers the window's timers set.
+      await new Promise((resolve) => native.set(resolve, 0));
       // React can draw what a timer changed a frame later. A unit test
       // has no page.
       if (typeof requestAnimationFrame === "function")
@@ -82,3 +106,21 @@ export function fakeClock(): Clock {
     },
   };
 }
+
+// dropZeroDelays clears the zero-delay timers the running test's fake
+// clock left pending, so none runs in the next test.
+let dropZeroDelays = () => {};
+
+// realClock puts back what fakeClock changed: the real timers and date,
+// and Vitest's own vi.advanceTimersByTime. It clears the zero-delay timers
+// still pending.
+export function realClock(): void {
+  vi.useRealTimers();
+  dropZeroDelays();
+  dropZeroDelays = () => {};
+  vi.advanceTimersByTime = realAdvance;
+}
+
+// realAdvance is Vitest's own vi.advanceTimersByTime, which fakeClock
+// replaces.
+const realAdvance = vi.advanceTimersByTime;
