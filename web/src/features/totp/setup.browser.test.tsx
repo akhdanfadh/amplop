@@ -1,6 +1,6 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
@@ -18,6 +18,7 @@ import {
   totpApi,
   type TotpApi,
 } from "./test-helpers";
+import { waitFor } from "@/test/wait";
 
 // The tests of setting up two-factor authentication on its page under
 // Security, through the app's own routes.
@@ -202,7 +203,7 @@ describe("two-factor setup", () => {
     await toCodes();
     await userEvent.click(page.getByRole("button", { name: "I've saved these codes" }));
     await expect.element(page.getByText(onNotice)).toBeVisible();
-    await vi.waitFor(() => expect(router.state.location.state.twoFactorChange).toBeUndefined());
+    await waitFor(() => expect(router.state.location.state.twoFactorChange).toBeUndefined());
 
     router.history.back();
     await expect.element(page.getByRole("heading", { level: 2, name: "Turn off" })).toBeVisible();

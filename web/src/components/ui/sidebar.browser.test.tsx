@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { InboxIcon, PlusIcon } from "lucide-react";
@@ -30,6 +30,7 @@ import {
   useSidebar,
 } from "./sidebar";
 import { restMs } from "./tooltip";
+import { waitFor } from "@/test/wait";
 
 // Frame is a sidebar named Mail beside some content: a trigger and a text
 // field. The sidebar's header has a wordmark the rail hides. Its owner
@@ -532,7 +533,7 @@ describe("Sidebar", () => {
     const name = link.querySelector("span:not([data-slot])");
     const count = link.querySelector("[data-slot=sidebar-menu-badge]");
     if (!name || !count) throw new Error("no name or count");
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
         count.getBoundingClientRect().left,
       );
@@ -559,7 +560,7 @@ describe("Sidebar", () => {
     await render(<LabelsFrame />);
     const action = page.getByRole("button", { name: "Add label" }).element();
     const field = page.getByRole("textbox", { name: "Filter labels" }).element();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const label = page.getByText("Labels").element().getBoundingClientRect();
       const box = action.getBoundingClientRect();
       expect(box.top + box.height / 2).toBe(label.top + label.height / 2);

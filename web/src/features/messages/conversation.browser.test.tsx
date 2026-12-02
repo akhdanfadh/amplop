@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import {
   ConversationView,
@@ -11,6 +11,7 @@ import type { MailAddress } from "@/features/outgoing-messages/reply-defaults";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
+import { waitFor } from "@/test/wait";
 
 const account: ConversationAccount = { id: 7, name: "Work", email: "me@example.com", color: 3 };
 // The account as the accounts read lists it, for the reply editor.
@@ -321,7 +322,7 @@ describe("ConversationView", () => {
     const name = page.getByText("Bartholomew Fitzgerald").element();
 
     // Below the name, and on one line.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(address.getBoundingClientRect().top).toBeGreaterThan(
         name.getBoundingClientRect().bottom - 1,
       );
@@ -348,7 +349,7 @@ describe("ConversationView", () => {
     await expect.element(editor.getByText("ana@example.com")).toBeVisible();
     // Below the newest message, the last thing in the view.
     const newest = page.getByRole("article", { name: /Ben/ }).element();
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(editor.element().getBoundingClientRect().top).toBeGreaterThan(
         newest.getBoundingClientRect().bottom - 1,
       ),
@@ -361,7 +362,7 @@ describe("ConversationView", () => {
     // Class merging keeps the view's sizes over the components' own.
     const fold = page.getByRole("button", { name: "Fold the message from Ana Lima" }).element();
     const details = page.getByRole("button", { name: "Details" }).element();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const avatar = fold.firstElementChild?.getBoundingClientRect();
       expect([avatar?.width, avatar?.height]).toEqual([36, 36]);
       const button = details.getBoundingClientRect();
@@ -383,7 +384,7 @@ describe("ConversationView", () => {
     await expect.element(editor.getByText("ben@example.com")).toBeVisible();
     // Below Ben's message, above the newest.
     const newest = page.getByRole("article", { name: /Ana Lima/ }).element();
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(editor.element().getBoundingClientRect().bottom).toBeLessThan(
         newest.getBoundingClientRect().top + 1,
       ),
@@ -494,7 +495,7 @@ describe("ConversationView", () => {
       .element(page.getByText("Body of 00000000-0000-4000-8000-000000000002"))
       .toBeVisible();
     await expect.element(shown).toHaveFocus();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const pane = document.querySelector("[data-pane]")?.getBoundingClientRect().top ?? 0;
       const row = shown.element().closest("li")?.getBoundingClientRect().top ?? 0;
       // DESIGN.md "Reading pane": the toolbar's bar keeps one 48 px row.
@@ -522,7 +523,7 @@ describe("ConversationView", () => {
 
     const line = page.getByRole("button", { name: /^In reply to first\.last/ });
     await expect.element(line).toBeVisible();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const pane = document.querySelector("[data-pane]")?.getBoundingClientRect();
       expect(line.element().getBoundingClientRect().right).toBeLessThanOrEqual(pane?.right ?? 0);
     });
@@ -678,7 +679,7 @@ describe("ConversationView", () => {
 
     // One Reply, on the sender's line, wide and then narrow, where it keeps
     // focus.
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2),
     );
     const pane = document.querySelector<HTMLElement>("[data-pane]");
@@ -687,7 +688,7 @@ describe("ConversationView", () => {
 
     // The pane's width decides the layout in CSS alone, so a look after
     // the change sees the narrow one.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(page.getByRole("button", { name: "Reply", exact: true }).elements()).toHaveLength(2);
       expect(Math.abs(middle(button) - middle(sender.element()))).toBeLessThanOrEqual(2);
       expect(document.activeElement).toBe(button);

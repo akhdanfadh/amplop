@@ -42,8 +42,10 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 //     runs about as fast as real time while an assertion waits, and can
 //     overshoot by up to 500 ms: an element due after 300 ms was found
 //     with the clock 770 ms on.
-//   - `vi.waitFor` moves the clock 50 ms before every look, the first
-//     too.
+//   - `vi.waitFor`, and so wait.ts's waitFor, moves the clock 50 ms
+//     before every look, the first too; repeatUntil moves it 50 ms for
+//     every 50 ms of real time it waits, even while an async callback is
+//     still running.
 //   - An action on an element (`click`, `fill`, `hover`, on a locator or
 //     through `userEvent`) moves the clock 50 ms for each 50 ms of real
 //     time it takes: usually 0, sometimes 50 or more on a busy machine.

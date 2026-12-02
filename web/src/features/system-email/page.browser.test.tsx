@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -22,6 +22,7 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { waitFor } from "@/test/wait";
 
 const fault = 500;
 
@@ -189,7 +190,7 @@ describe("System email", () => {
     await expect.element(field("From name")).toBeEnabled();
     await expect.element(button("Save and send test")).toBeEnabled();
     // The page reads what is saved now, and sends no test.
-    await vi.waitFor(() => expect(reads()).toHaveLength(readsBefore + 1));
+    await waitFor(() => expect(reads()).toHaveLength(readsBefore + 1));
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
 
     await userEvent.click(button("Cancel"));
@@ -378,7 +379,7 @@ describe("System email", () => {
     await expect.element(button("Save and send test")).toBeEnabled();
     await userEvent.click(button("Save and send test"));
     await expect.element(page.getByText("amplop team <amplop@example.com>")).toBeVisible();
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(
         sent(server.requests).filter(
           (request) => request === "POST /api/v0/system-email/test-message",

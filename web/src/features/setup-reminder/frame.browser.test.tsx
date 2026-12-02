@@ -1,11 +1,12 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { memberSession } from "@/test/server";
 import { reminderText, remindersLabel } from "./text";
+import { waitFor } from "@/test/wait";
 
 // A phone's window width, where the frame has a top bar.
 const phoneWidth = 390;
@@ -33,7 +34,7 @@ describe("the setup reminders in the app", () => {
 
     // The page may still be laying out when the heading shows, so the
     // boxes are read again on every look.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       // Top bar, then the reminders, then the page, each below the last.
       const section = reminders.element().getBoundingClientRect();
       const content = reminders.element().nextElementSibling?.getBoundingClientRect();

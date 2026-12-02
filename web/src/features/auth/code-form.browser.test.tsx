@@ -8,6 +8,7 @@ import type { ApiError } from "@/api/transport";
 import { testQueryClient } from "@/test/query-client";
 import { fakeServer, problem } from "@/test/server";
 import { CodeForm } from "./code-form";
+import { waitFor } from "@/test/wait";
 
 const unauthorized = 401;
 
@@ -60,7 +61,7 @@ describe("CodeForm", () => {
 
     await userEvent.keyboard("123456{Enter}");
 
-    await vi.waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
     expect(onEnded.mock.calls[0]?.[0].status).toBe(unauthorized);
   });
 });

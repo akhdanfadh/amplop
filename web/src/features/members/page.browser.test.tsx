@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -14,6 +14,7 @@ import {
   type Asked,
   type Server,
 } from "@/test/server";
+import { waitFor } from "@/test/wait";
 
 const notFound = 404;
 const fault = 500;
@@ -228,7 +229,7 @@ describe("Members", () => {
     // Each scroll is set again with every look at what it shows: the box
     // marks itself and draws its fades a frame or more after it scrolls,
     // and a scroll set while the page still settles can stop short.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       box.scrollTop = 200;
       box.scrollLeft = 120;
       const top = box.getBoundingClientRect().top;
@@ -245,7 +246,7 @@ describe("Members", () => {
       expect(fade("right")).not.toBeNull();
       expect(fade("below")).not.toBeNull();
     });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       box.scrollLeft = box.scrollWidth;
       box.scrollTop = box.scrollHeight;
       expect(fade("right")).toBeNull();
@@ -253,7 +254,7 @@ describe("Members", () => {
     });
     // Scrolling back up to a button stops below the header, not under it.
     const earlier = button("Deactivate member3@example.com").element();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       box.scrollTop = box.scrollHeight;
       // As Shift+Tab scrolls a button into view: to the nearest edge.
       earlier.scrollIntoView({ block: "nearest" });
@@ -263,7 +264,7 @@ describe("Members", () => {
     });
     // Scrolling down to a button stops above the bottom fade.
     const later = button("Deactivate member15@example.com").element();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       box.scrollTop = 0;
       later.scrollIntoView({ block: "nearest" });
       expect(later.getBoundingClientRect().bottom).toBeLessThanOrEqual(

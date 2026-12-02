@@ -1,6 +1,6 @@
 import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { Toaster } from "@/components/ui/toast";
@@ -12,6 +12,7 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
 import { checkingEveryMs, currentMail, refreshNewest } from "./conversations";
+import { repeatUntil, waitFor } from "@/test/wait";
 
 const serverError = 500;
 
@@ -40,27 +41,26 @@ async function toLastRow(): Promise<void> {
   await userEvent.keyboard("{End}");
 }
 
-// anchored waits until api receives the list's first request for how many
-// conversations are newer, which the list sends once it has an anchor.
+// askedNewCount reports whether api has received the list's first request
+// for how many conversations are newer, which the list sends once it has
+// an anchor.
+function askedNewCount(api: MailApi): boolean {
+  return api.requests.some((r) => r.startsWith("/api/v0/conversations/new-count"));
+}
+
+// anchored waits until the list has asked how many conversations are
+// newer (askedNewCount).
 //
 // DESIGN: focus can reach the last row before the list's scroll handler
 // sets the anchor; mail refreshed in between would count as already shown.
 async function anchored(api: MailApi): Promise<void> {
-  await vi.waitFor(() =>
-    expect(api.requests.some((r) => r.startsWith("/api/v0/conversations/new-count"))).toBe(true),
-  );
+  await waitFor(() => expect(askedNewCount(api)).toBe(true));
 }
 
 // toLastRowUntil moves to the last row, as toLastRow does, again until
-// reached passes: an End pressed as the list settles can go nowhere.
-async function toLastRowUntil(reached: () => void | Promise<void>): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      await toLastRow();
-      await reached();
-    },
-    { timeout: 10_000 },
-  );
+// reached passes.
+function toLastRowUntil(reached: () => void): Promise<void> {
+  return repeatUntil(toLastRow, reached);
 }
 
 // guardOver waits until the list's press guard, held by a row's action
@@ -103,11 +103,12 @@ describe("ConversationList", () => {
     // Each move to the last row loads the next page.
     await toLastRowUntil(() => expect(end.query()).not.toBeNull());
     await expect.element(end).toBeVisible();
-    // The oldest is the last row once everything is loaded.
+    // The oldest is the last row once everything is loaded. End again
+    // until it has focus: an End pressed just after another, as a page
+    // arrives, can leave focus a page short
+    // (https://github.com/akhdanfadh/amplop/issues/45).
     const oldest = page.getByRole("row", { name: /Subject 0,/ });
-    await toLastRowUntil(async () => {
-      await expect.element(oldest).toHaveFocus();
-    });
+    await toLastRowUntil(() => expect(document.activeElement).toBe(oldest.element()));
     // Every read was a page: none asked for the whole place.
     const reads = api.requests.filter((r) => r.startsWith("/api/v0/conversations?"));
     expect(reads.every((r) => r.includes("limit="))).toBe(true);
@@ -135,11 +136,8 @@ describe("ConversationList", () => {
     const { client } = await open(api);
     await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
     const last = page.getByRole("row", { name: /Subject 10,/ });
-    // End again until it lands: one pressed as the list settles can go
-    // nowhere. The first page's last row is the last until it does.
-    await toLastRowUntil(async () => {
-      await expect.element(last).toHaveFocus();
-    });
+    // The first page's last row is the last until the next page shows.
+    await toLastRowUntil(() => expect(document.activeElement).toBe(last.element()));
     await anchored(api);
     api.conversations.push(conversation(100), conversation(101));
     await refreshNewest(client);
@@ -203,9 +201,8 @@ describe("ConversationList", () => {
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
     pointTo(row.element());
-    await vi.waitFor(
-      () => expect(api.requests).toContain(`/api/v0/conversations/${conversation(1).id}`),
-      { timeout: 10_000 },
+    await waitFor(() =>
+      expect(api.requests).toContain(`/api/v0/conversations/${conversation(1).id}`),
     );
   });
 
@@ -331,9 +328,7 @@ describe("the list's rows", () => {
     // Twice the browser's usual 16 px, as a member's own text size.
     document.documentElement.style.fontSize = "32px";
     try {
-      await vi.waitFor(() => expect(row.element().getBoundingClientRect().height).toBe(2 * usual), {
-        timeout: 10_000,
-      });
+      await waitFor(() => expect(row.element().getBoundingClientRect().height).toBe(2 * usual));
     } finally {
       document.documentElement.style.fontSize = "";
     }
@@ -833,13 +828,10 @@ describe("the list's order and refreshes", () => {
     const seen: string[] = [];
     for (const subject of expected) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one row at a time, as the member moves.
-      await vi.waitFor(
-        () => {
-          const label = document.activeElement?.getAttribute("aria-label") ?? "";
-          expect(label).toContain(`${subject},`);
-        },
-        { timeout: 10_000 },
-      );
+      await waitFor(() => {
+        const label = document.activeElement?.getAttribute("aria-label") ?? "";
+        expect(label).toContain(`${subject},`);
+      });
       seen.push(subject);
       // oxlint-disable-next-line eslint/no-await-in-loop -- one row at a time.
       await userEvent.keyboard("{ArrowDown}");
@@ -860,13 +852,7 @@ describe("the list's order and refreshes", () => {
     const older = () => api.requests.filter((r) => r.includes("before=")).length;
     for (const pages of [1, 2]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page at a time.
-      await vi.waitFor(
-        async () => {
-          await toLastRow();
-          expect(older()).toBeGreaterThanOrEqual(pages);
-        },
-        { timeout: 10_000 },
-      );
+      await toLastRowUntil(() => expect(older()).toBeGreaterThanOrEqual(pages));
     }
     const before = api.requests.length;
     const paged = new Set(api.requests.filter((r) => r.includes("before=")));
@@ -885,7 +871,7 @@ describe("the list's order and refreshes", () => {
     );
     const { client } = await open(api);
     await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
-    await toLastRowUntil(() => anchored(api));
+    await toLastRowUntil(() => expect(askedNewCount(api)).toBe(true));
     const box = grid().element();
     const top = box.getBoundingClientRect().top + 4;
     const atTop = () =>
@@ -899,9 +885,8 @@ describe("the list's order and refreshes", () => {
     const replied = api.conversations.find((c) => c.subject === "Subject 40");
     if (replied) replied.date = new Date(Date.UTC(2026, 10, 13, 9, 30)).toISOString();
     await refreshNewest(client);
-    await vi.waitFor(
-      () => expect(page.getByRole("button", { name: /new conversation/ }).query()).not.toBeNull(),
-      { timeout: 10_000 },
+    await waitFor(() =>
+      expect(page.getByRole("button", { name: /new conversation/ }).query()).not.toBeNull(),
     );
     expect(atTop()).toBe(shown);
   });
@@ -913,7 +898,7 @@ describe("the list's order and refreshes", () => {
     );
     const { client } = await open(api);
     await expect.element(page.getByRole("row", { name: /Subject 59,/ })).toBeVisible();
-    await toLastRowUntil(() => anchored(api));
+    await toLastRowUntil(() => expect(askedNewCount(api)).toBe(true));
     api.conversations.push(conversation(100));
     await refreshNewest(client);
     const button = page.getByRole("button", { name: "1 new conversation" });
@@ -957,9 +942,7 @@ describe("the list's order and refreshes", () => {
     const star = starOf(/Subject 1,/);
     await userEvent.click(star);
     await userEvent.click(star);
-    await vi.waitFor(() => expect(api.actions.map((a) => a.action)).toEqual(["star", "unstar"]), {
-      timeout: 10_000,
-    });
+    await waitFor(() => expect(api.actions.map((a) => a.action)).toEqual(["star", "unstar"]));
     await expect.element(star).toHaveAttribute("aria-pressed", "false");
     expect(api.conversations[0]?.starred).toBe(false);
   });
