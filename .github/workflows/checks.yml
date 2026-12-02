@@ -22,9 +22,9 @@ permissions:
   contents: read
 
 env:
-  # pnpm's store, cached by lint and restored by check-web. Outside
-  # pnpm/setup's folder (~/setup-pnpm), which it deletes before it
-  # installs pnpm.
+  # pnpm's store, cached by lint and restored by check-web and check-app.
+  # Outside pnpm/setup's folder (~/setup-pnpm), which it deletes before
+  # it installs pnpm.
   PNPM_CONFIG_STORE_DIR: ~/.cache/pnpm-store
 
 jobs:
@@ -111,4 +111,38 @@ jobs:
         with:
           name: web-failure-screenshots
           path: web/.vitest/attachments/
+          if-no-files-found: ignore
+
+  check-app:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm and the web's packages, for Playwright. Restores the store
+      # lint saves (see there).
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      - run: pnpm exec playwright install chromium
+        working-directory: web
+      # The image is built with nothing saved between runs. GitHub's cache
+      # for Docker's layers made the job slower: installed web packages took
+      # as long to download as to install, compiled Go stays in cache
+      # mounts GitHub does not keep, and uploading the changed layers took
+      # up to 3 minutes (2:43 without it; with it, 3:35 on its first run and
+      # 6:22 on a web-only change, December 2026).
+      - run: make check-app
+      # The failed check's trace (web/e2e/playwright.config.ts).
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: check-app-trace
+          path: web/.playwright/
           if-no-files-found: ignore

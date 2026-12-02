@@ -178,8 +178,9 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds. lint, check-backend-race, and check-web are also the
-# names of the jobs in .github/workflows/checks.yml; rename both together.
+# fails in seconds. lint, check-backend-race, check-web, and check-app are
+# also the names of the jobs in .github/workflows/checks.yml; rename both
+# together.
 check: fresh-backend fresh-web lint check-backend check-web check-deploy ## Everything a commit must pass
 
 lint: lint-backend lint-web ## Linters alone, in seconds
@@ -239,8 +240,8 @@ check-deploy: ## The upgrade script's order and rollbacks
 
 # Not in check: it builds the image and starts the whole stack, minutes
 # with nothing saved, and needs Playwright's Chromium. It runs
-# check-deploy first, the other check of the deploy files, so one command
-# covers both.
+# check-deploy first, the other check of the deploy files, so GitHub's
+# check-app job covers both.
 check-app: check-deploy ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
 

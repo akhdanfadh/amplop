@@ -113,9 +113,9 @@ tests", says.
 
 Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
-`check-backend-race`, and `check-web`. `make <job>` repeats a red job on
-a machine with Docker. A new push to a pull request cancels its older
-run.
+`check-backend-race`, `check-web`, and `check-app`. `make <job>` repeats
+a red job on a machine with Docker. A new push to a pull request cancels
+its older run.
 
 The goal is 15 minutes for the slowest job, on GitHub's standard
 runner. A slower check is a bug to fix. Each job is stopped at 30
@@ -124,7 +124,9 @@ at the cost of hashing passwords in tests, where most of the race
 detector's extra time is expected to go; if that is not enough, pull
 requests run the Go tests without the race detector and the run on
 `dev` keeps it. Running a package's tests in parallel (`t.Parallel`) is
-the last step, taken only if the goal is still missed.
+the last step, taken only if the goal is still missed. If `check-app`
+is the slowest job, or misses the goal, it moves from pull requests to
+the run on `dev`.
 
 ## Local services
 
