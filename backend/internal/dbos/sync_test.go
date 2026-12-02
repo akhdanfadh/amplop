@@ -717,24 +717,24 @@ func TestSyncScheduleStarts(t *testing.T) {
 }
 
 // The client finds a successful run of the schedule only once one ran
-// after the time it is given.
+// within the window it is given, counted back from now.
 func TestScheduleSucceeded(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := scheduleWorker(t, url, fakeDue{}, fullPlan(), DefaultJobs())
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	before := time.Now().Add(-time.Minute)
 
-	none, err := client.SyncScheduleSucceeded(t.Context(), before)
+	none, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
 	handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
-	succeeded, err := client.SyncScheduleSucceeded(t.Context(), before)
+	succeeded, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
-	later, err := client.SyncScheduleSucceeded(t.Context(), time.Now().Add(time.Minute))
+	// A window that ends now and starts now holds no run made before.
+	later, err := client.SyncScheduleSucceeded(t.Context(), 0)
 	require.NoError(t, err)
 
 	assert.False(t, none)
@@ -814,7 +814,7 @@ func TestClientScoped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, err = client.SyncScheduleSucceeded(ctx, time.Now().Add(-time.Minute))
+	_, err = client.SyncScheduleSucceeded(ctx, time.Minute)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(started), 2*time.Second)

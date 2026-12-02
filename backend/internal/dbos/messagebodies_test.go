@@ -253,7 +253,6 @@ func TestMessageBodiesScheduleApart(t *testing.T) {
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	before := time.Now().Add(-time.Minute)
 
 	_, err = dbos.TriggerSchedule[int](worker.ctx, messageBodiesSchedule)
 	require.NoError(t, err)
@@ -262,7 +261,7 @@ func TestMessageBodiesScheduleApart(t *testing.T) {
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
 
-	succeeded, err := client.SyncScheduleSucceeded(t.Context(), before)
+	succeeded, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
 	assert.True(t, succeeded)
 	checks, _ := bodies.recorded()

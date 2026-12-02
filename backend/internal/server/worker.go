@@ -45,11 +45,11 @@ const prepareSearchTimeout = time.Minute
 // RunWorker runs background work with the settings in cfg until ctx is
 // cancelled, waiting and retrying as jobs says. Its services count
 // expiries by now, and date what they send by it; DBOS's schedules,
-// durable sleeps, and retries stay on the real clock. Once it runs, it
-// answers health checks on listener, so the image's amplop health checks
-// it as it checks serve. logger receives every line. RunWorker closes
-// listener, also when it fails before serving. It returns the first
-// error, joined with any error stopping DBOS.
+// durable sleeps, retries, and run times stay on the real clock. Once it
+// runs, it answers health checks on listener, so the image's amplop
+// health checks it as it checks serve. logger receives every line.
+// RunWorker closes listener, also when it fails before serving. It
+// returns the first error, joined with any error stopping DBOS.
 func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 

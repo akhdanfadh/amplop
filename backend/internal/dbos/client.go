@@ -217,9 +217,10 @@ func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (b
 }
 
 // SyncScheduleSucceeded reports whether a run of the minute's sync
-// schedule created after since succeeded. It stops when ctx ends, and
-// returns DBOS's error, joined with ctx's when ctx ended first.
-func (c *Client) SyncScheduleSucceeded(ctx context.Context, since time.Time) (bool, error) {
+// schedule succeeded that was created in the window of length within
+// ending now. It stops when ctx ends, and returns DBOS's error, joined with
+// ctx's when ctx ended first.
+func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error) {
 	// DBOS's calls run with its own context, not the one given, so the read
 	// takes a copy of DBOS's that ctx's end cancels: a stalled read must not
 	// outlive the request.
@@ -236,10 +237,12 @@ func (c *Client) SyncScheduleSucceeded(ctx context.Context, since time.Time) (bo
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 
+	// DBOS dates its runs by the real clock, so the window counts by it too,
+	// not by the clock amplop's services are given.
 	runs, err := dbos.ListWorkflows(scoped,
 		dbos.WithFilterScheduleName(syncSchedule),
 		dbos.WithFilterStatus(dbos.WorkflowStatusSuccess),
-		dbos.WithFilterCreatedAfter(since),
+		dbos.WithFilterCreatedAfter(time.Now().Add(-within)),
 		dbos.WithFilterLimit(1),
 		dbos.WithFilterLoadInput(false),
 		dbos.WithFilterLoadOutput(false),
