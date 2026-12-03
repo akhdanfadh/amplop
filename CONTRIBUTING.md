@@ -130,6 +130,13 @@ side, each named after the `make` target it runs: `lint`,
 a red job on a machine with Docker. A new push to a pull request cancels
 its older run.
 
+A workflow names each action by its tag, and
+`.github/workflows/actions.lock`, written by `gh actions-lock`, pins it
+to a commit. The repository's Actions settings refuse an action that is
+not pinned, and run only GitHub's own actions and those on the
+settings' allowed list, so a new action from anyone else is added there,
+as `owner/name@*`, before its first run.
+
 The goal is 15 minutes for the slowest job, on GitHub's standard
 runner. A slower check is a bug to fix. Each job is stopped at 30
 minutes, which catches a hang. If the Go job misses the goal, look first
@@ -199,10 +206,7 @@ one the workflow's `if:` names. Its client ID is the repository variable
 settings, store it as that secret, run the workflow once
 (`gh workflow run renovate.yml`), then delete the old key in the App's
 settings. Security fixes need GitHub's Dependabot alerts on, in the
-repository's security settings: Renovate reads that list. GitHub finds
-the Go modules in `go.mod`, but not the npm packages in a lockfile that
-pins pnpm's version, as each of ours does, so for npm the weekly
-`audit-web` is what finds a known vulnerability.
+repository's security settings: Renovate reads that list.
 
 On Sunday evening it opens the week's pull requests, a group of updates
 to each. On other days it opens only what was ticked, and a fix for a

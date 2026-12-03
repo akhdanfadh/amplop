@@ -34,6 +34,7 @@ jobs:
     # Also inside the App token's one hour.
     timeout-minutes: 30
     # Holds the App's key, and only a run of dev may use it.
+    environment: renovate
     steps:
       - uses: actions/checkout@v7.0.1
         with:
