@@ -285,7 +285,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 BATS := npx --yes bats@1.13.0
 
 # PROTOTYPE: Renovate, run on GitHub with the App token in RENOVATE_TOKEN.
-RENOVATE := npx --yes renovate@44.253.0
+RENOVATE := npx --yes renovate@44.263.6
 
 # A fake docker stands in for Docker, so it runs without Docker.
 check-deploy: ## The upgrade script's order and rollbacks
