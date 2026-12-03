@@ -7,3 +7,5 @@
 # do, ships prebuilt binaries, so its install script stays off.
 allowBuilds:
   sharp: false
+minimumReleaseAgeExclude:
+  - '@lucide/astro@1.87.0'
