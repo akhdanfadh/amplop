@@ -54,12 +54,14 @@ A vulnerability is reported privately, as [SECURITY.md](SECURITY.md)
 describes.
 
 An issue is work that is ready to start. It states the problem, the
-goal, and when it counts as done, and it carries one of three labels:
+goal, and when it counts as done, and it carries one of four labels:
 
 - `feature`: a member, an operator, or an API client sees a difference.
 - `bug`: something works wrongly.
 - `task`: work nobody using amplop sees, e.g. a refactor, tests,
   tooling, or a measurement.
+- `upgrade`: a dependency to upgrade by hand, opened and closed by the
+  weekly run ([Dependency updates](#dependency-updates)).
 
 An issue's status, from Backlog to Done, is GitHub's own. GitHub moves
 it when a pull request that names the issue opens, is marked ready for
@@ -86,29 +88,33 @@ The `Makefile` runs every command in these files from the repository
 root. Run `make` to list them, e.g. `make services-start`,
 `make db-migrate`, then `make dev` for the Go server, its background
 worker, and the web app together. `make check` runs what a commit must
-pass. `make check-backend` and `make check-web` run the Go half and the
-web half of it, each without its linters; `make check-backend-race` runs
-`check-backend` with the Go tests under Go's race detector, which reports
-two goroutines touching the same memory, and `make check` leaves it out
-because it makes the tests much slower. `make check-deploy` tests
+pass. `make check-backend` and `make check-web` run the Go half and the web
+half of it, each without its linters; `make check-backend-race` runs
+`check-backend` with the Go tests under Go's race detector, which
+reports two goroutines touching the same memory, and
+`make test-backend-race` runs those tests alone; `make check` leaves both
+out because the detector makes the tests much slower
+([Checks](backend/README.md#checks)). `make check-deploy` tests
 `deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
-each rule of `make lint`'s version check still fails on its drift, and
+each rule of `make lint`'s version check still fails on its drift,
 `make check-api` that its API check picks the right release and catches
-each kind of change, with
-[bats](https://github.com/bats-core/bats-core), which `npx` fetches on a
-machine's first run. `make check-app` builds the image, starts it
-with `deploy/compose.yaml` as a stack of its own, and walks the first
-administrator's setup, two-factor setup, and the inbox in Chromium,
-failing on anything the browser blocks; `make check` leaves it out, since
-it takes minutes. `make lint` runs the linters alone, checks that
-versions which must match do, e.g. pnpm's in the Dockerfiles and the
-`package.json` files, and compares the API with the last release's; its
-first run builds golangci-lint and go-arch-lint, and oasdiff once a
-release exists. `make test-backend-race` runs the Go tests under Go's
-race detector, which `make check` leaves out
-([Checks](backend/README.md#checks)). `make check` also fails when
-generated code, e.g. `api/generated/openapi.json`, is out of date with
-its source, and names the command that updates it.
+each kind of change, `make check-upgrades` each rule of the weekly run's
+upgrade issues, and `make check-fuzz-corpus` its fuzz corpus download,
+with [bats](https://github.com/bats-core/bats-core),
+which `npx` fetches on a machine's first run. `make check-app` builds the
+image, starts it with `deploy/compose.yaml` as a stack of its own, and
+walks the first administrator's setup, two-factor setup, and the inbox
+in Chromium, failing on anything the browser blocks; `make check` leaves
+it out, since it takes minutes. `make lint` runs the linters alone,
+checks that versions which must match do, e.g. pnpm's in the Dockerfiles
+and the `package.json` files, and compares the API with the last
+release's; its first run builds golangci-lint and go-arch-lint, and
+oasdiff once a release exists. `make check` also fails when generated
+code, e.g. `api/generated/openapi.json`, is out of date with its source,
+and names the command that updates it. The weekly run's checks
+([Checks on GitHub](#checks-on-github)) run on a laptop too:
+`make audit`, `make fuzz-backend FUZZTIME=30s`, and `make upgrades`,
+which only prints the issues it would open, edit, reopen, and close.
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests and `make check-app` run in Playwright's
 Chromium, installed once per machine as `web/README.md`, "Checks and
@@ -133,6 +139,42 @@ the last step, taken only if the goal is still missed. If `check-app`
 is the slowest job, or misses the goal, it moves from pull requests to
 the run on `dev`.
 
+Every Sunday evening (UTC) the weekly run
+(`.github/workflows/weekly.yml`) checks what can break with no change of
+ours. Its `checks` job runs the jobs above again, every Go test
+included; the others are named after the `make` target they run:
+`audit-backend` and `audit-web` (known vulnerabilities in the
+dependencies), `fuzz-backend` (the HTML sanitizer fed generated input,
+starting from the inputs the newest run kept), and `upgrades` (the issues
+in [Dependency updates](#dependency-updates)). A failed scheduled run is
+listed in the repository's Actions tab, and GitHub notifies the
+workflow's creator of it, or whoever last changed its schedule or
+enabled it again. A red job is fixed like a red pull request. A red job
+with nothing to fix, e.g. a registry or GitHub outage, is run again from
+the run's page. Running a job again is safe: `upgrades` brings the issues
+to what the versions say, however far an earlier run got.
+
+A known vulnerability with a fixed version is fixed by upgrading the
+package in a pull request: `pnpm audit` prints the patched versions, and
+govulncheck the version under "Fixed in". One with no fixed version yet:
+in an npm folder, its GHSA ID goes under `audit.ignore` in that folder's
+`pnpm-workspace.yaml`, with a comment saying why and an issue that
+tracks it. govulncheck cannot silence one, so a Go advisory gets an
+issue and a decision: stop calling the vulnerable code, or wait for the
+fix.
+
+A fuzz failure keeps its input in the run's `fuzz-failure` artifact.
+With the run's ID, the number at the end of its page's address,
+`gh run download <run id> -n fuzz-failure -D backend/internal/messagecontent/testdata/fuzz`
+puts it where `go test` replays it, and the file is committed with the
+fix.
+
+`gh workflow run weekly.yml` starts a run by hand on `dev`, which writes
+the issues as the schedule does; a run of another branch's copy
+(`--ref`) only prints them. GitHub switches the schedule off after 60
+days with no activity in the repository; `gh workflow enable weekly.yml`
+turns it back on.
+
 ## Dependency updates
 
 Dependabot opens pull requests that update the workflows' actions, the
@@ -140,8 +182,14 @@ base images and Compose services, the Go modules, and the npm packages,
 a group of dependencies to each pull request. `.github/dependabot.yml`
 sets when it runs, how long a release waits, the groups, and what it
 skips, with the reason for each skip. What it skips, the majors, and the
-tools outside its reach (`backend/tools.mod`, and the tools the
-`Makefile` pins) are upgraded by hand.
+tools the `Makefile` pins are upgraded by hand. While a newer version of
+one is out, the weekly run keeps an issue labelled `upgrade` open for
+it, and closes the issue at its first run after the upgrade merges: one
+for each skipped dependency, each major of the npm packages, the images,
+the GitHub Actions, and the `Makefile`'s Go tools, and each newer
+version of those tools (`scripts/check-upgrades.mjs` has the details).
+Closed as not planned, a major's issue stays closed for that major, and
+any other until a newer minor.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch and merge it within the week. When anything newer is out, the

@@ -17,23 +17,44 @@ OPENAPI := api/generated/openapi.json
 # becomes p.
 WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 
-GOOSE := go -C backend tool -modfile=tools.mod goose
+# Go tools. Each is built from its own module, with its own dependency
+# versions, by the Go that builds amplop, so no tool's dependencies mix
+# with amplop's or another tool's. A new Go minor version may need a newer
+# golangci-lint. A tool pinned in this file also goes in upgrades'
+# arguments, so the weekly run watches its versions.
 
-# Go linters, set in backend/.golangci.yml. Built from golangci-lint's own
-# module, with its own dependency versions, by the Go that builds amplop;
-# not in tools.mod, where its dependencies would mix with the other
-# tools'. A new Go minor version may need a newer golangci-lint.
+# Rebuilds and restarts serve or the worker when a Go file changes, as
+# backend/.air.toml and backend/.air.worker.toml set.
+AIR := go -C backend run github.com/air-verse/air@v1.67.4
+
+# Goose, for the db targets, at the version backend/go.mod pins for
+# amplop migrate, so one update moves both. It reads the GOOSE_* settings
+# in ENV_FILE.
+GOOSE = go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
+
+# Go methods from SQL queries, set in backend/sqlc.yaml.
+SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+# Go linters, set in backend/.golangci.yml.
 GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
-# Which package may import which, set in backend/.go-arch-lint.yml.
-# Built from its own module, like golangci-lint, so its dependencies stay
-# out of tools.mod. It colours its output even when no terminal reads it.
+# Which package may import which, set in backend/.go-arch-lint.yml. It
+# colours its output even when no terminal reads it.
 GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
 
-# Compares the API contract with the last release's, for lint-api. Built
-# from its own module, like golangci-lint, so its dependencies stay out of
-# tools.mod.
+# Compares the API contract with the last release's, for lint-api.
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
+
+# Known vulnerabilities in the Go code amplop calls, for audit-backend.
+GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+# Lists an image's tags in its registry, for upgrades, which runs it and,
+# as with every tool here, watches its version.
+CRANE := go -C backend run github.com/google/go-containerregistry/cmd/crane@v0.22.1
+
+# Node for scripts/check-upgrades.mjs, found as scripts/check-versions.sh
+# finds it.
+NODE := $(or $(wildcard web/node_modules/.bin/node),node)
 
 # NOTE: Every pnpm command here starts inside web/, never with -C web: a
 # pnpm that is Corepack's launcher picks its version from the folder it
@@ -47,10 +68,12 @@ OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
 	services-start services-stop services-wipe db-migrate db-status db-rollback \
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
-	check check-backend check-backend-race check-web check-deploy check-versions check-api check-app \
+	check check-backend check-backend-race check-web check-deploy check-versions check-api \
+	check-upgrades check-fuzz-corpus check-app \
 	lint lint-backend lint-web lint-versions lint-api \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
+	audit audit-backend audit-web fuzz-backend upgrades \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -80,7 +103,7 @@ dev: ## Run serve and the worker (restarting on change) and Vite together
 		dev-backend dev-worker dev-web
 
 dev-backend: $(ENV_FILE) ## Run Go, restarting on change (Air)
-	$(WITH_ENV) go -C backend tool -modfile=tools.mod air
+	$(WITH_ENV) $(AIR)
 
 # The worker answers health checks on its own address beside serve's. A
 # .env from before the worker lacks AMPLOP_WORKER_HTTP_ADDR; the default
@@ -88,7 +111,7 @@ dev-backend: $(ENV_FILE) ## Run Go, restarting on change (Air)
 WORKER_ENV = AMPLOP_HTTP_ADDR="$${AMPLOP_WORKER_HTTP_ADDR:-127.0.0.1:8081}"
 
 dev-worker: $(ENV_FILE) ## Run the worker, restarting on change (Air)
-	$(WITH_ENV) $(WORKER_ENV) go -C backend tool -modfile=tools.mod air -c .air.worker.toml
+	$(WITH_ENV) $(WORKER_ENV) $(AIR) -c .air.worker.toml
 
 dev-web: $(ENV_FILE) ## Run Vite on http://localhost:5173
 	$(WITH_ENV) cd web && pnpm dev
@@ -156,7 +179,7 @@ db-migration: $(ENV_FILE) ## Add the next migration file, e.g. NAME=add_x
 generate: generate-sqlc generate-api generate-web ## Regenerate all generated code
 
 generate-sqlc: ## Go methods from SQL queries
-	go -C backend tool -modfile=tools.mod sqlc generate
+	$(SQLC) generate
 
 generate-api: ## OpenAPI document from Go
 	go -C backend run ./cmd/amplop export ../$(OPENAPI)
@@ -187,7 +210,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # fails in seconds. lint, check-backend-race, check-web, and check-app are
 # also the names of the jobs in .github/workflows/checks.yml; rename both
 # together.
-check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api ## Everything a commit must pass
+check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-upgrades check-fuzz-corpus ## Everything a commit must pass
 
 lint: lint-versions lint-api lint-backend lint-web ## Linters alone, in seconds
 
@@ -210,18 +233,25 @@ check-backend: fresh-backend ## Generated code, format, vet, dependencies, and t
 	$(GO_CHECKS)
 	go -C backend test ./...
 
-# Not in check: the race detector made the tests 2.4 to 2.6 times slower
-# (176 s against 417 to 461 s on an Apple M1 Max, 10 cores, November 2026).
-# -timeout stops one package's tests, counted from that package's start.
-# On GitHub's runner, with nothing saved, the slowest package took 349 s
-# and the whole job ended at 11 minutes (December 2026), so every package
-# had started by then. 15 minutes gives the slowest package 2.5 times its
-# time, and Go's own stop, which names the test and prints every
-# goroutine, still comes before the job's timeout-minutes in
-# .github/workflows/checks.yml.
+# The Go tests under the race detector, for check-backend-race and
+# test-backend-race. Not in check: the race detector made the tests 2.4 to
+# 2.6 times slower (176 s against 417 to 461 s on an Apple M1 Max, 10
+# cores, November 2026). -timeout stops one package's tests, counted from
+# that package's start; Go's default of 10 minutes would leave the slowest
+# package less than twice its time. On GitHub's runner, with nothing
+# saved, the slowest package took 349 s and the whole job ended at 11
+# minutes (December 2026), so every package had started by then. 15
+# minutes gives the slowest package 2.5 times its time, and Go's own stop,
+# which names the test and prints every goroutine, still comes before the
+# job's timeout-minutes in .github/workflows/checks.yml.
+GO_TEST_RACE := go -C backend test -race -timeout=15m ./...
+
+# FRESH_TEST_CACHE=true expires Go's cached test results first, so every
+# test runs again and its result is cached anew, as the weekly run does.
 check-backend-race: fresh-backend ## check-backend with the Go tests under the race detector
 	$(GO_CHECKS)
-	go -C backend test -race -timeout=15m ./...
+	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
+	$(GO_TEST_RACE)
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
@@ -268,12 +298,21 @@ check-versions: ## The version check's rules, each on a changed copy
 check-api: ## The API check's rules, each on a changed contract
 	OASDIFF='$(OASDIFF)' $(BATS) scripts/check-api.bats
 
+# Each rule of upgrades with fake gh, go, pnpm, npm, and crane, so it
+# needs no network; needs web's packages, for yaml and Node.
+check-upgrades: ## The upgrade issues' rules, each on made-up versions and issues
+	$(BATS) scripts/check-upgrades.bats
+
+# With a fake gh and go, so it needs neither GitHub nor Go, but jq.
+check-fuzz-corpus: ## The fuzz corpus download and each way it falls back to the seeds
+	$(BATS) scripts/fuzz-corpus.bats
+
 # Not in check: it builds the image and starts the whole stack, minutes
 # with nothing saved, and needs Playwright's Chromium. It runs
-# check-deploy, the other check of the deploy files, check-versions, and
-# check-api first, so GitHub's check-app job, which has Docker, Go, and
+# check-deploy, the other check of the deploy files, and the shell tests
+# beside it first, so GitHub's check-app job, which has Docker, Go, and
 # web's packages, covers them too.
-check-app: check-deploy check-versions check-api ## The built image through setup, in Chromium
+check-app: check-deploy check-versions check-api check-upgrades check-fuzz-corpus ## The built image through setup, in Chromium
 	scripts/check-app.sh
 
 test: test-backend test-web ## Run all tests
@@ -281,17 +320,70 @@ test: test-backend test-web ## Run all tests
 test-backend: ## Go tests
 	go -C backend test ./...
 
-# The race detector slows the tests several times over, so check leaves it
-# out. -timeout bounds each package's test binary. Under the detector, on
-# an Apple-silicon Mac, the slowest package, repository/postgres, took
-# 296 seconds and the whole run 5 minutes 8 seconds: 15 minutes, about
-# three times the slowest package, ends only a hang, where Go's default of
-# 10 minutes leaves less than twice.
 test-backend-race: ## Go tests under the race detector
-	go -C backend test -race -timeout=15m ./...
+	$(GO_TEST_RACE)
 
 test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium)
 	$(WEB_TESTS)
+
+# The weekly run's checks (.github/workflows/weekly.yml). Each but audit,
+# which runs both of its parts on a laptop, is the name of a job there.
+
+# Not in check, nor in the checks of a pull request: an advisory
+# published overnight would turn every open pull request red with no
+# cause in its diff, so the weekly run reports it once. -k runs both
+# when the first fails.
+audit: ## Known vulnerabilities in amplop's dependencies
+	@$(MAKE) -f $(firstword $(MAKEFILE_LIST)) --no-print-directory -k audit-backend audit-web
+
+# The app's module only, at the default level: the vulnerable functions
+# amplop's code reaches. Text, since -format json always exits 0.
+audit-backend: ## Known vulnerabilities in the Go code amplop calls
+	$(GOVULNCHECK) -show verbose ./...
+
+# Every dependency, any severity, in each npm project; each reports even
+# when one before it fails. CONTRIBUTING.md, "Checks on GitHub", says what
+# to do with an advisory that has no fix.
+audit-web: ## Known vulnerabilities in the npm packages of web, google-emulator, and site/landing
+	@failed=0; for dir in web google-emulator site/landing; do \
+		echo "$$dir:"; (cd $$dir && pnpm audit) || failed=1; \
+	done; exit $$failed
+
+# How long fuzz-backend runs, e.g. make fuzz-backend FUZZTIME=30s. A
+# 30-second run still found new inputs at its end (about 220 on an Apple
+# M1 Max, December 2026), so a short run stops while the fuzzer is still
+# learning; ten minutes a week, each on the corpus earlier weeks kept,
+# goes deeper for ten minutes of one runner, and leaves the weekly job,
+# stopped at 30, room to build and set up.
+FUZZTIME ?= 10m
+
+# The corpus the last successful weekly run kept, if any
+# (scripts/fuzz-corpus.sh), then the fuzz. Go writes a failing input to
+# backend/internal/messagecontent/testdata/fuzz/FuzzSanitize/, where go
+# test replays it as a test once it is committed. Go's test cache then
+# keys messagecontent's results by that file's modification time, so they
+# are not reused after a checkout.
+#
+# A renamed or split FuzzSanitize would leave -fuzz nothing to fuzz, which
+# go test reports as a pass in no time, so the target first checks that go
+# test lists it. A corpus that takes longer than FUZZTIME to replay would
+# end the fuzz before it starts, also as a pass; only this repository's
+# own corpus is downloaded, which replays in seconds (1,167 inputs in
+# 2.4 s), so nothing checks for that.
+fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
+	@go -C backend test -list='^FuzzSanitize$$' ./internal/messagecontent | grep -q -x -F FuzzSanitize || \
+		{ echo "go test lists no FuzzSanitize in backend/internal/messagecontent; name the fuzz test here and in scripts/fuzz-corpus.sh." >&2; exit 1; }
+	scripts/fuzz-corpus.sh
+	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/messagecontent
+
+# Prints the upgrade issues it would open, edit, reopen, and close;
+# scripts/check-upgrades.mjs's header says which. Only the weekly run
+# writes them. Needs gh signed in and web's packages.
+upgrades: ## The issues for upgrades made by hand, as a dry run
+	CRANE='$(CRANE)' $(NODE) scripts/check-upgrades.mjs \
+		'AIR=$(AIR)' 'SQLC=$(SQLC)' 'GOLANGCI_LINT=$(GOLANGCI_LINT)' \
+		'GO_ARCH_LINT=$(GO_ARCH_LINT)' 'OASDIFF=$(OASDIFF)' \
+		'GOVULNCHECK=$(GOVULNCHECK)' 'CRANE=$(CRANE)' 'BATS=$(BATS)'
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 

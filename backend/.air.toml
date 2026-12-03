@@ -1,5 +1,5 @@
 # Air rebuilds and restarts `amplop serve` when a Go file changes.
-# Run from backend: go tool -modfile=tools.mod air
+# Run from the repository root: make dev-backend
 # Settings not listed here use Air's defaults.
 
 tmp_dir = "tmp"

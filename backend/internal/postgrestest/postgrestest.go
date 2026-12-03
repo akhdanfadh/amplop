@@ -59,8 +59,9 @@ type Options struct {
 	// logger: repository/postgres's Migrate.
 	Up func(ctx context.Context, url string, logger *slog.Logger) error
 	// DownTo undoes amplop's own migrations above version at url, for
-	// [MigratedTo]; the workflow tables Up adds stay. Nil when no test of
-	// the package asks for one.
+	// [MigratedTo], and leaves the workflow tables Up adds:
+	// repository/postgres's DownTo. Nil when no test of the package asks
+	// for one.
 	DownTo func(ctx context.Context, url string, version int64) error
 	// MaxConnections is PostgreSQL's max_connections, for a package whose
 	// tests run side by side, each with servers holding pools of their

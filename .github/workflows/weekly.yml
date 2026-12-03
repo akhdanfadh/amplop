@@ -1,0 +1,148 @@
+# The weekly run, for what breaks with no change of ours: the checks
+# again, known vulnerabilities, a longer fuzz of the HTML sanitizer, and
+# the upgrade issues. Each job but checks sets up its tools and runs the
+# make target it is named after. CONTRIBUTING.md, "Checks on GitHub",
+# says what to do with a red run.
+name: weekly
+
+on:
+  # Sunday 18:17 UTC, with Dependabot's runs; .github/dependabot.yml says
+  # why then.
+  schedule:
+    - cron: "17 18 * * 0"
+  workflow_dispatch:
+  # TRIAL ONLY: run on the trial pull request, upgrades as a dry run.
+  pull_request:
+
+# One run at a time, so two upgrades jobs never open the same issue; a run
+# started meanwhile waits.
+concurrency:
+  group: weekly
+
+permissions:
+  contents: read
+
+jobs:
+  # The Go cache restored from dev also holds test results, and this run
+  # exists to catch what breaks with no change of ours, so they expire
+  # first and every Go test runs again. Expired, not skipped (-count=1):
+  # once the race job's cache has expired, this run saves the next one,
+  # which is never replaced, and it must hold the new results. A job that
+  # calls a workflow takes no runner, timeout, or steps: checks.yml's jobs
+  # set their own.
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      fresh-test-cache: true
+
+  audit-backend:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # No Go cache: it would add a second Go cache of about 700 MB (see
+      # lint's comment in checks.yml).
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - run: make audit-backend
+
+  audit-web:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm and Node only: pnpm audit reads the lockfiles.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          install: false
+      - run: make audit-web
+
+  fuzz-backend:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # A job's permissions replace the run's, so contents is named again;
+    # actions, to download the last run's corpus.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # No Go cache, as in audit-backend.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # Downloads the newest corpus a weekly run kept, then fuzzes; the
+      # token is for that download.
+      - id: fuzz
+        run: make fuzz-backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FUZZ_CORPUS_BRANCH: ci/github-checks-trial
+          FUZZTIME: 2m
+      # The failing input, which Go writes where the Makefile's
+      # fuzz-backend says and otherwise names only in the command that
+      # replays it.
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-failure
+          path: backend/internal/messagecontent/testdata/fuzz/
+          if-no-files-found: ignore
+      # The corpus: the inputs Go found worth keeping, which the next run
+      # starts from, so each week's fuzz builds on the last. Inputs that
+      # passed only, generated HTML, so it reveals nothing; a failing one
+      # goes in fuzz-failure. Kept 90 days, a public repository's longest,
+      # so a week whose run comes late or fails still finds one before. It only grows; deleting the newest artifact starts the
+      # next run from the seeds. The folder is scripts/fuzz-corpus.sh's
+      # output. An empty one fails: ten minutes from the seeds alone keep
+      # about 1,050 inputs, so none means the path is wrong.
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-corpus
+          path: ${{ steps.fuzz.outputs.corpus }}
+          retention-days: 90
+          if-no-files-found: error
+
+  upgrades:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # A job's permissions replace the run's, so contents is named again.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # For crane and go list. No Go cache, as in audit-backend.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # pnpm, Node, and web's packages, for the script's Node and yaml,
+      # with pnpm's store restored from the checks' cache (see checks.yml).
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+        env:
+          PNPM_CONFIG_STORE_DIR: ~/.cache/pnpm-store
+      - run: make upgrades
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Writes only in a run on the default branch; the header of
+          # scripts/check-upgrades.mjs says so.

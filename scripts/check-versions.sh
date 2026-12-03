@@ -1,12 +1,10 @@
 #!/bin/sh
 # Fails if versions that must move together differ, and prints what
 # differs and the commands that fix it; never edits files. Dependabot
-# moves Go's image and goose's module on one side only, so its pull
-# requests fail here until the other side follows. pnpm, Vite+, and
-# Meilisearch are upgraded by hand, and the checks hold each such upgrade
-# to all its places:
-# - goose in backend/go.mod and backend/tools.mod
-# - Go in Dockerfile's golang image and both module files
+# moves Go's image on one side only, so its pull requests fail here until
+# the other side follows. pnpm, Vite+, and Meilisearch are upgraded by
+# hand, and the checks hold each such upgrade to all its places:
+# - Go in Dockerfile's golang image and backend/go.mod
 # - pnpm in both Dockerfiles' images and the three package.json files
 # - Vite+ and the Vitest it bundles in web/pnpm-workspace.yaml's catalog
 # - Meilisearch's image and volume name in both Compose files
@@ -25,7 +23,7 @@ fail() {
 }
 
 # from_tag FILE IMAGE prints the tag of IMAGE in Dockerfile FILE's FROM
-# line, e.g. 1.27.3-trixie for from_tag Dockerfile golang, or nothing if no
+# line, e.g. 1.27.4-trixie for from_tag Dockerfile golang, or nothing if no
 # FROM line names IMAGE.
 from_tag() {
 	# Docker has no command that reads a Dockerfile without building it, so
@@ -60,31 +58,18 @@ json() {
 	"$node" -p "require('./$1')$2"
 }
 
-# goose: the CLI the Makefile's db targets run comes from tools.mod, amplop
-# migrate from go.mod. Both must track migrations the same way.
-goose_app=$(go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
-goose_tools=$(go -C backend list -modfile=tools.mod -m -f '{{.Version}}' github.com/pressly/goose/v3)
-if [ "$goose_app" != "$goose_tools" ]; then
-	fail "goose differs: backend/go.mod has $goose_app, backend/tools.mod has $goose_tools." \
-		"Set tools.mod's to go.mod's:" \
-		"  cd backend && go get -modfile=tools.mod -tool github.com/pressly/goose/v3/cmd/goose@$goose_app"
-fi
-
 # Go: the image builds the binary amplop ships, and GitHub's checks test
 # with go.mod's version (setup-go reads it), so both name one release.
-# The tools build with the same Go; a newer go line in tools.mod would
-# make Go fetch another toolchain to run them.
 go_tag=$(from_tag Dockerfile golang)
 go_image=${go_tag%%-*}
 go_app=$(go -C backend list -m -f '{{.GoVersion}}')
-go_tools=$(go -C backend list -modfile=tools.mod -m -f '{{.GoVersion}}')
 if [ -z "$go_image" ]; then
 	fail "Dockerfile has no FROM line for the golang image; this check reads its tag."
-elif [ "$go_image" != "$go_app" ] || [ "$go_image" != "$go_tools" ]; then
-	fail "Go differs: Dockerfile's golang image has $go_image, backend/go.mod has $go_app, backend/tools.mod has $go_tools." \
-		"Set both module files to the image's:" \
-		"  cd backend && go get go@$go_image && go get -modfile=tools.mod go@$go_image" \
-		"Or change the image's tag and digest in Dockerfile's FROM line to match them."
+elif [ "$go_image" != "$go_app" ]; then
+	fail "Go differs: Dockerfile's golang image has $go_image, backend/go.mod has $go_app." \
+		"Set backend/go.mod's to the image's:" \
+		"  cd backend && go get go@$go_image" \
+		"Or change the image's tag and digest in Dockerfile's FROM line to match it."
 fi
 
 # pnpm: each image runs pnpm install, and a pnpm other than the one

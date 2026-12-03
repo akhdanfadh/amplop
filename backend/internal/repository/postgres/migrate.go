@@ -142,6 +142,29 @@ func migrateWorkflowTables(ctx context.Context, url string, logger *slog.Logger)
 	return nil
 }
 
+// DownTo undoes amplop's migrations above version on the database at url;
+// the workflow tables [Migrate] adds stay. Tests use it to build a
+// database at an older version. It takes no lock, so it must not run
+// beside [Migrate].
+func DownTo(ctx context.Context, url string, version int64) error {
+	// Migrate's settings, for their connect timeout: a test database that
+	// does not answer fails the test instead of hanging it.
+	cfg, err := poolConfig(url, "amplop migrate")
+	if err != nil {
+		return err
+	}
+
+	db := stdlib.OpenDB(*cfg.ConnConfig)
+	defer db.Close() //nolint:errcheck // Only releases the connection; DownTo reports its own result.
+
+	provider, err := newProvider(db)
+	if err != nil {
+		return err
+	}
+	_, err = provider.DownTo(ctx, version)
+	return err
+}
+
 // newProvider reads the embedded migrations. It takes no lock: [Migrate]
 // holds one around it.
 func newProvider(db *sql.DB) (*goose.Provider, error) {

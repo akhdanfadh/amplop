@@ -1,6 +1,6 @@
 module amplop
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/Shopify/toxiproxy/v2 v2.13.0
@@ -12,7 +12,7 @@ require (
 	github.com/dbos-inc/dbos-transact-golang v1.8.0
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
-	github.com/emersion/go-smtp v0.25.0
+	github.com/emersion/go-smtp v0.25.1
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/hashicorp/go-gatedio v0.5.0
@@ -26,7 +26,7 @@ require (
 	github.com/moby/moby/api v1.55.0
 	github.com/moby/moby/client v0.5.1
 	github.com/pquerna/otp v1.5.0
-	github.com/pressly/goose/v3 v3.28.0 // tools.mod's goose follows; make lint checks
+	github.com/pressly/goose/v3 v3.28.0 // the Makefile's goose follows
 	github.com/prometheus/client_golang v1.24.1
 	github.com/rs/zerolog v1.35.1
 	github.com/stretchr/testify v1.12.1

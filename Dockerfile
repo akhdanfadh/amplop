@@ -8,7 +8,7 @@
 # commit uses the same bytes. Dependabot proposes updates for those
 # .github/dependabot.yml does not skip; make lint checks the versions that
 # must match the projects'. To look up a digest by hand, e.g.:
-#   docker buildx imagetools inspect golang:1.27.3-trixie --format '{{.Manifest.Digest}}'
+#   docker buildx imagetools inspect golang:1.27.4-trixie --format '{{.Manifest.Digest}}'
 # NOTE: Each reference sits in its FROM line, not in an ARG: Dependabot
 # reads only FROM lines
 # (https://github.com/dependabot/dependabot-core/issues/2057).
@@ -36,7 +36,7 @@ RUN NODE_OPTIONS=--dns-result-order=ipv4first pnpm build
 # change recompiles only what changed. The web build is copied in last, so
 # a backend-only change reuses the cached web stage. CGO off gives a static
 # binary for distroless.
-FROM golang:1.27.3-trixie@sha256:c65ecfe613b539ac74c62a4c3b2c27e8f8a6076384c8f27e8a3c0f3be17cc385 AS backend
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS backend
 WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY backend/ ./

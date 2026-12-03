@@ -19,18 +19,16 @@ go run ./cmd/amplop serve
 ```
 
 Or, to rebuild and restart the server whenever a Go file changes, use
-[Air](https://github.com/air-verse/air). Its version is pinned in
-`backend/tools.mod`, separate from the server's own dependencies in
-`go.mod`:
+[Air](https://github.com/air-verse/air), at the version the `Makefile`
+pins, from the repository root:
 
 ```sh
-cd backend
-go tool -modfile=tools.mod air
+make dev-backend
 ```
 
-Edits to `_test.go` files do not trigger a restart. The first run downloads
-Air's dependencies. Air passes its shell's environment to `serve`, so load
-`.env` there too.
+Edits to `_test.go` files do not trigger a restart. The first run builds
+Air. Air passes its shell's environment to `serve`; `make dev-backend`
+loads `.env` first.
 
 In another terminal, check process health:
 
@@ -1531,8 +1529,8 @@ no comment, at-rule but `@media`, or `url()` it may not load, that
 bluemonday's `UGCPolicy`, widened only by the extras mail needs, would
 remove nothing from it, and that sanitizing a copy without inline parts
 changes nothing (a second copy drops the relative part URLs of the
-first); run it longer with
-`go test -fuzz=FuzzSanitize ./internal/messagecontent`.
+first); run it longer with `make fuzz-backend`, e.g.
+`make fuzz-backend FUZZTIME=1h`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `httpapi`'s `messageBody` builds that response.
@@ -3477,6 +3475,13 @@ happens next:
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
+A fixture a test reads, e.g. a recorded Gmail answer in `testdata`, is
+embedded in the test with `//go:embed`, not opened from disk. Go's test
+cache keys a file a test opens by its modification time, which every
+checkout changes, so a package that opens one never reuses a cached
+result on GitHub; an embedded file is part of the test binary and keyed
+by its content.
+
 A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
@@ -3658,19 +3663,20 @@ go run ./cmd/amplop migrate
 |---|---|---|
 | `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL, e.g. `postgres://amplop:amplop@127.0.0.1:5432/amplop?sslmode=disable`. |
 
-For development, the [Goose](https://pressly.github.io/goose/) command is
-pinned in `tools.mod` and reads the `GOOSE_*` settings in `.env`. From
-`backend`, after loading `.env`:
+For development, the `Makefile` runs the
+[Goose](https://pressly.github.io/goose/) command at the version `go.mod`
+pins, with the `GOOSE_*` settings in `.env`. From the repository root:
 
 ```sh
-go tool -modfile=tools.mod goose status               # applied and pending files
-go tool -modfile=tools.mod goose reset                # run every Down part
-go tool -modfile=tools.mod goose create -s add_x sql  # next numbered file
+make db-status                # applied and pending files
+make db-rollback              # undo the last applied file
+make db-reset                 # run every Down part, then migrate again
+make db-migration NAME=add_x  # next numbered file
 ```
 
-Goose knows only amplop's files: `goose reset` and `make db-reset` leave
-the `dbos` schema in place. To empty that too, run `DROP SCHEMA dbos CASCADE;` in `psql`; the
-next `migrate` creates it again.
+Goose knows only amplop's files: `make db-reset` leaves the `dbos`
+schema in place. To empty that too, run `DROP SCHEMA dbos CASCADE;` in
+`psql`; the next `migrate` creates it again.
 
 Until the first release, amplop is deployed nowhere, so a schema change
 edits the migration that made the table rather than adding one that
@@ -3693,11 +3699,11 @@ a query's name repeats its table's name, e.g. `InsertSignInChallenge` for
 then changes no query by surprise, and a reader sees what each query
 reads. SQLC still maps a list of every column to the table's model, e.g.
 `sqlc.OutgoingMessage`. Settings are in `backend/sqlc.yaml`. After
-changing a query or a migration, regenerate from `backend` and commit the
-result; never edit it by hand:
+changing a query or a migration, regenerate from the repository root
+and commit the result; never edit it by hand:
 
 ```sh
-go tool -modfile=tools.mod sqlc generate
+make generate-sqlc
 ```
 
 SQLC parses SQL with PostgreSQL's own C code, so it needs a C compiler,

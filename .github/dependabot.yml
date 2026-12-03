@@ -1,11 +1,25 @@
-# Dependabot's version updates: every Monday, one pull request per group,
-# with the minor and patch releases that have been out for 7 days. A pull
-# request carries only what Dependabot can finish, or what make lint's
-# version checks name the fix for. Majors, and the dependencies skipped
-# below, are upgraded by a person on purpose: they change code or
-# config, or cost operators something, e.g. a PostgreSQL major needs an
-# upgrade path. CONTRIBUTING.md, "Dependency updates", says what to do
-# with the pull requests.
+# Dependabot's version updates: every Sunday at 18:17 UTC, one pull
+# request per group, with the minor and patch releases that have been out
+# for 7 days. A pull request carries only what Dependabot can finish, or
+# what make lint's version checks name the fix for. Majors, and the
+# dependencies skipped below, are upgraded by a person on purpose: they
+# change code or config, or cost operators something, e.g. a PostgreSQL
+# major needs an upgrade path. CONTRIBUTING.md, "Dependency updates", says
+# what to do with the pull requests.
+#
+# Sunday evening UTC, for these and the weekly run
+# (.github/workflows/weekly.yml): their pull requests, issues, and results
+# wait for the week to start. Off the hour, since GitHub may delay or drop
+# scheduled work at the start of an hour, when its load is highest.
+#
+# The weekly run's upgrade issues (scripts/check-upgrades.mjs) read the
+# skips below. A comment in an ignore list starts a skip, named after the
+# entry under it; the entries that follow without a comment of their own
+# move with that one, and an entry with update-types ends it. A skip
+# repeated in another folder joins the first skip of that name. A name
+# whose minors are skipped, e.g. golang, has each minor announced as a
+# major. An image built here (amplop*) has no newer version to find.
+#
 # Options: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 version: 2
 
@@ -17,14 +31,16 @@ multi-ecosystem-groups:
   images:
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "18:17"
     commit-message:
       prefix: build
   # The npm packages of web/, google-emulator/, and site/landing/.
   npm:
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "18:17"
     commit-message:
       prefix: build
 
@@ -35,7 +51,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "18:17"
     groups:
       actions:
         patterns: ["*"]
@@ -51,7 +68,8 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "18:17"
     groups:
       go:
         patterns: ["*"]
@@ -135,18 +153,19 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # A pnpm patch is keyed to its exact version (pnpm-workspace.yaml).
-      # With a new version, pnpm install fails on the unused patch
-      # (ERR_PNPM_UNUSED_PATCH), so Dependabot could make no pull request.
-      # A person upgrades it on purpose, rechecking the patch.
+      # A pnpm patch is keyed to @tanstack/db's exact version
+      # (pnpm-workspace.yaml). With a new version, pnpm install fails on the
+      # unused patch (ERR_PNPM_UNUSED_PATCH), so Dependabot could make no
+      # pull request. @tanstack/react-db depends on one exact @tanstack/db,
+      # so a new version of it alone would install a second, unpatched
+      # copy. A person upgrades both together on purpose, rechecking the
+      # patch.
       - dependency-name: "@tanstack/db"
-      # It depends on one exact @tanstack/db, so a new version alone would
-      # install a second, unpatched copy; it moves with @tanstack/db.
       - dependency-name: "@tanstack/react-db"
       # An upgrade can change config and code, so a person upgrades the
       # four together on purpose; make lint-versions prints the steps.
-      - dependency-name: vite
       - dependency-name: vite-plus
+      - dependency-name: vite
       - dependency-name: vitest
       - dependency-name: "@vitest/browser-playwright"
 

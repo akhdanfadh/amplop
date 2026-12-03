@@ -1,6 +1,7 @@
-# The checks for every pull request and every push to dev, as jobs side
-# by side. Each job sets up its tools and runs the make target it is named
-# after, so `make <job>` repeats a red job on a laptop with Docker.
+# The checks for every pull request, every push to dev, and the weekly
+# run (weekly.yml), as jobs side by side. Each job sets up its tools and
+# runs the make target it is named after, so `make <job>` repeats a red
+# job on a laptop with Docker.
 # CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
 name: checks
 
@@ -10,10 +11,17 @@ on:
   # directly, and saves the caches every pull request may reuse.
   push:
     branches: [dev]
+  workflow_call:
+    inputs:
+      # Whether check-backend-race expires Go's cached test results first.
+      fresh-test-cache:
+        type: boolean
+        default: false
 
 # A new push to a pull request cancels its older run. Each push to dev
 # gets a group of its own: a group holds one waiting run, and a newer one
-# would cancel it.
+# would cancel it. Called by weekly.yml, github.workflow is the caller's
+# name, so the group is weekly-<commit>, never the caller's own group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -40,11 +48,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # No Go cache here. With the same dependency files the two Go jobs
-      # share one key, a saved key is never replaced, and this job ends
-      # first, so the slower race job would never keep its compiled tests.
-      # A key of its own would add a second Go cache of about 700 MB to the
-      # repository's 10 GB for a job that is not the slowest.
+      # No Go cache here: it would add a second Go cache of about 700 MB,
+      # beside the race job's, to the repository's 10 GB for a job that is
+      # not the slowest.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
@@ -72,16 +78,26 @@ jobs:
   check-backend-race:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    env:
+      # Empty outside workflow_call.
+      FRESH_TEST_CACHE: ${{ inputs.fresh-test-cache }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      # The cache also holds test results. The Go tests read
+      # deploy/compose.yaml (internal/deployimage) and google-emulator/
+      # (internal/googleemulator) from outside the module, which Go's test
+      # cache cannot see, so a change to either starts a fresh cache. A
+      # tool's new version in the Makefile does not, so sqlc builds anew in
+      # each run until go.sum changes.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: |
             backend/go.sum
-            backend/tools.sum
+            deploy/compose.yaml
+            google-emulator/**
       - run: make check-backend-race
 
   check-web:
@@ -132,7 +148,7 @@ jobs:
           require-lockfile: true
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web
-      # For check-versions and check-api. A Go cache here would add a third
+      # For check-versions and check-api. A Go cache here would add another
       # Go cache of about 700 MB (see lint's comment) to save check-api's
       # build of oasdiff, about 30 s in a job that is not the slowest.
       - uses: actions/setup-go@v7.1.0
