@@ -50,10 +50,28 @@
   // Status Checks.
   "minimumReleaseAge": "7 days",
 
-  // The week's pull requests open in one run. Renovate's default of two an
-  // hour spreads a first run over a day when it runs every hour, and here
-  // it would leave the rest for a week.
+  // No limit on pull requests an hour: Sunday's run is the only run in
+  // the window, so a group a limit held back would wait for the next week.
   "prHourlyLimit": 0,
+
+  // A security fix younger than pnpm's own minimum release age (1 day by
+  // default) makes pnpm write an exception for it into the project's
+  // pnpm-workspace.yaml, but Renovate commits only pnpm-lock.yaml, and
+  // the pull request's install then refuses the new version. So, for
+  // security pull requests only, the same lockfile-only install runs again
+  // in each npm project the fix touches, and both files are committed.
+  // Other managers get an empty command, which Renovate skips. The
+  // renovate workflow allows exactly this command (allowedCommands).
+  "vulnerabilityAlerts": {
+    "postUpgradeTasks": {
+      "commands": [
+        "{{#if (equals manager 'npm')}}pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile{{/if}}"
+      ],
+      "workingDirTemplate": "{{{packageFileDir}}}",
+      "fileFilters": ["**/pnpm-workspace.yaml", "**/pnpm-lock.yaml"],
+      "executionMode": "update"
+    }
+  },
 
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],

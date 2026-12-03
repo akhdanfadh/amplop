@@ -50,8 +50,3 @@ audit:
     - GHSA-c859-jr93-m5j4
     - GHSA-g3hv-75wg-m249
     - GHSA-qxr8-q827-836c
-    # cross-spawn 7.0.6: command injection on Windows only, and Renovate
-    # runs on GitHub's Ubuntu runner or a developer's macOS or Linux. The
-    # fix, 7.1.0, was published on 28 November 2026; once it is 7 days
-    # old, re-lock this folder and delete this entry.
-    - GHSA-ghv9-86vm-4v8m

@@ -72,7 +72,10 @@ jobs:
           # Dependabot alerts, for the security fixes.
           permission-vulnerability-alerts: read
       # Renovate hands the token to gh itself when it regenerates
-      # actions.lock, so the step needs no GH_TOKEN.
+      # actions.lock, so the step needs no GH_TOKEN. It installs gh's
+      # actions-lock extension with --pin at the version its own default
+      # names (constraints.ghActionsLock), so that pin moves only with
+      # Renovate's own updates, which wait their 7 days.
       - run: make renovate
         env:
           RENOVATE_PLATFORM: github
@@ -81,12 +84,14 @@ jobs:
           # The settings are in the repository already, so no onboarding
           # pull request.
           RENOVATE_ONBOARDING: "false"
+          # The one command a post-upgrade task may run: the lockfile-only
+          # install renovate.jsonc's vulnerabilityAlerts runs again.
+          RENOVATE_ALLOWED_COMMANDS: '["^pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile$"]'
           # info, unless the run is GitHub's "Re-run jobs" with "Enable
           # debug logging": at debug Renovate prints the Dependabot alerts,
           # which only the owner may see, into the public Actions log.
           LOG_LEVEL: ${{ runner.debug == '1' && 'debug' || 'info' }}
-          # TRIAL ONLY: this branch's config, against this branch, writing nothing.
+          # TRIAL ONLY: this branch's trial config, against this branch.
           RENOVATE_CONFIG_FILE: .github/renovate-trial.json5
           RENOVATE_REQUIRE_CONFIG: ignored
           RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
-          RENOVATE_DRY_RUN: full

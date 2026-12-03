@@ -210,13 +210,19 @@ repository's security settings: Renovate reads that list.
 
 On Sunday evening it opens the week's pull requests, a group of updates
 to each. On other days it opens only what was ticked, and a fix for a
-Dependabot alert, which never waits. An ordinary release waits 7 days.
+Dependabot alert, which never waits. A fix younger than pnpm's own
+minimum release age (1 day) makes pnpm write an exception for it into
+the project's `pnpm-workspace.yaml`, and the fix's pull request commits
+that file with the lockfile. An alert on `vitest`,
+`@vitest/browser-playwright`, or the `vite` alias gets no pull request,
+since Vite+ sets those: tick `vite-plus` on the Dashboard. An ordinary
+release waits 7 days.
 In a group, a release still in its wait is left out of the pull request,
 is not listed on the Dashboard, and joins on the first Sunday after its
 wait. To take one sooner, change its line by hand in a pull request of
 your own: the new tag and its digest, from
-`docker buildx imagetools inspect <image>:<tag>`, in both Compose files
-or in the Dockerfile.
+`docker buildx imagetools inspect <image>:<tag>`, in every Compose file
+that names it (or the Dockerfile).
 
 A tick on the Dashboard takes what is listed under:
 
@@ -226,6 +232,8 @@ A tick on the Dashboard takes what is listed under:
 - Pending Status Checks: a branch whose every update is still in its
   wait, e.g. Renovate's own major; the tick takes it now.
 - Group Size Not Met: Go's pull request while one half waits (below).
+- Awaiting Schedule: an ordinary update outside Sunday evening's window;
+  the tick opens it now.
 - Open: rebases that pull request onto `dev`.
 
 Go moves as a pair: the Dockerfile's `golang` image and `backend/go.mod`'s
@@ -255,8 +263,10 @@ release, check the images' tags by hand.
 `make renovate` prints what Renovate would propose for a checkout and
 writes its full report to a file it names, nothing else; run it after
 changing `.github/renovate.jsonc`. Without a token GitHub refuses the
-lookups of the workflows' actions; `GITHUB_COM_TOKEN=$(gh auth token)
-make renovate` lets them through. The `Makefile` says what it reads.
+lookups of the workflows' actions; a fine-grained token with read access
+to public repositories only, passed as `GITHUB_COM_TOKEN`, lets them
+through. Not `gh auth token`, which would hand Renovate every scope `gh`
+holds. The `Makefile` says what it reads.
 
 ## Local services
 

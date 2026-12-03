@@ -61,10 +61,10 @@ OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 GOVULNCHECK_VERSION := v1.10.0
 GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# NOTE: Every pnpm command here starts inside web/, never with -C web: a
-# pnpm that is Corepack's launcher picks its version from the folder it
-# starts in and does not read -C, so from the root it ran another pnpm
-# than web pins and rewrote web/pnpm-lock.yaml.
+# NOTE: Every pnpm command here starts inside its project's folder, e.g.
+# cd web, never with -C web: a pnpm that is Corepack's launcher picks its
+# version from the folder it starts in and does not read -C, so from the
+# root it ran another pnpm than web pins and rewrote web/pnpm-lock.yaml.
 
 .DEFAULT_GOAL := help
 
@@ -407,23 +407,28 @@ RENOVATE_REPORT ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/amplop-renovate-report.
 # nothing but the report; LOG_LEVEL=debug shows how it decided. It finds
 # files as git lists them, so a new file is seen once it is staged, and
 # reads a tracked one as it is in the working tree. Without a token,
-# GitHub refuses the lookups of the workflows' actions; a read-only one
-# lets them through: GITHUB_COM_TOKEN=$(gh auth token) make renovate
+# GitHub refuses the lookups of the workflows' actions; a fine-grained
+# token with read access to public repositories only lets them through:
+#   GITHUB_COM_TOKEN=<that token> make renovate
+# Not gh auth token: that hands Renovate every scope gh was given.
 # On GitHub (GITHUB_ACTIONS is set) the workflow installs Renovate in a
 # step of its own, before the token exists.
 #
-# Set for every run, so a laptop's lookup finds what GitHub's run does:
+# Set for every run, as GitHub's run has them. A laptop's lookup can still
+# differ: Renovate keeps the Docker Hub tags it read in its cache folder
+# for up to 90 days.
 # - RE2, a native module, is not built (pnpm runs no install script), so
 #   Renovate is told not to look for it; it uses Node's RegExp instead.
-# - Renovate reads one page of a Docker Hub image's tags, the 100 pushed
-#   last. Hub refuses an anonymous reader past an image's 1,000th tag, and
-#   on that refusal Renovate drops every tag's date
+# - Docker Hub's pages hold 100 tags each, and Hub serves an anonymous
+#   reader up to page 10, the 1,000 tags pushed last, and refuses page
+#   11. On that refusal Renovate drops every tag's date
 #   (https://github.com/renovatebot/renovate/issues/46925), so postgres,
-#   node, and others would have none for the 7-day wait. Drop the setting
-#   once that issue is fixed.
+#   node, and others would have none for the 7-day wait. 10 pages read
+#   all an anonymous reader gets. Drop the setting once that issue is
+#   fixed.
 renovate: $(if $(GITHUB_ACTIONS),,renovate-install) ## The updates Renovate would propose, as a dry run; its workflow runs it for real
 	RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
-		RENOVATE_DOCKER_MAX_PAGES=1 \
+		RENOVATE_DOCKER_MAX_PAGES=10 \
 		$(if $(filter local,$(RENOVATE_PLATFORM)),RENOVATE_REPORT_TYPE=file RENOVATE_REPORT_PATH='$(RENOVATE_REPORT)') \
 		.github/renovate/node_modules/.bin/renovate
 	$(if $(filter local,$(RENOVATE_PLATFORM)),@echo "Renovate's report: $(RENOVATE_REPORT)")

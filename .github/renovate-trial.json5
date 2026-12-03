@@ -1,4 +1,3 @@
-// TRIAL ONLY: .github/renovate.jsonc without its Sunday window.
 // Renovate's settings: which updates it proposes, when, in which pull
 // requests, and which wait for a tick on its Dependency Dashboard issue.
 // .github/workflows/renovate.yml runs it, and CONTRIBUTING.md,
@@ -40,6 +39,8 @@
   // a merge. The zone is named: a schedule otherwise follows the zone of
   // the machine Renovate runs on.
   "timezone": "Etc/UTC",
+  "schedule": ["* 18-23 * * 0"],
+  "updateNotScheduled": false,
 
   // A fresh release is where a poisoned version shows up first, so an
   // ordinary update waits 7 days. A fix for a Dependabot alert never
@@ -49,10 +50,28 @@
   // Status Checks.
   "minimumReleaseAge": "7 days",
 
-  // The week's pull requests open in one run. Renovate's default of two an
-  // hour spreads a first run over a day when it runs every hour, and here
-  // it would leave the rest for a week.
+  // No limit on pull requests an hour: Sunday's run is the only run in
+  // the window, so a group a limit held back would wait for the next week.
   "prHourlyLimit": 0,
+
+  // A security fix younger than pnpm's own minimum release age (1 day by
+  // default) makes pnpm write an exception for it into the project's
+  // pnpm-workspace.yaml, but Renovate commits only pnpm-lock.yaml, and
+  // the pull request's install then refuses the new version. So, for
+  // security pull requests only, the same lockfile-only install runs again
+  // in each npm project the fix touches, and both files are committed.
+  // Other managers get an empty command, which Renovate skips. The
+  // renovate workflow allows exactly this command (allowedCommands).
+  "vulnerabilityAlerts": {
+    "postUpgradeTasks": {
+      "commands": [
+        "{{#if (equals manager 'npm')}}pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile{{/if}}"
+      ],
+      "workingDirTemplate": "{{{packageFileDir}}}",
+      "fileFilters": ["**/pnpm-workspace.yaml", "**/pnpm-lock.yaml"],
+      "executionMode": "update"
+    }
+  },
 
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
@@ -226,6 +245,26 @@
         "@vitest/browser-playwright"
       ],
       "enabled": false
+    },
+
+    // TRIAL ONLY, never on dev: an ordinary update of @lucide/astro, which
+    // publishes daily, taken younger than pnpm's 1-day minimum release
+    // age, any day, with the same post-upgrade task the security fixes
+    // get. Proves pnpm's exception line in site/landing/pnpm-workspace.yaml
+    // is committed and the pull request's checks pass.
+    {
+      "matchPackageNames": ["@lucide/astro"],
+      "groupName": null,
+      "minimumReleaseAge": null,
+      "schedule": ["at any time"],
+      "postUpgradeTasks": {
+        "commands": [
+          "{{#if (equals manager 'npm')}}pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile{{/if}}"
+        ],
+        "workingDirTemplate": "{{{packageFileDir}}}",
+        "fileFilters": ["**/pnpm-workspace.yaml", "**/pnpm-lock.yaml"],
+        "executionMode": "update"
+      }
     },
 
     // Meilisearch: each version starts on a new, empty volume named after

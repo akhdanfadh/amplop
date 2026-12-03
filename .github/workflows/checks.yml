@@ -7,8 +7,9 @@ name: checks
 
 on:
   pull_request:
-  # The run on dev checks what was merged without waiting or pushed
-  # directly, and saves the caches every pull request may reuse.
+  # The run on dev re-confirms dev as merged, and saves the caches every
+  # pull request reads: a pull request's own saved caches are scoped to
+  # it, so no other pull request can read them.
   push:
     branches: [dev]
   workflow_call:
