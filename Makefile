@@ -284,6 +284,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # published again.
 BATS := npx --yes bats@1.13.0
 
+# PROTOTYPE: Renovate, run on GitHub with the App token in RENOVATE_TOKEN.
+RENOVATE := npx --yes renovate@44.253.0
+
 # A fake docker stands in for Docker, so it runs without Docker.
 check-deploy: ## The upgrade script's order and rollbacks
 	$(BATS) deploy/upgrade.bats
@@ -357,7 +360,7 @@ audit-web: ## Known vulnerabilities in the npm packages of web, google-emulator,
 # stopped at 30, room to build and set up.
 FUZZTIME ?= 10m
 
-# The corpus the last successful weekly run kept, if any
+# The newest corpus a weekly run on the default branch kept, if any
 # (scripts/fuzz-corpus.sh), then the fuzz. Go writes a failing input to
 # backend/internal/messagecontent/testdata/fuzz/FuzzSanitize/, where go
 # test replays it as a test once it is committed. Go's test cache then
@@ -395,3 +398,6 @@ fix-backend: ## Format Go files and fix what lint can fix
 
 fix-web: ## Format and fix lint in web
 	cd web && pnpm fix
+
+renovate: ## PROTOTYPE: run Renovate (on GitHub, with the App's token)
+	$(RENOVATE)

@@ -525,7 +525,7 @@ issue() {
 		> "$FAKE/issues.json"
 	upgrades
 	[ "$status" -ne 0 ]
-	[[ "$output" == *"its limit, so some may be missing"* ]]
+	[[ "$output" == *"its limit, so some upgrade issues may be missing"* ]]
 }
 
 @test "a Go release whose minors Dependabot skips is a major" {
@@ -697,4 +697,66 @@ issue() {
 	cp "$ROOT/.github/dependabot.yml" "$WORK/.github/dependabot.yml"
 	upgrades
 	[ "$status" -eq 0 ]
+}
+
+# tanstack_outdated makes @tanstack/db outdated in web, as the issues of
+# the tests below name it.
+tanstack_outdated() {
+	echo '{ "@tanstack/db": { "current": "1.0.0-rc.1.4", "latest": "1.0.0-rc.1.6" } }' > "$FAKE/outdated/web.json"
+}
+
+@test "a skip that gained an entry keeps its open issue" {
+	tanstack_outdated
+	PINNED=1.0.0-rc.1.4 WHERE=web/package.json issue 7 OPEN "" "@tanstack/db" 1.0.0-rc.1.6 "Upgrade @tanstack/db: 1.0.0-rc.1.4 → 1.0.0-rc.1.6"
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	called "gh issue edit 7 --title Upgrade @tanstack/db: 1.0.0-rc.1.4 → 1.0.0-rc.1.6 --body <!-- upgrade:@tanstack/db,@tanstack/react-db -->"
+	not_called "gh issue create"
+	not_called "gh issue close"
+}
+
+@test "a skip that lost an entry keeps its open issue" {
+	tanstack_outdated
+	PINNED=1.0.0-rc.1.4 WHERE=web/package.json issue 7 OPEN "" "@tanstack/db,@tanstack/gone,@tanstack/react-db" 1.0.0-rc.1.6 "Upgrade @tanstack/db: 1.0.0-rc.1.4 → 1.0.0-rc.1.6"
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	called "gh issue edit 7"
+	not_called "gh issue create"
+	not_called "gh issue close"
+}
+
+@test "a skip that gained an entry stays closed as not planned" {
+	tanstack_outdated
+	PINNED=1.0.0-rc.1.4 WHERE=web/package.json issue 9 CLOSED NOT_PLANNED "@tanstack/db" 1.0.0-rc.1.6 "Upgrade @tanstack/db: 1.0.0-rc.1.4 → 1.0.0-rc.1.6"
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	wrote_nothing
+}
+
+@test "a skip that lost an entry stays closed as not planned" {
+	tanstack_outdated
+	PINNED=1.0.0-rc.1.4 WHERE=web/package.json issue 9 CLOSED NOT_PLANNED "@tanstack/db,@tanstack/gone,@tanstack/react-db" 1.0.0-rc.1.6 "Upgrade @tanstack/db: 1.0.0-rc.1.4 → 1.0.0-rc.1.6"
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	wrote_nothing
+}
+
+@test "an image tag's variant is no prerelease: not planned holds through patches" {
+	sed 's/getmeili\/meilisearch:v1.56.1/getmeili\/meilisearch:v1.56.1-trixie/' "$WORK/compose.yaml" > "$WORK/compose.new"
+	mv "$WORK/compose.new" "$WORK/compose.yaml"
+	sed 's/getmeili\/meilisearch:v1.56.1/getmeili\/meilisearch:v1.56.1-trixie/' "$WORK/deploy/compose.yaml" > "$WORK/deploy/compose.new"
+	mv "$WORK/deploy/compose.new" "$WORK/deploy/compose.yaml"
+	tags getmeili/meilisearch v1.56.1-trixie v1.57.0-trixie v1.57.1-trixie
+	PINNED=v1.56.1-trixie issue 9 CLOSED NOT_PLANNED getmeili/meilisearch v1.57.0-trixie "Upgrade getmeili/meilisearch: v1.56.1-trixie → v1.57.0-trixie"
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"stays closed, not planned: #9"* ]]
+	wrote_nothing
+}
+
+@test "an issue naming a prerelease says any newer version reopens it" {
+	tanstack_outdated
+	UPGRADES_WRITE=1 upgrades
+	[ "$status" -eq 0 ]
+	called "stays closed until any version newer than 1.0.0-rc.1.6."
 }

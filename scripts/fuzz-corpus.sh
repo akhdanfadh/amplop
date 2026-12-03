@@ -20,14 +20,15 @@ seeds() {
 	exit 0
 }
 
-# Go's corpus of FuzzSanitize.
-corpus="$(go -C backend env GOCACHE)/fuzz/amplop/internal/messagecontent/FuzzSanitize"
+# Go's corpus of FuzzSanitize: Go keeps the inputs it generates in
+# $GOCACHE/fuzz (https://go.dev/doc/security/fuzz), under the package's
+# import path and the fuzz test's name.
+corpus="$(go -C backend env GOCACHE)/fuzz/$(go -C backend list ./internal/messagecontent)/FuzzSanitize"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
 	echo "corpus=$corpus" >> "$GITHUB_OUTPUT"
 fi
 
-# TRIAL ONLY: FUZZ_CORPUS_BRANCH stands in for the default branch.
-branch=${FUZZ_CORPUS_BRANCH:-$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)} ||
+branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) ||
 	seeds "gh cannot read the repository, so no corpus is downloaded."
 # The run of the newest unexpired artifact, chosen by artifact, not by the
 # run's result: a week with another job red still kept its corpus. Only

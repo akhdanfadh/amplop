@@ -1,0 +1,32 @@
+# PROTOTYPE: Renovate run by our own GitHub App. Trial-only: it runs on
+# the trial pull request and targets the trial branch.
+name: renovate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
+      - run: make renovate
+        env:
+          RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_CONFIG_FILE: renovate.json
+          RENOVATE_REQUIRE_CONFIG: ignored
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
+          RENOVATE_DRY_RUN: full
+          LOG_LEVEL: debug

@@ -42,10 +42,14 @@ setup() {
 		"run list") echo 99 ;;
 		esac
 	EOF
-	# go -C backend env GOCACHE: a temporary folder.
+	# go -C backend env GOCACHE: a temporary folder; go -C backend list:
+	# the file package, else amplop's package path.
 	cat > "$FAKE/bin/go" <<-'EOF'
 		#!/bin/sh
-		echo "$FAKE/cache"
+		case "$3" in
+		env) echo "$FAKE/cache" ;;
+		list) cat "$FAKE/package" 2>/dev/null || echo amplop/internal/messagecontent ;;
+		esac
 	EOF
 	chmod +x "$FAKE/bin/"*
 	export FAKE
@@ -148,4 +152,12 @@ downloaded() {
 	corpus
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"gh cannot list the repository's artifacts, so no corpus is downloaded. Fuzzing from the seeds."* ]]
+}
+
+@test "the corpus folder follows the package's path" {
+	echo renamed/internal/messagecontent > "$FAKE/package"
+	artifacts 42:15
+	corpus
+	[ "$status" -eq 0 ]
+	grep -q -F -e "--dir $FAKE/cache/fuzz/renamed/internal/messagecontent/FuzzSanitize" "$FAKE/calls"
 }

@@ -15,6 +15,7 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run
 - GNU Make
+- [jq](https://jqlang.org), for a test `make check` runs
 
 ## Quick start
 
@@ -188,8 +189,13 @@ it, and closes the issue at its first run after the upgrade merges: one
 for each skipped dependency, each major of the npm packages, the images,
 the GitHub Actions, and the `Makefile`'s Go tools, and each newer
 version of those tools (`scripts/check-upgrades.mjs` has the details).
-Closed as not planned, a major's issue stays closed for that major, and
-any other until a newer minor.
+Closing one as not planned or as a duplicate silences it for a time,
+which `silenced` in `scripts/check-upgrades.mjs` sets out.
+
+An image's newer versions are found among its tags of the pinned tag's
+shape, e.g. `18.6-trixie`, so an image that stops publishing that shape,
+as when Debian moves on from trixie, gets no issue. At each Debian
+release, check the images' tags by hand.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch and merge it within the week. When anything newer is out, the

@@ -11,8 +11,6 @@ on:
   schedule:
     - cron: "17 18 * * 0"
   workflow_dispatch:
-  # TRIAL ONLY: run on the trial pull request, upgrades as a dry run.
-  pull_request:
 
 # One run at a time, so two upgrades jobs never open the same issue; a run
 # started meanwhile waits.
@@ -87,8 +85,6 @@ jobs:
         run: make fuzz-backend
         env:
           GH_TOKEN: ${{ github.token }}
-          FUZZ_CORPUS_BRANCH: ci/github-checks-trial
-          FUZZTIME: 2m
       # The failing input, which Go writes where the Makefile's
       # fuzz-backend says and otherwise names only in the command that
       # replays it.
@@ -102,10 +98,12 @@ jobs:
       # starts from, so each week's fuzz builds on the last. Inputs that
       # passed only, generated HTML, so it reveals nothing; a failing one
       # goes in fuzz-failure. Kept 90 days, a public repository's longest,
-      # so a week whose run comes late or fails still finds one before. It only grows; deleting the newest artifact starts the
-      # next run from the seeds. The folder is scripts/fuzz-corpus.sh's
-      # output. An empty one fails: ten minutes from the seeds alone keep
-      # about 1,050 inputs, so none means the path is wrong.
+      # so a week whose run comes late or fails still finds one before.
+      # It only grows; deleting the newest artifact starts the next run
+      # from the seeds. The folder, where Go keeps the corpus, is
+      # scripts/fuzz-corpus.sh's output. An empty one fails: ten minutes
+      # from the seeds alone keep about 1,050 inputs, so none means Go
+      # kept them elsewhere.
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: fuzz-corpus
@@ -146,3 +144,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Writes only in a run on the default branch; the header of
           # scripts/check-upgrades.mjs says so.
+          UPGRADES_WRITE: 1

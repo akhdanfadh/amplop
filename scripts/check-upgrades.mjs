@@ -105,6 +105,15 @@ function splitPrerelease(version) {
   return dash < 0 ? [version, undefined] : [version.slice(0, dash), version.slice(dash + 1)];
 }
 
+// prerelease returns version's prerelease, what follows its first -, or
+// undefined when it has none. What follows the first - in pinned as well
+// is a variant both share in an image tag, e.g. trixie in 18.6.0-trixie,
+// not a prerelease.
+function prerelease(version, pinned) {
+  const part = splitPrerelease(version)[1];
+  return part === splitPrerelease(pinned)[1] ? undefined : part;
+}
+
 // line returns the first numbers of a version, as many as parts: its
 // release line, the major for 1, e.g. [19] for 19.0-trixie, or the major
 // and minor for 2.
@@ -228,8 +237,8 @@ for (const file of imageFiles) {
 // NOTE: An image that stops publishing tag's shape, e.g. no -trixie tag
 // once Debian moves on, makes this quiet: no issue and no failure. crane
 // lists tags without dates, and other shapes' numbers do not compare
-// (a Windows tag carries a year), so nothing here notices; a Debian
-// release is the time to check each image's tags by hand.
+// (a Windows tag carries a year), so nothing here can tell; CONTRIBUTING.md,
+// "Dependency updates", says when to check by hand.
 async function newestTag(name, tag) {
   const [command, ...args] = (process.env.CRANE ?? "").split(" ");
   if (!command) throw new Error("CRANE is not set. Run this with make upgrades, which sets it.");
@@ -298,6 +307,7 @@ const imageLookups = [...images.values()].map(async ({ name, tag, files }) => {
     if (compare(newest, tag) > 0) {
       items.set(skipKey(skip), {
         key: skipKey(skip),
+        members: skip.members,
         name,
         pinned: tag,
         newest,
@@ -375,10 +385,10 @@ async function npmOutdated(folder) {
 function npmItems(outdatedByFolder) {
   for (const { folder, name, where, current, latest } of outdatedByFolder.flat()) {
     const skip = skips.get(name);
-    let key, why;
+    let key, why, members;
     if (skip?.ecosystem === "npm") {
       if (compare(latest, current) <= 0) continue;
-      [key, why] = [skipKey(skip), skipWhy(skip)];
+      [key, why, members] = [skipKey(skip), skipWhy(skip), skip.members];
     } else if (!skipped.has(name)) {
       const parts = majorParts(name);
       if (compareNumbers(line(latest, parts), line(current, parts)) <= 0) continue;
@@ -392,7 +402,16 @@ function npmItems(outdatedByFolder) {
       item.where += `, ${where}`;
       item.steps.push(step);
     } else {
-      items.set(key, { key, name, pinned: current, newest: latest, where, steps: [step], why });
+      items.set(key, {
+        key,
+        members,
+        name,
+        pinned: current,
+        newest: latest,
+        where,
+        steps: [step],
+        why,
+      });
     }
   }
   for (const item of items.values()) {
@@ -549,25 +568,40 @@ function marker(body, name) {
   return found?.slice(start.length, -" -->".length);
 }
 
-// Every issue of each key, newest first.
 const listed = JSON.parse(issueList);
 if (listed.length >= issueLimit) {
   throw new Error(
-    `gh issue list returned ${listed.length} upgrade issues, its limit, so some may be missing. Raise issueLimit in scripts/check-upgrades.mjs.`,
+    `gh issue list returned ${listed.length} issues GitHub's Actions app wrote, its limit, so some upgrade issues may be missing. Raise issueLimit in scripts/check-upgrades.mjs.`,
   );
 }
-const issuesByKey = new Map();
+
+// itemOf returns the item an issue's key belongs to: the item with that
+// key, or a skip's that shares an entry's name with it, so a skip that
+// gains or loses an entry in .github/dependabot.yml keeps its issue.
+function itemOf(key) {
+  if (items.has(key)) return items.get(key);
+  if (key.startsWith("major:") || key.startsWith("tool:")) return undefined;
+  const names = key.split(",");
+  return [...items.values()].find((item) => item.members?.some((name) => names.includes(name)));
+}
+
+// The issues of each item, by its key, newest first, and the open issues
+// no item has any more.
+const issuesByItem = new Map();
+const unmatched = [];
 for (const issue of listed.sort((a, b) => b.number - a.number)) {
   const key = marker(issue.body, "upgrade");
   if (!key) continue;
-  const issues = issuesByKey.get(key) ?? [];
-  issues.push({
+  const found = {
     ...issue,
+    key,
     newest: marker(issue.body, "newest"),
     pinned: marker(issue.body, "pinned"),
     where: marker(issue.body, "where"),
-  });
-  issuesByKey.set(key, issues);
+  };
+  const item = itemOf(key);
+  if (item) issuesByItem.set(item.key, [...(issuesByItem.get(item.key) ?? []), found]);
+  else if (found.state === "OPEN") unmatched.push(found);
 }
 
 // title and body return what an item's issue says.
@@ -575,8 +609,8 @@ const title = (item) => `Upgrade ${item.name}: ${item.pinned} → ${item.newest}
 function body(item) {
   const until = item.key.startsWith("major:")
     ? `for ${item.name} ${item.key.split(":").pop()}`
-    : splitPrerelease(item.newest)[1] !== undefined
-      ? `until a release past ${item.newest}`
+    : prerelease(item.newest, item.pinned) !== undefined
+      ? `until any version newer than ${item.newest}`
       : `until a release past ${line(item.newest, 2).join(".")}`;
   const silenced = `closed as not planned or as a duplicate it stays closed ${until}`;
   return [
@@ -606,8 +640,9 @@ function silenced(issue, item) {
   }
   if (item.key.startsWith("major:")) return true;
   if (issue.newest === undefined) return false;
-  if (splitPrerelease(issue.newest)[1] !== undefined)
+  if (prerelease(issue.newest, item.pinned) !== undefined) {
     return compare(item.newest, issue.newest) <= 0;
+  }
   return compareNumbers(line(item.newest, 2), line(issue.newest, 2)) <= 0;
 }
 
@@ -619,7 +654,7 @@ const edit = (issue, item) => [
   ["issue", "edit", String(issue.number), "--title", title(item), "--body", body(item)],
 ];
 for (const item of [...items.values()].sort((a, b) => title(a).localeCompare(title(b)))) {
-  const issues = issuesByKey.get(item.key) ?? [];
+  const issues = issuesByItem.get(item.key) ?? [];
   // The newest open issue, else the newest closed one.
   const issue = issues.find((candidate) => candidate.state === "OPEN") ?? issues[0];
   if (!issue) {
@@ -629,8 +664,10 @@ for (const item of [...items.values()].sort((a, b) => title(a).localeCompare(tit
     ]);
   } else if (issue.state === "OPEN") {
     // A title or body a person edited stays until a marker differs: the
-    // newest or pinned version, or where the upgrade is due.
+    // skip's entries, the newest or pinned version, or where the upgrade
+    // is due.
     if (
+      issue.key !== item.key ||
       issue.newest !== item.newest ||
       issue.pinned !== item.pinned ||
       issue.where !== item.where
@@ -647,23 +684,22 @@ for (const item of [...items.values()].sort((a, b) => title(a).localeCompare(tit
     changes.push(edit(issue, item));
   }
 }
-for (const [key, issues] of issuesByKey) {
-  const open = issues.filter((issue) => issue.state === "OPEN");
-  const [kept, ...duplicates] = open;
+for (const issues of issuesByItem.values()) {
+  const [kept, ...duplicates] = issues.filter((issue) => issue.state === "OPEN");
   for (const duplicate of duplicates) {
     changes.push([
       `close #${duplicate.number}, a duplicate of #${kept.number}: ${duplicate.title}`,
       ["issue", "close", String(duplicate.number), "--duplicate-of", String(kept.number)],
     ]);
   }
-  if (kept && !items.has(key)) {
-    const comment =
-      "The weekly run finds this upgrade made, or a newer one with an issue of its own.";
-    changes.push([
-      `close #${kept.number}: ${kept.title}`,
-      ["issue", "close", String(kept.number), "--reason", "completed", "--comment", comment],
-    ]);
-  }
+}
+for (const issue of unmatched) {
+  const comment =
+    "The weekly run finds this upgrade made, or a newer one with an issue of its own.";
+  changes.push([
+    `close #${issue.number}: ${issue.title}`,
+    ["issue", "close", String(issue.number), "--reason", "completed", "--comment", comment],
+  ]);
 }
 
 for (const [summary] of changes) console.log(summary);
