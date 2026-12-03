@@ -32,14 +32,22 @@
   "commitBodyTable": true,
 
   // New pull requests on Sunday evening UTC only, with the weekly run
-  // (.github/workflows/weekly.yml says why then). The window is hours wide
-  // because GitHub may start a scheduled run late. Outside it a run does
-  // only what was ticked on the Dashboard, and security fixes; open pull
-  // requests stay as they are until the next Sunday, a tick, or a merge.
-  // TRIAL ONLY: no Sunday window.
+  // (.github/workflows/weekly.yml's schedule says why then). The window is
+  // hours wide because GitHub may start a scheduled run late. Outside it a
+  // run does only what was ticked on the Dashboard, and security fixes;
+  // open pull requests stay as they are until the next Sunday, a tick, or
+  // a merge. The zone is named: a schedule otherwise follows the zone of
+  // the machine Renovate runs on.
+  "timezone": "Etc/UTC",
+  "schedule": ["* 18-23 * * 0"],
+  "updateNotScheduled": false,
 
-  // A fresh release is where a poisoned version shows up first, so a
-  // release waits 7 days. A fix for a Dependabot alert does not wait.
+  // A fresh release is where a poisoned version shows up first, so an
+  // ordinary update waits 7 days. A fix for a Dependabot alert never
+  // waits. In a group, a release still waiting is left out of the pull
+  // request and off the Dashboard, and joins on the first Sunday after its
+  // wait; only a branch whose every update waits is listed, under Pending
+  // Status Checks.
   "minimumReleaseAge": "7 days",
 
   // The week's pull requests open in one run. Renovate's default of two an
@@ -50,19 +58,30 @@
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
 
-  // Built on this machine from the repository; no registry has them.
-  "ignoreDeps": ["amplop", "amplop-google-emulator"],
+  // amplop's own image, which deploy/compose.yaml names and no registry
+  // has. The Google emulator's image needs no entry: Renovate skips a
+  // Compose service that is built here.
+  "ignoreDeps": ["amplop"],
 
   "packageRules": [
-    // No wait for the two images whose registries date no release, so
-    // the wait cannot hold them: ghcr.io's pnpm, which only starts the
-    // Dockerfiles' install before pnpm switches to the version devEngines
-    // pins, and gcr.io's distroless, whose floating tag moves by digest.
-    // Without this they would wait for ever, with a warning on the
-    // Dashboard.
+    // No wait for the two images whose registries date no release:
+    // ghcr.io's pnpm starter (held below) and gcr.io's distroless, whose
+    // floating tag moves by digest. Without a date the wait never ends, so
+    // without this they would drop out of the images pull request, with
+    // nothing to say so.
     {
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/pnpm/pnpm", "gcr.io/distroless/**"],
+      "minimumReleaseAge": null
+    },
+    // No wait for the golang image either: Docker Hub dates a tag by its
+    // last push, and each Debian rebuild pushes it again, so the date is
+    // not Go's release. go.mod's go line keeps the wait, dated by go.dev,
+    // and the Go pair below opens only with both, so it opens 7 days after
+    // Go's release.
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang"],
       "minimumReleaseAge": null
     },
 
@@ -111,8 +130,8 @@
 
     // Go: the Dockerfile's golang image and go.mod's go line name one
     // release (make lint checks it), so they move in one pull request, and
-    // only once both have the release and it has waited. go.mod's line
-    // moves only when asked to (bump).
+    // only once both can (minimumGroupSize). go.mod's line moves only when
+    // asked to (bump).
     {
       "matchManagers": ["gomod"],
       "matchDepNames": ["go"],
@@ -143,11 +162,27 @@
       ]
     },
 
-    // What Renovate cannot finish waits for a tick. The Dashboard shows
-    // each under its reason (dependencyDashboardCategory), and the pull
-    // request says how to finish it (prBodyNotes). A held dependency
+    // What waits for a tick: the Dashboard shows each under its reason
+    // (dependencyDashboardCategory), and the pull request says how to
+    // finish it where Renovate cannot (prBodyNotes). A held dependency
     // leaves its weekly group, since one held update holds the whole
     // group.
+
+    // The pnpm starter: the Dockerfiles' install starts with this image,
+    // which downloads the pnpm devEngines pins and checks it against the
+    // lockfile and npm's signature. Any version works, but it runs that
+    // check, and ghcr.io dates no release, so it has no wait: a person
+    // takes each one.
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/pnpm/pnpm"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "pnpm starter: any version works, it only fetches the pinned pnpm",
+      "prBodyNotes": [
+        "This image only starts the Dockerfiles' install: pnpm then switches to the version package.json's devEngines pins, and the build fails if it did not. It has no release date, so it had no 7-day wait."
+      ]
+    },
 
     // A pnpm patch is keyed to the exact version, so pnpm refuses the new
     // lockfile (ERR_PNPM_UNUSED_PATCH) until the patch moves.

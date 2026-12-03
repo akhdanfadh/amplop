@@ -9,12 +9,6 @@ on:
   pull_request:
     branches: [dev]
 
-# One run at a time: two would push the same branches. A run started
-# meanwhile waits, and reads the Dashboard as it is then, so no tick is
-# lost.
-concurrency:
-  group: renovate
-
 permissions:
   contents: read
 
@@ -29,6 +23,13 @@ jobs:
       github.event_name != 'issues' ||
       (github.event.issue.user.login == 'amplop-renovate[bot]' &&
        github.event.sender.type == 'User')
+    # One run at a time: two would push the same branches. A run started
+    # meanwhile waits, and reads the Dashboard as it is then, so no tick
+    # is lost. On the job, not the workflow: a job its if skips never
+    # joins the group, so an edit of another issue cannot replace a
+    # waiting run.
+    concurrency:
+      group: renovate
     runs-on: ubuntu-26.04
     # Also inside the App token's one hour.
     timeout-minutes: 30
@@ -42,13 +43,16 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache: false
-      # pnpm, Node, and Renovate's packages, without their install
-      # scripts, before the token exists. Renovate updates the three
-      # projects' lockfiles with this pnpm.
+      # pnpm and Node only. Renovate updates the projects' lockfiles with
+      # this pnpm.
       - uses: pnpm/setup@v3.2.0
         with:
           working-directory: .github/renovate
-          require-lockfile: true
+          install: false
+      # Renovate's packages, without their install scripts, before the
+      # token exists, and from nothing another job can write: the Makefile
+      # says how.
+      - run: make renovate-install
       # A token for this repository only, with what Renovate uses and no
       # more; the App may hold more.
       - id: token
@@ -76,11 +80,12 @@ jobs:
           # The settings are in the repository already, so no onboarding
           # pull request.
           RENOVATE_ONBOARDING: "false"
-          # A failed run is read in its log, not repeated.
-          LOG_LEVEL: debug
-          # TRIAL ONLY: this branch's .github/renovate.jsonc read as the
-          # repository's config, against this branch, writing nothing.
-          RENOVATE_REQUIRE_CONFIG: optional
+          # info, unless the run is GitHub's "Re-run jobs" with "Enable
+          # debug logging": at debug Renovate prints the Dependabot alerts,
+          # which only the owner may see, into the public Actions log.
+          LOG_LEVEL: ${{ runner.debug == '1' && 'debug' || 'info' }}
+          # TRIAL ONLY: this branch's config, against this branch, writing nothing.
+          RENOVATE_CONFIG_FILE: .github/renovate-trial.json5
+          RENOVATE_REQUIRE_CONFIG: ignored
           RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
-          RENOVATE_USE_BASE_BRANCH_CONFIG: merge
           RENOVATE_DRY_RUN: full

@@ -159,13 +159,14 @@ A known vulnerability with a fixed version is fixed by upgrading the
 package in a pull request: `pnpm audit` prints the patched versions, and
 govulncheck the version under "Fixed in". When govulncheck is red for
 Go's standard library, the fix is a Go patch release: tick Go on
-Renovate's Dashboard ([Dependency updates](#dependency-updates)) rather
-than wait out its 7 days. One with no fixed version yet: in an npm
-folder, its GHSA ID goes under `audit.ignore` in that folder's
-`pnpm-workspace.yaml`, with a comment saying why and an issue that
-tracks it. In Renovate's own folder, `.github/renovate`, one that cannot
-reach amplop's use of Renovate goes there with the reason instead of an
-issue, until Renovate's update moves past it. govulncheck cannot silence
+Renovate's Dashboard rather than wait out its 7 days
+([Dependency updates](#dependency-updates) says what that pull request
+then needs). One with no fixed version yet: in an npm folder, its GHSA
+ID goes under `audit.ignore` in that folder's `pnpm-workspace.yaml`,
+with a comment saying why and an issue that tracks it. In Renovate's own
+folder, `.github/renovate`, an advisory that cannot reach amplop's use
+of Renovate goes there too, with that reason and no issue; its entry is
+deleted once Renovate's update moves past it. govulncheck cannot silence
 one, so a Go advisory gets an issue and a decision: stop calling the
 vulnerable code, or wait for the fix.
 
@@ -190,36 +191,68 @@ minutes of a tick on the Dashboard. `.github/renovate.jsonc` sets what it
 opens when, how long a release waits, the groups, and what waits for a
 tick, with the reason beside each.
 
+The App is `amplop-renovate`; its login, `amplop-renovate[bot]`, is the
+one the workflow's `if:` names. Its client ID is the repository variable
+`RENOVATE_CLIENT_ID`, and its private key is the secret
+`RENOVATE_PRIVATE_KEY` of the environment `renovate`, which only runs of
+`dev` may use. To rotate the key, generate a new one in the App's
+settings, store it as that secret, run the workflow once
+(`gh workflow run renovate.yml`), then delete the old key in the App's
+settings. Security fixes need GitHub's Dependabot alerts on, in the
+repository's security settings: Renovate reads that list. GitHub finds
+the Go modules in `go.mod`, but not the npm packages in a lockfile that
+pins pnpm's version, as each of ours does, so for npm the weekly
+`audit-web` is what finds a known vulnerability.
+
 On Sunday evening it opens the week's pull requests, a group of updates
 to each. On other days it opens only what was ticked, and a fix for a
-Dependabot alert: GitHub's list of known vulnerabilities in the
-dependencies, which Renovate reads.
+Dependabot alert, which never waits. An ordinary release waits 7 days.
+In a group, a release still in its wait is left out of the pull request,
+is not listed on the Dashboard, and joins on the first Sunday after its
+wait. To take one sooner, change its line by hand in a pull request of
+your own: the new tag and its digest, from
+`docker buildx imagetools inspect <image>:<tag>`, in both Compose files
+or in the Dockerfile.
 
-A tick on the Dashboard is how an update that waits is taken. A tick
-under:
+A tick on the Dashboard takes what is listed under:
 
-- Pending Approval opens that pull request. Its heading says why it
+- Pending Approval: opens that pull request. Its heading says why it
   waits, and the pull request says how to finish it where Renovate
   cannot.
-- Pending Status Checks, the updates still in their 7-day wait, takes a
-  release before its wait is over.
-- Open rebases that pull request onto `dev`.
+- Pending Status Checks: a branch whose every update is still in its
+  wait, e.g. Renovate's own major; the tick takes it now.
+- Group Size Not Met: Go's pull request while one half waits (below).
+- Open: rebases that pull request onto `dev`.
+
+Go moves as a pair: the Dockerfile's `golang` image and `backend/go.mod`'s
+`go` line, in one pull request that opens once the line's release is 7
+days old (the image has no wait, since Docker Hub dates a tag by its last
+rebuild). Until then the Dashboard lists it under Group Size Not Met, and
+a tick opens it with the image alone; `make lint` then prints the command
+that sets the line. In a week where two Go patches land within 7 days,
+the pull request can carry the newer image and the older line, and lint
+is red: set the line by hand, or close the pull request and wait a week.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
 where a tick starts it over. To leave an update out, close its pull
 request: Renovate does not open that version again, and the Dashboard
 keeps it under a tick. "Repository Problems" at the top of the Dashboard
-names a dependency Renovate could not look up; its run stays green.
+names a dependency Renovate could not look up; its run stays green. The
+run logs at info level, since at debug Renovate prints the Dependabot
+alerts into the public log; for a debug log, open the run, choose "Re-run
+jobs", and tick "Enable debug logging".
 
 An image's newer versions are found among its tags of the pinned tag's
 shape, e.g. `18.6-trixie`, so an image that stops publishing that shape,
 as when Debian moves on from trixie, gets no update. At each Debian
 release, check the images' tags by hand.
 
-`make renovate` prints what Renovate finds for a checkout without
-writing anything; run it after changing `.github/renovate.jsonc`. The
-`Makefile` says what it reads.
+`make renovate` prints what Renovate would propose for a checkout and
+writes its full report to a file it names, nothing else; run it after
+changing `.github/renovate.jsonc`. Without a token GitHub refuses the
+lookups of the workflows' actions; `GITHUB_COM_TOKEN=$(gh auth token)
+make renovate` lets them through. The `Makefile` says what it reads.
 
 ## Local services
 

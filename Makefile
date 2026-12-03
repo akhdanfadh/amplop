@@ -78,7 +78,7 @@ GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK
 	lint lint-backend lint-web lint-versions lint-api \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
-	audit audit-backend audit-web fuzz-backend renovate \
+	audit audit-backend audit-web fuzz-backend renovate-install renovate \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -89,9 +89,8 @@ help: ## List commands
 $(ENV_FILE):
 	cp .env.example $@
 
-install: ## Install web's and Renovate's dependencies (Go downloads its own)
+install: ## Install web dependencies (Go downloads its own)
 	cd web && pnpm install
-	cd .github/renovate && pnpm install
 
 # Container image, built from the Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
@@ -383,14 +382,35 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 
 # Dependency updates
 
-# Renovate, from the packages .github/renovate pins (make install), with
-# the settings in .github/renovate.jsonc. By default it only looks up: it
-# reads this checkout, as git lists its files, so stage a new or changed
-# file first, and prints each update it would propose, without writing
-# anything. LOG_LEVEL=debug shows how it decided. The renovate workflow
-# sets the platform, the repository, and the App's token, and then it
-# opens the pull requests and keeps the Dashboard issue. Run from the
-# repository root: local mode reads only the current folder.
+# Renovate's packages, as .github/renovate/pnpm-lock.yaml pins them. The
+# renovate workflow runs this before its job holds the App's token. A job
+# that holds a write key consumes no cache another job can write, so
+# pnpm's cache and state, where it keeps the verdict of its lockfile check
+# (pnpm/setup restores that verdict from GitHub's cache), start empty in a
+# folder of this run's own, and pnpm checks the lockfile anew.
+renovate-install: ## Install Renovate's packages, checking their lockfile anew
+	@dir=$$(mktemp -d) || exit 1; \
+		(cd .github/renovate && pnpm_config_cache_dir="$$dir/cache" \
+			pnpm_config_state_dir="$$dir/state" pnpm install --frozen-lockfile); \
+		status=$$?; rm -r "$${dir:?}"; exit $$status
+
+# Local reads this checkout; the renovate workflow sets github instead.
+RENOVATE_PLATFORM ?= local
+
+# The report of a local run: every dependency Renovate found and each
+# update it would propose.
+RENOVATE_REPORT ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/amplop-renovate-report.json
+
+# Renovate with the settings in .github/renovate.jsonc, run from the
+# repository root, since local mode reads only the current folder. Local
+# mode only looks up: it prints each update it would propose and writes
+# nothing but the report; LOG_LEVEL=debug shows how it decided. It finds
+# files as git lists them, so a new file is seen once it is staged, and
+# reads a tracked one as it is in the working tree. Without a token,
+# GitHub refuses the lookups of the workflows' actions; a read-only one
+# lets them through: GITHUB_COM_TOKEN=$(gh auth token) make renovate
+# On GitHub (GITHUB_ACTIONS is set) the workflow installs Renovate in a
+# step of its own, before the token exists.
 #
 # Set for every run, so a laptop's lookup finds what GitHub's run does:
 # - RE2, a native module, is not built (pnpm runs no install script), so
@@ -399,13 +419,14 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 #   last. Hub refuses an anonymous reader past an image's 1,000th tag, and
 #   on that refusal Renovate drops every tag's date
 #   (https://github.com/renovatebot/renovate/issues/46925), so postgres,
-#   node, golang, and others would have none for the 7-day wait. Drop the
-#   setting once that issue is fixed.
-RENOVATE_PLATFORM ?= local
-
-renovate: ## The dependency updates Renovate finds, without writing anything
+#   node, and others would have none for the 7-day wait. Drop the setting
+#   once that issue is fixed.
+renovate: $(if $(GITHUB_ACTIONS),,renovate-install) ## The updates Renovate would propose, as a dry run; its workflow runs it for real
 	RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
-		RENOVATE_DOCKER_MAX_PAGES=1 .github/renovate/node_modules/.bin/renovate
+		RENOVATE_DOCKER_MAX_PAGES=1 \
+		$(if $(filter local,$(RENOVATE_PLATFORM)),RENOVATE_REPORT_TYPE=file RENOVATE_REPORT_PATH='$(RENOVATE_REPORT)') \
+		.github/renovate/node_modules/.bin/renovate
+	$(if $(filter local,$(RENOVATE_PLATFORM)),@echo "Renovate's report: $(RENOVATE_REPORT)")
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 

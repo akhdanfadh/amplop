@@ -10,10 +10,6 @@ allowBuilds:
   protobufjs: false
   re2: false
 
-# 7 days, in minutes: a release Renovate's own update pulls in waits as
-# long as the updates Renovate proposes (.github/renovate.jsonc).
-minimumReleaseAge: 10080
-
 # Known advisories in Renovate's packages that cannot reach amplop's use
 # of it; make audit-web reports any other. Delete an entry once Renovate's
 # update or a fresh lockfile leaves its package past the fix.
@@ -23,8 +19,9 @@ audit:
     # datasource (Alpine packages), which amplop never uses; tar also
     # comes with @yarnpkg/core, which reads yarn lockfiles (amplop has
     # none), and with node-gyp, which never runs since re2 is not built.
-    # The fixes are only in tar 8, which Renovate is moving to in
-    # https://github.com/renovatebot/renovate/pull/48556.
+    # Renovate pins exactly 7.5.23, so none of the fixes can be taken
+    # here: one is in 7.5.24, the rest only in tar 8, which Renovate is
+    # moving to in https://github.com/renovatebot/renovate/pull/48556.
     - GHSA-25mm-r35j-6hgm
     - GHSA-3wwj-8j6r-q339
     - GHSA-4pf9-5fpx-xmr6
@@ -55,6 +52,6 @@ audit:
     - GHSA-qxr8-q827-836c
     # cross-spawn 7.0.6: command injection on Windows only, and Renovate
     # runs on GitHub's Ubuntu runner or a developer's macOS or Linux. The
-    # fix, 7.1, was published on 29 November 2026, so a lockfile made
-    # after the 7-day wait above takes it.
+    # fix, 7.1.0, was published on 28 November 2026; once it is 7 days
+    # old, re-lock this folder and delete this entry.
     - GHSA-ghv9-86vm-4v8m
