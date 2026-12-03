@@ -1,21 +1,18 @@
 # The weekly run, for what breaks with no change of ours: the checks
-# again, known vulnerabilities, a longer fuzz of the HTML sanitizer, and
-# the upgrade issues. Each job but checks sets up its tools and runs the
-# make target it is named after. CONTRIBUTING.md, "Checks on GitHub",
-# says what to do with a red run.
+# again, known vulnerabilities, and a longer fuzz of the HTML sanitizer.
+# Each job but checks sets up its tools and runs the make target it is
+# named after. CONTRIBUTING.md, "Checks on GitHub", says what to do with a
+# red run.
 name: weekly
 
 on:
-  # Sunday 18:17 UTC, with Dependabot's runs; .github/dependabot.yml says
-  # why then.
+  # Sunday evening UTC, as Renovate's weekly pull requests
+  # (.github/renovate.jsonc's schedule): those and this run's results wait
+  # for the week to start. 18:17, off the hour, since GitHub may delay or
+  # drop scheduled work at the start of an hour, when its load is highest.
   schedule:
     - cron: "17 18 * * 0"
   workflow_dispatch:
-
-# One run at a time, so two upgrades jobs never open the same issue; a run
-# started meanwhile waits.
-concurrency:
-  group: weekly
 
 permissions:
   contents: read
@@ -110,38 +107,3 @@ jobs:
           path: ${{ steps.fuzz.outputs.corpus }}
           retention-days: 90
           if-no-files-found: error
-
-  upgrades:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    # A job's permissions replace the run's, so contents is named again.
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # For crane and go list. No Go cache, as in audit-backend.
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: backend/go.mod
-          cache: false
-      # pnpm, Node, and web's packages, for the script's Node and yaml,
-      # with pnpm's store restored from the checks' cache (see checks.yml).
-      - uses: actions/cache/restore@v6.1.0
-        with:
-          path: ~/.cache/pnpm-store
-          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
-      - uses: pnpm/setup@v3.2.0
-        with:
-          working-directory: web
-          require-lockfile: true
-        env:
-          PNPM_CONFIG_STORE_DIR: ~/.cache/pnpm-store
-      - run: make upgrades
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # Writes only in a run on the default branch; the header of
-          # scripts/check-upgrades.mjs says so.
-          UPGRADES_WRITE: 1

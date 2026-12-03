@@ -23,7 +23,8 @@ setup() {
 		Dockerfile compose.yaml deploy/compose.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
-		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml; do
+		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
+		.github/renovate/package.json .github/renovate/pnpm-lock.yaml; do
 		mkdir -p "$WORK/$(dirname "$file")"
 		cp "$ROOT/$file" "$WORK/$file"
 	done
@@ -109,22 +110,29 @@ set_catalog() {
 	failed_with "backend/go.mod has 1.21.0."
 }
 
-@test "pnpm in site/landing's package.json differs from the image's" {
+@test "pnpm in site/landing's package.json differs from web's" {
 	set_json site/landing/package.json 0.0.0 devEngines packageManager version
 	check
 	failed_with "(cd site/landing && pnpm pkg set devEngines.packageManager.version="
 }
 
-@test "pnpm in web's package.json differs from the image's" {
-	set_json web/package.json 0.0.0 devEngines packageManager version
+@test "pnpm in Renovate's package.json differs from web's" {
+	set_json .github/renovate/package.json 0.0.0 devEngines packageManager version
 	check
-	failed_with "(cd web && pnpm pkg set devEngines.packageManager.version="
+	failed_with "(cd .github/renovate && pnpm pkg set devEngines.packageManager.version="
 }
 
-@test "pnpm in the emulator's image differs from the Dockerfile's" {
-	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+@test "pnpm in web's package.json differs from the others'" {
+	set_json web/package.json 0.0.0 devEngines packageManager version
 	check
-	failed_with "change the tag and digest in google-emulator/Dockerfile's FROM line"
+	failed_with "(cd google-emulator && pnpm pkg set devEngines.packageManager.version=0.0.0"
+}
+
+@test "the pnpm image may differ from devEngines" {
+	replace Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.1'
+	check
+	[ "$status" -eq 0 ]
 }
 
 @test "the vite alias differs from vite-plus" {

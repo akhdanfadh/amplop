@@ -1,11 +1,12 @@
 #!/bin/sh
 # Fails if versions that must move together differ, and prints what
-# differs and the commands that fix it; never edits files. Dependabot
-# moves Go's image on one side only, so its pull requests fail here until
-# the other side follows. pnpm, Vite+, and Meilisearch are upgraded by
-# hand, and the checks hold each such upgrade to all its places:
+# differs and the commands that fix it; never edits files. Renovate
+# moves Go and pnpm in one pull request each, but Vite+ and Meilisearch
+# only in part (.github/renovate.jsonc), and a change by hand can miss a
+# place, so the checks hold each upgrade to all its places:
 # - Go in Dockerfile's golang image and backend/go.mod
-# - pnpm in both Dockerfiles' images and the three package.json files
+# - pnpm in the devEngines of web's, google-emulator's, site/landing's,
+#   and .github/renovate's package.json
 # - Vite+ and the Vitest it bundles in web/pnpm-workspace.yaml's catalog
 # - Meilisearch's image and volume name in both Compose files
 # Runs from any folder. Example:
@@ -72,34 +73,26 @@ elif [ "$go_image" != "$go_app" ]; then
 		"Or change the image's tag and digest in Dockerfile's FROM line to match it."
 fi
 
-# pnpm: each image runs pnpm install, and a pnpm other than the one
-# devEngines names downloads that one on every build. The three projects
-# name the same pnpm, so one update moves them all: amplop's own choice.
-pnpm_image=$(from_tag Dockerfile ghcr.io/pnpm/pnpm)
-pnpm_emulator_image=$(from_tag google-emulator/Dockerfile ghcr.io/pnpm/pnpm)
+# pnpm: the three projects and Renovate's packages name the same pnpm,
+# so one update moves them all: amplop's own choice. The Dockerfiles'
+# pnpm image only starts the install, which switches to the pnpm
+# devEngines names; each Dockerfile fails if it did not.
 pnpm_web=$(json web/package.json .devEngines.packageManager.version)
-pnpm_emulator=$(json google-emulator/package.json .devEngines.packageManager.version)
-pnpm_landing=$(json site/landing/package.json .devEngines.packageManager.version)
-if [ -z "$pnpm_image" ]; then
-	fail "Dockerfile has no FROM line for the ghcr.io/pnpm/pnpm image; this check reads its tag."
-else
-	# One line for each place that differs from Dockerfile's image. The
-	# install records the new pnpm in the folder's lockfile.
-	fix=""
-	if [ "$pnpm_emulator_image" != "$pnpm_image" ]; then
+# One line for each place that differs from web's, and its version for
+# the message. The install records the new pnpm in the folder's lockfile.
+fix=""
+versions=""
+for place in google-emulator site/landing .github/renovate; do
+	version=$(json "$place/package.json" .devEngines.packageManager.version)
+	versions="$versions, $place/package.json $version"
+	if [ "$version" != "$pnpm_web" ]; then
 		fix="$fix
-  change the tag and digest in google-emulator/Dockerfile's FROM line to Dockerfile's"
+  (cd $place && pnpm pkg set devEngines.packageManager.version=$pnpm_web && pnpm install --lockfile-only)"
 	fi
-	for place in "web $pnpm_web" "google-emulator $pnpm_emulator" "site/landing $pnpm_landing"; do
-		if [ "${place#* }" != "$pnpm_image" ]; then
-			fix="$fix
-  (cd ${place%% *} && pnpm pkg set devEngines.packageManager.version=$pnpm_image && pnpm install --lockfile-only)"
-		fi
-	done
-	if [ -n "$fix" ]; then
-		fail "pnpm differs: Dockerfile's image has $pnpm_image, google-emulator/Dockerfile's $pnpm_emulator_image, devEngines.packageManager in web/package.json $pnpm_web, google-emulator/package.json $pnpm_emulator, site/landing/package.json $pnpm_landing." \
-			"Set each to Dockerfile's, from the repository root:${fix}"
-	fi
+done
+if [ -n "$fix" ]; then
+	fail "pnpm differs: devEngines.packageManager in web/package.json has $pnpm_web$versions." \
+		"Set each to web's, from the repository root:${fix}"
 fi
 
 # Vite+: web's catalog names the Vite+ build twice (vite-plus, and the

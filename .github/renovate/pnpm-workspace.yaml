@@ -1,0 +1,60 @@
+# Supply-chain settings for Renovate's install, which runs before the
+# renovate workflow's job holds its token.
+
+# No install script runs. re2, a native module, is then not built, and
+# Renovate is told not to look for it (make renovate). The other three
+# ship what Renovate needs without their scripts.
+allowBuilds:
+  core-js-pure: false
+  dtrace-provider: false
+  protobufjs: false
+  re2: false
+
+# 7 days, in minutes: a release Renovate's own update pulls in waits as
+# long as the updates Renovate proposes (.github/renovate.jsonc).
+minimumReleaseAge: 10080
+
+# Known advisories in Renovate's packages that cannot reach amplop's use
+# of it; make audit-web reports any other. Delete an entry once Renovate's
+# update or a fresh lockfile leaves its package past the fix.
+audit:
+  ignore:
+    # tar 7.5.23. Renovate's own code unpacks archives only in its apk
+    # datasource (Alpine packages), which amplop never uses; tar also
+    # comes with @yarnpkg/core, which reads yarn lockfiles (amplop has
+    # none), and with node-gyp, which never runs since re2 is not built.
+    # The fixes are only in tar 8, which Renovate is moving to in
+    # https://github.com/renovatebot/renovate/pull/48556.
+    - GHSA-25mm-r35j-6hgm
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-6wwr-g865-f46r
+    - GHSA-72fp-85cc-g945
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-98v3-7xjr-fg83
+    - GHSA-9hmx-4f52-v64x
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-p96f-8xj2-g85p
+    - GHSA-ph3c-p786-j4rp
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-xm6h-2993-3ch9
+    # glob and minimatch: a pattern that matches more than it should, takes
+    # too long, or keeps walking after it is cancelled. The only patterns
+    # they get here are .github/renovate.jsonc's, Renovate's own presets,
+    # and an .editorconfig's, of which the repository has none.
+    - GHSA-3g3m-2fjr-6pw4
+    - GHSA-c859-jr93-m5j4
+    - GHSA-g3hv-75wg-m249
+    - GHSA-qxr8-q827-836c
+    # cross-spawn 7.0.6: command injection on Windows only, and Renovate
+    # runs on GitHub's Ubuntu runner or a developer's macOS or Linux. The
+    # fix, 7.1, was published on 29 November 2026, so a lockfile made
+    # after the 7-day wait above takes it.
+    - GHSA-ghv9-86vm-4v8m

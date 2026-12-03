@@ -55,14 +55,15 @@ A vulnerability is reported privately, as [SECURITY.md](SECURITY.md)
 describes.
 
 An issue is work that is ready to start. It states the problem, the
-goal, and when it counts as done, and it carries one of four labels:
+goal, and when it counts as done, and it carries one of three labels:
 
 - `feature`: a member, an operator, or an API client sees a difference.
 - `bug`: something works wrongly.
 - `task`: work nobody using amplop sees, e.g. a refactor, tests,
   tooling, or a measurement.
-- `upgrade`: a dependency to upgrade by hand, opened and closed by the
-  weekly run ([Dependency updates](#dependency-updates)).
+
+Renovate's Dependency Dashboard, the bot's own issue, carries none
+([Dependency updates](#dependency-updates)).
 
 An issue's status, from Backlog to Done, is GitHub's own. GitHub moves
 it when a pull request that names the issue opens, is marked ready for
@@ -99,23 +100,23 @@ out because the detector makes the tests much slower
 `deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
 each rule of `make lint`'s version check still fails on its drift,
 `make check-api` that its API check picks the right release and catches
-each kind of change, `make check-upgrades` each rule of the weekly run's
-upgrade issues, and `make check-fuzz-corpus` its fuzz corpus download,
-with [bats](https://github.com/bats-core/bats-core),
+each kind of change, and `make check-fuzz-corpus` the weekly run's fuzz
+corpus download, with [bats](https://github.com/bats-core/bats-core),
 which `npx` fetches on a machine's first run. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, and
 walks the first administrator's setup, two-factor setup, and the inbox
 in Chromium, failing on anything the browser blocks; `make check` leaves
 it out, since it takes minutes. `make lint` runs the linters alone,
-checks that versions which must match do, e.g. pnpm's in the Dockerfiles
-and the `package.json` files, and compares the API with the last
-release's; its first run builds golangci-lint and go-arch-lint, and
-oasdiff once a release exists. `make check` also fails when generated
+checks that versions which must match do, e.g. Go's in the Dockerfile
+and `backend/go.mod`, and compares the API with the last release's; its
+first run builds golangci-lint and go-arch-lint, and oasdiff once a
+release exists. `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks
 ([Checks on GitHub](#checks-on-github)) run on a laptop too:
-`make audit`, `make fuzz-backend FUZZTIME=30s`, and `make upgrades`,
-which only prints the issues it would open, edit, reopen, and close.
+`make audit` and `make fuzz-backend FUZZTIME=30s`. `make renovate` prints
+the dependency updates Renovate would propose
+([Dependency updates](#dependency-updates)).
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests and `make check-app` run in Playwright's
 Chromium, installed once per machine as `web/README.md`, "Checks and
@@ -145,24 +146,28 @@ Every Sunday evening (UTC) the weekly run
 ours. Its `checks` job runs the jobs above again, every Go test
 included; the others are named after the `make` target they run:
 `audit-backend` and `audit-web` (known vulnerabilities in the
-dependencies), `fuzz-backend` (the HTML sanitizer fed generated input,
-starting from the inputs the newest run kept), and `upgrades` (the issues
-in [Dependency updates](#dependency-updates)). A failed scheduled run is
+dependencies, Renovate's own included), and `fuzz-backend` (the HTML
+sanitizer fed generated input, starting from the inputs the newest run
+kept). A failed scheduled run is
 listed in the repository's Actions tab, and GitHub notifies the
 workflow's creator of it, or whoever last changed its schedule or
 enabled it again. A red job is fixed like a red pull request. A red job
 with nothing to fix, e.g. a registry or GitHub outage, is run again from
-the run's page. Running a job again is safe: `upgrades` brings the issues
-to what the versions say, however far an earlier run got.
+the run's page.
 
 A known vulnerability with a fixed version is fixed by upgrading the
 package in a pull request: `pnpm audit` prints the patched versions, and
-govulncheck the version under "Fixed in". One with no fixed version yet:
-in an npm folder, its GHSA ID goes under `audit.ignore` in that folder's
+govulncheck the version under "Fixed in". When govulncheck is red for
+Go's standard library, the fix is a Go patch release: tick Go on
+Renovate's Dashboard ([Dependency updates](#dependency-updates)) rather
+than wait out its 7 days. One with no fixed version yet: in an npm
+folder, its GHSA ID goes under `audit.ignore` in that folder's
 `pnpm-workspace.yaml`, with a comment saying why and an issue that
-tracks it. govulncheck cannot silence one, so a Go advisory gets an
-issue and a decision: stop calling the vulnerable code, or wait for the
-fix.
+tracks it. In Renovate's own folder, `.github/renovate`, one that cannot
+reach amplop's use of Renovate goes there with the reason instead of an
+issue, until Renovate's update moves past it. govulncheck cannot silence
+one, so a Go advisory gets an issue and a decision: stop calling the
+vulnerable code, or wait for the fix.
 
 A fuzz failure keeps its input in the run's `fuzz-failure` artifact.
 With the run's ID, the number at the end of its page's address,
@@ -170,41 +175,51 @@ With the run's ID, the number at the end of its page's address,
 puts it where `go test` replays it, and the file is committed with the
 fix.
 
-`gh workflow run weekly.yml` starts a run by hand on `dev`, which writes
-the issues as the schedule does; a run of another branch's copy
-(`--ref`) only prints them. GitHub switches the schedule off after 60
-days with no activity in the repository; `gh workflow enable weekly.yml`
-turns it back on.
+`gh workflow run weekly.yml` starts a run by hand. GitHub switches a
+schedule off after 60 days with no activity in the repository;
+`gh workflow enable weekly.yml` and `gh workflow enable renovate.yml`
+turn them back on.
 
 ## Dependency updates
 
-Dependabot opens pull requests that update the workflows' actions, the
-base images and Compose services, the Go modules, and the npm packages,
-a group of dependencies to each pull request. `.github/dependabot.yml`
-sets when it runs, how long a release waits, the groups, and what it
-skips, with the reason for each skip. What it skips, the majors, and the
-tools the `Makefile` pins are upgraded by hand. While a newer version of
-one is out, the weekly run keeps an issue labelled `upgrade` open for
-it, and closes the issue at its first run after the upgrade merges: one
-for each skipped dependency, each major of the npm packages, the images,
-the GitHub Actions, and the `Makefile`'s Go tools, and each newer
-version of those tools (`scripts/check-upgrades.mjs` has the details).
-Closing one as not planned or as a duplicate silences it for a time,
-which `silenced` in `scripts/check-upgrades.mjs` sets out.
+Renovate proposes updates as pull requests and keeps one issue, the
+Dependency Dashboard, which lists every dependency it watches and every
+update it has not opened. The repository's own GitHub App runs it
+(`.github/workflows/renovate.yml`): every evening (UTC), and within
+minutes of a tick on the Dashboard. `.github/renovate.jsonc` sets what it
+opens when, how long a release waits, the groups, and what waits for a
+tick, with the reason beside each.
+
+On Sunday evening it opens the week's pull requests, a group of updates
+to each. On other days it opens only what was ticked, and a fix for a
+Dependabot alert: GitHub's list of known vulnerabilities in the
+dependencies, which Renovate reads.
+
+A tick on the Dashboard is how an update that waits is taken. A tick
+under:
+
+- Pending Approval opens that pull request. Its heading says why it
+  waits, and the pull request says how to finish it where Renovate
+  cannot.
+- Pending Status Checks, the updates still in their 7-day wait, takes a
+  release before its wait is over.
+- Open rebases that pull request onto `dev`.
+
+A red pull request is a notice to finish it: push the fix onto its
+branch. Renovate then leaves that branch alone and lists it as edited,
+where a tick starts it over. To leave an update out, close its pull
+request: Renovate does not open that version again, and the Dashboard
+keeps it under a tick. "Repository Problems" at the top of the Dashboard
+names a dependency Renovate could not look up; its run stays green.
 
 An image's newer versions are found among its tags of the pinned tag's
 shape, e.g. `18.6-trixie`, so an image that stops publishing that shape,
-as when Debian moves on from trixie, gets no issue. At each Debian
+as when Debian moves on from trixie, gets no update. At each Debian
 release, check the images' tags by hand.
 
-A red pull request is a notice to finish it: push the fix onto its
-branch and merge it within the week. When anything newer is out, the
-next run closes the pull request and opens a new one, and a fix pushed
-onto the old one does not carry over. To leave one dependency for later
-instead, comment `@dependabot ignore <name>` on the pull request. That
-closes the whole group's pull request, so the group's other updates
-wait for the next scheduled run, which leaves the dependency out until
-`@dependabot unignore <name>`.
+`make renovate` prints what Renovate finds for a checkout without
+writing anything; run it after changing `.github/renovate.jsonc`. The
+`Makefile` says what it reads.
 
 ## Local services
 

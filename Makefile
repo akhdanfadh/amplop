@@ -20,12 +20,15 @@ WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 # Go tools. Each is built from its own module, with its own dependency
 # versions, by the Go that builds amplop, so no tool's dependencies mix
 # with amplop's or another tool's. A new Go minor version may need a newer
-# golangci-lint. A tool pinned in this file also goes in upgrades'
-# arguments, so the weekly run watches its versions.
+# golangci-lint. Each version is a _VERSION variable under a
+# `# renovate:` line, which tells Renovate where to look the tool up
+# (.github/renovate.jsonc).
 
 # Rebuilds and restarts serve or the worker when a Go file changes, as
 # backend/.air.toml and backend/.air.worker.toml set.
-AIR := go -C backend run github.com/air-verse/air@v1.67.4
+# renovate: datasource=go depName=github.com/air-verse/air
+AIR_VERSION := v1.67.4
+AIR := go -C backend run github.com/air-verse/air@$(AIR_VERSION)
 
 # Goose, for the db targets, at the version backend/go.mod pins for
 # amplop migrate, so one update moves both. It reads the GOOSE_* settings
@@ -33,28 +36,30 @@ AIR := go -C backend run github.com/air-verse/air@v1.67.4
 GOOSE = go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
 
 # Go methods from SQL queries, set in backend/sqlc.yaml.
-SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+# renovate: datasource=go depName=github.com/sqlc-dev/sqlc
+SQLC_VERSION := v1.31.1
+SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 # Go linters, set in backend/.golangci.yml.
-GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+# renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
+GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 # Which package may import which, set in backend/.go-arch-lint.yml. It
 # colours its output even when no terminal reads it.
-GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
+# renovate: datasource=go depName=github.com/fe3dback/go-arch-lint
+GO_ARCH_LINT_VERSION := v1.19.3
+GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@$(GO_ARCH_LINT_VERSION) --output-color=false
 
 # Compares the API contract with the last release's, for lint-api.
-OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
+# renovate: datasource=go depName=github.com/oasdiff/oasdiff
+OASDIFF_VERSION := v1.41.0
+OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
 # Known vulnerabilities in the Go code amplop calls, for audit-backend.
-GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.10.0
-
-# Lists an image's tags in its registry, for upgrades, which runs it and,
-# as with every tool here, watches its version.
-CRANE := go -C backend run github.com/google/go-containerregistry/cmd/crane@v0.22.1
-
-# Node for scripts/check-upgrades.mjs, found as scripts/check-versions.sh
-# finds it.
-NODE := $(or $(wildcard web/node_modules/.bin/node),node)
+# renovate: datasource=go depName=golang.org/x/vuln
+GOVULNCHECK_VERSION := v1.10.0
+GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 # NOTE: Every pnpm command here starts inside web/, never with -C web: a
 # pnpm that is Corepack's launcher picks its version from the folder it
@@ -69,11 +74,11 @@ NODE := $(or $(wildcard web/node_modules/.bin/node),node)
 	db-reset db-migration \
 	generate generate-sqlc generate-api generate-web \
 	check check-backend check-backend-race check-web check-deploy check-versions check-api \
-	check-upgrades check-fuzz-corpus check-app \
+	check-fuzz-corpus check-app \
 	lint lint-backend lint-web lint-versions lint-api \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
-	audit audit-backend audit-web fuzz-backend upgrades \
+	audit audit-backend audit-web fuzz-backend renovate \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -84,8 +89,9 @@ help: ## List commands
 $(ENV_FILE):
 	cp .env.example $@
 
-install: ## Install web dependencies (Go downloads its own)
+install: ## Install web's and Renovate's dependencies (Go downloads its own)
 	cd web && pnpm install
+	cd .github/renovate && pnpm install
 
 # Container image, built from the Dockerfile on this machine; nothing is
 # pushed. Another name keeps a second image beside this one, e.g.
@@ -210,7 +216,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # fails in seconds. lint, check-backend-race, check-web, and check-app are
 # also the names of the jobs in .github/workflows/checks.yml; rename both
 # together.
-check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-upgrades check-fuzz-corpus ## Everything a commit must pass
+check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-fuzz-corpus ## Everything a commit must pass
 
 lint: lint-versions lint-api lint-backend lint-web ## Linters alone, in seconds
 
@@ -259,7 +265,7 @@ lint-web: ## Web lint rules and types, without formatting
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions that must move together, e.g. pnpm in the Dockerfiles and package.json
+lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
 
 # Needs the release tags, which a shallow clone lacks, and, once a release
@@ -282,10 +288,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # may ask the registry again even once it is cached. The version is pinned
 # here, the one place that names it; npm never lets a published version be
 # published again.
-BATS := npx --yes bats@1.13.0
-
-# PROTOTYPE: Renovate, run on GitHub with the App token in RENOVATE_TOKEN.
-RENOVATE := npx --yes renovate@44.253.0
+# renovate: datasource=npm depName=bats
+BATS_VERSION := 1.13.0
+BATS := npx --yes bats@$(BATS_VERSION)
 
 # A fake docker stands in for Docker, so it runs without Docker.
 check-deploy: ## The upgrade script's order and rollbacks
@@ -301,11 +306,6 @@ check-versions: ## The version check's rules, each on a changed copy
 check-api: ## The API check's rules, each on a changed contract
 	OASDIFF='$(OASDIFF)' $(BATS) scripts/check-api.bats
 
-# Each rule of upgrades with fake gh, go, pnpm, npm, and crane, so it
-# needs no network; needs web's packages, for yaml and Node.
-check-upgrades: ## The upgrade issues' rules, each on made-up versions and issues
-	$(BATS) scripts/check-upgrades.bats
-
 # With a fake gh and go, so it needs neither GitHub nor Go, but jq.
 check-fuzz-corpus: ## The fuzz corpus download and each way it falls back to the seeds
 	$(BATS) scripts/fuzz-corpus.bats
@@ -315,7 +315,7 @@ check-fuzz-corpus: ## The fuzz corpus download and each way it falls back to the
 # check-deploy, the other check of the deploy files, and the shell tests
 # beside it first, so GitHub's check-app job, which has Docker, Go, and
 # web's packages, covers them too.
-check-app: check-deploy check-versions check-api check-upgrades check-fuzz-corpus ## The built image through setup, in Chromium
+check-app: check-deploy check-versions check-api check-fuzz-corpus ## The built image through setup, in Chromium
 	scripts/check-app.sh
 
 test: test-backend test-web ## Run all tests
@@ -344,11 +344,13 @@ audit: ## Known vulnerabilities in amplop's dependencies
 audit-backend: ## Known vulnerabilities in the Go code amplop calls
 	$(GOVULNCHECK) -show verbose ./...
 
-# Every dependency, any severity, in each npm project; each reports even
-# when one before it fails. CONTRIBUTING.md, "Checks on GitHub", says what
-# to do with an advisory that has no fix.
-audit-web: ## Known vulnerabilities in the npm packages of web, google-emulator, and site/landing
-	@failed=0; for dir in web google-emulator site/landing; do \
+# Every dependency, any severity, in each npm project and in Renovate's
+# own packages (.github/renovate), which hold the token that writes to the
+# repository; each reports even when one before it fails.
+# CONTRIBUTING.md, "Checks on GitHub", says what to do with an advisory
+# that has no fix.
+audit-web: ## Known vulnerabilities in the npm packages of web, google-emulator, site/landing, and Renovate
+	@failed=0; for dir in web google-emulator site/landing .github/renovate; do \
 		echo "$$dir:"; (cd $$dir && pnpm audit) || failed=1; \
 	done; exit $$failed
 
@@ -379,14 +381,31 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 	scripts/fuzz-corpus.sh
 	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/messagecontent
 
-# Prints the upgrade issues it would open, edit, reopen, and close;
-# scripts/check-upgrades.mjs's header says which. Only the weekly run
-# writes them. Needs gh signed in and web's packages.
-upgrades: ## The issues for upgrades made by hand, as a dry run
-	CRANE='$(CRANE)' $(NODE) scripts/check-upgrades.mjs \
-		'AIR=$(AIR)' 'SQLC=$(SQLC)' 'GOLANGCI_LINT=$(GOLANGCI_LINT)' \
-		'GO_ARCH_LINT=$(GO_ARCH_LINT)' 'OASDIFF=$(OASDIFF)' \
-		'GOVULNCHECK=$(GOVULNCHECK)' 'CRANE=$(CRANE)' 'BATS=$(BATS)'
+# Dependency updates
+
+# Renovate, from the packages .github/renovate pins (make install), with
+# the settings in .github/renovate.jsonc. By default it only looks up: it
+# reads this checkout, as git lists its files, so stage a new or changed
+# file first, and prints each update it would propose, without writing
+# anything. LOG_LEVEL=debug shows how it decided. The renovate workflow
+# sets the platform, the repository, and the App's token, and then it
+# opens the pull requests and keeps the Dashboard issue. Run from the
+# repository root: local mode reads only the current folder.
+#
+# Set for every run, so a laptop's lookup finds what GitHub's run does:
+# - RE2, a native module, is not built (pnpm runs no install script), so
+#   Renovate is told not to look for it; it uses Node's RegExp instead.
+# - Renovate reads one page of a Docker Hub image's tags, the 100 pushed
+#   last. Hub refuses an anonymous reader past an image's 1,000th tag, and
+#   on that refusal Renovate drops every tag's date
+#   (https://github.com/renovatebot/renovate/issues/46925), so postgres,
+#   node, golang, and others would have none for the 7-day wait. Drop the
+#   setting once that issue is fixed.
+RENOVATE_PLATFORM ?= local
+
+renovate: ## The dependency updates Renovate finds, without writing anything
+	RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
+		RENOVATE_DOCKER_MAX_PAGES=1 .github/renovate/node_modules/.bin/renovate
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 
@@ -398,6 +417,3 @@ fix-backend: ## Format Go files and fix what lint can fix
 
 fix-web: ## Format and fix lint in web
 	cd web && pnpm fix
-
-renovate: ## PROTOTYPE: run Renovate (on GitHub, with the App's token)
-	$(RENOVATE)

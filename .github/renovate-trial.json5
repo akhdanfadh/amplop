@@ -1,0 +1,209 @@
+// TRIAL ONLY: .github/renovate.jsonc without its Sunday window.
+// Renovate's settings: which updates it proposes, when, in which pull
+// requests, and which wait for a tick on its Dependency Dashboard issue.
+// .github/workflows/renovate.yml runs it, and CONTRIBUTING.md,
+// "Dependency updates", says what to do with what it opens.
+// Options: https://docs.renovatebot.com/configuration-options/
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+
+  // config:recommended is Renovate's own baseline: the Dashboard, one pull
+  // request for packages released together (e.g. react and react-dom), and
+  // its fixes for packages with unusual versions. Each major waits for a
+  // tick: it changes code or config, or costs operators something, e.g. a
+  // PostgreSQL major needs an upgrade path.
+  "extends": [
+    "config:recommended",
+    ":approveMajorUpdates",
+    // Reads the Makefile's "# renovate:" lines above its _VERSION variables.
+    "customManagers:makefileVersions"
+  ],
+
+  // Commit subjects as the repository writes them, e.g.
+  // "build: update Go modules". The preset left out would pick fix or
+  // chore by the kind of dependency.
+  "ignorePresets": [":semanticPrefixFixDepsChoreOthers"],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "build",
+  "semanticCommitScope": "",
+  "commitMessageAction": "update",
+  // Renovate would lowercase the whole subject, names included.
+  "commitMessageLowerCase": "never",
+  // The commit's body lists what moved, since one commit updates a group.
+  "commitBodyTable": true,
+
+  // New pull requests on Sunday evening UTC only, with the weekly run
+  // (.github/workflows/weekly.yml says why then). The window is hours wide
+  // because GitHub may start a scheduled run late. Outside it a run does
+  // only what was ticked on the Dashboard, and security fixes; open pull
+  // requests stay as they are until the next Sunday, a tick, or a merge.
+
+  // A fresh release is where a poisoned version shows up first, so a
+  // release waits 7 days. A fix for a Dependabot alert does not wait.
+  "minimumReleaseAge": "7 days",
+
+  // The week's pull requests open in one run. Renovate's default of two an
+  // hour spreads a first run over a day when it runs every hour, and here
+  // it would leave the rest for a week.
+  "prHourlyLimit": 0,
+
+  // make check fails on an untidy go.mod.
+  "postUpdateOptions": ["gomodTidy"],
+
+  // Built on this machine from the repository; no registry has them.
+  "ignoreDeps": ["amplop", "amplop-google-emulator"],
+
+  "packageRules": [
+    // No wait for the two images whose registries date no release, so
+    // the wait cannot hold them: ghcr.io's pnpm, which only starts the
+    // Dockerfiles' install before pnpm switches to the version devEngines
+    // pins, and gcr.io's distroless, whose floating tag moves by digest.
+    // Without this they would wait for ever, with a warning on the
+    // Dashboard.
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/pnpm/pnpm", "gcr.io/distroless/**"],
+      "minimumReleaseAge": null
+    },
+
+    // package.json names the version the lockfile has, as it does today.
+    {
+      "matchManagers": ["npm"],
+      "rangeStrategy": "bump"
+    },
+
+    // One pull request a week for each kind, so a red one names its kind.
+    // Majors are left out: each gets its own.
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "actions"
+    },
+    {
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "images"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Go modules"
+    },
+    // pnpm included: devEngines and each lockfile's first document name
+    // the pnpm every install switches to, the Dockerfiles' too.
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "npm packages"
+    },
+    // The Makefile's tools, and Renovate itself (.github/renovate/).
+    {
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "tools"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["renovate"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "tools"
+    },
+
+    // Go: the Dockerfile's golang image and go.mod's go line name one
+    // release (make lint checks it), so they move in one pull request, and
+    // only once both have the release and it has waited. go.mod's line
+    // moves only when asked to (bump).
+    {
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    // A patch release stays on offer while a newer Go 1.N is out.
+    {
+      "matchManagers": ["dockerfile", "gomod"],
+      "matchDepNames": ["golang", "go"],
+      "separateMinorPatch": true
+    },
+    {
+      "matchManagers": ["dockerfile", "gomod"],
+      "matchDepNames": ["golang", "go"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Go",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchManagers": ["dockerfile", "gomod"],
+      "matchDepNames": ["golang", "go"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Go 1.N: can change the language and need a newer golangci-lint",
+      "prBodyNotes": [
+        "A Go 1.N release can change the language and need a newer golangci-lint: read its release notes, and merge a newer golangci-lint first if this one's lint fails."
+      ]
+    },
+
+    // What Renovate cannot finish waits for a tick. The Dashboard shows
+    // each under its reason (dependencyDashboardCategory), and the pull
+    // request says how to finish it (prBodyNotes). A held dependency
+    // leaves its weekly group, since one held update holds the whole
+    // group.
+
+    // A pnpm patch is keyed to the exact version, so pnpm refuses the new
+    // lockfile (ERR_PNPM_UNUSED_PATCH) until the patch moves.
+    // @tanstack/react-db asks for one exact @tanstack/db, so the two move
+    // together.
+    {
+      "matchPackageNames": ["@tanstack/db", "@tanstack/react-db"],
+      "groupName": "TanStack DB",
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Patched: the patch moves by hand",
+      "prBodyNotes": [
+        "`@tanstack/db` is patched at one exact version, so this lockfile is not updated yet: web/pnpm-workspace.yaml says how to recheck and move the patch."
+      ]
+    },
+    {
+      "matchPackageNames": ["emulate"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Patched: the patch moves by hand",
+      "prBodyNotes": [
+        "`emulate` is patched at one exact version, so this lockfile is not updated yet: google-emulator/pnpm-workspace.yaml says how to move the patch."
+      ]
+    },
+
+    // Vite+: an upgrade can change config and code, and sets which Vite
+    // and Vitest it bundles, so only vite-plus is proposed and the three
+    // that follow it are set by its own migration (make lint checks them).
+    {
+      "matchPackageNames": ["vite-plus"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Vite+: finished with its own migration",
+      "prBodyNotes": [
+        "Vite+ moves as one with the Vite and Vitest it bundles: make lint prints the steps."
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "@voidzero-dev/vite-plus-core",
+        "vitest",
+        "@vitest/browser-playwright"
+      ],
+      "enabled": false
+    },
+
+    // Meilisearch: each version starts on a new, empty volume named after
+    // it, so every operator rebuilds the search index.
+    {
+      "matchPackageNames": ["getmeili/meilisearch"],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index",
+      "prBodyNotes": [
+        "Each Meilisearch version starts on a new, empty volume: rename the volume in both Compose files, as make lint says."
+      ]
+    }
+  ]
+}
