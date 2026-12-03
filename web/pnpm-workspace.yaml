@@ -12,8 +12,8 @@ catalog:
   # The web tests' browser provider and the built-app check (e2e/) drive
   # the Chromium that `playwright install` fetches for this version, so
   # both packages move together.
-  playwright: 1.65.0
-  "@playwright/test": 1.65.0
+  playwright: 1.65.1
+  "@playwright/test": 1.65.1
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"
