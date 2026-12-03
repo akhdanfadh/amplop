@@ -5,9 +5,9 @@
 name: renovate
 
 on:
-  # TRIAL ONLY: the trial pull request into dev.
-  pull_request:
-    branches: [dev]
+  # TRIAL ONLY: a push to the trial branch, whose ref the environment allows.
+  push:
+    branches: [ci/github-checks-trial]
 
 permissions:
   contents: read
