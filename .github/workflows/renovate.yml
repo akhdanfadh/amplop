@@ -3,7 +3,12 @@
 name: renovate
 
 on:
+  # Only the trial PR into dev; Renovate's own PRs target the trial branch.
   pull_request:
+    branches: [dev]
+
+concurrency:
+  group: renovate
 
 permissions:
   contents: read
@@ -28,5 +33,4 @@ jobs:
           RENOVATE_REQUIRE_CONFIG: ignored
           RENOVATE_ONBOARDING: "false"
           RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
-          RENOVATE_DRY_RUN: full
           LOG_LEVEL: debug
