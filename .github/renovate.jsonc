@@ -36,8 +36,7 @@
   // because GitHub may start a scheduled run late. Outside it a run does
   // only what was ticked on the Dashboard, and security fixes; open pull
   // requests stay as they are until the next Sunday, a tick, or a merge.
-  "schedule": ["* 18-23 * * 0"],
-  "updateNotScheduled": false,
+  // TRIAL ONLY: no Sunday window.
 
   // A fresh release is where a poisoned version shows up first, so a
   // release waits 7 days. A fix for a Dependabot alert does not wait.

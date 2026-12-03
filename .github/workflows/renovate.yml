@@ -5,8 +5,7 @@
 name: renovate
 
 on:
-  # TRIAL ONLY: the trial pull request into dev; the bot's own pull
-  # requests target the trial branch.
+  # TRIAL ONLY: the trial pull request into dev.
   pull_request:
     branches: [dev]
 
@@ -79,7 +78,9 @@ jobs:
           RENOVATE_ONBOARDING: "false"
           # A failed run is read in its log, not repeated.
           LOG_LEVEL: debug
-          # TRIAL ONLY: the config from this branch, against this branch.
-          RENOVATE_CONFIG_FILE: .github/renovate-trial.json5
-          RENOVATE_REQUIRE_CONFIG: ignored
+          # TRIAL ONLY: this branch's .github/renovate.jsonc read as the
+          # repository's config, against this branch, writing nothing.
+          RENOVATE_REQUIRE_CONFIG: optional
           RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
+          RENOVATE_USE_BASE_BRANCH_CONFIG: merge
+          RENOVATE_DRY_RUN: full
