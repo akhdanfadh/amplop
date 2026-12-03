@@ -18,7 +18,7 @@
 # checked against its hash, as it does on a developer's machine. The
 # switched pnpm stays in this stage's layers, so the build step below runs
 # it without a download.
-FROM ghcr.io/pnpm/pnpm:12.23.0@sha256:349c846c6c9dab76b2f6fbf4b2df14d5a8c9b2a0fce92fc7e5c2eec3f437e801 AS web
+FROM ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 AS web
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 COPY web/patches/ ./patches/
@@ -56,7 +56,7 @@ RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=backend /out/amplop /usr/local/bin/amplop
 # Release mode stops Gin printing its routes at startup. Inside a container,
 # 127.0.0.1 is unreachable from other containers, e.g. the proxy. On
