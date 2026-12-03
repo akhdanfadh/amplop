@@ -12,6 +12,7 @@ workflows:
     '.github/workflows/renovate.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
+        - 'pnpm/setup@v3.2.0'
     '.github/workflows/weekly.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

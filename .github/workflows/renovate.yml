@@ -24,6 +24,11 @@ jobs:
         with:
           client-id: ${{ vars.RENOVATE_CLIENT_ID }}
           private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
+      # pnpm and Node for the lockfile updates.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          install: false
       - run: make renovate
         env:
           RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
