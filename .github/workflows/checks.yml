@@ -1,7 +1,8 @@
 # The checks for every pull request, every push to dev, and the weekly
 # run (weekly.yml), as jobs side by side. Each job sets up its tools and
 # runs the make target it is named after, so `make <job>` repeats a red
-# job on a laptop with Docker.
+# job on a laptop with Docker; the last, checks-passed, only gathers
+# their results.
 # CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
 name: checks
 
@@ -169,3 +170,23 @@ jobs:
           name: check-app-trace
           path: web/.playwright/
           if-no-files-found: ignore
+
+  # The one check the repository's ruleset requires: it passes only when
+  # every job above passed, so the list of what must pass lives here, in
+  # the repository, beside the jobs. A new job is added to needs.
+  # always(): without it, a failed job would skip this one, and GitHub
+  # counts a required check skipped that way as passed. No checkout and
+  # no action: it only reads the needed jobs' results.
+  checks-passed:
+    if: always()
+    needs: [lint, check-backend-race, check-web, check-app]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: A needed job failed, was cancelled, or was skipped
+        if: >-
+          contains(needs.*.result, 'failure') ||
+          contains(needs.*.result, 'cancelled') ||
+          contains(needs.*.result, 'skipped')
+        run: exit 1

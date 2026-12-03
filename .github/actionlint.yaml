@@ -1,0 +1,8 @@
+# actionlint's settings, for make lint-workflows.
+# Options: https://github.com/rhysd/actionlint/blob/main/docs/config.md
+self-hosted-runner:
+  # GitHub's own runner images that actionlint's list predates, which it
+  # takes only as a self-hosted runner's labels. Remove each once
+  # actionlint knows it (https://github.com/rhysd/actionlint/issues/682).
+  labels:
+    - ubuntu-26.04

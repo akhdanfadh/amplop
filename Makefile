@@ -56,10 +56,26 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@$(GO_ARCH_LIN
 OASDIFF_VERSION := v1.41.0
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
+# The workflows' syntax, expressions, and action inputs, for
+# lint-workflows, set in .github/actionlint.yaml. Its shellcheck pass is
+# off: the workflows' run lines only call make or set up a tool, the pass
+# ran only where shellcheck is installed, so lint differed by machine,
+# and this version can hang in it on macOS (fixed after its release,
+# https://github.com/rhysd/actionlint/pull/651).
+# renovate: datasource=go depName=github.com/rhysd/actionlint
+ACTIONLINT_VERSION := v1.7.12
+ACTIONLINT := go -C backend run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION) -shellcheck=
+
 # Known vulnerabilities in the Go code amplop calls, for audit-backend.
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION := v1.10.0
 GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+
+# The workflows' security mistakes, e.g. a template injection or a token
+# left in the checkout, for lint-workflows. zizmor's official image,
+# pinned by digest; Renovate moves the tag and the digest together
+# (.github/renovate.jsonc's customManagers).
+ZIZMOR_IMAGE := ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
 
 # NOTE: Every pnpm command here starts inside its project's folder, e.g.
 # cd web, never with -C web: a pnpm that is Corepack's launcher picks its
@@ -75,7 +91,7 @@ GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK
 	generate generate-sqlc generate-api generate-web \
 	check check-backend check-backend-race check-web check-deploy check-versions check-api \
 	check-fuzz-corpus check-app \
-	lint lint-backend lint-web lint-versions lint-api \
+	lint lint-backend lint-web lint-versions lint-api lint-workflows \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	audit audit-backend audit-web fuzz-backend renovate-install renovate \
@@ -217,7 +233,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # together.
 check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-fuzz-corpus ## Everything a commit must pass
 
-lint: lint-versions lint-api lint-backend lint-web ## Linters alone, in seconds
+lint: lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -257,6 +273,15 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 	$(GO_CHECKS)
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
 	$(GO_TEST_RACE)
+
+# zizmor runs offline (the audits that ask GitHub's API are left out),
+# with no token, no network, and the checkout mounted read only, so a bad
+# release of it can send nothing out and change nothing. A finding is
+# fixed, or silenced at its line with "# zizmor: ignore[<audit>]" and the
+# reason beside it.
+lint-workflows: ## GitHub Actions workflows: syntax with actionlint, security with zizmor (needs Docker)
+	$(ACTIONLINT)
+	docker run --rm --network=none -v "$(CURDIR):/repo:ro" -w /repo $(ZIZMOR_IMAGE) --offline --quiet .
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint

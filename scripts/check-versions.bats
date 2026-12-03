@@ -92,6 +92,27 @@ set_catalog() {
 		fs.writeFileSync(file, doc.toString());' "$1" "$2")
 }
 
+# vite_plus_names VITE replaces the copy's link to web/node_modules with a
+# folder of links to what the script reads there, and an installed
+# vite-plus whose vite dependency is VITE, or none if VITE is empty; the
+# rest of its package.json is the checkout's.
+vite_plus_names() {
+	rm "$WORK/web/node_modules"
+	mkdir -p "$WORK/web/node_modules/vite-plus"
+	for entry in .bin yaml; do
+		ln -s "$ROOT/web/node_modules/$entry" "$WORK/web/node_modules/$entry"
+	done
+	"$NODE" -e '
+		const fs = require("fs");
+		const [from, to, vite] = process.argv.slice(1);
+		const json = JSON.parse(fs.readFileSync(from, "utf8"));
+		if (vite) json.dependencies.vite = vite;
+		else delete json.dependencies.vite;
+		fs.writeFileSync(to, JSON.stringify(json, null, 2) + "\n");' \
+		"$ROOT/web/node_modules/vite-plus/package.json" \
+		"$WORK/web/node_modules/vite-plus/package.json" "$1"
+}
+
 @test "the repository's versions agree" {
 	check
 	[ "$status" -eq 0 ]
@@ -138,13 +159,35 @@ set_catalog() {
 @test "the vite alias differs from vite-plus" {
 	set_catalog vite npm:@voidzero-dev/vite-plus-core@0.0.0
 	check
-	failed_with "vite is npm:@voidzero-dev/vite-plus-core@0.0.0, not"
+	failed_with "vite is npm:@voidzero-dev/vite-plus-core@0.0.0, but vite-plus"
+}
+
+# Since Vite+ 1.7, vite-plus's vite dependency names Vite's version, not
+# its own, e.g. 8.3.8001 for vite-plus 1.8.0.
+@test "the vite alias is the Vite version vite-plus names" {
+	vite_plus_names npm:@voidzero-dev/vite-plus-core@8.3.8001
+	set_catalog vite npm:@voidzero-dev/vite-plus-core@8.3.8001
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
+@test "the vite alias differs from the Vite version vite-plus names" {
+	vite_plus_names npm:@voidzero-dev/vite-plus-core@8.3.8001
+	check
+	failed_with "bundles npm:@voidzero-dev/vite-plus-core@8.3.8001"
+}
+
+@test "the installed vite-plus names no vite" {
+	vite_plus_names ""
+	check
+	failed_with "web/node_modules/vite-plus/package.json has no vite dependency"
 }
 
 @test "the installed vite-plus is not the catalog's" {
 	set_catalog vite-plus 0.0.0
 	check
-	failed_with "the catalog 0.0.0, so the Vitest it bundles is unknown"
+	failed_with "the catalog 0.0.0, so the Vite and Vitest it bundles are unknown"
 }
 
 @test "vitest differs from the one vite-plus bundles" {

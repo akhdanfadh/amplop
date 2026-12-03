@@ -18,6 +18,20 @@
     "customManagers:makefileVersions"
   ],
 
+  // The Makefile's images, each an _IMAGE variable with a tag and its
+  // digest, e.g. ZIZMOR_IMAGE. The preset above reads a version alone, so
+  // this reads both, and Renovate moves them together.
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["Makefile"],
+      "matchStrings": [
+        "_IMAGE := (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+
   // Commit subjects as the repository writes them, e.g.
   // "build: update Go modules". The preset left out would pick fix or
   // chore by the kind of dependency.
@@ -32,7 +46,8 @@
   "commitBodyTable": true,
 
   // New pull requests on Sunday evening UTC only, with the weekly run
-  // (.github/workflows/weekly.yml's schedule says why then). The window is
+  // (.github/workflows/weekly.yml's schedule says why then); some kinds
+  // only on the month's first Sunday (packageRules below). The window is
   // hours wide because GitHub may start a scheduled run late. Outside it a
   // run does only what was ticked on the Dashboard, and security fixes;
   // open pull requests stay as they are until the next Sunday, a tick, or
@@ -44,15 +59,23 @@
 
   // A fresh release is where a poisoned version shows up first, so an
   // ordinary update waits 7 days. A fix for a Dependabot alert never
-  // waits. In a group, a release still waiting is left out of the pull
-  // request and off the Dashboard, and joins on the first Sunday after its
-  // wait; only a branch whose every update waits is listed, under Pending
-  // Status Checks.
+  // waits. In one of the lockfile groups below, a release still waiting
+  // is left out of the pull request and off the Dashboard, and joins on
+  // its group's first scheduled Sunday after its wait; an update with a
+  // branch of its own, or a group whose every update waits, is listed
+  // under Pending Status Checks.
   "minimumReleaseAge": "7 days",
 
   // No limit on pull requests an hour: Sunday's run is the only run in
   // the window, so a group a limit held back would wait for the next week.
   "prHourlyLimit": 0,
+
+  // At most 20 of Renovate's pull requests open at once: a brake an
+  // ordinary week never reaches, which spreads the first backlog over
+  // the weeks after the switch to Renovate. What it holds back is listed
+  // on the Dashboard under Rate-Limited, and a tick opens it. Security
+  // fixes ignore the limit (vulnerabilityAlerts' default).
+  "prConcurrentLimit": 20,
 
   // A security fix younger than pnpm's own minimum release age (1 day by
   // default) makes pnpm write an exception for it into the project's
@@ -82,14 +105,20 @@
   "ignoreDeps": ["amplop"],
 
   "packageRules": [
-    // No wait for the two images whose registries date no release:
-    // ghcr.io's pnpm starter (held below) and gcr.io's distroless, whose
+    // No wait for the images whose registries date no release: ghcr.io's
+    // pnpm starter (held below) and zizmor, and gcr.io's distroless, whose
     // floating tag moves by digest. Without a date the wait never ends, so
-    // without this they would drop out of the images pull request, with
-    // nothing to say so.
+    // without this they would sit under Pending Status Checks for good.
+    // zizmor runs with no network and a read-only checkout (the
+    // Makefile's lint-workflows), so a bad release can send nothing out
+    // and change nothing.
     {
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/pnpm/pnpm", "gcr.io/distroless/**"],
+      "matchPackageNames": [
+        "ghcr.io/pnpm/pnpm",
+        "ghcr.io/zizmorcore/zizmor",
+        "gcr.io/distroless/**"
+      ],
       "minimumReleaseAge": null
     },
     // No wait for the golang image either: Docker Hub dates a tag by its
@@ -109,41 +138,59 @@
       "rangeStrategy": "bump"
     },
 
-    // One pull request a week for each kind, so a red one names its kind.
-    // Majors are left out: each gets its own.
+    // Updates that rewrite one lockfile are one pull request: two of them
+    // merged one after the other would leave a lockfile git put together,
+    // which no install produced and no run tested. Everything else, each
+    // image and each Makefile tool, gets its own, Renovate's default:
+    // closing it refuses that version, and one still in its wait is listed
+    // on the Dashboard under Pending Status Checks. Majors are left out:
+    // each gets its own.
+    // actions.lock:
     {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "actions"
     },
-    {
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "images"
-    },
+    // go.sum:
     {
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "Go modules"
     },
-    // pnpm included: devEngines and each lockfile's first document name
-    // the pnpm every install switches to, the Dockerfiles' too.
+    // The pnpm lockfiles. pnpm included: devEngines and each lockfile's
+    // first document name the pnpm every install switches to, the
+    // Dockerfiles' too.
     {
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "npm packages"
     },
-    // The Makefile's tools, and Renovate itself (.github/renovate/).
+    // Renovate itself (.github/renovate/) is the one exception: its own
+    // pull request. A new Renovate first runs with the App's key on dev,
+    // after the merge, so it is taken, and reverted, alone, and a bug in
+    // it holds back no library.
     {
-      "matchManagers": ["custom.regex"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "tools"
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["renovate"],
+      "groupName": null
+    },
+
+    // Monthly, in the first Sunday's window: Renovate, GitHub's actions,
+    // and the Makefile's tools release often, a month's wait rarely
+    // matters for them, and each pull request costs a review. Libraries,
+    // images, and Go stay weekly; a security fix comes any day.
+    // NOTE: Renovate's cron takes a day that matches both the day of the
+    // month and the day of the week (its cron library's domAndDow), so
+    // 1-7 with Sunday is the first Sunday; classic cron, GitHub's
+    // included, would take any of those days and every Sunday.
+    {
+      "matchManagers": ["github-actions", "custom.regex"],
+      "schedule": ["* 18-23 1-7 * 0"]
     },
     {
       "matchManagers": ["npm"],
       "matchPackageNames": ["renovate"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "tools"
+      "schedule": ["* 18-23 1-7 * 0"]
     },
 
     // Go: the Dockerfile's golang image and go.mod's go line name one
@@ -182,8 +229,8 @@
 
     // What waits for a tick: the Dashboard shows each under its reason
     // (dependencyDashboardCategory), and the pull request says how to
-    // finish it where Renovate cannot (prBodyNotes). A held dependency
-    // leaves its weekly group, since one held update holds the whole
+    // finish it where Renovate cannot (prBodyNotes). A held npm package
+    // leaves its lockfile's group, since one held update holds the whole
     // group.
 
     // The pnpm starter: the Dockerfiles' install starts with this image,
@@ -194,7 +241,6 @@
     {
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/pnpm/pnpm"],
-      "groupName": null,
       "dependencyDashboardApproval": true,
       "dependencyDashboardCategory": "pnpm starter: any version works, it only fetches the pinned pnpm",
       "prBodyNotes": [
@@ -247,31 +293,10 @@
       "enabled": false
     },
 
-    // TRIAL ONLY, never on dev: an ordinary update of @lucide/astro, which
-    // publishes daily, taken younger than pnpm's 1-day minimum release
-    // age, any day, with the same post-upgrade task the security fixes
-    // get. Proves pnpm's exception line in site/landing/pnpm-workspace.yaml
-    // is committed and the pull request's checks pass.
-    {
-      "matchPackageNames": ["@lucide/astro"],
-      "groupName": null,
-      "minimumReleaseAge": null,
-      "schedule": ["at any time"],
-      "postUpgradeTasks": {
-        "commands": [
-          "{{#if (equals manager 'npm')}}pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile{{/if}}"
-        ],
-        "workingDirTemplate": "{{{packageFileDir}}}",
-        "fileFilters": ["**/pnpm-workspace.yaml", "**/pnpm-lock.yaml"],
-        "executionMode": "update"
-      }
-    },
-
     // Meilisearch: each version starts on a new, empty volume named after
     // it, so every operator rebuilds the search index.
     {
       "matchPackageNames": ["getmeili/meilisearch"],
-      "groupName": null,
       "dependencyDashboardApproval": true,
       "dependencyDashboardCategory": "Meilisearch: every operator rebuilds the search index",
       "prBodyNotes": [

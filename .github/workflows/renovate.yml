@@ -91,7 +91,9 @@ jobs:
           # debug logging": at debug Renovate prints the Dependabot alerts,
           # which only the owner may see, into the public Actions log.
           LOG_LEVEL: ${{ runner.debug == '1' && 'debug' || 'info' }}
-          # TRIAL ONLY: this branch's trial config, against this branch.
+          # TRIAL ONLY: this branch's config as a global file, against this
+          # branch, as a dry run (no branches or pull requests).
           RENOVATE_CONFIG_FILE: .github/renovate-trial.json5
           RENOVATE_REQUIRE_CONFIG: ignored
           RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
+          RENOVATE_DRY_RUN: full
