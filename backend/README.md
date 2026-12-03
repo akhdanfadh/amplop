@@ -3477,6 +3477,13 @@ happens next:
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
+A time read back from PostgreSQL has microseconds: pgx cuts off the
+rest, while Go's clock on Linux, as on GitHub's runner, has nanoseconds.
+A test that compares a clock time with its stored copy gives the clock
+a fixed time with whole microseconds, as `TestClientRecoveryNotice`
+does, or compares at microsecond precision. On macOS, whose clock has
+no nanoseconds, an exact comparison passes and only GitHub fails.
+
 A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
