@@ -56,26 +56,20 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@$(GO_ARCH_LIN
 OASDIFF_VERSION := v1.41.0
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
-# The workflows' syntax, expressions, and action inputs, for
-# lint-workflows, set in .github/actionlint.yaml. Its shellcheck pass is
-# off: the workflows' run lines only call make or set up a tool, the pass
-# ran only where shellcheck is installed, so lint differed by machine,
-# and this version can hang in it on macOS (fixed after its release,
-# https://github.com/rhysd/actionlint/pull/651).
-# renovate: datasource=go depName=github.com/rhysd/actionlint
-ACTIONLINT_VERSION := v1.7.12
-ACTIONLINT := go -C backend run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION) -shellcheck=
+# The workflows' mistakes, for lint-workflows: syntax, expressions,
+# action inputs, and security holes, e.g. a template injection or a token
+# left in the checkout (a rule for each of zizmor's audits). It reads no
+# network. Its shellcheck and pyflakes passes are off: they run only
+# where those are installed, so lint would differ by machine, and the
+# workflows' run lines only call make or set up a tool.
+# renovate: datasource=go depName=github.com/jdx/jactionlint/v2
+JACTIONLINT_VERSION := v2.7.0
+JACTIONLINT := go -C backend run github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION) --shellcheck= --pyflakes=
 
 # Known vulnerabilities in the Go code amplop calls, for audit-backend.
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION := v1.10.0
 GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
-
-# The workflows' security mistakes, e.g. a template injection or a token
-# left in the checkout, for lint-workflows. zizmor's official image,
-# pinned by digest; Renovate moves the tag and the digest together
-# (.github/renovate.jsonc's customManagers).
-ZIZMOR_IMAGE := ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
 
 # NOTE: Every pnpm command here starts inside its project's folder, e.g.
 # cd web, never with -C web: a pnpm that is Corepack's launcher picks its
@@ -274,14 +268,10 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
 	$(GO_TEST_RACE)
 
-# zizmor runs offline (the audits that ask GitHub's API are left out),
-# with no token, no network, and the checkout mounted read only, so a bad
-# release of it can send nothing out and change nothing. A finding is
-# fixed, or silenced at its line with "# zizmor: ignore[<audit>]" and the
-# reason beside it.
-lint-workflows: ## GitHub Actions workflows: syntax with actionlint, security with zizmor (needs Docker)
-	$(ACTIONLINT)
-	docker run --rm --network=none -v "$(CURDIR):/repo:ro" -w /repo $(ZIZMOR_IMAGE) --offline --quiet .
+# A finding is fixed, or silenced at its line with
+# "# jactionlint ignore=<rule>" and the reason beside it.
+lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with jactionlint
+	$(JACTIONLINT)
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint

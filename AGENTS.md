@@ -16,8 +16,7 @@ the area you change before editing it:
 ## Done
 
 - `make lint` passes. It takes seconds, so run it after each change;
-  `make check` runs it before the tests. It needs Docker running, for
-  the workflow check in zizmor's image.
+  `make check` runs it before the tests.
 - `make check` passes. It needs Docker for the Go database and Google
   emulator tests; the emulator's first build also needs the npm registry.
   The web's browser tests need Playwright's Chromium, installed once as

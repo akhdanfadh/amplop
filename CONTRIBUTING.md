@@ -11,8 +11,7 @@ contract, and docs, for people and coding agents alike.
 - Go, at the version `backend/go.mod` names or newer
 - pnpm, which downloads the pinned pnpm and Node.js versions itself
 - Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
-  emulator, the Go tests that start their own copies of them, and
-  `make lint`, which checks the workflows in zizmor's image
+  emulator, and the Go tests that start their own copies of them
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run
 - GNU Make
@@ -110,10 +109,9 @@ in Chromium, failing on anything the browser blocks; `make check` leaves
 it out, since it takes minutes. `make lint` runs the linters alone,
 checks that versions which must match do, e.g. Go's in the Dockerfile
 and `backend/go.mod`, compares the API with the last release's, and
-checks the GitHub workflows (`make lint-workflows`: actionlint, and
-zizmor in Docker); its first run builds golangci-lint, go-arch-lint, and
-actionlint, pulls zizmor's image, and builds oasdiff once a release
-exists. `make check` also fails when generated
+checks the GitHub workflows (`make lint-workflows`); its first run
+builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff once a
+release exists. `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks
 ([Checks on GitHub](#checks-on-github)) run on a laptop too:
@@ -298,8 +296,9 @@ request is rebuilt without it
 Or fix the code on the group's branch, as above.
 
 "Repository Problems" at the top of the Dashboard names a dependency
-Renovate could not look up; its run stays green. The run logs at info level, since at debug Renovate prints the Dependabot
-alerts into the public log; for a debug log, open the run, choose "Re-run
+Renovate could not look up; its run stays green. The run logs at info
+level, since at debug Renovate prints the Dependabot alerts into the
+public log; for a debug log, open the run, choose "Re-run
 jobs", and tick "Enable debug logging".
 
 An image's newer versions are found among its tags of the pinned tag's

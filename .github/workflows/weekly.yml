@@ -29,10 +29,7 @@ jobs:
   # calls a workflow takes no runner, timeout, or steps: checks.yml's jobs
   # set their own.
   checks:
-    # The workspace path, not GitHub's newer $/ form, which actionlint
-    # refuses (https://github.com/rhysd/actionlint/issues/711); a reusable
-    # workflow of this repository runs at the caller's commit either way.
-    uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
+    uses: $/.github/workflows/checks.yml
     with:
       fresh-test-cache: true
 
