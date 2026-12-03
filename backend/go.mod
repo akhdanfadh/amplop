@@ -1,6 +1,6 @@
 module amplop
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/Shopify/toxiproxy/v2 v2.13.0

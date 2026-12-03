@@ -22,7 +22,7 @@ fail() {
 }
 
 # from_tag FILE IMAGE prints the tag of IMAGE in Dockerfile FILE's FROM
-# line, e.g. 1.27.3-trixie for from_tag Dockerfile golang, or nothing if no
+# line, e.g. 1.27.4-trixie for from_tag Dockerfile golang, or nothing if no
 # FROM line names IMAGE.
 from_tag() {
 	# Docker has no command that reads a Dockerfile without building it, so
