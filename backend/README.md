@@ -3475,6 +3475,13 @@ happens next:
 A JSON number decoded into `any` is a `float64`. Check it with
 `assert.InDelta(t, 404, body["status"], 0)`, which is exact.
 
+A fixture a test reads, e.g. a recorded Gmail answer in `testdata`, is
+embedded in the test with `//go:embed`, not opened from disk. Go's test
+cache keys a file a test opens by its modification time, which every
+checkout changes, so a package that opens one never reuses a cached
+result on GitHub; an embedded file is part of the test binary and keyed
+by its content.
+
 A time read back from PostgreSQL has microseconds: pgx cuts off the
 rest, while Go's clock on Linux, as on GitHub's runner, has nanoseconds.
 A test that compares a clock time with its stored copy gives the clock

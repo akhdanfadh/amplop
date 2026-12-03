@@ -2,10 +2,9 @@ package messagecontent
 
 import (
 	"bytes"
+	"embed"
 	"errors"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -379,6 +378,12 @@ func (w failingWriter) Write([]byte) (int, error) {
 	return 0, w.err
 }
 
+// newsletters holds the real newsletters, embedded as backend/README.md,
+// "Writing tests", says.
+//
+//go:embed testdata/newsletters/*.html
+var newsletters embed.FS
+
 // Real newsletters keep their responsive CSS and table layout, lose
 // their Outlook comments, and load no remote image unless allowed.
 func TestSanitizeNewsletters(t *testing.T) {
@@ -407,7 +412,7 @@ func TestSanitizeNewsletters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
-			input, err := os.ReadFile(filepath.Join("testdata", "newsletters", tt.file))
+			input, err := newsletters.ReadFile("testdata/newsletters/" + tt.file)
 			require.NoError(t, err)
 
 			got, found := sanitize(t, string(input), Policy{})
