@@ -19,7 +19,7 @@ setup() {
 		NODE=$(command -v node)
 	fi
 	for file in scripts/check-versions.sh \
-		backend/go.mod backend/go.sum backend/tools.mod backend/tools.sum \
+		backend/go.mod backend/go.sum \
 		Dockerfile compose.yaml deploy/compose.yaml \
 		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
 		site/landing/package.json site/landing/pnpm-lock.yaml \
@@ -97,28 +97,16 @@ set_catalog() {
 	[ -z "$output" ]
 }
 
-@test "goose in tools.mod differs from go.mod's" {
-	go -C "$WORK/backend" mod edit -require=github.com/pressly/goose/v3@v3.0.0 tools.mod
-	check
-	failed_with "goose differs: backend/go.mod has"
-}
-
-@test "Go in the golang image differs from the module files'" {
+@test "Go in the golang image differs from go.mod's" {
 	replace Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
 	check
 	failed_with "Go differs: Dockerfile's golang image has 1.0.0"
 }
 
-@test "Go in go.mod alone differs from the image's" {
+@test "Go in go.mod differs from the image's" {
 	go -C "$WORK/backend" mod edit -go=1.21.0
 	check
-	failed_with "backend/go.mod has 1.21.0,"
-}
-
-@test "Go in tools.mod alone differs from the image's" {
-	go -C "$WORK/backend" mod edit -go=1.21.0 tools.mod
-	check
-	failed_with "backend/tools.mod has 1.21.0."
+	failed_with "backend/go.mod has 1.21.0."
 }
 
 @test "pnpm in site/landing's package.json differs from the image's" {

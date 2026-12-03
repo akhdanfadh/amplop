@@ -17,22 +17,31 @@ OPENAPI := api/generated/openapi.json
 # becomes p.
 WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 
-GOOSE := go -C backend tool -modfile=tools.mod goose
+# Go tools. Each is built from its own module, with its own dependency
+# versions, by the Go that builds amplop, so no tool's dependencies mix
+# with amplop's or another tool's. A new Go minor version may need a newer
+# golangci-lint.
 
-# Go linters, set in backend/.golangci.yml. Built from golangci-lint's own
-# module, with its own dependency versions, by the Go that builds amplop;
-# not in tools.mod, where its dependencies would mix with the other
-# tools'. A new Go minor version may need a newer golangci-lint.
+# Rebuilds and restarts serve or the worker when a Go file changes, as
+# backend/.air.toml and backend/.air.worker.toml set.
+AIR := go -C backend run github.com/air-verse/air@v1.67.4
+
+# Goose, for the db targets, at the version backend/go.mod pins for
+# amplop migrate, so one update moves both. It reads the GOOSE_* settings
+# in ENV_FILE.
+GOOSE = go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
+
+# Go methods from SQL queries, set in backend/sqlc.yaml.
+SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+# Go linters, set in backend/.golangci.yml.
 GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
-# Which package may import which, set in backend/.go-arch-lint.yml.
-# Built from its own module, like golangci-lint, so its dependencies stay
-# out of tools.mod. It colours its output even when no terminal reads it.
+# Which package may import which, set in backend/.go-arch-lint.yml. It
+# colours its output even when no terminal reads it.
 GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
 
-# Compares the API contract with the last release's, for lint-api. Built
-# from its own module, like golangci-lint, so its dependencies stay out of
-# tools.mod.
+# Compares the API contract with the last release's, for lint-api.
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
 
 # NOTE: Every pnpm command here starts inside web/, never with -C web: a
@@ -80,7 +89,7 @@ dev: ## Run serve and the worker (restarting on change) and Vite together
 		dev-backend dev-worker dev-web
 
 dev-backend: $(ENV_FILE) ## Run Go, restarting on change (Air)
-	$(WITH_ENV) go -C backend tool -modfile=tools.mod air
+	$(WITH_ENV) $(AIR)
 
 # The worker answers health checks on its own address beside serve's. A
 # .env from before the worker lacks AMPLOP_WORKER_HTTP_ADDR; the default
@@ -88,7 +97,7 @@ dev-backend: $(ENV_FILE) ## Run Go, restarting on change (Air)
 WORKER_ENV = AMPLOP_HTTP_ADDR="$${AMPLOP_WORKER_HTTP_ADDR:-127.0.0.1:8081}"
 
 dev-worker: $(ENV_FILE) ## Run the worker, restarting on change (Air)
-	$(WITH_ENV) $(WORKER_ENV) go -C backend tool -modfile=tools.mod air -c .air.worker.toml
+	$(WITH_ENV) $(WORKER_ENV) $(AIR) -c .air.worker.toml
 
 dev-web: $(ENV_FILE) ## Run Vite on http://localhost:5173
 	$(WITH_ENV) cd web && pnpm dev
@@ -156,7 +165,7 @@ db-migration: $(ENV_FILE) ## Add the next migration file, e.g. NAME=add_x
 generate: generate-sqlc generate-api generate-web ## Regenerate all generated code
 
 generate-sqlc: ## Go methods from SQL queries
-	go -C backend tool -modfile=tools.mod sqlc generate
+	$(SQLC) generate
 
 generate-api: ## OpenAPI document from Go
 	go -C backend run ./cmd/amplop export ../$(OPENAPI)

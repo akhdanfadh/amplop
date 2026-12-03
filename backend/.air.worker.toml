@@ -1,6 +1,6 @@
 # Air rebuilds and restarts `amplop worker` when a Go file changes, beside
-# .air.toml's `amplop serve`. Run from backend:
-# go tool -modfile=tools.mod air -c .air.worker.toml
+# .air.toml's `amplop serve`. Run from the repository root:
+# make dev-worker
 # Settings not listed here use Air's defaults.
 
 # Inside .air.toml's tmp, which both leave out of watching.
