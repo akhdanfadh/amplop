@@ -28,7 +28,7 @@ x-s3-secret-access-key: &s3-secret-access-key ${AMPLOP_S3_SECRET_ACCESS_KEY:?set
 
 services:
   postgres:
-    image: postgres:18.6-trixie@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
     environment:
       POSTGRES_USER: amplop
@@ -95,7 +95,7 @@ services:
   # its volume needs no backup. The image's version matches compose.yaml's;
   # change both together.
   seaweedfs:
-    image: chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     restart: unless-stopped
     # One process runs every SeaweedFS part. A command replaces the image's
     # whole default, so -dir=/data, which keeps the data in the volume, is
@@ -230,7 +230,7 @@ services:
       - content
 
   caddy:
-    image: caddy:2.11.7@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e
+    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     restart: unless-stopped
     environment:
       AMPLOP_DOMAIN: ${AMPLOP_DOMAIN:?set it in deploy/.env}

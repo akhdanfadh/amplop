@@ -45,7 +45,7 @@ RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=backend /out/amplop /usr/local/bin/amplop
 # Release mode stops Gin printing its routes at startup. Inside a container,
 # 127.0.0.1 is unreachable from other containers, e.g. the proxy. On

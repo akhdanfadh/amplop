@@ -24,7 +24,7 @@ COPY patches/ patches/
 # and four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
 
-FROM node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 WORKDIR /emulator
 # pnpm's links inside node_modules are relative, so they survive the copy.
 COPY --from=install /emulator/node_modules/ node_modules/
