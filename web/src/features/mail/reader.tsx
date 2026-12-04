@@ -32,7 +32,7 @@ import {
 const notFoundStatus = 404;
 
 // Reader is the reading pane's conversation, shown by the conversation
-// view (features/messages). It draws the subject and account from the
+// view (ConversationView). It draws the subject and account from the
 // conversation's row at once, keeps them when a read fails, and names the
 // tab after the subject. Opening an unread conversation marks it read. Its
 // toolbar's actions follow its state in list, the list it was opened from

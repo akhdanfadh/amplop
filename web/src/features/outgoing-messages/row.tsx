@@ -40,7 +40,7 @@ export function OutboxRow({
 }): ReactElement {
   const open = useIsOpen(openStore, message.id);
   // Opening a message while another is open replaces that one in the
-  // history, as a conversation's row does (mail/row.tsx).
+  // history, as a conversation's row does (ConversationRow).
   const replaces = () => openStore.get() !== undefined;
   const names = recipientNames(message);
   const to = names.join(", ") || noRecipients;
@@ -55,10 +55,10 @@ export function OutboxRow({
       href={{
         ...linkOptions({ to: "/mail/outbox/$id", params: { id: message.id } }),
         // Whether the entry before the message's is this list, so the
-        // reading pane's Back can go back through history (mail/row.tsx).
+        // reading pane's Back can go back through history (ConversationRow).
         state: (left) => ({ fromList: !replaces() || left.fromList === true }),
       }}
-      // A getter, so replaces runs at the press (mail/row.tsx's NOTE).
+      // A getter, so replaces runs at the press (ConversationRow's NOTE).
       routerOptions={{
         get replace() {
           return replaces();
@@ -110,7 +110,7 @@ const RowText = memo(function RowText({
             <bdi dir="ltr">{names[0]}</bdi>
           ) : names.length > 1 ? (
             // Several read in the page's direction, in order, each in its
-            // own direction, as a conversation's senders do (mail/row.tsx).
+            // own direction, as a conversation's senders do (ConversationRow).
             names.map((name, i) => (
               // oxlint-disable-next-line react/no-array-index-key -- a recipient listed twice has the same name; the list never reorders.
               <Fragment key={`${i} ${name}`}>

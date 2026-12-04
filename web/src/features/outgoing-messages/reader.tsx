@@ -45,13 +45,13 @@ export function OutgoingReader({ id, valid }: { id: string; valid: boolean }): R
 
   // Back returns to the list the member came from, as the phone's own back
   // does, when a row of it opened the message; one opened another way,
-  // e.g. from the compose window, goes to the Outbox (mail/reader.tsx).
+  // e.g. from the compose window, goes to the Outbox (useAct).
   const goBack = () => {
     if (router.state.location.state.fromList) router.history.back();
     else void navigate({ to: "/mail/outbox", replace: true });
   };
 
-  // An arrow alone, as the conversation's (mail/reader.tsx); on a phone it
+  // An arrow alone, as the conversation's (Reader); on a phone it
   // is the only way back to the list, so every state below keeps it.
   const back = phone && (
     <TooltipTrigger>
