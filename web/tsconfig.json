@@ -1,5 +1,5 @@
 {
-  "include": ["src", "e2e", "vite.config.ts", "orval.config.ts"],
+  "include": ["src", "e2e", "config", "vite.config.ts", "orval.config.ts"],
   "compilerOptions": {
     /* Type checking only: Vite builds the app; tsc never writes files. */
     "noEmit": true,
@@ -21,7 +21,7 @@
     "paths": { "@/*": ["./src/*"] },
 
     /* Type safety. Code-quality checks (unused code, switch fallthrough)
-       live in the linter: see `lint` in vite.config.ts. */
+       live in the linter: see config/lint.ts. */
     "strict": true
   }
 }

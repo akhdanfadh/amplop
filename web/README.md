@@ -1259,7 +1259,7 @@ pnpm fix
 ```
 
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
-`vite.config.ts`; unused code is a lint error, not a type error.
+`config/lint.ts`; unused code is a lint error, not a type error.
 `pnpm lint`, which `make lint` runs, checks lint rules and types without
 formatting. A lint exception gives its reason on the same line, after
 `--`:
@@ -1277,8 +1277,8 @@ TypeScript 6, install the `TypeScriptTeam.native-preview` extension.
 
 Tests use [Vitest](https://vitest.dev), included in Vite+. Import its
 functions from `vite-plus/test`, not `vitest`; `pnpm check` flags the
-latter. They run in two Vitest projects; `vite.config.ts` says which
-file names each takes:
+latter. They run in two Vitest projects, set in `vite.config.ts`; the
+file names each takes are in `config/test-code.ts`:
 
 - `unit`: runs in Node, for code without a page.
 - `browser`: runs in a real Chromium that
