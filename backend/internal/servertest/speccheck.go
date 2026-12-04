@@ -21,6 +21,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+	"github.com/stretchr/testify/require"
 
 	"amplop/internal/httpapi"
 )
@@ -29,8 +30,11 @@ import (
 // 9457).
 const problemContentType = "application/problem+json"
 
-// apiSpec is the API spec the server exports, read for checking answers.
+// apiSpec is the API spec the server exports, read for checking answers
+// and handed out by [Spec].
 type apiSpec struct {
+	// doc is the spec with every reference followed.
+	doc    *openapi3.T
 	router routers.Router
 	// problem is the schema of an error with no operation, e.g. a 404 for
 	// an unknown address.
@@ -87,11 +91,23 @@ var programSpec = sync.OnceValues(func() (*apiSpec, error) {
 		contractPaths = append(contractPaths, prefix+defaults.OpenAPIPath+ending)
 	}
 	return &apiSpec{
+		doc:           doc,
 		router:        router,
 		problem:       problem.Value,
 		contractPaths: contractPaths,
 	}, nil
 })
+
+// Spec returns the API spec the server exports, the one [SpecCheck]
+// checks answers against, with every reference followed, e.g. for a test
+// that asks every operation the spec lists. It fails the test if the spec
+// cannot be read. Every test of the program shares it: read it only.
+func Spec(t testing.TB) *openapi3.T {
+	t.Helper()
+	spec, err := programSpec()
+	require.NoError(t, err, "read the API spec")
+	return spec.doc
+}
 
 // reporter is the part of [testing.TB] a check reports a failure to.
 type reporter interface {
@@ -225,11 +241,8 @@ func validateAnswer(r *http.Request, resp *http.Response, body []byte) error {
 	return validateProblemStatus(resp, body)
 }
 
-// ListedProblemTypes returns the problem types the API spec shows as
-// examples on the operation r asks for, at status, reading a shared
-// example where the operation refers to one. It returns none when the
-// operation lists no problem at status, and an error when no operation
-// takes r.
+// ListedProblemTypes returns the [ProblemTypes] of the operation r asks
+// for, at status, and an error when no operation takes r.
 //
 // DESIGN: [SpecCheck] judges an answer's status, headers, and schema, not
 // its problem type, since an operation's own type needs no example unless
@@ -244,13 +257,21 @@ func ListedProblemTypes(r *http.Request, status int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	response := route.Operation.Responses.Status(status)
+	return ProblemTypes(route.Operation, status), nil
+}
+
+// ProblemTypes returns the problem types op shows as examples at status,
+// its single example's and each named one's, reading a shared example
+// where op refers to one; none when op lists no problem at status. op is
+// an operation of [Spec].
+func ProblemTypes(op *openapi3.Operation, status int) []string {
+	response := op.Responses.Status(status)
 	if response == nil || response.Value == nil {
-		return nil, nil
+		return nil
 	}
 	media := response.Value.Content.Get(problemContentType)
 	if media == nil {
-		return nil, nil
+		return nil
 	}
 	var types []string
 	add := func(value any) {
@@ -267,7 +288,7 @@ func ListedProblemTypes(r *http.Request, status int) ([]string, error) {
 			add(example.Value.Value)
 		}
 	}
-	return types, nil
+	return types
 }
 
 // uncheckedStatuses are the statuses whose answers kin-openapi's

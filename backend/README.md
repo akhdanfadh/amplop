@@ -3623,9 +3623,10 @@ server exports, with [kin-openapi](https://github.com/getkin/kin-openapi).
 The kit's doc comments say what each part does and when it fails the
 test; `go doc -all ./internal/servertest` lists them. Start with
 `NewClient` for the requests a client sends, `SpecCheck` for what the
-check covers, `CopyOptions` and `Deployment.LaunchCopy` for a copy's
-settings and roles, `Copy` for how a copy ends, `Deployment.Clock` for
-the times that stay real, and `Deployment.WaitForJobs` for jobs.
+check covers, `Spec` for the spec it checks against, `CopyOptions` and
+`Deployment.LaunchCopy` for a copy's settings and roles, `Copy` for how
+a copy ends, `Deployment.Clock` for the times that stay real, and
+`Deployment.WaitForJobs` for jobs.
 
 The template made its accounts a minute before the clock's start. Its
 system email settings point at port 1 on this machine, where nothing
