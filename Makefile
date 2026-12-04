@@ -20,11 +20,15 @@ WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 # Go tools. Each is built from its own module, with its own dependency
 # versions, by the Go that builds amplop, so no tool's dependencies mix
 # with amplop's or another tool's. A new Go minor version may need a newer
-# golangci-lint.
+# golangci-lint. Each version is a _VERSION variable under a
+# `# renovate:` line, which tells Renovate where to look the tool up
+# (.github/renovate.jsonc).
 
 # Rebuilds and restarts serve or the worker when a Go file changes, as
 # backend/.air.toml and backend/.air.worker.toml set.
-AIR := go -C backend run github.com/air-verse/air@v1.67.4
+# renovate: datasource=go depName=github.com/air-verse/air
+AIR_VERSION := v1.67.4
+AIR := go -C backend run github.com/air-verse/air@$(AIR_VERSION)
 
 # Goose, for the db targets, at the version backend/go.mod pins for
 # amplop migrate, so one update moves both. It reads the GOOSE_* settings
@@ -32,22 +36,30 @@ AIR := go -C backend run github.com/air-verse/air@v1.67.4
 GOOSE = go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
 
 # Go methods from SQL queries, set in backend/sqlc.yaml.
-SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+# renovate: datasource=go depName=github.com/sqlc-dev/sqlc
+SQLC_VERSION := v1.31.1
+SQLC := go -C backend run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 # Go linters, set in backend/.golangci.yml.
-GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+# renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
+GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 # Which package may import which, set in backend/.go-arch-lint.yml. It
 # colours its output even when no terminal reads it.
-GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@v1.19.3 --output-color=false
+# renovate: datasource=go depName=github.com/fe3dback/go-arch-lint
+GO_ARCH_LINT_VERSION := v1.19.3
+GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@$(GO_ARCH_LINT_VERSION) --output-color=false
 
 # Compares the API contract with the last release's, for lint-api.
-OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
+# renovate: datasource=go depName=github.com/oasdiff/oasdiff
+OASDIFF_VERSION := v1.41.0
+OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
-# NOTE: Every pnpm command here starts inside web/, never with -C web: a
-# pnpm that is Corepack's launcher picks its version from the folder it
-# starts in and does not read -C, so from the root it ran another pnpm
-# than web pins and rewrote web/pnpm-lock.yaml.
+# NOTE: Every pnpm command here starts inside its project's folder, e.g.
+# cd web, never with -C web: a pnpm that is Corepack's launcher picks its
+# version from the folder it starts in and does not read -C, so from the
+# root it ran another pnpm than web pins and rewrote web/pnpm-lock.yaml.
 
 .DEFAULT_GOAL := help
 
@@ -60,6 +72,7 @@ OASDIFF := go -C backend run github.com/oasdiff/oasdiff@v1.41.0
 	lint lint-backend lint-web lint-versions lint-api \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
+	renovate-install renovate \
 	fix fix-backend fix-web
 
 # Lists every target whose line ends in `## description`.
@@ -238,7 +251,7 @@ lint-web: ## Web lint rules and types, without formatting
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
 # Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions that must move together, e.g. pnpm in the Dockerfiles and package.json
+lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
 
 # Needs the release tags, which a shallow clone lacks, and, once a release
@@ -261,7 +274,9 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # may ask the registry again even once it is cached. The version is pinned
 # here, the one place that names it; npm never lets a published version be
 # published again.
-BATS := npx --yes bats@1.13.0
+# renovate: datasource=npm depName=bats
+BATS_VERSION := 1.13.0
+BATS := npx --yes bats@$(BATS_VERSION)
 
 # A fake docker stands in for Docker, so it runs without Docker.
 check-deploy: ## The upgrade script's order and rollbacks
@@ -301,6 +316,63 @@ test-backend-race: ## Go tests under the race detector
 
 test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium)
 	$(WEB_TESTS)
+
+# Dependency updates
+
+# Renovate's packages, as .github/renovate/pnpm-lock.yaml pins them. The
+# renovate workflow runs this before its job holds the App's token. A job
+# that holds a write key consumes no cache another job can write, so
+# pnpm's cache and state, where it keeps the verdict of its lockfile check
+# (pnpm/setup restores that verdict from GitHub's cache), start empty in a
+# folder of this run's own, and pnpm checks the lockfile anew.
+renovate-install: ## Install Renovate's packages, checking their lockfile anew
+	@dir=$$(mktemp -d) || exit 1; \
+		(cd .github/renovate && pnpm_config_cache_dir="$$dir/cache" \
+			pnpm_config_state_dir="$$dir/state" pnpm install --frozen-lockfile); \
+		status=$$?; rm -r "$${dir:?}"; exit $$status
+
+# Local reads this checkout; the renovate workflow sets github instead.
+RENOVATE_PLATFORM ?= local
+
+# The report of a local run: every dependency Renovate found and each
+# update it would propose.
+RENOVATE_REPORT ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/amplop-renovate-report.json
+
+# Renovate with the settings in .github/renovate.jsonc, run from the
+# repository root, since local mode reads only the current folder. Local
+# mode only looks up: it prints each update it would propose and writes
+# nothing but the report; LOG_LEVEL=debug shows how it decided. It finds
+# files as git lists them, so a new file is seen once it is staged, and
+# reads a tracked one as it is in the working tree. Without a token,
+# GitHub refuses the lookups of the workflows' actions; a fine-grained
+# token with read access to public repositories only lets them through:
+#   GITHUB_COM_TOKEN=<that token> make renovate
+# Not gh auth token: that hands Renovate every scope gh was given.
+# On GitHub (GITHUB_ACTIONS is set) the workflow installs Renovate in a
+# step of its own, before the token exists.
+#
+# Set for every run, as GitHub's run has them. A laptop's lookup can still
+# differ: Renovate keeps the Docker Hub tags it read in its cache folder
+# for up to 90 days.
+# - Renovate's own settings come from .github/renovate/global.jsonc,
+#   never from a config.js in the folder it starts in, which it would run
+#   as code.
+# - RE2, a native module, is not built (pnpm runs no install script), so
+#   Renovate is told not to look for it; it uses Node's RegExp instead.
+# - Docker Hub's pages hold 100 tags each, and Hub serves an anonymous
+#   reader up to page 10, the 1,000 tags pushed last, and refuses page
+#   11. On that refusal Renovate drops every tag's date
+#   (https://github.com/renovatebot/renovate/issues/46925), so postgres,
+#   node, and others would have none for the 7-day wait. 10 pages read
+#   all an anonymous reader gets. Drop the setting once that issue is
+#   fixed.
+renovate: $(if $(GITHUB_ACTIONS),,renovate-install) ## The updates Renovate would propose, as a dry run; its workflow runs it for real
+	RENOVATE_CONFIG_FILE=.github/renovate/global.jsonc \
+		RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
+		RENOVATE_DOCKER_MAX_PAGES=10 \
+		$(if $(filter local,$(RENOVATE_PLATFORM)),RENOVATE_REPORT_TYPE=file RENOVATE_REPORT_PATH='$(RENOVATE_REPORT)') \
+		.github/renovate/node_modules/.bin/renovate
+	$(if $(filter local,$(RENOVATE_PLATFORM)),@echo "Renovate's report: $(RENOVATE_REPORT)")
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 

@@ -14,8 +14,9 @@
 #
 # emulate as pnpm-lock.yaml pins it, with amplop's patch applied (see
 # pnpm-workspace.yaml). emulate runs no install scripts, so this needs no
-# Node.
-FROM ghcr.io/pnpm/pnpm:12.8.1@sha256:44cfd11d75b901dc7a83a16812d9134e4bf9d82f6b0eb28af6d666ebbf0fb4fb AS install
+# Node. The image only starts pnpm, which switches to the pnpm
+# package.json's devEngines pins, as in the repository's Dockerfile.
+FROM ghcr.io/pnpm/pnpm:12.23.0@sha256:349c846c6c9dab76b2f6fbf4b2df14d5a8c9b2a0fce92fc7e5c2eec3f437e801 AS install
 WORKDIR /emulator
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
@@ -23,6 +24,15 @@ COPY patches/ patches/
 # with Docker's classic builder, the build API's default, which has none,
 # and four packages download quickly.
 RUN pnpm install --frozen-lockfile --prod
+# NOTE: A pnpm that does not switch may only warn and go on as itself, as
+# the repository's Dockerfile says, so the build stops unless the pnpm
+# that ran is the one devEngines pins.
+RUN pinned=$(pnpm pkg get devEngines.packageManager.version) && \
+    running=$(pnpm --version) && \
+    if [ "$running" != "$pinned" ]; then \
+        echo "pnpm $running ran, not the $pinned package.json pins; pnpm's warning above says why it did not switch." >&2; \
+        exit 1; \
+    fi
 
 FROM node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
 WORKDIR /emulator

@@ -1,0 +1,11 @@
+# Supply-chain settings for Renovate's install, which runs before the
+# renovate workflow's job holds its token.
+
+# No install script runs. re2, a native module, is then not built, and
+# Renovate is told not to look for it (make renovate). The other three
+# ship what Renovate needs without their scripts.
+allowBuilds:
+  core-js-pure: false
+  dtrace-provider: false
+  protobufjs: false
+  re2: false
