@@ -7,7 +7,8 @@
 # - Go in Dockerfile's golang image and backend/go.mod
 # - pnpm in the devEngines of web's, google-emulator's, and
 #   site/landing's package.json
-# - Vite+ and the Vitest it bundles in web/pnpm-workspace.yaml's catalog
+# - Vite+ and the Vite and Vitest it bundles in web/pnpm-workspace.yaml's
+#   catalog
 # - Meilisearch's image and volume name in both Compose files
 # Runs from any folder. Example:
 #   scripts/check-versions.sh
@@ -114,24 +115,36 @@ vite_plus=$(catalog vite-plus)
 vite_alias=$(catalog vite)
 vitest=$(catalog vitest)
 browser_playwright=$(catalog @vitest/browser-playwright)
-# The Vitest a Vite+ release bundles is the exact version its package asks
-# for; only an installed copy says it without asking the registry.
+# The Vite build and the Vitest a Vite+ release bundles are the exact
+# versions its package asks for: its own vite alias, which names Vite's
+# version since Vite+ 1.7 (vite-plus 1.8.0 asks for
+# npm:@voidzero-dev/vite-plus-core@8.3.8001), and vitest. Only an
+# installed copy says them without asking the registry.
 vite_plus_installed=$(json web/node_modules/vite-plus/package.json .version 2>/dev/null || true)
+vite_bundled=$(json web/node_modules/vite-plus/package.json .dependencies.vite 2>/dev/null || true)
 vitest_bundled=$(json web/node_modules/vite-plus/package.json .dependencies.vitest 2>/dev/null || true)
-# The Vitest the catalog must name: the one the installed vite-plus
-# bundles, or the catalog's own when that install is out of date.
+# The vite alias and the Vitest the catalog must name: the ones the
+# installed vite-plus bundles, or the catalog's own when that install is
+# out of date or names no vite.
 if [ "$vite_plus_installed" = "$vite_plus" ]; then
+	vite_wanted=$vite_bundled
 	vitest_wanted=$vitest_bundled
+	if [ "$vite_bundled" = undefined ]; then
+		vite_wanted=$vite_alias
+		fail "web/node_modules/vite-plus/package.json has no vite dependency, so the Vite build it bundles is unknown." \
+			"This check reads it there: see which package vite-plus $vite_plus now names for Vite, and read that one instead."
+	fi
 else
+	vite_wanted=$vite_alias
 	vitest_wanted=$vitest
-	fail "web/node_modules has vite-plus ${vite_plus_installed:-missing}, the catalog $vite_plus, so the Vitest it bundles is unknown." \
+	fail "web/node_modules has vite-plus ${vite_plus_installed:-missing}, the catalog $vite_plus, so the Vite and Vitest it bundles are unknown." \
 		"Install the catalog's: cd web && pnpm install"
 fi
 # One line for each catalog entry that differs from vite-plus's.
 differs=""
-if [ "$vite_alias" != "npm:@voidzero-dev/vite-plus-core@$vite_plus" ]; then
+if [ "$vite_alias" != "$vite_wanted" ]; then
 	differs="$differs
-  vite is $vite_alias, not npm:@voidzero-dev/vite-plus-core@$vite_plus"
+  vite is $vite_alias, but vite-plus $vite_plus bundles $vite_wanted"
 fi
 if [ "$vitest" != "$vitest_wanted" ]; then
 	differs="$differs
