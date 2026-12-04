@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"amplop/internal/config"
+	"amplop/internal/infra/config"
 	"amplop/internal/server"
 )
 

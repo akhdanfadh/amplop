@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // The server refuses a caller on every operation whose contract lists the

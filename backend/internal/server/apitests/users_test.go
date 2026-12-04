@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // The "with users" template holds a signed-in administrator with

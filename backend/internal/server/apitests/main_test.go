@@ -6,7 +6,7 @@ package apitests
 import (
 	"testing"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 func TestMain(m *testing.M) {

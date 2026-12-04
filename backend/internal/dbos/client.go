@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/logging"
+	"amplop/internal/infra/logging"
 	"amplop/internal/outgoingmessage"
 	"amplop/internal/passwordreset"
 )

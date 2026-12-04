@@ -19,13 +19,14 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/config"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/conversation"
 	"amplop/internal/dbos"
 	"amplop/internal/emailverification"
 	"amplop/internal/google"
 	"amplop/internal/httpapi"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/webapp"
 	"amplop/internal/label"
 	"amplop/internal/mailsync"
 	"amplop/internal/meilisearch"
@@ -40,7 +41,6 @@ import (
 	"amplop/internal/smtp"
 	"amplop/internal/systememail"
 	"amplop/internal/totp"
-	"amplop/internal/webapp"
 )
 
 // Serve connects to the database in cfg and opens a DBOS client for the
@@ -57,7 +57,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	// 1. Open the database. Its connections show as amplop serve, so an
 	// operator tells them from a worker's; DBOS names its own connections
 	// after its application name, whatever the URL says.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop serve")
+	db, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop serve")
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -67,7 +67,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	// that need them, e.g. a reset link's with its request; the worker runs
 	// them. Not ctx: it ends at the shutdown signal, while requests still
 	// drain; Close stops the client after them.
-	jobs, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL, logger)
+	jobs, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
@@ -75,8 +75,8 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	db = db.WithWorkflows(jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
-	accounts := account.NewService(db, cfg.SetupToken, now)
-	if cfg.SetupToken != "" {
+	accounts := account.NewService(db, cfg.SetupToken.Reveal(), now)
+	if !cfg.SetupToken.IsZero() {
 		status, err := accounts.SetupStatus(ctx)
 		if err != nil {
 			return fmt.Errorf("check setup status: %w", err)
@@ -117,7 +117,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		Conversations:           conversation.NewService(db, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.
-		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix), db),
+		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), db),
 		Now:            now,
 		RequestTimeout: cfg.RequestTimeout,
 	}
@@ -163,7 +163,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 func googleClient(settings *config.Google, publicURL *url.URL, now func() time.Time) *google.Client {
 	return google.New(google.Settings{
 		ClientID:     settings.ClientID,
-		ClientSecret: settings.ClientSecret,
+		ClientSecret: settings.ClientSecret.Reveal(),
 		RedirectURL:  httpapi.GoogleCallbackURL(publicURL),
 		BaseURL:      settings.BaseURL,
 	}, now)

@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/systememail"
-	"amplop/internal/tlstest"
+	"amplop/internal/testkit/tlstest"
 )
 
 // The one account a [Server] accepts.

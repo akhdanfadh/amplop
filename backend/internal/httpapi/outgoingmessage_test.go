@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/outgoingmessage"
 	"amplop/internal/session"
+	"amplop/internal/util/attemptlimit"
 )
 
 type fakeOutgoingMessages struct {

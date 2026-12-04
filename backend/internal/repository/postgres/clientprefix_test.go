@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/clientprefix"
 	"amplop/internal/postgrestest"
+	"amplop/internal/util/clientprefix"
 )
 
 // beforeClientPrefixMigration is the version before sign-in and registration

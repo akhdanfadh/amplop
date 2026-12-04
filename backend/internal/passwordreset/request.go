@@ -6,9 +6,9 @@ import (
 	"net/netip"
 	"time"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/clientprefix"
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/clientprefix"
+	"amplop/internal/util/emailaddress"
 )
 
 // Product policy, the same as registration's email and client limits. The

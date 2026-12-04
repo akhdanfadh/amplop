@@ -22,11 +22,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/config"
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/logging"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/logging"
 	"amplop/internal/postgrestest"
 	"amplop/internal/server"
+	"amplop/internal/util/sensitive"
 )
 
 // loopback is the address every copy listens on.
@@ -405,7 +406,7 @@ var relayServer = sync.OnceValue(func() *toxiproxy.ApiServer {
 // listener for a run of role with cfg, which [process.start] starts. It
 // returns an error if either cannot open.
 func newProcess(role Role, cfg config.Config) (*process, error) {
-	dbURL, err := url.Parse(cfg.DatabaseURL)
+	dbURL, err := url.Parse(cfg.DatabaseURL.Reveal())
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +416,7 @@ func newProcess(role Role, cfg config.Config) (*process, error) {
 	}
 	relayed := *dbURL
 	relayed.Host = relay.Listen
-	cfg.DatabaseURL = relayed.String()
+	cfg.DatabaseURL = sensitive.NewText(relayed.String())
 	listener, err := net.Listen("tcp", loopback+":0")
 	if err != nil {
 		relay.Stop()

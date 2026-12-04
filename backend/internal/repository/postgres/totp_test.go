@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/encryption"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
+	"amplop/internal/util/encryption"
 )
 
 // testKeyring is an encryption keyring with one fixed test key.

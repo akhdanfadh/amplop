@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/encryption"
 	"amplop/internal/postgrestest"
+	"amplop/internal/util/encryption"
 )
 
 // connectedAccountsTest is a migrated database with two members and the

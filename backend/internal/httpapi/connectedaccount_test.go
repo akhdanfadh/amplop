@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/mailsync"
 	"amplop/internal/session"
+	"amplop/internal/util/attemptlimit"
 )
 
 type fakeConnectedAccounts struct {

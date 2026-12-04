@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"amplop/internal/config"
 	"amplop/internal/dbos"
+	"amplop/internal/infra/config"
 )
 
 // searchRebuildTimeout bounds how long amplop search rebuild waits for the
@@ -28,7 +28,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	// DBOS's progress lines would only clutter the command's output.
-	client, err := dbos.NewClient(ctx, url, slog.New(slog.DiscardHandler))
+	client, err := dbos.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}

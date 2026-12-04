@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/encryption"
 	"amplop/internal/mailsync"
 	"amplop/internal/messagecontent"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
+	"amplop/internal/util/encryption"
 )
 
 // fakeContent records what it is asked to delete, and answers err.

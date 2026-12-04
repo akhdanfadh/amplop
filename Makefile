@@ -143,12 +143,12 @@ IMAGE ?= amplop:local
 image: ## Build the amplop container image, tagged IMAGE (amplop:local)
 	docker build --tag $(IMAGE) .
 
-# The binary embeds what backend/internal/webapp/dist holds when it is
-# built, so replace that copy first; a file left from an older build would
-# be served too.
+# The binary embeds what backend/internal/infra/webapp/dist holds when it
+# is built, so replace that copy first; a file left from an older build
+# would be served too.
 backend-build: web-build ## Build backend/bin/amplop with the web app built in
-	find backend/internal/webapp/dist -mindepth 1 ! -path backend/internal/webapp/dist/.gitkeep -delete
-	cp -R web/dist/client/. backend/internal/webapp/dist/
+	find backend/internal/infra/webapp/dist -mindepth 1 ! -path backend/internal/infra/webapp/dist/.gitkeep -delete
+	cp -R web/dist/client/. backend/internal/infra/webapp/dist/
 	go -C backend build -o bin/amplop ./cmd/amplop
 
 web-build: ## Build the browser files into web/dist

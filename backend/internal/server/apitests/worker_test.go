@@ -15,7 +15,7 @@ import (
 
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/postgrestest"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // workerSessions counts the sessions of amplop's own pool of the worker

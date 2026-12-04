@@ -21,10 +21,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordreset"
 	"amplop/internal/session"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/emailaddress"
 )
 
 // resetRequestMemory keeps accounts, the links sent to them, and the jobs

@@ -24,8 +24,8 @@ import (
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/config"
-	"amplop/internal/logging"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/logging"
 	"amplop/internal/postgrestest"
 	"amplop/internal/smtptest"
 	"amplop/internal/systememail"

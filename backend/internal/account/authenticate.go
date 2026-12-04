@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
+	"amplop/internal/util/emailaddress"
 )
 
 // dummyPasswordHash is the fixed Argon2id hash checked for unknown accounts.

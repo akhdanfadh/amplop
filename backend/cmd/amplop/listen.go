@@ -3,7 +3,7 @@ package main
 import (
 	"net"
 
-	"amplop/internal/config"
+	"amplop/internal/infra/config"
 )
 
 // listenOn reads the settings, then listens on the address addr picks from

@@ -10,10 +10,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/registration"
 	"amplop/internal/session"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 const (

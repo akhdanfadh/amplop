@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/postgrestest"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // Two API copies launched at once share the deployment's database, each

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/totp"
+	"amplop/internal/util/emailaddress"
 )
 
 // SignInStep identifies whether password proof completes sign-in.

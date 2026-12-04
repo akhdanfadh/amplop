@@ -4,7 +4,7 @@ import (
 	"log"
 	"testing"
 
-	"amplop/internal/tlstest"
+	"amplop/internal/testkit/tlstest"
 )
 
 // TestMain makes the program's test authority the only one the system's

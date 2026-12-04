@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/webapp"
+	"amplop/internal/infra/webapp"
 )
 
 // fakeWebApp serves /security and /assets/index-BrBO-kCw.js, recording each

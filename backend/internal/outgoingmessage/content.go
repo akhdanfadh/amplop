@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // Limits on a message's content, all amplop's choices.

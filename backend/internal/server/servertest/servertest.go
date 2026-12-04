@@ -31,10 +31,10 @@ import (
 	tcmeilisearch "github.com/testcontainers/testcontainers-go/modules/meilisearch"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"amplop/internal/deployimage"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
-	"amplop/internal/tlstest"
+	"amplop/internal/testkit/deployimage"
+	"amplop/internal/testkit/tlstest"
 )
 
 // maxConnections is the test PostgreSQL's max_connections. Tests run side

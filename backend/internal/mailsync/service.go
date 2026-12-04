@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
+	"amplop/internal/util/attemptlimit"
 )
 
 const (

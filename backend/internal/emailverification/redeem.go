@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 // ErrLinkInvalid means a link is malformed, unknown, used, expired, sent to

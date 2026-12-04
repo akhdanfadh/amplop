@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"amplop/internal/logging"
+	"amplop/internal/infra/logging"
 )
 
 var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop health | amplop export <path> | amplop recover-admin <email> | amplop search rebuild")

@@ -20,9 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
 	"amplop/internal/session"
 	"amplop/internal/totp"
+	"amplop/internal/util/attemptlimit"
 )
 
 // tenCodes is a backup-code set a fake returns.

@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/emailaddress"
-	"amplop/internal/encryption"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/encryption"
 )
 
 // stored is one saved account with its credential, as the table keeps it.

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/encryption"
+	"amplop/internal/util/encryption"
 )
 
 func (m *memoryStorage) ReadAccountRemoval(_ context.Context, removalID int64) (Removal, error) {

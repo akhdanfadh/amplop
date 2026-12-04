@@ -14,11 +14,11 @@ import (
 
 	"amplop/internal/account"
 	"amplop/internal/connectedaccount"
-	"amplop/internal/encryption"
 	"amplop/internal/passwordreset"
 	"amplop/internal/postgrestest"
-	"amplop/internal/randomsecret"
 	"amplop/internal/repository/postgres"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/randomsecret"
 )
 
 // clientStack returns a migrated database with an administrator,

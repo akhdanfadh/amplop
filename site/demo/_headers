@@ -3,9 +3,9 @@
 # puts the hashes of the shell's inline scripts into the policy's
 # script-src.
 
-# The protections amplop's server gives the app (webapp/policy.go and
-# httpapi/securityheaders.go in backend/internal), changed only where the
-# demo differs. Content-Security-Policy: loads only from this origin;
+# The protections amplop's server gives the app (infra/webapp/policy.go
+# and httpapi/securityheaders.go in backend/internal), changed only where
+# the demo differs. Content-Security-Policy: loads only from this origin;
 # scripts only from the demo's files and the shell's inline scripts; no
 # plugins, no <base>; forms submit only here; and only a page of this
 # origin may frame it, as the landing page does, where the app allows

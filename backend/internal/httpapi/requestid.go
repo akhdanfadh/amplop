@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"amplop/internal/logging"
+	"amplop/internal/infra/logging"
 )
 
 const requestIDHeader = "X-Request-ID"

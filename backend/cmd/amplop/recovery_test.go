@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

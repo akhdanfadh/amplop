@@ -20,8 +20,8 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/passwordhash"
 	"amplop/internal/postgrestest"
-	"amplop/internal/randomsecret"
 	"amplop/internal/registration"
+	"amplop/internal/util/randomsecret"
 )
 
 // systemEmailTest is whether saved system email settings passed a test.

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/randomsecret"
 	"amplop/internal/totp"
+	"amplop/internal/util/randomsecret"
 )
 
 const signInCodeDigits = 6 // RFC 4226 minimum; matches the authenticator settings.

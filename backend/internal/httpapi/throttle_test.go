@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
 	"amplop/internal/emailverification"
 	"amplop/internal/passwordreset"
 	"amplop/internal/session"
 	"amplop/internal/totp"
+	"amplop/internal/util/attemptlimit"
 )
 
 type fakeThrottle struct {

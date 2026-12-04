@@ -7,7 +7,7 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 const (

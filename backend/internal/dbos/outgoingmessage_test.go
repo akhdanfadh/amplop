@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/encryption"
 	"amplop/internal/outgoingmessage"
 	"amplop/internal/postgrestest"
+	"amplop/internal/util/encryption"
 )
 
 // fakeSends answers each step as set and counts the calls. checkGate, when

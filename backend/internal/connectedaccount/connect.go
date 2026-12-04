@@ -8,9 +8,9 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/emailaddress"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/randomsecret"
 )
 
 // stateLifetime is how long a member has to finish at Google: long enough to

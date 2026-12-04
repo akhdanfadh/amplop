@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // maxLoggedReply is how much of a failed send's error is logged.

@@ -16,7 +16,7 @@ import (
 
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/googleemulator"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 	"amplop/internal/smtptest"
 	"amplop/internal/systememail"
 )

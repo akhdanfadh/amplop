@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
+	"amplop/internal/util/attemptlimit"
 )
 
 // syncMember owns syncAccount in the service's tests.

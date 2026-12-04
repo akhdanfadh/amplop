@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 var errDisplayCodes = errors.New("invalid stored backup-code display copy")

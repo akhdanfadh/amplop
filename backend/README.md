@@ -752,13 +752,14 @@ make backend-build
 ```
 
 It builds the web app, copies `web/dist/client` into
-`backend/internal/webapp/dist`, and writes `backend/bin/amplop`. Go embeds
-that folder when it compiles, so rebuild after any web change. Only the
-folder's `.gitkeep` is committed. The copy stays after the build, so later
-`go build`, `go run`, and Air also include it until you empty the folder:
+`backend/internal/infra/webapp/dist`, and writes `backend/bin/amplop`. Go
+embeds that folder when it compiles, so rebuild after any web change. Only
+the folder's `.gitkeep` is committed. The copy stays after the build, so
+later `go build`, `go run`, and Air also include it until you empty the
+folder:
 
 ```sh
-find backend/internal/webapp/dist -mindepth 1 ! -path backend/internal/webapp/dist/.gitkeep -delete
+find backend/internal/infra/webapp/dist -mindepth 1 ! -path backend/internal/infra/webapp/dist/.gitkeep -delete
 ```
 
 For a GET or HEAD outside `/api`:
@@ -3576,7 +3577,8 @@ where a rule deserves a pure-function test of its own.
    `src/features/system-email/page.browser.test.tsx`
    ([Checks and tests](../web/README.md#checks-and-tests)).
 6. **A pure function** tests a rule, e.g. `TestParse` in
-   `internal/emailaddress`, which holds what counts as an email address.
+   `internal/util/emailaddress`, which holds what counts as an email
+   address.
 
 In the Go tests, a stand-in plays only what is outside amplop, e.g.
 Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -3625,7 +3627,7 @@ Every answer those clients get is checked against the API spec the
 server exports, with [kin-openapi](https://github.com/getkin/kin-openapi).
 
 The kit's doc comments say what each part does and when it fails the
-test; `go doc -all ./internal/servertest` lists them. Start with
+test; `go doc -all ./internal/server/servertest` lists them. Start with
 `NewClient` for the requests a client sends, `SpecCheck` for what the
 check covers, `Spec` for the spec it checks against, `CopyOptions` and
 `Deployment.LaunchCopy` for a copy's settings and roles, `Copy` for how
@@ -3750,12 +3752,23 @@ rules.
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
-- A leaf package holds one rule that several features share, such as
-  `emailaddress` (the address rule), `attemptlimit` (the window count),
-  `msgid` (which msg-ids amplop writes, and how References is trimmed,
-  for sync and replies), `randomsecret` (emailed link secrets and their hashes), `clientprefix`
-  (which addresses count as one client), or `logging` (how loggers are
-  built and tagged with the request). It is named for its rule.
+- The features fall into two areas: identity (accounts, sign-in,
+  two-factor, registration, system email) and mail (connected mailboxes
+  and what is in them). A helper that knows no feature, and that both
+  areas or code outside them use, sits in `util/`, a package each, named
+  for its rule: `emailaddress` (the address rule), `attemptlimit` (the
+  window count), `randomsecret` (emailed link secrets and their hashes),
+  `clientprefix` (which addresses count as one client), `encryption`
+  (stored secrets under a rotating key list), or `sensitive` (a secret
+  that prints as a placeholder and that encoders refuse).
+- A helper that one area alone uses sits directly under `internal`,
+  named for its rule, and only that area may import it: `msgid` (which
+  msg-ids amplop writes, and how References is trimmed, for sync and
+  replies) is mail's, and `passwordhash` (Argon2id hashes of passwords
+  and backup codes) is identity's.
+- `infra/` holds the machinery that knows no feature: `config`,
+  `logging` (how loggers are built and tagged with the request), and
+  `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3785,10 +3798,12 @@ rules.
   from a template, and waits for a query blocked on a lock.
 - `servertest` starts amplop for a test: the server, its workers, and
   clients whose answers it checks against the API spec
-  ([Server tests](#server-tests)). Like `postgrestest` and `smtptest`,
-  it sits directly under `internal`, named for the package it tests with
-  `test` added. `server/apitests` holds the tests that use it.
+  ([Server tests](#server-tests)). It sits under `server`, named for the
+  package it tests with `test` added. `server/apitests` holds the tests
+  that use it.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
+- `deployimage` and `tlstest` serve several packages' tests and know no
+  feature, so they sit in `internal/testkit/`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
@@ -3811,7 +3826,9 @@ rules.
   clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
-  variable sets with amplop's values, e.g. the content bucket.
+  variable sets with amplop's values, e.g. the content bucket. It holds
+  each secret, e.g. the database URL or the setup token, as
+  `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `serve` and `worker`; `migrate`, `health`,
   `export`, `recover-admin`, and `search rebuild` live there.

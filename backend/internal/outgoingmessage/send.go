@@ -8,7 +8,7 @@ import (
 	"uuid"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // Errors a [Provider] returns. None includes an address or any other part

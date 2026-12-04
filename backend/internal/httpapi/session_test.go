@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/session"
+	"amplop/internal/util/emailaddress"
 )
 
 // ========================

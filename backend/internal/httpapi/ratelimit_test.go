@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/clientprefix"
+	"amplop/internal/util/clientprefix"
 )
 
 // testClock is a clock tests move by hand.

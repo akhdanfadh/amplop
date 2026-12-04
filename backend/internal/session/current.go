@@ -6,7 +6,7 @@ import (
 	"uuid"
 
 	"amplop/internal/account"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 // Access is a request's allowed or required level.

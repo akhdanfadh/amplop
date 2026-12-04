@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/randomsecret"
 	"amplop/internal/totp"
+	"amplop/internal/util/randomsecret"
 )
 
 type enrollmentStorage struct {
