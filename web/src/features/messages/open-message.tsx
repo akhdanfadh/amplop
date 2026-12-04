@@ -14,7 +14,7 @@ import { inlineLinkButtonClass } from "@/components/link-style";
 import { Button } from "@/components/ui/button";
 import type { MailAddress } from "@/features/outgoing-messages/reply-defaults";
 import { listDate } from "@/features/mail/dates";
-import { fullNames, repliesElsewhere } from "@/features/mail/people";
+import { fullNames } from "@/features/mail/people";
 import { SenderAvatar } from "@/features/mail/sender-avatar";
 import { unknownSender } from "@/features/mail/text";
 import {
@@ -32,6 +32,7 @@ import {
   sentTo,
   showAllAddresses,
 } from "./text";
+import { repliesElsewhere } from "./reply-to";
 import { MessageContentView, type MessageContent } from "./view";
 
 // How many addresses a details field lists before "Show all".

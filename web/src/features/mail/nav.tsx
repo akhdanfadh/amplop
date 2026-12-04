@@ -51,7 +51,7 @@ import { tryAgainText } from "@/features/connected-accounts/text";
 import { isViewPlace, viewPlaces, type AppHref, type ViewPlace } from "./places";
 import { accountDetail, accountStatus } from "./account-status";
 import { accountFold, labelFold, setUnfolded, unfold, useUnfolded, type FoldKey } from "./folds";
-import { useOverflow } from "@/hooks/use-overflow";
+import { useOverflow } from "./overflow";
 import { labelTree, unreadIn, usePlaceCounts, type LabelNode } from "./place-counts";
 import { labelsOf, type Label } from "./labels";
 import { LabelDialog } from "./label-dialog";

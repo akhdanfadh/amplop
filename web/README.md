@@ -133,8 +133,9 @@ Put shared code in the folder for its responsibility:
 - `src/features/messages`: the conversation view (`ConversationView`),
   the reading pane's frame (`ReadingPane`) and an open message
   (`OpenMessage`), which the Outbox shares, a message's content, its HTML
-  and plain-text bodies, sizing the body's frame, plain-text links, and
-  the header's wording.
+  and plain-text bodies, sizing the body's frame, plain-text links, the
+  header's wording, and whether a Reply-To sends replies to another
+  domain (`reply-to.ts`).
 - `src/features/outgoing-messages`: the compose window, the store that
   owns it (`compose-store.ts`), its form and schema, the reply editor
   with its defaults and schema, the parts both editors share
@@ -398,7 +399,7 @@ folds as the member last pressed a chevron in any tab, a plain
 which leaves that key as it was, and the folds clear at sign-out in the
 tab that signs out, and in another tab when it next signs in. A name cut
 short is offered in full in a tooltip, measured by `useOverflow`
-(`hooks/use-overflow.ts`). The sidebar's scrolling content fades at an
+(`features/mail/overflow.ts`). The sidebar's scrolling content fades at an
 edge with more beyond it
 (`scroll-fade-y` in `styles.css`, a scroll-driven animation). Where the
 sidebar is a drawer, a place's heading, account, and Check for new mail
@@ -1198,7 +1199,7 @@ it, which an `IntersectionObserver` on the view's own scroll box tells.
 The layout follows the pane, not the window, with container queries
 (`@container`, `@lg:`, 512 px at the default text size).
 
-It shares the mail list's pieces: names, initials, and the Reply-To check
+It shares the mail list's pieces: names and initials
 (`mail/people.ts`), the sender's avatar (`mail/sender-avatar.tsx`), dates
 and `useToday` (`mail/dates.ts`), and words such as `subjectText` and
 "Unknown sender" (`mail/text.ts`). The mail's `Reader`
