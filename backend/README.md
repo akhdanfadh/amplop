@@ -3758,8 +3758,9 @@ rules.
   areas or code outside them use, sits in `util/`, a package each, named
   for its rule: `emailaddress` (the address rule), `attemptlimit` (the
   window count), `randomsecret` (emailed link secrets and their hashes),
-  `clientprefix` (which addresses count as one client), or `encryption`
-  (stored secrets under a rotating key list).
+  `clientprefix` (which addresses count as one client), `encryption`
+  (stored secrets under a rotating key list), or `sensitive` (a secret
+  that prints as a placeholder and that encoders refuse).
 - A helper that one area alone uses sits directly under `internal`,
   named for its rule, and only that area may import it: `msgid` (which
   msg-ids amplop writes, and how References is trimmed, for sync and
