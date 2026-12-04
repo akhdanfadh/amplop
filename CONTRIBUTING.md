@@ -15,6 +15,7 @@ contract, and docs, for people and coding agents alike.
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run
 - GNU Make
+- [jq](https://jqlang.org), for a test `make check` runs
 
 ## Quick start
 
@@ -89,31 +90,33 @@ The `Makefile` runs every command in these files from the repository
 root. Run `make` to list them, e.g. `make services-start`,
 `make db-migrate`, then `make dev` for the Go server, its background
 worker, and the web app together. `make check` runs what a commit must
-pass. `make check-backend` and `make check-web` run the Go half and the
-web half of it, each without its linters; `make check-backend-race` runs
-`check-backend` with the Go tests under Go's race detector, which reports
-two goroutines touching the same memory, and `make check` leaves it out
-because it makes the tests much slower. `make check-deploy` tests
+pass. `make check-backend` and `make check-web` run the Go half and the web
+half of it, each without its linters; `make check-backend-race` runs
+`check-backend` with the Go tests under Go's race detector, which
+reports two goroutines touching the same memory, and
+`make test-backend-race` runs those tests alone; `make check` leaves both
+out because the detector makes the tests much slower
+([Checks](backend/README.md#checks)). `make check-deploy` tests
 `deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
-each rule of `make lint`'s version check still fails on its drift, and
+each rule of `make lint`'s version check still fails on its drift,
 `make check-api` that its API check picks the right release and catches
-each kind of change, with
-[bats](https://github.com/bats-core/bats-core), which `npx` fetches on a
-machine's first run. `make check-app` builds the image, starts it
-with `deploy/compose.yaml` as a stack of its own, and walks the first
-administrator's setup, two-factor setup, and every page that needs no
-mail in Chromium, failing on anything the browser blocks; `make check`
-leaves it out, since
-it takes minutes. `make lint` runs the linters alone, checks that
-versions which must match do, e.g. Go's in the Dockerfile and
-`backend/go.mod`, and compares the API with the last release's; its
+each kind of change, and `make check-fuzz-corpus` the weekly run's fuzz
+corpus download, with [bats](https://github.com/bats-core/bats-core),
+which `npx` fetches on a machine's first run. `make check-app` builds the
+image, starts it with `deploy/compose.yaml` as a stack of its own, and
+walks the first administrator's setup, two-factor setup, and every page
+that needs no mail in Chromium, failing on anything the browser blocks;
+`make check` leaves it out, since it takes minutes. `make lint` runs the
+linters alone,
+checks that versions which must match do, e.g. Go's in the Dockerfile
+and `backend/go.mod`, and compares the API with the last release's; its
 first run builds golangci-lint and go-arch-lint, and oasdiff once a
-release exists. `make test-backend-race` runs the Go tests under Go's
-race detector, which `make check` leaves out
-([Checks](backend/README.md#checks)). `make check` also fails when
-generated code, e.g. `api/generated/openapi.json`, is out of date with
-its source, and names the command that updates it. `make renovate`
-prints the dependency updates Renovate would propose
+release exists. `make check` also fails when generated
+code, e.g. `api/generated/openapi.json`, is out of date with its source,
+and names the command that updates it. The weekly run's checks
+([Checks on GitHub](#checks-on-github)) run on a laptop too:
+`make audit` and `make fuzz-backend FUZZTIME=30s`. `make renovate` prints
+the dependency updates Renovate would propose
 ([Dependency updates](#dependency-updates)).
 Commands that need `.env` copy it from `.env.example` when it is missing.
 The web app's component tests and `make check-app` run in Playwright's
@@ -138,6 +141,45 @@ requests run the Go tests without the race detector and the run on
 the last step, taken only if the goal is still missed. If `check-app`
 is the slowest job, or misses the goal, it moves from pull requests to
 the run on `dev`.
+
+Every Sunday evening (UTC) the weekly run
+(`.github/workflows/weekly.yml`) checks what can break with no change of
+ours. Its `checks` job runs the jobs above again, every Go test
+included; the others are named after the `make` target they run:
+`audit-backend` and `audit-web` (known vulnerabilities in the
+dependencies, Renovate's own included), and `fuzz-backend` (the HTML
+sanitizer fed generated input, starting from the inputs the newest run
+kept). A failed scheduled run is
+listed in the repository's Actions tab, and GitHub notifies the
+workflow's creator of it, or whoever last changed its schedule or
+enabled it again. A red job is fixed like a red pull request. A red job
+with nothing to fix, e.g. a registry or GitHub outage, is run again from
+the run's page.
+
+A known vulnerability with a fixed version is fixed by upgrading the
+package in a pull request: `pnpm audit` prints the patched versions, and
+govulncheck the version under "Fixed in". When govulncheck is red for
+Go's standard library, the fix is a Go patch release, which Renovate
+opens without a wait ([Dependency updates](#dependency-updates)): merge
+it. One with no fixed version yet: in an npm folder, its GHSA
+ID goes under `audit.ignore` in that folder's `pnpm-workspace.yaml`,
+with a comment saying why and an issue that tracks it. In Renovate's own
+folder, `.github/renovate`, an advisory that cannot reach amplop's use
+of Renovate goes there too, with that reason and no issue; its entry is
+deleted once Renovate's update moves past it. govulncheck cannot silence
+one, so a Go advisory gets an issue and a decision: stop calling the
+vulnerable code, or wait for the fix.
+
+A fuzz failure keeps its input in the run's `fuzz-failure` artifact.
+With the run's ID, the number at the end of its page's address,
+`gh run download <run id> -n fuzz-failure -D backend/internal/messagecontent/testdata/fuzz`
+puts it where `go test` replays it, and the file is committed with the
+fix.
+
+`gh workflow run weekly.yml` starts a run by hand. GitHub switches a
+schedule off after 60 days with no activity in the repository;
+`gh workflow enable weekly.yml` and `gh workflow enable renovate.yml`
+turn them back on.
 
 ## Dependency updates
 

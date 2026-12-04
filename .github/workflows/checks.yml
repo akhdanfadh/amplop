@@ -1,6 +1,7 @@
-# The checks for every pull request and every push to dev, as jobs side
-# by side. Each job sets up its tools and runs the make target it is named
-# after, so `make <job>` repeats a red job on a laptop with Docker.
+# The checks for every pull request, every push to dev, and the weekly
+# run (weekly.yml), as jobs side by side. Each job sets up its tools and
+# runs the make target it is named after, so `make <job>` repeats a red
+# job on a laptop with Docker.
 # CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
 name: checks
 
@@ -10,10 +11,17 @@ on:
   # directly, and saves the caches every pull request may reuse.
   push:
     branches: [dev]
+  workflow_call:
+    inputs:
+      # Whether check-backend-race expires Go's cached test results first.
+      fresh-test-cache:
+        type: boolean
+        default: false
 
 # A new push to a pull request cancels its older run. Each push to dev
 # gets a group of its own: a group holds one waiting run, and a newer one
-# would cancel it.
+# would cancel it. Called by weekly.yml, github.workflow is the caller's
+# name, so the group is weekly-<commit>, never the caller's own group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -70,6 +78,9 @@ jobs:
   check-backend-race:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    env:
+      # Empty outside workflow_call.
+      FRESH_TEST_CACHE: ${{ inputs.fresh-test-cache }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:

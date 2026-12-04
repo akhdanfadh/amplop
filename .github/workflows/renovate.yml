@@ -5,10 +5,10 @@
 name: renovate
 
 on:
-  # Every evening at 18:17 UTC, off the hour, since GitHub may delay or
-  # drop scheduled work at the start of an hour, when its load is highest.
-  # Sunday's run opens the week's pull requests; on other days a run opens
-  # only a security fix and what was ticked (renovate.jsonc's schedule).
+  # Every evening at 18:17 UTC, the weekly run's time (weekly.yml's
+  # schedule says why then). Sunday's run opens the week's pull requests;
+  # on other days a run opens only a security fix, a Go patch, and what
+  # was ticked (renovate.jsonc's schedule).
   schedule:
     - cron: "17 18 * * *"
     # A second chance inside Sunday's window: GitHub may drop a scheduled
@@ -51,8 +51,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # For go get and go mod tidy. No Go cache: it would add another Go
-      # cache of about 700 MB (see lint's comment in checks.yml).
+      # For go get and go mod tidy. No Go cache, as in weekly.yml.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod

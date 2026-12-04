@@ -31,14 +31,14 @@
   // The commit's body lists what moved, since one commit updates a group.
   "commitBodyTable": true,
 
-  // New pull requests on Sunday evening UTC only, so the week's updates
-  // are waiting when the week's review starts on Monday morning; some
-  // kinds only on the month's first Sunday (packageRules below). The
-  // window is hours wide because GitHub may start a scheduled run late.
-  // Outside it a run does only what was ticked on the Dashboard, and
-  // security fixes; open pull requests stay as they are until the next
-  // Sunday, a tick, or a merge. The zone is named: a schedule otherwise
-  // follows the zone of the machine Renovate runs on.
+  // New pull requests on Sunday evening UTC only, with the weekly run
+  // (.github/workflows/weekly.yml's schedule says why then); some kinds
+  // only on the month's first Sunday (packageRules below). The window is
+  // hours wide because GitHub may start a scheduled run late. Outside it a
+  // run does only what was ticked on the Dashboard, security fixes, and a
+  // Go patch (packageRules below); other open pull requests stay as they
+  // are until the next Sunday, a tick, or a merge. The zone is named: a
+  // schedule otherwise follows the zone of the machine Renovate runs on.
   "timezone": "Etc/UTC",
   "schedule": ["* 18-23 * * 0"],
   "updateNotScheduled": false,
@@ -162,6 +162,26 @@
       "matchFileNames": [".github/renovate/package.json"],
       "matchDepTypes": ["devDependencies", "devEngines.runtime", "devEngines.packageManager"],
       "schedule": ["* 18-23 1-7 * 0"]
+    },
+
+    // Renovate's own packages. pnpm names no audit.ignore entry in
+    // .github/renovate/pnpm-workspace.yaml that matches nothing, so a pull
+    // request that changes these packages asks for the list to be
+    // rechecked: an entry this update moves past, or whose reason no
+    // longer holds, goes.
+    {
+      "matchFileNames": [".github/renovate/package.json"],
+      "prBodyNotes": [
+        "This changes Renovate's own packages. In `.github/renovate/pnpm-workspace.yaml`, delete each `audit.ignore` entry this update moves past (delete it and run `make audit-web`: if the audit stays green, it stays deleted), and check that each remaining entry's reason still holds."
+      ]
+    },
+    // No lookups of Alpine packages, e.g. a Dockerfile's pinned `apk add`:
+    // they unpack archives with the tar Renovate pins, whose advisories
+    // .github/renovate/pnpm-workspace.yaml ignores because amplop never
+    // has Renovate unpack one. Delete this rule with those entries.
+    {
+      "matchDatasources": ["apk"],
+      "enabled": false
     },
 
     // Go: the Dockerfile's golang image and go.mod's go line name one

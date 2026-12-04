@@ -1529,8 +1529,8 @@ no comment, at-rule but `@media`, or `url()` it may not load, that
 bluemonday's `UGCPolicy`, widened only by the extras mail needs, would
 remove nothing from it, and that sanitizing a copy without inline parts
 changes nothing (a second copy drops the relative part URLs of the
-first); run it longer with
-`go test -fuzz=FuzzSanitize ./internal/messagecontent`.
+first); run it longer with `make fuzz-backend`, e.g.
+`make fuzz-backend FUZZTIME=1h`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `httpapi`'s `messageBody` builds that response.
