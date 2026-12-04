@@ -107,12 +107,13 @@ image, starts it with `deploy/compose.yaml` as a stack of its own, and
 walks the first administrator's setup, two-factor setup, and every page
 that needs no mail in Chromium, failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
-linters alone,
-checks that versions which must match do, e.g. Go's in the Dockerfile
-and `backend/go.mod`, compares the API with the last release's, and
-checks the GitHub workflows (`make lint-workflows`); its first run
-builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff once a
-release exists. `make check` also fails when generated
+linters alone, checks that versions which must match do, e.g. Go's in
+the Dockerfile and `backend/go.mod`, compares the API with the last
+release's, checks the GitHub workflows (`make lint-workflows`), and
+checks that every file starting with `#!` is executable
+(`make lint-scripts`); its first run builds golangci-lint,
+go-arch-lint, and jactionlint, and oasdiff once a release exists.
+`make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks
 ([Checks on GitHub](#checks-on-github)) run on a laptop too:

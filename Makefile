@@ -220,9 +220,9 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 ##@ Lint
 
-.PHONY: lint lint-backend lint-web lint-versions lint-api lint-workflows
+.PHONY: lint lint-backend lint-web lint-scripts lint-versions lint-api lint-workflows
 
-lint: lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
+lint: lint-scripts lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -230,6 +230,24 @@ lint-backend: ## Go linters and import rules
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
+
+# A file that starts with #! runs as a program, and a lost executable bit
+# fails only when the file is run, which for the weekly fuzz or an
+# operator's upgrade.sh is long after the merge. The mode is read from
+# git's index, which is what a clone gets, not from the disk. Each first
+# line is read by the shell's own read: a head per file is 30 times
+# slower.
+lint-scripts: ## Every file that starts with #! is executable
+	@git rev-parse --git-dir >/dev/null && \
+	git ls-files -z --format='%(objectmode) %(path)' | xargs -0 sh -c ' \
+		failed=0; for entry; do \
+			[ "$${entry%% *}" = 100644 ] || continue; \
+			file=$${entry#* }; first=; \
+			{ IFS= read -r first; } 2>/dev/null <"$$file"; \
+			case $$first in "#!"*) ;; *) continue ;; esac; \
+			echo "$$file starts with #! but is not executable in git'"'"'s index: run chmod +x '"'"'$$file'"'"' && git add '"'"'$$file'"'"'" >&2; \
+			failed=1; \
+		done; exit $$failed' sh
 
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
