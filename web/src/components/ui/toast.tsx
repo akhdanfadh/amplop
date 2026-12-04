@@ -104,7 +104,7 @@ const toastSpace = "--toast-space";
 
 // Toaster is the region every toast appears in, bottom right (bottom on a
 // phone), above any open dialog or drawer, and above the Undo bar while it
-// shows (--undo-space, features/mail/undo.tsx); toasts that do not fit
+// shows (--undo-space, which UndoBar sets); toasts that do not fit
 // between there and the window's top scroll. F6 moves focus into it and
 // back. Render it once, in the root.
 export function Toaster(): ReactElement {

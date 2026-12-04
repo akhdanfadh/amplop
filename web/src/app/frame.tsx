@@ -121,7 +121,7 @@ function TopBar({ slotRef }: { slotRef: (box: HTMLElement | null) => void }): Re
     // top bar's in the same place.
     <header className="group/top-bar flex shrink-0 items-center gap-2 border-b p-3">
       {/* A page's picking bar leads with its own arrow, which stops
-          picking (features/mail/picking-bar.tsx). */}
+          picking (PickingBar). */}
       <SidebarTrigger className="group-has-[[data-slot=picking-bar]]/top-bar:hidden" />
       <Link
         to="/"

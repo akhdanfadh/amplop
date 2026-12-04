@@ -6,9 +6,9 @@ import {
   turnOffSchema,
 } from "./schema";
 
-// features/auth/code-schema.test.ts holds the rule for a complete code, which
-// every schema here takes from completeCode. Each schema's tests prove only
-// that it applies the rule, for the kind of code it asks for.
+// completeCode's tests ("sign-in code input") hold the rule for a complete
+// code, which every schema here takes from completeCode. Each schema's tests
+// prove only that it applies the rule, for the kind of code it asks for.
 describe.each([
   ["the enrollment code", EnrollmentCodeSchema],
   ["the replacement code", ReplacementCodeSchema],

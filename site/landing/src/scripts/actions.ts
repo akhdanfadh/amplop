@@ -2,11 +2,11 @@ import { byId, fold, reheight } from "./dom.ts";
 import { holdPanel, naturalHeight } from "./panel.ts";
 
 // Everyday actions: star toggles; archive and delete take the row out
-// of the list and dock the Undo bar under it, as the app does
-// (web/src/features/mail/undo.tsx): what happened, the conversation's
-// subject, Undo, and Close. The words are the app's: the buttons' names
-// and the bar's title from web/src/features/mail/words.ts, Undo and
-// Close from that folder's text.ts. The bar stays 10 s, a line along its
+// of the list and dock the Undo bar under it, as the app's UndoBar
+// does: what happened, the conversation's subject, Undo, and Close. The
+// words are the app's: the buttons' names and the bar's title are the
+// label and done of mail's actionWords, Undo and Close are undoName and
+// closeName. The bar stays 10 s, a line along its
 // top draining as they pass, paused while the pointer or focus is on it
 // or the tab is hidden. Closed by Close or its time, it fades, and then
 // the row comes back, so the example can be tried again; Undo takes the
@@ -90,7 +90,8 @@ row.addEventListener("click", (event) => {
   if (!button) return;
   const action = button.dataset["action"];
   // The star is named Star whether pressed or not, as the app's row star
-  // (web/src/features/mail/row.tsx): only its pressed state changes.
+  // (StarButton, named by mail's actionWords.star.label): only its pressed
+  // state changes.
   if (action === "star") {
     const starred = button.getAttribute("aria-pressed") !== "true";
     button.setAttribute("aria-pressed", String(starred));

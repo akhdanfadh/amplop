@@ -86,7 +86,7 @@ describe("Toaster", () => {
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     const overEdge = underToasts();
     expect(overEdge).toBeGreaterThan(0);
-    // As the Undo bar sets it (features/mail/undo.tsx).
+    // As UndoBar sets it.
     document.documentElement.style.setProperty("--undo-space", "100px");
     try {
       // As far above the bar as above the window's edge without one.
@@ -105,7 +105,7 @@ describe("Toaster", () => {
     await expect.element(page.getByText("Failure 8")).toBeVisible();
     const overEdge = underToasts();
     expect(overEdge).toBeGreaterThan(0);
-    // As the Undo bar sets it (features/mail/undo.tsx).
+    // As UndoBar sets it.
     document.documentElement.style.setProperty("--undo-space", "100px");
     try {
       // As far above the bar as above the window's edge without one.
