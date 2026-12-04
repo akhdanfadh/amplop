@@ -853,11 +853,9 @@ which the sanitizer keeps only as an absolute URL once the member loads
 remote content, would otherwise send that GET with the member's cookie;
 a GET still changes nothing.
 
-JSON success responses put their payload in `data`. Operation IDs use
-camelCase. Handlers build success bodies with `respondData`. Schema names
-come from Go type names, e.g. `ResponseHealthStatus`, and become the
-generated client's type names, so renaming a payload type is a breaking
-change.
+Operation IDs use camelCase. Schema names come from Go type names, e.g.
+`ResponseHealthStatus`, and become the generated client's type names, so
+renaming a payload type is a breaking change.
 
 Huma's operation metadata and Go response types define the API contract.
 Each operation's response helper calls `problemResponses(api, statuses...)`
