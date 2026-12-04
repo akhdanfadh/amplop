@@ -3588,6 +3588,12 @@ outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
 amplop's own database code or services: a test on such a fake passes
 when the fake agrees, not when amplop does.
 
+Each promise is tested once, at the boundary that holds it. Before adding
+a test, find what already holds its promise: a test that combines parts
+each already proven, e.g. every operation against every caller when one
+test shows the check runs on every operation and another that the session
+lookup works, catches nothing either one misses.
+
 ### Rebuilding a part under its tests
 
 When the inside of a part is rebuilt, e.g. a feature's service or its
