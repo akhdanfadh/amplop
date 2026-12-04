@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // The server answers each status sent from outside an operation's own

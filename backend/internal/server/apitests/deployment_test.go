@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // Every deployment's clock starts at the program's start time, cut to the

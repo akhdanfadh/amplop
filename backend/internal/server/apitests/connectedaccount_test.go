@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // An account is connected at the deployment clock's time.

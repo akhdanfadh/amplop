@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/postgrestest"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // The wait for jobs fails on a run that ended in error, here one cancelled

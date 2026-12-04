@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // Each role starts without a Google client and leaves Gmail out: serve

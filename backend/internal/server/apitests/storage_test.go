@@ -10,7 +10,7 @@ import (
 	"amplop/internal/meilisearch"
 	"amplop/internal/s3"
 	"amplop/internal/search"
-	"amplop/internal/servertest"
+	"amplop/internal/server/servertest"
 )
 
 // Each deployment gets a search index prefix and a bucket of its own,

@@ -112,7 +112,7 @@ components:
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
-  servertest:          { in: internal/servertest }
+  servertest:          { in: internal/server/servertest }
   smtptest:            { in: internal/smtptest }
   testkit:             { in: internal/testkit/* }
 

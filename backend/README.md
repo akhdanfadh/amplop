@@ -3627,7 +3627,7 @@ Every answer those clients get is checked against the API spec the
 server exports, with [kin-openapi](https://github.com/getkin/kin-openapi).
 
 The kit's doc comments say what each part does and when it fails the
-test; `go doc -all ./internal/servertest` lists them. Start with
+test; `go doc -all ./internal/server/servertest` lists them. Start with
 `NewClient` for the requests a client sends, `SpecCheck` for what the
 check covers, `Spec` for the spec it checks against, `CopyOptions` and
 `Deployment.LaunchCopy` for a copy's settings and roles, `Copy` for how
@@ -3797,9 +3797,9 @@ rules.
   from a template, and waits for a query blocked on a lock.
 - `servertest` starts amplop for a test: the server, its workers, and
   clients whose answers it checks against the API spec
-  ([Server tests](#server-tests)). Like `postgrestest` and `smtptest`,
-  it sits directly under `internal`, named for the package it tests with
-  `test` added. `server/apitests` holds the tests that use it.
+  ([Server tests](#server-tests)). It sits under `server`, named for the
+  package it tests with `test` added. `server/apitests` holds the tests
+  that use it.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `deployimage` and `tlstest` serve several packages' tests and know no
   feature, so they sit in `internal/testkit/`.
