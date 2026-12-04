@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/emailverification"
-	"amplop/internal/passwordreset"
+	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/registration"
 	"amplop/internal/postgrestest"
-	"amplop/internal/registration"
 	"amplop/internal/repository/postgres"
 )
 

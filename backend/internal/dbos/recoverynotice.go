@@ -9,7 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
 )
 
 // recoveryNoticeWorkflow names the recovery notice in DBOS's tables, where

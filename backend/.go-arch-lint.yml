@@ -69,13 +69,13 @@ components:
   # area's handler, job and database packages sit beside it.
   identity-rules:
     in:
-      - internal/account
-      - internal/emailverification
-      - internal/passwordreset
-      - internal/registration
-      - internal/session
-      - internal/systememail
-      - internal/totp
+      - internal/identity/account
+      - internal/identity/emailverification
+      - internal/identity/passwordreset
+      - internal/identity/registration
+      - internal/identity/session
+      - internal/identity/systememail
+      - internal/identity/totp
   mail-rules:
     in:
       - internal/connectedaccount
@@ -88,7 +88,7 @@ components:
 
   # Helpers one area alone uses, a package each, as util below. Only that
   # area's entries list them, so the other area cannot import them.
-  identity-util:       { in: internal/passwordhash }
+  identity-util:       { in: internal/identity/util/* }
   mail-util:           { in: internal/msgid }
 
   # Connectors: each talks to one outside system for its area, with that
@@ -96,7 +96,7 @@ components:
   google:              { in: internal/google }
   meilisearch:         { in: internal/meilisearch }
   s3:                  { in: internal/s3 }
-  smtp:                { in: internal/smtp }
+  smtp:                { in: internal/identity/systememail/smtp }
 
   # The three packages that hold one layer for every feature, until each
   # is split by area. sqlc is postgres's generated queries.
@@ -126,7 +126,7 @@ components:
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
   servertest:          { in: internal/server/servertest }
-  smtptest:            { in: internal/smtptest }
+  smtptest:            { in: internal/identity/systememail/smtp/smtptest }
   testkit:             { in: internal/testkit/* }
 
 # Any package may import a helper.

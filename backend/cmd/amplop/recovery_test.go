@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
 	"amplop/internal/util/emailaddress"
 
 	"github.com/stretchr/testify/assert"

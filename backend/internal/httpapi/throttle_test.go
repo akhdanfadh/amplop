@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/emailverification"
-	"amplop/internal/passwordreset"
-	"amplop/internal/session"
-	"amplop/internal/totp"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/totp"
 	"amplop/internal/util/attemptlimit"
 )
 

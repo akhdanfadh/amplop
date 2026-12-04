@@ -24,11 +24,11 @@ import (
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/logging"
 	"amplop/internal/postgrestest"
-	"amplop/internal/smtptest"
-	"amplop/internal/systememail"
 )
 
 // The accounts in the "with users" template.

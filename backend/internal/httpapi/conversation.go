@@ -14,8 +14,8 @@ import (
 
 	"amplop/internal/connectedaccount"
 	"amplop/internal/conversation"
+	"amplop/internal/identity/session"
 	"amplop/internal/mailsync"
-	"amplop/internal/session"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
 	"amplop/internal/repository/postgres/sqlc"
 )
 

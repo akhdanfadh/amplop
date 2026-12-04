@@ -9,8 +9,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/account"
-	"amplop/internal/session"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 )
 
 const membersPath = "/members"

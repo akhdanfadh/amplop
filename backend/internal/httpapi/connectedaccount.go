@@ -15,8 +15,8 @@ import (
 	"uuid"
 
 	"amplop/internal/connectedaccount"
+	"amplop/internal/identity/session"
 	"amplop/internal/mailsync"
-	"amplop/internal/session"
 )
 
 const (

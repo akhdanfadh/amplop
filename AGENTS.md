@@ -171,12 +171,12 @@ The web app reads these from the contract; keep them stable:
   `[Outgoing.To]`, when `go doc` can resolve it: an exported name in the
   same package, in a package that package imports, or in a one-word
   standard library package such as `errors`. Never write a full import
-  path, e.g. `[amplop/internal/account.ErrUserNotFound]`; gopls cannot
-  jump to it, so write the name plainly. The comment on an unexported
-  declaration or a test may also bracket an unexported name in its
-  package, e.g. `[emailQueue]`; `go doc` shows it as text, but gopls
-  jumps to it. The comment on any other exported declaration writes such
-  a name plainly. See
+  path, e.g. `[amplop/internal/identity/account.ErrUserNotFound]`; gopls
+  cannot jump to it, so write the name plainly. The comment on an
+  unexported declaration or a test may also bracket an unexported name
+  in its package, e.g. `[emailQueue]`; `go doc` shows it as text, but
+  gopls jumps to it. The comment on any other exported declaration
+  writes such a name plainly. See
   https://tip.golang.org/doc/comment#links.
 - A check that holds input to a rule names the rule's source above it,
   unless the code already says it: an RFC, a library's behaviour, an

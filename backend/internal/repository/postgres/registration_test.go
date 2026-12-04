@@ -17,10 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/passwordhash"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/registration"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/postgrestest"
-	"amplop/internal/registration"
 	"amplop/internal/util/randomsecret"
 )
 

@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
 	"amplop/internal/conversation"
+	"amplop/internal/identity/account"
 	"amplop/internal/mailsync"
 )
 

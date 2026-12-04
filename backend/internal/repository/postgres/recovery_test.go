@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"amplop/internal/account"
-	"amplop/internal/passwordhash"
-	"amplop/internal/passwordreset"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/postgrestest"
-	"amplop/internal/session"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"

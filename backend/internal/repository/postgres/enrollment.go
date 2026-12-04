@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/session"
 )
 
 // FinishTOTP activates userID's factor, makes its waiting codes the active

@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/session"
-	"amplop/internal/totp"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/totp"
 	"amplop/internal/util/attemptlimit"
 )
 

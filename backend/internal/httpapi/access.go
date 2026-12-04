@@ -7,8 +7,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
-	"amplop/internal/account"
-	"amplop/internal/session"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 )
 
 // accessKey names the shared operation metadata entry for required access.

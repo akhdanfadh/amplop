@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/session"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 )
 
 func TestAccessGate(t *testing.T) {

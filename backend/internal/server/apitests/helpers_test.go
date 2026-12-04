@@ -16,9 +16,9 @@ import (
 
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/googleemulator"
+	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/server/servertest"
-	"amplop/internal/smtptest"
-	"amplop/internal/systememail"
 )
 
 // resetLinkWorkflow names the job a password reset request saves.

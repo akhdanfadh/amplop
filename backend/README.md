@@ -3747,25 +3747,28 @@ rules.
 - `smtp`, like `repository/postgres`, is a technology package: it
   implements the `Sender` interface that `systememail` declares, using the
   emersion SMTP libraries. A technology package is named for its
-  technology. `meilisearch` implements `search`'s `Index` the same way.
+  technology. `smtp` serves `systememail` alone, so it sits under it, in
+  `identity/systememail/smtp`. `meilisearch` implements `search`'s
+  `Index` the same way.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
 - The features fall into two areas: identity (accounts, sign-in,
-  two-factor, registration, system email) and mail (connected mailboxes
-  and what is in them). A helper that knows no feature, and that both
-  areas or code outside them use, sits in `util/`, a package each, named
-  for its rule: `emailaddress` (the address rule), `attemptlimit` (the
-  window count), `randomsecret` (emailed link secrets and their hashes),
-  `clientprefix` (which addresses count as one client), `encryption`
-  (stored secrets under a rotating key list), or `sensitive` (a secret
-  that prints as a placeholder and that encoders refuse).
-- A helper that one area alone uses sits directly under `internal`,
-  named for its rule, and only that area may import it: `msgid` (which
-  msg-ids amplop writes, and how References is trimmed, for sync and
-  replies) is mail's, and `passwordhash` (Argon2id hashes of passwords
-  and backup codes) is identity's.
+  two-factor, registration, system email), in `identity/`, and mail
+  (connected mailboxes and what is in them). A helper that knows no
+  feature, and that both areas or code outside them use, sits in
+  `util/`, a package each, named for its rule: `emailaddress` (the
+  address rule), `attemptlimit` (the window count), `randomsecret`
+  (emailed link secrets and their hashes), `clientprefix` (which
+  addresses count as one client), `encryption` (stored secrets under a
+  rotating key list), or `sensitive` (a secret that prints as a
+  placeholder and that encoders refuse).
+- A helper that one area alone uses is named for its rule: `msgid`
+  (which msg-ids amplop writes, and how References is trimmed, for sync
+  and replies), directly under `internal`, is mail's, and
+  `passwordhash` (Argon2id hashes of passwords and backup codes), in
+  `identity/util/`, is identity's.
 - `infra/` holds the machinery that knows no feature: `config`,
   `logging` (how loggers are built and tagged with the request), and
   `webapp`.
@@ -3866,8 +3869,9 @@ methods are private; operations without dependencies can use plain functions.
 
 To add a feature, e.g. `account`:
 
-1. `internal/account`: types, rules, `Service`, and `Storage`. A rule
-   worth a test of its own is a pure function, tested alone
+1. `internal/<area>/<feature>`, e.g. `internal/identity/account`:
+   types, rules, `Service`, and `Storage`. A rule worth a test of its
+   own is a pure function, tested alone
    ([Where a test sits](#where-a-test-sits)).
 2. A migration and `queries/account.sql`; regenerate SQLC.
 3. `repository/postgres/account.go`: the `Storage` methods. A lock or
@@ -3920,7 +3924,7 @@ rows of a new table, as password reset's links and attempts were added:
 
 1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
    batch and returns how many and whether more may remain, as
-   `internal/emailverification/cleanup.go` does.
+   `internal/identity/emailverification/cleanup.go` does.
 2. `repository/postgres`: a query deleting up to a batch of expired rows
    with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
    PostgreSQL with a row another transaction holds, which it skips
@@ -3939,7 +3943,8 @@ schedule a worker saves; server tests save them paused before a worker
 starts.
 
 For a job that runs once per request, follow the recovery notice
-(`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):
+(`internal/identity/account/recoverynotice.go`,
+`internal/dbos/recoverynotice.go`):
 
 1. The feature: a type whose methods are the steps, each returning a
    value DBOS can save as JSON, e.g. the IDs a later step works through.
