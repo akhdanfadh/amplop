@@ -18,7 +18,8 @@ import (
 // The server answers each status sent from outside an operation's own
 // handler, and an unknown route's, as the API spec documents it: the spec
 // check every client runs finds the status listed, and the operation's
-// examples at that status include the answer's problem type.
+// examples at that status include the answer's problem type. [TestAccess]
+// holds the access refusals, on every operation.
 func TestSharedProblems(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -37,19 +38,6 @@ func TestSharedProblems(t *testing.T) {
 	anyoneOnOwn := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 		own := servertest.NewDeployment(t, servertest.Options{})
 		return own, own.StartCopy(t, servertest.CopyOptions{}), servertest.NewClient(t)
-	}
-
-	// An administrator without two-factor authentication: the first one,
-	// just set up, on a deployment and copy of the case's own.
-	adminWithoutTOTP := func(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
-		token := "a-setup-token-of-at-least-32-characters"
-		own := servertest.NewDeployment(t, servertest.Options{Empty: true})
-		ownAPI := own.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": token}})
-		client := servertest.NewClient(t)
-		resp := post(t, client, ownAPI.URL.JoinPath("/api/v0/setup").String(),
-			`{"token":"`+token+`","email":"root@example.com","password":"correct horse battery staple"}`)
-		require.Equal(t, http.StatusCreated, resp.StatusCode)
-		return own, ownAPI, client
 	}
 
 	// The member on a deployment of the case's own, on a copy whose
@@ -108,18 +96,6 @@ func TestSharedProblems(t *testing.T) {
 		"a query parameter its schema refuses": {
 			client: member, method: http.MethodGet, path: "/api/v0/conversations?limit=nope",
 			status: http.StatusUnprocessableEntity, typ: "validation-error",
-		},
-		"no session": {
-			client: anyone, method: http.MethodGet, path: "/api/v0/sessions",
-			status: http.StatusUnauthorized, typ: "unauthenticated",
-		},
-		"a member on an administrator's operation": {
-			client: member, method: http.MethodGet, path: "/api/v0/members",
-			status: http.StatusForbidden, typ: "forbidden",
-		},
-		"an administrator without two-factor authentication": {
-			client: adminWithoutTOTP, method: http.MethodGet, path: "/api/v0/sessions",
-			status: http.StatusForbidden, typ: "totp-required",
 		},
 		"a write from another site": {
 			client: anyone, method: http.MethodPost, path: "/api/v0/sessions", body: `{}`,

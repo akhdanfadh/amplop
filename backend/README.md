@@ -853,11 +853,9 @@ which the sanitizer keeps only as an absolute URL once the member loads
 remote content, would otherwise send that GET with the member's cookie;
 a GET still changes nothing.
 
-JSON success responses put their payload in `data`. Operation IDs use
-camelCase. Handlers build success bodies with `respondData`. Schema names
-come from Go type names, e.g. `ResponseHealthStatus`, and become the
-generated client's type names, so renaming a payload type is a breaking
-change.
+Operation IDs use camelCase. Schema names come from Go type names, e.g.
+`ResponseHealthStatus`, and become the generated client's type names, so
+renaming a payload type is a breaking change.
 
 Huma's operation metadata and Go response types define the API contract.
 Each operation's response helper calls `problemResponses(api, statuses...)`
@@ -3588,6 +3586,12 @@ outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
 amplop's own database code or services: a test on such a fake passes
 when the fake agrees, not when amplop does.
 
+Each promise is tested once, at the boundary that holds it. Before adding
+a test, find what already holds its promise: a test that combines parts
+each already proven, e.g. every operation against every caller when one
+test shows the check runs on every operation and another that the session
+lookup works, catches nothing either one misses.
+
 ### Rebuilding a part under its tests
 
 When the inside of a part is rebuilt, e.g. a feature's service or its
@@ -3623,9 +3627,10 @@ server exports, with [kin-openapi](https://github.com/getkin/kin-openapi).
 The kit's doc comments say what each part does and when it fails the
 test; `go doc -all ./internal/servertest` lists them. Start with
 `NewClient` for the requests a client sends, `SpecCheck` for what the
-check covers, `CopyOptions` and `Deployment.LaunchCopy` for a copy's
-settings and roles, `Copy` for how a copy ends, `Deployment.Clock` for
-the times that stay real, and `Deployment.WaitForJobs` for jobs.
+check covers, `Spec` for the spec it checks against, `CopyOptions` and
+`Deployment.LaunchCopy` for a copy's settings and roles, `Copy` for how
+a copy ends, `Deployment.Clock` for the times that stay real, and
+`Deployment.WaitForJobs` for jobs.
 
 The template made its accounts a minute before the clock's start. Its
 system email settings point at port 1 on this machine, where nothing
