@@ -6,8 +6,8 @@ import (
 	"slices"
 	"uuid"
 
-	"amplop/internal/conversation"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/repository/postgres/sqlc"
 )
 

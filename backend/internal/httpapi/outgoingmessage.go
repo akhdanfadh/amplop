@@ -11,9 +11,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/connectedaccount"
 	"amplop/internal/identity/session"
-	"amplop/internal/outgoingmessage"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"

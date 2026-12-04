@@ -7,8 +7,8 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // The background body fetch's names in DBOS's tables, where enqueued runs

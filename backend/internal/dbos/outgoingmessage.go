@@ -7,7 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/outgoingmessage"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 // outgoingMessageWorkflow names the send job in DBOS's tables, where

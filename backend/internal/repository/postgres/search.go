@@ -8,10 +8,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/conversation"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/search"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/search"
 )
 
 // IndexSources returns member owner's messages among ids, with what their

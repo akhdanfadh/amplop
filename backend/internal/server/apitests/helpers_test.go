@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/googleemulator"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 )
 

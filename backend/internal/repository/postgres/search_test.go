@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/mailsync"
-	"amplop/internal/search"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/search"
 )
 
 // searchWorkflows saves each search indexing job as rows of

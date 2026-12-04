@@ -24,7 +24,7 @@ seeds() {
 # Go's corpus of FuzzSanitize: Go keeps the inputs it generates in
 # $GOCACHE/fuzz (https://go.dev/doc/security/fuzz), under the package's
 # import path and the fuzz test's name.
-corpus="$(go -C backend env GOCACHE)/fuzz/$(go -C backend list ./internal/messagecontent)/FuzzSanitize"
+corpus="$(go -C backend env GOCACHE)/fuzz/$(go -C backend list ./internal/mail/messagecontent)/FuzzSanitize"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
 	echo "corpus=$corpus" >> "$GITHUB_OUTPUT"
 fi

@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // contentWorkflows saves each content deletion job as rows of

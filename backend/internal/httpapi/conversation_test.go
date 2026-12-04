@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/conversation"
 	"amplop/internal/identity/account"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 )
 
 type fakeConversations struct {

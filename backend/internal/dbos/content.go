@@ -7,7 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/messagecontent"
 )
 
 // The content deletions' names in DBOS's tables, where enqueued runs

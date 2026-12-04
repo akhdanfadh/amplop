@@ -193,7 +193,7 @@ vulnerable code, or wait for the fix.
 
 A fuzz failure keeps its input in the run's `fuzz-failure` artifact.
 With the run's ID, the number at the end of its page's address,
-`gh run download <run id> -n fuzz-failure -D backend/internal/messagecontent/testdata/fuzz`
+`gh run download <run id> -n fuzz-failure -D backend/internal/mail/messagecontent/testdata/fuzz`
 puts it where `go test` replays it, and the file is committed with the
 fix.
 
@@ -436,10 +436,10 @@ since a version refuses to open another's data, so after
 ### Gmail fixtures
 
 Tests read Gmail's answers from fixtures in
-`backend/internal/google/testdata`; those in `recorded` are real answers.
-Record them only from a Gmail account made for testing, never a personal
-mailbox, on a trial stack with that account connected, and fetch only the
-messages made for the purpose:
+`backend/internal/mail/provider/google/testdata`; those in `recorded`
+are real answers. Record them only from a Gmail account made for
+testing, never a personal mailbox, on a trial stack with that account
+connected, and fetch only the messages made for the purpose:
 
 1. Write the message as raw MIME and put it into that account with
    Gmail's `messages.insert`, which the connected account's permission

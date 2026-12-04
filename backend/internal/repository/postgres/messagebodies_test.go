@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // bodiesSince and bodiesFailedSince bound the messages needing bodies in

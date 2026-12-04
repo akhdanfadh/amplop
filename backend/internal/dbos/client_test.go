@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
 	"amplop/internal/util/encryption"

@@ -9,9 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"amplop/internal/connectedaccount"
 	"amplop/internal/dbos"
-	"amplop/internal/google"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
@@ -19,13 +17,15 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/config"
-	"amplop/internal/mailsync"
-	"amplop/internal/meilisearch"
-	"amplop/internal/messagecontent"
-	"amplop/internal/outgoingmessage"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/mail/search"
+	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/repository/postgres"
-	"amplop/internal/s3"
-	"amplop/internal/search"
 )
 
 // backgroundSendTimeout bounds one email the worker sends. No request

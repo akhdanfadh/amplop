@@ -14,9 +14,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"uuid"
 
-	"amplop/internal/connectedaccount"
 	"amplop/internal/identity/session"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
 )
 
 const (

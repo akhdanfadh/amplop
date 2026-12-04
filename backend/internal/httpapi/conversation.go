@@ -12,10 +12,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/conversation"
 	"amplop/internal/identity/session"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 )
 
 const (

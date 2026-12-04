@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/session"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/messagecontent"
 )
 
 // bodyAPI adds a test operation that answers with [messageBody] of body

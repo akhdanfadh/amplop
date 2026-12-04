@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/gmail/v1"
 
-	"amplop/internal/conversation"
-	"amplop/internal/googleemulator"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider/google/googleemulator"
 )
 
 // An action on a synced account changes the thread at Gmail and amplop's
