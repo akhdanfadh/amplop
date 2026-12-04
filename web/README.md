@@ -55,10 +55,11 @@ Go sends the built app with a Content-Security-Policy; its value is in
 [Security headers](../backend/README.md#security-headers). The
 development server sends none, so `make check-app` ("Checks on GitHub" in
 [CONTRIBUTING.md](../CONTRIBUTING.md#checks-on-github)) is the one check
-that runs the built app under the policy. It fails on anything blocked on
-the pages its walk visits (`e2e/app.spec.ts`); after a change to any
-other page, check its console in the built app by hand. What the policy
-lets through:
+that runs the built app under the policy. Its walk (`e2e/app.spec.ts`)
+visits every page but those that need mail, and fails on anything
+blocked on them; after a change to a conversation, the outbox, or
+compose with an account, check its console in the built app by hand.
+What the policy lets through:
 
 - Scripts: only the build's own files and the shell's inline scripts run.
   No inline event attributes such as `onclick`.

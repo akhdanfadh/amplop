@@ -105,8 +105,8 @@ describe("ConversationList", () => {
     await expect.element(end).toBeVisible();
     // The oldest is the last row once everything is loaded. End again
     // until it has focus: an End pressed just after another, as a page
-    // arrives, can leave focus a page short
-    // (https://github.com/akhdanfadh/amplop/issues/45).
+    // arrives, can leave focus a page short, a bug in the list, not the
+    // test.
     const oldest = page.getByRole("row", { name: /Subject 0,/ });
     await toLastRowUntil(() => expect(document.activeElement).toBe(oldest.element()));
     // Every read was a page: none asked for the whole place.

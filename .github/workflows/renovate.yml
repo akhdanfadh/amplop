@@ -5,9 +5,17 @@
 name: renovate
 
 on:
-  # TRIAL ONLY: a push to the trial branch, whose ref the environment allows.
-  push:
-    branches: [ci/github-checks-trial]
+  # Every evening at 18:17 UTC, the weekly run's time (weekly.yml's
+  # schedule says why then). Sunday's run opens the week's pull requests;
+  # on other days a run opens only a security fix, a Go patch, and what
+  # was ticked (renovate.jsonc's schedule).
+  schedule:
+    - cron: "17 18 * * *"
+  # A tick on the Dependency Dashboard is an edit of that issue, and
+  # starts a run within minutes instead of at the evening's.
+  issues:
+    types: [edited]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,8 +52,8 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache: false
-      # pnpm and Node only. Renovate updates the projects' lockfiles with
-      # this pnpm.
+      # pnpm and Node only. Renovate starts with this pnpm, which switches
+      # to each project's own to update its lockfile.
       - uses: pnpm/setup@v3.2.0
         with:
           working-directory: .github/renovate
@@ -54,8 +62,10 @@ jobs:
       # token exists, and from nothing another job can write: the Makefile
       # says how.
       - run: make renovate-install
-      # A token for this repository only, with what Renovate uses and no
-      # more; the App may hold more.
+      # A token for this repository only, with what Renovate uses. The App
+      # holds these and nothing more: its key, which this job also holds,
+      # can make a token with every permission the App has. A permission
+      # added here is added in the App's settings too.
       - id: token
         uses: actions/create-github-app-token@v3.4.0
         with:
@@ -91,9 +101,3 @@ jobs:
           # debug logging": at debug Renovate prints the Dependabot alerts,
           # which only the owner may see, into the public Actions log.
           LOG_LEVEL: ${{ runner.debug == '1' && 'debug' || 'info' }}
-          # TRIAL ONLY: this branch's config as a global file, against this
-          # branch, as a dry run (no branches or pull requests).
-          RENOVATE_CONFIG_FILE: .github/renovate-trial.json5
-          RENOVATE_REQUIRE_CONFIG: ignored
-          RENOVATE_BASE_BRANCH_PATTERNS: '["ci/github-checks-trial"]'
-          RENOVATE_DRY_RUN: full

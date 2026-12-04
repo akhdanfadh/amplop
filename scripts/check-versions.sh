@@ -5,8 +5,8 @@
 # only in part (.github/renovate.jsonc), and a change by hand can miss a
 # place, so the checks hold each upgrade to all its places:
 # - Go in Dockerfile's golang image and backend/go.mod
-# - pnpm in the devEngines of web's, google-emulator's, site/landing's,
-#   and .github/renovate's package.json
+# - pnpm in the devEngines of web's, google-emulator's, and
+#   site/landing's package.json
 # - Vite+ and the Vite and Vitest it bundles in web/pnpm-workspace.yaml's
 #   catalog
 # - Meilisearch's image and volume name in both Compose files
@@ -74,16 +74,19 @@ elif [ "$go_image" != "$go_app" ]; then
 		"Or change the image's tag and digest in Dockerfile's FROM line to match it."
 fi
 
-# pnpm: the three projects and Renovate's packages name the same pnpm,
-# so one update moves them all: amplop's own choice. The Dockerfiles'
-# pnpm image only starts the install, which switches to the pnpm
-# devEngines names; each Dockerfile fails if it did not.
+# pnpm: the three projects name the same pnpm, so one update moves them
+# all: amplop's own choice. Renovate's folder is left out: its pnpm is
+# in its own lockfile, so it moves with Renovate in one pull request,
+# and pnpm switches to each project's own pnpm to write that project's
+# lockfile. The Dockerfiles' pnpm image only starts the install, which
+# switches to the pnpm devEngines names; each Dockerfile fails if it did
+# not.
 pnpm_web=$(json web/package.json .devEngines.packageManager.version)
 # One line for each place that differs from web's, and its version for
 # the message. The install records the new pnpm in the folder's lockfile.
 fix=""
 versions=""
-for place in google-emulator site/landing .github/renovate; do
+for place in google-emulator site/landing; do
 	version=$(json "$place/package.json" .devEngines.packageManager.version)
 	versions="$versions, $place/package.json $version"
 	if [ "$version" != "$pnpm_web" ]; then

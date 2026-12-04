@@ -4,8 +4,7 @@
 # Each test runs a copy of the script with a fake gh, which answers from
 # files the test writes and logs its calls, and a fake go, whose cache is
 # a temporary folder. The fake gh runs the script's --jq filter with jq,
-# as gh does with its own copy. Needs jq. Run it with make
-# check-fuzz-corpus.
+# as gh does with its own copy. Needs jq. make check-scripts runs it.
 
 setup() {
 	WORK="$BATS_TEST_TMPDIR/repo"

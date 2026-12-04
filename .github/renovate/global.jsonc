@@ -1,0 +1,9 @@
+// Renovate's own settings, which make renovate names (RENOVATE_CONFIG_FILE)
+// so that Renovate never reads its default, a config.js in the folder it
+// starts in, which it would run as code with the App's token. Without this
+// file Renovate refuses to start.
+{
+  // The one file the repository's config is read from: a renovate.json at
+  // the root or in .github/ would otherwise be read first, in its place.
+  "configFileNames": [".github/renovate.jsonc"]
+}

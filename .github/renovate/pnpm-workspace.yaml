@@ -11,14 +11,18 @@ allowBuilds:
   re2: false
 
 # Known advisories in Renovate's packages that cannot reach amplop's use
-# of it; make audit-web reports any other. Delete an entry once Renovate's
-# update or a fresh lockfile leaves its package past the fix.
+# of it; make audit-web reports any other. GitHub's Dependabot alerts list
+# them too, and stay open until Renovate's update moves past them. Delete
+# an entry once Renovate's update or a fresh lockfile leaves its package
+# past the fix; each pull request that changes these packages says so
+# (.github/renovate.jsonc).
 audit:
   ignore:
     # tar 7.5.23. Renovate's own code unpacks archives only in its apk
-    # datasource (Alpine packages), which amplop never uses; tar also
-    # comes with @yarnpkg/core, which reads yarn lockfiles (amplop has
-    # none), and with node-gyp, which never runs since re2 is not built.
+    # datasource (Alpine packages), which .github/renovate.jsonc turns
+    # off; tar also comes with @yarnpkg/core, which reads yarn lockfiles
+    # (amplop has none), and with node-gyp, which never runs since re2 is
+    # not built.
     # Renovate pins exactly 7.5.23, so none of the fixes can be taken
     # here: one is in 7.5.24, the rest only in tar 8, which Renovate is
     # moving to in https://github.com/renovatebot/renovate/pull/48556.
@@ -62,5 +66,6 @@ trustPolicyExclude:
   # ^3.2.2. 3.2.2, its newest release (September 2025), was published by
   # a yarn maintainer's own account from yarn's release commit, without
   # the provenance yarn's release bot gave 3.2.1. Delete once Renovate
-  # moves to a libzip that has it again.
+  # moves past it; each pull request that changes these packages says so
+  # (.github/renovate.jsonc).
   - "@yarnpkg/libzip@3.2.2"

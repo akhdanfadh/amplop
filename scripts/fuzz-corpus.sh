@@ -2,9 +2,10 @@
 # Downloads the newest fuzz corpus a weekly run of this repository kept on
 # the default branch, its fuzz-corpus artifact, into Go's cache, where
 # make fuzz-backend reads it, so each week's fuzz builds on the last.
-# Never fails: with no such corpus, or a failed download, it says so and
-# the fuzz starts from its seeds. Go skips a kept input whose types no
-# longer match the fuzz function, so a changed function starts afresh.
+# Fails only when it cannot enter the repository's root: with no such
+# corpus, or a failed download, it says so and the fuzz starts from its
+# seeds. Go skips a kept input whose types no longer match the fuzz
+# function, so a changed function starts afresh.
 # In a GitHub Actions step it also sets the step's output corpus to the
 # folder, which .github/workflows/weekly.yml uploads. Needs gh with a
 # token that may read the repository's Actions. Runs from any folder.
@@ -12,7 +13,7 @@
 #   scripts/fuzz-corpus.sh
 set -u
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 # seeds prints why there is no corpus to download, and ends the script.
 seeds() {

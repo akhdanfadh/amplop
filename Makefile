@@ -57,11 +57,11 @@ OASDIFF_VERSION := v1.41.0
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
 # The workflows' mistakes, for lint-workflows: syntax, expressions,
-# action inputs, and security holes, e.g. a template injection or a token
-# left in the checkout (a rule for each of zizmor's audits). It reads no
-# network. Its shellcheck and pyflakes passes are off: they run only
-# where those are installed, so lint would differ by machine, and the
-# workflows' run lines only call make or set up a tool.
+# action inputs, and security holes, e.g. a template injection (a rule for
+# each of zizmor's audits). It reads no network. Its shellcheck and
+# pyflakes passes are off: they run only where those are installed, so
+# lint would differ by machine, and the workflows' run lines only call
+# make or set up a tool.
 # renovate: datasource=go depName=github.com/jdx/jactionlint/v2
 JACTIONLINT_VERSION := v2.7.0
 JACTIONLINT := go -C backend run github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION) --shellcheck= --pyflakes=
@@ -71,6 +71,14 @@ JACTIONLINT := go -C backend run github.com/jdx/jactionlint/v2/cmd/jactionlint@$
 GOVULNCHECK_VERSION := v1.10.0
 GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
+# The shell tests' runner. npx fetches bats on a machine's first run, and
+# may ask the registry again even once it is cached. The version is pinned
+# here, the one place that names it; npm never lets a published version be
+# published again.
+# renovate: datasource=npm depName=bats
+BATS_VERSION := 1.13.0
+BATS := npx --yes bats@$(BATS_VERSION)
+
 # NOTE: Every pnpm command here starts inside its project's folder, e.g.
 # cd web, never with -C web: a pnpm that is Corepack's launcher picks its
 # version from the folder it starts in and does not read -C, so from the
@@ -78,23 +86,15 @@ GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install image dev dev-backend dev-worker dev-web backend-serve \
-	backend-worker backend-build web-build web-preview web-add-ui \
-	services-start services-stop services-wipe db-migrate db-status db-rollback \
-	db-reset db-migration \
-	generate generate-sqlc generate-api generate-web \
-	check check-backend check-backend-race check-web check-deploy check-versions check-api \
-	check-fuzz-corpus check-app \
-	lint lint-backend lint-web lint-versions lint-api lint-workflows \
-	fresh-backend fresh-web \
-	test test-backend test-backend-race test-web \
-	audit audit-backend audit-web fuzz-backend renovate-install renovate \
-	fix fix-backend fix-web
+##@ Setup
 
-# Lists every target whose line ends in `## description`.
+.PHONY: help install
+
+# Lists every target whose line ends in `## description`, under the
+# `##@` heading above it.
 help: ## List commands
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-20s %s\n", $$1, $$2 }' \
-		$(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^##@ / { printf "%s%s\n", (n++ ? "\n" : ""), substr($$0, 5) } \
+		/^[a-z-]+:.*## / { printf "  %-20s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 $(ENV_FILE):
 	cp .env.example $@
@@ -102,15 +102,9 @@ $(ENV_FILE):
 install: ## Install web dependencies (Go downloads its own)
 	cd web && pnpm install
 
-# Container image, built from the Dockerfile on this machine; nothing is
-# pushed. Another name keeps a second image beside this one, e.g.
-# make image IMAGE=amplop:trial
-IMAGE ?= amplop:local
+##@ Run
 
-image: ## Build the amplop container image, tagged IMAGE (amplop:local)
-	docker build --tag $(IMAGE) .
-
-# Development servers
+.PHONY: dev dev-backend dev-worker dev-web backend-serve backend-worker
 
 # -j3 runs all three at once; Ctrl+C stops them all.
 dev: ## Run serve and the worker (restarting on change) and Vite together
@@ -137,6 +131,18 @@ backend-serve: $(ENV_FILE) ## Run Go once, without restarts
 backend-worker: $(ENV_FILE) ## Run the worker once, without restarts
 	$(WITH_ENV) $(WORKER_ENV) go -C backend run ./cmd/amplop worker
 
+##@ Build
+
+.PHONY: image backend-build web-build web-preview
+
+# Container image, built from the Dockerfile on this machine; nothing is
+# pushed. Another name keeps a second image beside this one, e.g.
+# make image IMAGE=amplop:trial
+IMAGE ?= amplop:local
+
+image: ## Build the amplop container image, tagged IMAGE (amplop:local)
+	docker build --tag $(IMAGE) .
+
 # The binary embeds what backend/internal/webapp/dist holds when it is
 # built, so replace that copy first; a file left from an older build would
 # be served too.
@@ -151,12 +157,11 @@ web-build: ## Build the browser files into web/dist
 web-preview: web-build ## Serve the built files on http://localhost:4173
 	cd web && pnpm preview
 
-web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
-	$(if $(NAME),,$(error set NAME, e.g. make web-add-ui NAME=dialog))
-	cd web && pnpm exec shadcn add $(NAME)
-	cd web && pnpm fix
+##@ Local services
 
-# Local services: the Docker Compose services in compose.yaml
+.PHONY: services-start services-stop services-wipe
+
+# The Docker Compose services in compose.yaml.
 
 # --build rebuilds the Google emulator's image when google-emulator/
 # changes; otherwise Docker reuses its cached layers.
@@ -169,7 +174,9 @@ services-stop: $(ENV_FILE) ## Stop the Docker services, keeping their data
 services-wipe: $(ENV_FILE) ## Stop the Docker services, deleting their data
 	$(WITH_ENV) docker compose down -v
 
-# Database
+##@ Database
+
+.PHONY: db-migrate db-status db-rollback db-reset db-migration
 
 db-migrate: $(ENV_FILE) ## Apply pending migrations
 	$(WITH_ENV) go -C backend run ./cmd/amplop migrate
@@ -188,8 +195,12 @@ db-migration: $(ENV_FILE) ## Add the next migration file, e.g. NAME=add_x
 	$(if $(NAME),,$(error set NAME, e.g. make db-migration NAME=add_x))
 	$(WITH_ENV) $(GOOSE) create -s $(NAME) sql
 
-# Generated code, in dependency order: SQL queries -> Go methods, Go
-# operations -> OpenAPI document -> web client.
+##@ Generated code
+
+.PHONY: generate generate-sqlc generate-api generate-web web-add-ui
+
+# In dependency order: SQL queries -> Go methods, Go operations ->
+# OpenAPI document -> web client.
 
 generate: generate-sqlc generate-api generate-web ## Regenerate all generated code
 
@@ -202,7 +213,63 @@ generate-api: ## OpenAPI document from Go
 generate-web: ## Web client from the OpenAPI document, and cn's tables from the theme
 	cd web && pnpm generate
 
-# Checks. Go tests need Docker running.
+web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
+	$(if $(NAME),,$(error set NAME, e.g. make web-add-ui NAME=dialog))
+	cd web && pnpm exec shadcn add $(NAME)
+	cd web && pnpm fix
+
+##@ Lint
+
+.PHONY: lint lint-backend lint-web lint-scripts lint-versions lint-api lint-workflows
+
+lint: lint-scripts lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
+
+lint-backend: ## Go linters and import rules
+	$(GOLANGCI_LINT) run ./...
+	$(GO_ARCH_LINT) check
+
+lint-web: ## Web lint rules and types, without formatting
+	cd web && pnpm lint
+
+# A file that starts with #! runs as a program, and a lost executable bit
+# fails only when the file is run, which for the weekly fuzz or an
+# operator's upgrade.sh is long after the merge. The mode is read from
+# git's index, which is what a clone gets, not from the disk. Each first
+# line is read by the shell's own read: a head per file is 30 times
+# slower.
+lint-scripts: ## Every file that starts with #! is executable
+	@git rev-parse --git-dir >/dev/null && \
+	git ls-files -z --format='%(objectmode) %(path)' | xargs -0 sh -c ' \
+		failed=0; for entry; do \
+			[ "$${entry%% *}" = 100644 ] || continue; \
+			file=$${entry#* }; first=; \
+			{ IFS= read -r first; } 2>/dev/null <"$$file"; \
+			case $$first in "#!"*) ;; *) continue ;; esac; \
+			echo "$$file starts with #! but is not executable in git'"'"'s index: run chmod +x '"'"'$$file'"'"' && git add '"'"'$$file'"'"'" >&2; \
+			failed=1; \
+		done; exit $$failed' sh
+
+# Needs web's packages installed, as lint-web does: it reads them with
+# web's Node and checks the Vitest the installed vite-plus bundles. Needs
+# Docker's CLI too: docker compose config reads the Compose files.
+lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
+	scripts/check-versions.sh
+
+# Needs the release tags, which a shallow clone lacks, and, once a release
+# exists, Node: web's or the one on PATH.
+lint-api: ## The API's changes since the last release that may break a client
+	OASDIFF='$(OASDIFF)' scripts/check-api.sh
+
+# A finding is fixed, or silenced at its line with
+# "# jactionlint ignore=<rule>" and the reason beside it.
+lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with jactionlint
+	$(JACTIONLINT)
+
+##@ Checks
+
+.PHONY: check check-backend check-backend-race check-web check-scripts check-app fresh-backend fresh-web
+
+# Go tests need Docker running.
 
 # Fails if regenerating code would change it, e.g. after editing a query
 # without `make generate`; never edits files.
@@ -216,8 +283,8 @@ FRESH := scripts/check-fresh.sh
 # DEBUG=vite:deps logs what Vite's dependency optimizer does, one line
 # with a warm cache and about ten with a cold one, as on GitHub, so the
 # next time a test file fails to load the log shows whether Vite changed
-# its dependencies mid-run (https://github.com/akhdanfadh/amplop/issues/44).
-# Remove it when that issue closes.
+# its dependencies mid-run. Remove it once that failure's cause is found
+# and fixed.
 WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
@@ -225,13 +292,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # fails in seconds. lint, check-backend-race, check-web, and check-app are
 # also the names of the jobs in .github/workflows/checks.yml; rename both
 # together.
-check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-fuzz-corpus ## Everything a commit must pass
-
-lint: lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
-
-lint-backend: ## Go linters and import rules
-	$(GOLANGCI_LINT) run ./...
-	$(GO_ARCH_LINT) check
+check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
 	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
@@ -268,25 +329,6 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
 	$(GO_TEST_RACE)
 
-# A finding is fixed, or silenced at its line with
-# "# jactionlint ignore=<rule>" and the reason beside it.
-lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with jactionlint
-	$(JACTIONLINT)
-
-lint-web: ## Web lint rules and types, without formatting
-	cd web && pnpm lint
-
-# Needs web's packages installed, as lint-web does: it reads them with
-# web's Node and checks the Vitest the installed vite-plus bundles. Needs
-# Docker's CLI too: docker compose config reads the Compose files.
-lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
-	scripts/check-versions.sh
-
-# Needs the release tags, which a shallow clone lacks, and, once a release
-# exists, Node: web's or the one on PATH.
-lint-api: ## The API's changes since the last release that may break a client
-	OASDIFF='$(OASDIFF)' scripts/check-api.sh
-
 # web-build also regenerates the route tree.
 fresh-web:
 	$(FRESH) web/src/api/generated $(MAKE) generate-web
@@ -298,39 +340,27 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	cd web && pnpm exec vp fmt --check
 	$(WEB_TESTS)
 
-# The shell tests' runner. npx fetches bats on a machine's first run, and
-# may ask the registry again even once it is cached. The version is pinned
-# here, the one place that names it; npm never lets a published version be
-# published again.
-# renovate: datasource=npm depName=bats
-BATS_VERSION := 1.13.0
-BATS := npx --yes bats@$(BATS_VERSION)
+# The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
+# each rule of lint-versions on a copy of the files it reads with one
+# value changed, each rule of lint-api in a throwaway repository with
+# tags, and scripts/fuzz-corpus.sh with a fake gh and go. They need what
+# lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
+# make check-scripts BATS_FILES=scripts/check-api.bats
+BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-# A fake docker stands in for Docker, so it runs without Docker.
-check-deploy: ## The upgrade script's order and rollbacks
-	$(BATS) deploy/upgrade.bats
-
-# Each rule of lint-versions on a copy of the files it reads, with one
-# value changed; needs what lint-versions needs.
-check-versions: ## The version check's rules, each on a changed copy
-	$(BATS) scripts/check-versions.bats
-
-# Each rule of lint-api in a throwaway repository with tags; needs Go,
-# git, and Node.
-check-api: ## The API check's rules, each on a changed contract
-	OASDIFF='$(OASDIFF)' $(BATS) scripts/check-api.bats
-
-# With a fake gh and go, so it needs neither GitHub nor Go, but jq.
-check-fuzz-corpus: ## The fuzz corpus download and each way it falls back to the seeds
-	$(BATS) scripts/fuzz-corpus.bats
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version and API checks, the fuzz corpus
+	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
 # with nothing saved, and needs Playwright's Chromium. It runs
-# check-deploy, the other check of the deploy files, and the shell tests
-# beside it first, so GitHub's check-app job, which has Docker, Go, and
-# web's packages, covers them too.
-check-app: check-deploy check-versions check-api check-fuzz-corpus ## The built image through setup, in Chromium
+# check-scripts first, so GitHub's check-app job, which has Docker, Go,
+# and web's packages, covers them too.
+check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail
 	scripts/check-app.sh
+
+##@ Tests
+
+.PHONY: test test-backend test-backend-race test-web
 
 test: test-backend test-web ## Run all tests
 
@@ -342,6 +372,10 @@ test-backend-race: ## Go tests under the race detector
 
 test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium)
 	$(WEB_TESTS)
+
+##@ Weekly checks
+
+.PHONY: audit audit-backend audit-web fuzz-backend
 
 # The weekly run's checks (.github/workflows/weekly.yml). Each but audit,
 # which runs both of its parts on a laptop, is the name of a job there.
@@ -395,7 +429,9 @@ fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
 	scripts/fuzz-corpus.sh
 	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/messagecontent
 
-# Dependency updates
+##@ Dependency updates
+
+.PHONY: renovate-install renovate
 
 # Renovate's packages, as .github/renovate/pnpm-lock.yaml pins them. The
 # renovate workflow runs this before its job holds the App's token. A job
@@ -432,6 +468,9 @@ RENOVATE_REPORT ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/amplop-renovate-report.
 # Set for every run, as GitHub's run has them. A laptop's lookup can still
 # differ: Renovate keeps the Docker Hub tags it read in its cache folder
 # for up to 90 days.
+# - Renovate's own settings come from .github/renovate/global.jsonc,
+#   never from a config.js in the folder it starts in, which it would run
+#   as code.
 # - RE2, a native module, is not built (pnpm runs no install script), so
 #   Renovate is told not to look for it; it uses Node's RegExp instead.
 # - Docker Hub's pages hold 100 tags each, and Hub serves an anonymous
@@ -442,11 +481,16 @@ RENOVATE_REPORT ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/amplop-renovate-report.
 #   all an anonymous reader gets. Drop the setting once that issue is
 #   fixed.
 renovate: $(if $(GITHUB_ACTIONS),,renovate-install) ## The updates Renovate would propose, as a dry run; its workflow runs it for real
-	RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
+	RENOVATE_CONFIG_FILE=.github/renovate/global.jsonc \
+		RENOVATE_PLATFORM=$(RENOVATE_PLATFORM) RENOVATE_X_IGNORE_RE2=true \
 		RENOVATE_DOCKER_MAX_PAGES=10 \
 		$(if $(filter local,$(RENOVATE_PLATFORM)),RENOVATE_REPORT_TYPE=file RENOVATE_REPORT_PATH='$(RENOVATE_REPORT)') \
 		.github/renovate/node_modules/.bin/renovate
 	$(if $(filter local,$(RENOVATE_PLATFORM)),@echo "Renovate's report: $(RENOVATE_REPORT)")
+
+##@ Fixes
+
+.PHONY: fix fix-backend fix-web
 
 fix: fix-backend fix-web ## Fix formatting and what lint can fix
 

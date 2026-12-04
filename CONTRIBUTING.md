@@ -96,22 +96,24 @@ half of it, each without its linters; `make check-backend-race` runs
 reports two goroutines touching the same memory, and
 `make test-backend-race` runs those tests alone; `make check` leaves both
 out because the detector makes the tests much slower
-([Checks](backend/README.md#checks)). `make check-deploy` tests
-`deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
-each rule of `make lint`'s version check still fails on its drift,
-`make check-api` that its API check picks the right release and catches
-each kind of change, and `make check-fuzz-corpus` the weekly run's fuzz
-corpus download, with [bats](https://github.com/bats-core/bats-core),
-which `npx` fetches on a machine's first run. `make check-app` builds the
+([Checks](backend/README.md#checks)). `make check-scripts` tests the
+shell scripts with [bats](https://github.com/bats-core/bats-core), which
+`npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
+rollbacks, that each rule of `make lint`'s version check still fails on
+its drift, that its API check picks the right release and catches each
+kind of change, and the weekly run's fuzz corpus download; the
+`Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, and
-walks the first administrator's setup, two-factor setup, and the inbox
-in Chromium, failing on anything the browser blocks; `make check` leaves
-it out, since it takes minutes. `make lint` runs the linters alone,
-checks that versions which must match do, e.g. Go's in the Dockerfile
-and `backend/go.mod`, compares the API with the last release's, and
-checks the GitHub workflows (`make lint-workflows`); its first run
-builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff once a
-release exists. `make check` also fails when generated
+walks the first administrator's setup, two-factor setup, and every page
+that needs no mail in Chromium, failing on anything the browser blocks;
+`make check` leaves it out, since it takes minutes. `make lint` runs the
+linters alone, checks that versions which must match do, e.g. Go's in
+the Dockerfile and `backend/go.mod`, compares the API with the last
+release's, checks the GitHub workflows (`make lint-workflows`), and
+checks that every file starting with `#!` is executable
+(`make lint-scripts`); its first run builds golangci-lint,
+go-arch-lint, and jactionlint, and oasdiff once a release exists.
+`make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks
 ([Checks on GitHub](#checks-on-github)) run on a laptop too:
@@ -130,9 +132,9 @@ side, each named after the `make` target it runs: `lint`,
 `check-backend-race`, `check-web`, and `check-app`. `make <job>` repeats
 a red job on a machine with Docker. A new push to a pull request cancels
 its older run. A last job, `checks-passed`, passes only when every job
-before it passed, and is the one check the repository's ruleset
-requires before a merge, so a new job in `.github/workflows/checks.yml`
-is added to its `needs`.
+before it passed, so a ruleset needs to require only that one check. A
+new job in `.github/workflows/checks.yml` is added to its `needs`, never
+to the ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate
@@ -178,10 +180,9 @@ the run's page.
 A known vulnerability with a fixed version is fixed by upgrading the
 package in a pull request: `pnpm audit` prints the patched versions, and
 govulncheck the version under "Fixed in". When govulncheck is red for
-Go's standard library, the fix is a Go patch release: tick Go on
-Renovate's Dashboard rather than wait out its 7 days
-([Dependency updates](#dependency-updates) says what that pull request
-then needs). One with no fixed version yet: in an npm folder, its GHSA
+Go's standard library, the fix is a Go patch release, which Renovate
+opens without a wait ([Dependency updates](#dependency-updates)): merge
+it. One with no fixed version yet: in an npm folder, its GHSA
 ID goes under `audit.ignore` in that folder's `pnpm-workspace.yaml`,
 with a comment saying why and an issue that tracks it. In Renovate's own
 folder, `.github/renovate`, an advisory that cannot reach amplop's use
@@ -200,6 +201,51 @@ fix.
 schedule off after 60 days with no activity in the repository;
 `gh workflow enable weekly.yml` and `gh workflow enable renovate.yml`
 turn them back on.
+
+## What a green check promises
+
+A green pull request has passed what `make check` and `make check-app`
+run ([Make](#make), [Checks on GitHub](#checks-on-github)). Ranked by
+harm to a member, they catch:
+
+1. Mail lost or sent twice: job steps with a failure or a crash forced
+   at the edge to Gmail, two copies of the server on one database, and
+   storage tests on a real PostgreSQL.
+2. A secret leaked: behaviour tested through real requests, lint rules
+   on links, the message frame, and browser storage, and GitHub's push
+   protection; a hijacked dependency: Renovate's 7-day wait on ordinary
+   updates, and pnpm's trust policy for npm packages.
+3. A wrong answer or a broken contract: every answer of the server
+   checked against the API spec, the web app tested against a fake
+   server typed from it, and, from `/api/v1` on, the API check.
+4. Everything else they run: the build, lint, races, and the built image
+   in Chromium.
+
+A release adds checks of its own before it is published: upgrades and
+going back, backups, each role, arm64, and the owner's try of the image
+on a real mailbox.
+
+Not checked: speed at the target size, measured by hand; Gmail beyond
+what the emulator plays, tried by the owner at each release; meaning
+shared by server and web, look and feel, and assistive tools, left to
+review and a trial stack; whether a test would notice a break; a pull
+request that changes the checks themselves (the workflows, the
+`Makefile`, and the scripts and settings they run), whose run follows
+its own change: review holds it; and code in Renovate's own packages,
+which runs with a token that can merge to `dev` unreviewed: Renovate's
+waits, its lockfile, and its own pull request hold it.
+
+Not yet true: the checks are not required until the web test that
+fails to load by chance is fixed and twenty runs in a row are green; no
+release workflow exists, so no release check runs; there is no
+migration linter and no test of two servers updating one database at
+once; and a secret prints as itself.
+
+A red result means something is broken. Nothing retries by itself, at
+any level: a retry would hide a test that fails by chance. A test that
+fails with no cause in the code is a bug: it is fixed, or taken out of
+the run with an issue, within 7 days. A run that is red because a
+registry or GitHub was down is run again by hand from its page.
 
 ## Dependency updates
 
@@ -222,19 +268,16 @@ settings. Security fixes need GitHub's Dependabot alerts on, in the
 repository's security settings: Renovate reads that list.
 
 On Sunday evening it opens the week's pull requests. Updates that
-rewrite one lockfile come as one pull request, since two merged one
-after the other would leave a lockfile no install produced and no run
-tested: `actions` (`actions.lock`), `Go modules` (`go.sum`), and `npm
-packages` (the pnpm lockfiles, and the pnpm their devEngines name), and
-Go's pair (below). Every other update comes alone: each image, each
-`Makefile` tool, and Renovate itself, which first runs with the App's
-key on `dev` after its merge, so it is taken, and reverted, alone.
-Renovate, GitHub's actions, and the `Makefile`'s tools come monthly, on
-the first Sunday: they release often, a month rarely matters for them,
-and each pull request costs a review.
+rewrite one lockfile come as one pull request: `actions`
+(`actions.lock`), `Go modules` (`go.sum`), `npm packages` (the pnpm
+lockfiles, and the pnpm their devEngines name), and Go's pair (below).
+Renovate, the Node it runs on, and its pnpm come together, in one pull
+request. Every other update comes alone, e.g. each image and each
+`Makefile` tool. Renovate, GitHub's actions, and the `Makefile`'s tools
+come monthly, on the first Sunday.
 
-On other days it opens only what was ticked, and a fix for a Dependabot
-alert, which never waits. A fix younger than pnpm's own minimum release
+On other days it opens only what was ticked, a Go patch (below), and a
+fix for a Dependabot alert, which never waits. A fix younger than pnpm's own minimum release
 age (1 day) makes pnpm write an exception for it into the project's
 `pnpm-workspace.yaml`, and the fix's pull request commits that file with
 the lockfile. An alert on `vitest`, `@vitest/browser-playwright`, or the
@@ -253,9 +296,10 @@ A tick on the Dashboard takes what is listed under:
   waits, and the pull request says how to finish it where Renovate
   cannot.
 - Pending Status Checks: a branch whose every update is still in its
-  wait, e.g. an image, a tool, or Renovate's own major; the tick takes
-  it now.
-- Group Size Not Met: Go's pull request while one half waits (below).
+  wait, e.g. an image or a tool; the tick takes it now.
+- Group Size Not Met: Go's pull request until Docker's image of the
+  release exists (below). Leave it: it opens whole by itself, and a tick
+  there opens the `go` line alone.
 - Awaiting Schedule: an ordinary update outside its Sunday evening's
   window; the tick opens it now.
 - Rate-Limited: a pull request held back while 20 are open; the tick,
@@ -270,22 +314,24 @@ fix is merged, tick its lockfile's group under Open, so the group is
 rebuilt on top of it.
 
 Go moves as a pair: the Dockerfile's `golang` image and `backend/go.mod`'s
-`go` line, in one pull request that opens once the line's release is 7
-days old (the image has no wait, since Docker Hub dates a tag by its last
-rebuild). Until then the Dashboard lists it under Group Size Not Met, and
-a tick opens it with the image alone; `make lint` then prints the command
-that sets the line. In a week where two Go patches land within 7 days,
-the pull request can carry the newer image and the older line, and lint
-is red: set the line by hand, or close the pull request and wait a week.
+`go` line, in one pull request, with no wait. A patch release is a
+critical or security fix by Go's release policy, so its pull request
+opens on the evening Docker's image of it exists, any day; until then
+the Dashboard lists it under Group Size Not Met. A Go 1.N waits under
+Pending Approval: tick it once its release notes and golangci-lint
+allow. If a newer patch lands while one is open, the pull request can
+carry its line a day before its image: lint is red until the next
+evening's run.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
-where a tick starts it over. Closing a single update's pull request
-refuses that version: Renovate does not open it again, and the Dashboard
-keeps it under a tick. Closing a group's does not: it comes back on its
-next run. To keep one library out of a group, merge a rule like this
-into `.github/renovate.jsonc`'s `packageRules`, and the group's pull
-request is rebuilt without it
+where a tick starts it over. Closing a pull request refuses what it
+proposes: Renovate does not open it again until a newer version, and the
+Dashboard keeps it under a tick. A group that moves libraries to more
+than one version, e.g. the week's npm packages, is the exception: it
+comes back on its next run. To keep one library out of a group, merge a
+rule like this into `.github/renovate.jsonc`'s `packageRules`, and the
+group's pull request is rebuilt without it
 ([allowedVersions](https://docs.renovatebot.com/configuration-options/#allowedversions)):
 
 ```jsonc
@@ -308,11 +354,8 @@ release, check the images' tags by hand.
 
 `make renovate` prints what Renovate would propose for a checkout and
 writes its full report to a file it names, nothing else; run it after
-changing `.github/renovate.jsonc`. Without a token GitHub refuses the
-lookups of the workflows' actions; a fine-grained token with read access
-to public repositories only, passed as `GITHUB_COM_TOKEN`, lets them
-through. Not `gh auth token`, which would hand Renovate every scope `gh`
-holds. The `Makefile` says what it reads.
+changing `.github/renovate.jsonc`. The `Makefile` says what it reads,
+including the token GitHub's lookups of the actions need.
 
 ## Local services
 

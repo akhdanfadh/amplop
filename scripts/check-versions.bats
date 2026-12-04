@@ -7,8 +7,8 @@
 # Node where its packages installed it. Every run must leave the copy's files as they were.
 # It checks only that each rule fails with its message; whether the
 # printed fix commands work is checked by hand. Needs what the script
-# needs: web's packages installed, Go, and Docker's CLI. Run it with
-# make check-versions.
+# needs: web's packages installed, Go, and Docker's CLI. make
+# check-scripts runs it.
 
 setup() {
 	ROOT="$BATS_TEST_DIRNAME/.."
@@ -137,10 +137,10 @@ vite_plus_names() {
 	failed_with "(cd site/landing && pnpm pkg set devEngines.packageManager.version="
 }
 
-@test "pnpm in Renovate's package.json differs from web's" {
+@test "pnpm in Renovate's package.json may differ from web's" {
 	set_json .github/renovate/package.json 0.0.0 devEngines packageManager version
 	check
-	failed_with "(cd .github/renovate && pnpm pkg set devEngines.packageManager.version="
+	[ "$status" -eq 0 ]
 }
 
 @test "pnpm in web's package.json differs from the others'" {
