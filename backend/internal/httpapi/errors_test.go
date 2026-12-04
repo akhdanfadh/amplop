@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/logging"
-	"amplop/internal/session"
 )
 
 type failingInput struct {

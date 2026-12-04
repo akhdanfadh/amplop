@@ -14,9 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
+	"amplop/internal/identity/registration"
 	"amplop/internal/postgrestest"
-	"amplop/internal/registration"
 )
 
 // registeredEmail is the address a visitor registers in these tests.
@@ -135,8 +136,8 @@ func TestCompletionPassesMemberLock(t *testing.T) {
 
 	// Given a deactivation that holds the member's row lock.
 	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-			return account.MemberChange{Action: account.MemberDeactivate, At: requestNow}, pause()
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+			return members.Change{Action: members.ActionDeactivate, At: requestNow}, pause()
 		})
 		return err
 	})

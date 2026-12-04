@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/mail/search"
 	"amplop/internal/postgrestest"
-	"amplop/internal/search"
 )
 
 // searchCall is one call a [fakeSearch] took.

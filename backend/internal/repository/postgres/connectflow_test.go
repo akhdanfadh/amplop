@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/google"
-	"amplop/internal/googleemulator"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/mail/provider/google/googleemulator"
 )
 
 const (

@@ -15,10 +15,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 const (

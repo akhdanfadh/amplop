@@ -14,9 +14,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/conversation"
-	"amplop/internal/search"
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/search"
 )
 
 // searchService searches members' mail, e.g. [search.Searcher].

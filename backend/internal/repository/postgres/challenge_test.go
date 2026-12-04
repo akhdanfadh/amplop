@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/session"
 )
 
 func challengeStorage(t *testing.T) (*DB, *pgx.Conn, session.Challenge) {

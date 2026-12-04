@@ -1461,7 +1461,8 @@ Reports say Gmail's `attachmentId` changes between `messages.get` calls,
 so a part is named by its message and part ID, and its bytes are fetched
 with the `attachmentId` of a fresh `messages.get`; an attachment's bytes
 may also come as `data` in that answer. Real Gmail, recorded from a Gmail
-account made for testing in `internal/google/testdata/recorded`:
+account made for testing in
+`internal/mail/provider/google/testdata/recorded`:
 
 - converts a text part's inline `data` to UTF-8, from its declared
   charset, its `<meta>` charset, or else Latin-1, yet keeps its
@@ -1474,7 +1475,8 @@ account made for testing in `internal/google/testdata/recorded`:
   fields to match;
 - nests a forwarded message's parts under its `message/rfc822` part.
 
-The other fixtures in `internal/google/testdata` are built in that shape.
+The other fixtures in `internal/mail/provider/google/testdata` are built
+in that shape.
 [Gmail fixtures](../CONTRIBUTING.md#gmail-fixtures) says how to record
 more.
 
@@ -2114,7 +2116,7 @@ user.
 `joinedAt`, `emailVerified`, `totpEnabled`, `deactivatedAt`, null while
 active, and `allowedActions`: `deactivate` and `reactivate` for a member
 (either may change nothing), none for an administrator. Deactivate and
-Reactivate refuse through the same rule (`account.Member.AllowedActions`).
+Reactivate refuse through the same rule (`members.Member.AllowedActions`).
 It holds nothing about mail, sessions, or activity. There is no paging.
 
 `POST /api/v0/members/{id}/deactivate` and `.../reactivate` return HTTP 200
@@ -3567,10 +3569,11 @@ where a rule deserves a pure-function test of its own.
    e.g. `TestWorkerCrashDuringSend` in `internal/server/apitests`.
 4. **amplop's connector to an outside system, against a scripted
    stand-in for one exchange,** tests what amplop sends and how it reads
-   each answer, e.g. `TestSendAnswers` in `internal/google`, whose
-   cases follow Gmail's documented errors. The stand-in keeps no state,
-   and each case says where its script comes from: a recorded answer,
-   the protocol's text, or a documented error.
+   each answer, e.g. `TestSendAnswers` in
+   `internal/mail/provider/google`, whose cases follow Gmail's
+   documented errors. The stand-in keeps no state, and each case says
+   where its script comes from: a recorded answer, the protocol's text,
+   or a documented error.
 5. **The web app in a real browser, against a fake server,** tests what
    a member sees and does, e.g. "saves and sends a test, from the button
    or Enter in a field" in the web's
@@ -3726,9 +3729,14 @@ e.g. gcc. Its first run builds it, which takes about a minute.
 ## Package layout
 
 The Go code in `backend/internal` has one package per feature for its
-rules, and one package per technology that connects those rules to the
-outside world. [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import
-rules.
+rules, in two areas: `identity/` (accounts, members, first-administrator
+setup, administrator recovery, sign-in, two-factor, registration, email
+verification, password reset, system email) and `mail/` (connected
+mailboxes and what is in them). One package per technology connects
+those rules to the outside world. Three of them hold one layer for every
+feature and sit outside the areas: `httpapi`, `repository/postgres`, and
+`dbos`; the others sit in the area they serve.
+[`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
   rules, its `Service`, and a `Storage` interface listing what it needs
@@ -3748,24 +3756,24 @@ rules.
   implements the `Sender` interface that `systememail` declares, using the
   emersion SMTP libraries. A technology package is named for its
   technology. `meilisearch` implements `search`'s `Index` the same way.
+  A technology package that serves a single feature sits under it:
+  `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
-- The features fall into two areas: identity (accounts, sign-in,
-  two-factor, registration, system email) and mail (connected mailboxes
-  and what is in them). A helper that knows no feature, and that both
-  areas or code outside them use, sits in `util/`, a package each, named
-  for its rule: `emailaddress` (the address rule), `attemptlimit` (the
-  window count), `randomsecret` (emailed link secrets and their hashes),
-  `clientprefix` (which addresses count as one client), `encryption`
-  (stored secrets under a rotating key list), or `sensitive` (a secret
-  that prints as a placeholder and that encoders refuse).
-- A helper that one area alone uses sits directly under `internal`,
-  named for its rule, and only that area may import it: `msgid` (which
-  msg-ids amplop writes, and how References is trimmed, for sync and
-  replies) is mail's, and `passwordhash` (Argon2id hashes of passwords
-  and backup codes) is identity's.
+- A helper that knows no feature, and that both areas or code outside
+  them use, sits in `util/`, a package each, named for its rule:
+  `emailaddress` (the address rule), `attemptlimit` (the window count),
+  `randomsecret` (emailed link secrets and their hashes), `clientprefix`
+  (which addresses count as one client), `encryption` (stored secrets
+  under a rotating key list), or `sensitive` (a secret that prints as a
+  placeholder and that encoders refuse).
+- A helper that one area alone uses sits in that area's `util/`, a
+  package each, named for its rule: `mail/util/msgid` (which msg-ids
+  amplop writes, and how References is trimmed, for sync and replies)
+  and `identity/util/passwordhash` (Argon2id hashes of passwords and
+  backup codes).
 - `infra/` holds the machinery that knows no feature: `config`,
   `logging` (how loggers are built and tagged with the request), and
   `webapp`.
@@ -3774,6 +3782,10 @@ rules.
   fills with `systememail`'s `Mailer`. A feature may import another's plain
   rules directly: `registration` uses `account.ValidatePassword` and
   `account.User`.
+- `account` holds what the identity features share about one account:
+  `User`, `Role`, the stored credentials and their check, and the
+  password rule. `members`, `setup`, and `recovery` are features of their
+  own that import it.
 - `google`, like `smtp`, is a technology package: it implements the
   Google side `connectedaccount` declares for its connect flow, its token
   access, and its revocations: the OAuth client, the ID token checks, the
@@ -3788,7 +3800,9 @@ rules.
   `messagecontent`'s `Provider`, a message's content in full format and
   one part's bytes, turning a Gmail message's parts into
   `messagecontent.Received`, the provider-neutral input of
-  [Message parts](#message-parts).
+  [Message parts](#message-parts). It serves six mail features, so it
+  sits in `mail/provider/`, where a second mail provider's package would
+  sit.
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed, and holds a reply on a test's word.
 - `smtptest` runs mail servers for tests that send system email, and
@@ -3804,6 +3818,11 @@ rules.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
 - `deployimage` and `tlstest` serve several packages' tests and know no
   feature, so they sit in `internal/testkit/`.
+- A test kit that plays the other side of one package sits under it:
+  `systememail/smtp/smtptest` plays the mail server `smtp` talks to,
+  `provider/google/googleemulator` Google, `search/searchtest` a
+  `search.Index`, and `messagecontent/messagecontenttest` a
+  `messagecontent.Store`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
@@ -3866,8 +3885,9 @@ methods are private; operations without dependencies can use plain functions.
 
 To add a feature, e.g. `account`:
 
-1. `internal/account`: types, rules, `Service`, and `Storage`. A rule
-   worth a test of its own is a pure function, tested alone
+1. `internal/<area>/<feature>`, e.g. `internal/identity/account`:
+   types, rules, `Service`, and `Storage`. A rule worth a test of its
+   own is a pure function, tested alone
    ([Where a test sits](#where-a-test-sits)).
 2. A migration and `queries/account.sql`; regenerate SQLC.
 3. `repository/postgres/account.go`: the `Storage` methods. A lock or
@@ -3920,7 +3940,7 @@ rows of a new table, as password reset's links and attempts were added:
 
 1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
    batch and returns how many and whether more may remain, as
-   `internal/emailverification/cleanup.go` does.
+   `internal/identity/emailverification/cleanup.go` does.
 2. `repository/postgres`: a query deleting up to a batch of expired rows
    with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
    PostgreSQL with a row another transaction holds, which it skips
@@ -3939,7 +3959,7 @@ schedule a worker saves; server tests save them paused before a worker
 starts.
 
 For a job that runs once per request, follow the recovery notice
-(`internal/account/recoverynotice.go`, `internal/dbos/recoverynotice.go`):
+(`internal/identity/recovery/notice.go`, `internal/dbos/recoverynotice.go`):
 
 1. The feature: a type whose methods are the steps, each returning a
    value DBOS can save as JSON, e.g. the IDs a later step works through.

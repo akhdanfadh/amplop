@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/conversation"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 )
 
 // [DB.ListThreads] finds the member's conversations' threads, each with

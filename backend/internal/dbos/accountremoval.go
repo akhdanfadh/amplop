@@ -7,7 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/connectedaccount"
+	"amplop/internal/mail/connectedaccount"
 )
 
 // accountRemovalWorkflow names the account removal in DBOS's tables, where

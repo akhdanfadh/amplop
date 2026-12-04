@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/connectedaccount"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/repository/postgres/sqlc"
 )
 

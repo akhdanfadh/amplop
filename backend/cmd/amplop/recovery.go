@@ -14,8 +14,9 @@ import (
 
 	"golang.org/x/term"
 
-	"amplop/internal/account"
 	"amplop/internal/dbos"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/config"
 	"amplop/internal/repository/postgres"
 	"amplop/internal/util/emailaddress"
@@ -23,8 +24,8 @@ import (
 
 type adminRecovery interface {
 	Administrator(context.Context, string) (account.User, error)
-	Recover(context.Context, string, string) (account.RecoveryResult, error)
-	NoticeBlocker(context.Context) (account.NoticeOutcome, error)
+	Recover(context.Context, string, string) (recovery.Result, error)
+	NoticeBlocker(context.Context) (recovery.NoticeOutcome, error)
 }
 
 type recoveryConsole struct {
@@ -33,7 +34,8 @@ type recoveryConsole struct {
 	readPassword func() ([]byte, error)
 }
 
-// runRecovery keeps input and output at the command boundary, outside account rules.
+// runRecovery keeps input and output at the command boundary, outside
+// recovery's rules.
 func runRecovery(ctx context.Context, email string, service adminRecovery, console recoveryConsole) error {
 	// 1. Find the administrator before asking for anything.
 	user, err := service.Administrator(ctx, email)
@@ -95,9 +97,9 @@ func noticeLine(ctx context.Context, service adminRecovery) string {
 		// The recovery stands; only this check failed, and its cause can
 		// hold connection details.
 		return "Could not check whether the administrators will be emailed."
-	case blocker == account.NoticeNotConfigured:
+	case blocker == recovery.NoticeNotConfigured:
 		return "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries."
-	case blocker == account.NoticeNotTested:
+	case blocker == recovery.NoticeNotTested:
 		return "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries."
 	}
 	return "Every active administrator will be emailed about this recovery once the worker runs."
@@ -105,7 +107,7 @@ func noticeLine(ctx context.Context, service adminRecovery) string {
 
 // Unknown storage errors may contain credentials; only known safe errors reach logs.
 func recoveryError(err error) error {
-	for _, known := range []error{emailaddress.ErrInvalid, account.ErrUserNotFound, account.ErrRecoveryForbidden, account.ErrPasswordInvalid} {
+	for _, known := range []error{emailaddress.ErrInvalid, account.ErrUserNotFound, recovery.ErrForbidden, account.ErrPasswordInvalid} {
 		if errors.Is(err, known) {
 			return known
 		}
@@ -152,7 +154,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, account.NewRecovery(db.WithWorkflows(client), time.Now), console)
+		done <- runRecovery(ctx, email, recovery.NewService(db.WithWorkflows(client), time.Now), console)
 	}()
 	select {
 	case err := <-done:

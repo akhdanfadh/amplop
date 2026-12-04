@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/passwordhash"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/postgrestest"
 )
 

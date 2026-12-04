@@ -10,7 +10,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/mailsync"
 )
 
 const (

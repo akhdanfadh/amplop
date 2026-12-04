@@ -18,12 +18,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
 	"amplop/internal/httpapi"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
+	"amplop/internal/identity/totp"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/session"
-	"amplop/internal/totp"
 	"amplop/internal/util/encryption"
 )
 
@@ -43,8 +44,8 @@ type codeFixture struct {
 func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken, time.Now)
-	user, err := accounts.Setup(t.Context(), account.SetupInput{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
+	accounts := account.NewService(db)
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
 	require.NoError(t, err)
 	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: time.Now().UTC().Truncate(time.Microsecond)}
 	clock := func() time.Time { return f.now }

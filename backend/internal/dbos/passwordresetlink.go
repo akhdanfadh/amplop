@@ -6,7 +6,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/passwordreset"
+	"amplop/internal/identity/passwordreset"
 )
 
 // passwordResetLinkWorkflow names the reset link job in DBOS's tables, where

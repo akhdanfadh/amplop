@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/postgrestest"
 )
 
@@ -48,7 +48,7 @@ type fakeNotices struct {
 }
 
 type sendResult struct {
-	outcome account.NoticeOutcome
+	outcome recovery.NoticeOutcome
 	err     error
 }
 
@@ -64,7 +64,7 @@ func (f *fakeNotices) Administrators(ctx context.Context) ([]int64, error) {
 	return slices.Clone(f.admins), f.listErr
 }
 
-func (f *fakeNotices) Send(ctx context.Context, recovered int64, at time.Time, recipientID int64) (account.NoticeOutcome, error) {
+func (f *fakeNotices) Send(ctx context.Context, recovered int64, at time.Time, recipientID int64) (recovery.NoticeOutcome, error) {
 	f.mu.Lock()
 	f.sends = append(f.sends, recipientID)
 	f.recoveries = append(f.recoveries, RecoveryNoticeInput{UserID: recovered, RecoveredAt: at})
@@ -83,7 +83,7 @@ func (f *fakeNotices) Send(ctx context.Context, recovered int64, at time.Time, r
 		return "", ctx.Err()
 	}
 	if len(results) == 0 {
-		return account.NoticeSent, nil
+		return recovery.NoticeSent, nil
 	}
 	result := results[min(calls, len(results))-1]
 	return result.outcome, result.err
@@ -136,7 +136,7 @@ func enqueueNotice(t *testing.T, worker *Worker) dbos.WorkflowHandle[[]recipient
 func TestRecoveryNoticeSent(t *testing.T) {
 	notices := &fakeNotices{
 		admins:  []int64{firstAdmin, recoveredID, lastAdmin},
-		results: map[int64][]sendResult{lastAdmin: {{outcome: account.NoticeNoRecipient}}},
+		results: map[int64][]sendResult{lastAdmin: {{outcome: recovery.NoticeNoRecipient}}},
 	}
 	worker := noticeWorker(t, postgrestest.Migrated(t), notices, DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -145,9 +145,9 @@ func TestRecoveryNoticeSent(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []recipientOutcome{
-		{UserID: recoveredID, Outcome: account.NoticeSent},
-		{UserID: firstAdmin, Outcome: account.NoticeSent},
-		{UserID: lastAdmin, Outcome: account.NoticeNoRecipient},
+		{UserID: recoveredID, Outcome: recovery.NoticeSent},
+		{UserID: firstAdmin, Outcome: recovery.NoticeSent},
+		{UserID: lastAdmin, Outcome: recovery.NoticeNoRecipient},
 	}, outcomes)
 	lists, sends := notices.calls()
 	assert.Equal(t, 1, lists)
@@ -169,7 +169,7 @@ func TestRecoveryNoticeRetries(t *testing.T) {
 	failed := sendResult{err: errors.New("connection refused")}
 	notices := &fakeNotices{
 		admins:  []int64{recoveredID},
-		results: map[int64][]sendResult{recoveredID: {failed, failed, {outcome: account.NoticeSent}}},
+		results: map[int64][]sendResult{recoveredID: {failed, failed, {outcome: recovery.NoticeSent}}},
 	}
 	worker := noticeWorker(t, postgrestest.Migrated(t), notices, jobs)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -177,7 +177,7 @@ func TestRecoveryNoticeRetries(t *testing.T) {
 	outcomes, err := enqueueNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
 
-	assert.Equal(t, []recipientOutcome{{UserID: recoveredID, Outcome: account.NoticeSent}}, outcomes)
+	assert.Equal(t, []recipientOutcome{{UserID: recoveredID, Outcome: recovery.NoticeSent}}, outcomes)
 	_, sends := notices.calls()
 	assert.Equal(t, []int64{recoveredID, recoveredID, recoveredID}, sends)
 }
@@ -230,9 +230,9 @@ func TestRecoveryNoticeResume(t *testing.T) {
 	outcomes, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
 	assert.Equal(t, []recipientOutcome{
-		{UserID: recoveredID, Outcome: account.NoticeSent},
-		{UserID: firstAdmin, Outcome: account.NoticeSent},
-		{UserID: lastAdmin, Outcome: account.NoticeSent},
+		{UserID: recoveredID, Outcome: recovery.NoticeSent},
+		{UserID: firstAdmin, Outcome: recovery.NoticeSent},
+		{UserID: lastAdmin, Outcome: recovery.NoticeSent},
 	}, outcomes)
 	firstLists, firstSends := interrupted.calls()
 	secondLists, secondSends := resumed.calls()
@@ -295,7 +295,7 @@ func TestRecoveryNoticeResumeList(t *testing.T) {
 	require.NoError(t, err)
 	outcomes, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
-	assert.Equal(t, []recipientOutcome{{UserID: recoveredID, Outcome: account.NoticeSent}}, outcomes)
+	assert.Equal(t, []recipientOutcome{{UserID: recoveredID, Outcome: recovery.NoticeSent}}, outcomes)
 	_, firstSends := interrupted.calls()
 	assert.Empty(t, firstSends)
 }

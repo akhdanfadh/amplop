@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/label"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailsync"
 )
 
 // nestedMailboxes are [threadMailboxes] with 2026 under Receipts.

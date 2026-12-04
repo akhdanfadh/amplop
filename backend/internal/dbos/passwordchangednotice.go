@@ -7,7 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/passwordreset"
+	"amplop/internal/identity/passwordreset"
 )
 
 // passwordChangedNoticeWorkflow names the password changed notice in DBOS's

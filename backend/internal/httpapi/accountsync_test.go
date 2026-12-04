@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/connectedaccount"
-	"amplop/internal/mailsync"
+	"amplop/internal/identity/account"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/attemptlimit"
 )
 

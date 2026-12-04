@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
 )
 
 const (

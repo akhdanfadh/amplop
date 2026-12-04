@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/session"
 )
 
 // StartSignIn saves the session or the TOTP challenge update returns for

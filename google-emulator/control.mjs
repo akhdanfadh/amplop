@@ -2,7 +2,8 @@
 // default entrypoint: one container per test program, one emulate
 // instance per test, each with the test's own seed. It only starts and
 // stops instances and passes each request to the instance it names;
-// backend/internal/googleemulator drives it and holds replies itself.
+// backend/internal/mail/provider/google/googleemulator drives it and
+// holds replies itself.
 //
 //   POST /instances {"seed": {...}, "baseUrl": "http://127.0.0.1:41234"}
 //     starts an instance and answers 201 {"id": "..."}. The seed has the

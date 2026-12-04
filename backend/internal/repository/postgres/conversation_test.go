@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/conversation"
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // conversationReadTest is a [syncedMailTest] whose two accounts have

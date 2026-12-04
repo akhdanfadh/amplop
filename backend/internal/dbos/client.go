@@ -13,10 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"amplop/internal/connectedaccount"
+	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/logging"
-	"amplop/internal/outgoingmessage"
-	"amplop/internal/passwordreset"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 // Client saves workflows for a worker to run in a caller's transaction,

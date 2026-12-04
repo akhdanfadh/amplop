@@ -20,12 +20,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/googleemulator"
 	"amplop/internal/httpapi"
 	"amplop/internal/infra/config"
-	"amplop/internal/meilisearch"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/postgrestest"
-	"amplop/internal/s3"
 )
 
 // The settings every copy of the server in a test program shares, so the

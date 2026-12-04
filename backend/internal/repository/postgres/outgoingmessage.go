@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/outgoingmessage"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/repository/postgres/sqlc"
 )
 

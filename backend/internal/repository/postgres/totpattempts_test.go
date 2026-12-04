@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/totp"
 	"amplop/internal/postgrestest"
-	"amplop/internal/totp"
 )
 
 func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {

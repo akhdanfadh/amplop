@@ -6,7 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
 )
 
 // resolveClientAddr parses the address Gin selected using its proxy rules.

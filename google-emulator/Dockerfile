@@ -5,9 +5,9 @@
 # a stateful fake of Google OAuth and the Gmail API. emulate publishes
 # only an npm package, so this builds the image. compose.yaml runs it with
 # the entrypoint below, one emulator seeded from emulate.config.mjs.
-# backend/internal/googleemulator runs control.mjs instead, one container
-# per Go test program, which starts an emulator for each test with that
-# test's seed.
+# backend/internal/mail/provider/google/googleemulator runs control.mjs
+# instead, one container per Go test program, which starts an emulator
+# for each test with that test's seed.
 
 # Base images are pinned by version and by digest, as in the repository's
 # Dockerfile, which says how they are updated and checked.
