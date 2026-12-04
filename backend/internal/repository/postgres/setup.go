@@ -7,26 +7,27 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/setup"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
 // ReadSetup reports whether an administrator has been saved.
-func (db *DB) ReadSetup(ctx context.Context) (account.SetupState, error) {
+func (db *DB) ReadSetup(ctx context.Context) (setup.State, error) {
 	return readSetup(ctx, sqlc.New(db.pool))
 }
 
 // readSetup uses either the pool for status or a transaction after locking.
-func readSetup(ctx context.Context, queries *sqlc.Queries) (account.SetupState, error) {
+func readSetup(ctx context.Context, queries *sqlc.Queries) (setup.State, error) {
 	exists, err := queries.HasAdminUser(ctx)
 	if err != nil {
-		return account.SetupState{}, fmt.Errorf("read setup state: %w", err)
+		return setup.State{}, fmt.Errorf("read setup state: %w", err)
 	}
-	return account.SetupState{AdminExists: exists}, nil
+	return setup.State{AdminExists: exists}, nil
 }
 
 // UpdateSetup inserts the administrator update returns, in one transaction,
 // if update accepts the setup state it reads, and returns the new user.
-func (db *DB) UpdateSetup(ctx context.Context, update func(account.SetupState) (account.NewAdmin, error)) (account.User, error) {
+func (db *DB) UpdateSetup(ctx context.Context, update func(setup.State) (setup.Admin, error)) (account.User, error) {
 	var user account.User
 
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {

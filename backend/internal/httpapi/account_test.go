@@ -21,6 +21,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -45,17 +46,17 @@ func setupFields() map[string]any {
 }
 
 type fakeAccounts struct {
-	status   account.SetupStatus
+	status   setup.Status
 	err      error
 	setupErr error
-	created  []account.SetupInput
+	created  []setup.Input
 }
 
-func (f *fakeAccounts) SetupStatus(context.Context) (account.SetupStatus, error) {
+func (f *fakeAccounts) Status(context.Context) (setup.Status, error) {
 	return f.status, f.err
 }
 
-func (f *fakeAccounts) Setup(_ context.Context, input account.SetupInput) (account.User, error) {
+func (f *fakeAccounts) Setup(_ context.Context, input setup.Input) (account.User, error) {
 	f.created = append(f.created, input)
 	return account.User{ID: 7, Email: "admin@example.com"}, f.setupErr
 }
@@ -96,7 +97,7 @@ func (f *fakeFirstAdmin) SignInFirstAdmin(_ context.Context, userID int64, devic
 // ========================
 
 func TestGetSetupStatus(t *testing.T) {
-	for _, status := range []account.SetupStatus{account.SetupUnconfigured, account.SetupOpen, account.SetupDone} {
+	for _, status := range []setup.Status{setup.StatusUnconfigured, setup.StatusOpen, setup.StatusDone} {
 		t.Run(string(status), func(t *testing.T) {
 			accounts := &fakeAccounts{status: status}
 			router := New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}}).Handler()
@@ -120,7 +121,7 @@ func TestCreateFirstAdmin(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"id":7,"email":"admin@example.com"}}`, response.Body.String())
-	assert.Equal(t, []account.SetupInput{{
+	assert.Equal(t, []setup.Input{{
 		Token: "test-only-setup-token-for-http-tests", Email: "Admin@Example.COM", Password: "a long setup password",
 	}}, accounts.created)
 
@@ -155,7 +156,7 @@ func TestCreateFirstAdminSignInFailure(t *testing.T) {
 
 // A refused setup signs no one in.
 func TestCreateFirstAdminRefusedNoSignIn(t *testing.T) {
-	accounts := &fakeAccounts{setupErr: account.ErrSetupDone}
+	accounts := &fakeAccounts{setupErr: setup.ErrDone}
 	signIn := &fakeFirstAdmin{}
 
 	response := postSetupSignIn(discard, accounts, signIn, setupBody(t, setupFields()))
@@ -184,9 +185,9 @@ func TestSetupProblems(t *testing.T) {
 		code int
 		typ  string
 	}{
-		{"done", account.ErrSetupDone, http.StatusConflict, "/api/v0/problems/setup-done"},
-		{"unconfigured", account.ErrSetupUnconfigured, http.StatusConflict, "/api/v0/problems/setup-unconfigured"},
-		{"wrong token", account.ErrSetupTokenInvalid, http.StatusForbidden, "/api/v0/problems/setup-token-invalid"},
+		{"done", setup.ErrDone, http.StatusConflict, "/api/v0/problems/setup-done"},
+		{"unconfigured", setup.ErrUnconfigured, http.StatusConflict, "/api/v0/problems/setup-unconfigured"},
+		{"wrong token", setup.ErrTokenInvalid, http.StatusForbidden, "/api/v0/problems/setup-token-invalid"},
 	}
 
 	for _, c := range cases {
@@ -212,7 +213,7 @@ func TestSetupProblems(t *testing.T) {
 }
 
 func TestSetupClaimDone(t *testing.T) {
-	accounts := &fakeAccounts{setupErr: account.ErrSetupDone}
+	accounts := &fakeAccounts{setupErr: setup.ErrDone}
 
 	response := postSetup(discard, accounts, setupBody(t, setupFields()))
 
@@ -253,7 +254,7 @@ func TestSetupUnexpectedError(t *testing.T) {
 // ========================
 
 func TestSetupFieldsFirst(t *testing.T) {
-	for _, err := range []error{account.ErrSetupDone, account.ErrSetupUnconfigured, account.ErrSetupTokenInvalid} {
+	for _, err := range []error{setup.ErrDone, setup.ErrUnconfigured, setup.ErrTokenInvalid} {
 		t.Run(err.Error(), func(t *testing.T) {
 			accounts := &fakeAccounts{setupErr: err}
 			fields := setupFields()
@@ -406,7 +407,7 @@ func TestSetupBodyErrors(t *testing.T) {
 
 func TestSetupBodyShape(t *testing.T) {
 	for _, body := range []string{`null`, `[]`, `{"token":7,"email":false,"password":null}`} {
-		accounts := &fakeAccounts{setupErr: account.ErrSetupDone}
+		accounts := &fakeAccounts{setupErr: setup.ErrDone}
 
 		response := postSetup(discard, accounts, body)
 

@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
@@ -52,8 +53,8 @@ func (f *confirmationFixture) clock() time.Time {
 func newConfirmation(t *testing.T) *confirmationFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
-	user, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-		return account.NewAdmin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
 	})
 	require.NoError(t, err)
 	require.Positive(t, user.ID)
@@ -78,7 +79,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	for _, row := range []session.State{state, other, foreign} {
 		require.NoError(t, db.InsertSession(t.Context(), row))
 	}
-	sessions := session.NewService(db, account.NewService(db, "", time.Now), nil, clock)
+	sessions := session.NewService(db, account.NewService(db), nil, clock)
 	current, err := sessions.Current(t.Context(), cookie)
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))

@@ -19,6 +19,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/postgrestest"
 	"amplop/internal/util/randomsecret"
@@ -553,15 +554,15 @@ func TestSetupWaitsForCompletion(t *testing.T) {
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
 
 	finish := holdCompletion(t, db, hash, "visitor@example.org")
-	setup := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-			return account.NewAdmin{Email: "admin@example.org", PasswordHash: "unused"}, nil
+	claimed := postgrestest.Blocked(t, db.pool, func() error {
+		_, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+			return setup.Admin{Email: "admin@example.org", PasswordHash: "unused"}, nil
 		})
 		return err
 	}, "setup did not wait for the completion")
 
 	require.NoError(t, finish())
-	require.NoError(t, <-setup)
+	require.NoError(t, <-claimed)
 }
 
 // A close waits for a completion in progress, so no member is created after

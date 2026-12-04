@@ -3,8 +3,6 @@ package account
 
 import (
 	"context"
-	"crypto/sha256"
-	"time"
 )
 
 // Role is an account's assigned role, separate from its current access.
@@ -23,10 +21,8 @@ type User struct {
 	Role  Role
 }
 
-// Storage keeps local users and the first-admin claim.
+// Storage keeps local users.
 type Storage interface {
-	ReadSetup(ctx context.Context) (SetupState, error)
-
 	// ReadCredentials finds an account by its exact email, as
 	// [emailaddress.Parse] returns it.
 	// A missing account returns [ErrUserNotFound].
@@ -35,28 +31,16 @@ type Storage interface {
 	// ReadUser loads current account data by ID without reading credentials.
 	// A missing account returns [ErrUserNotFound].
 	ReadUser(ctx context.Context, id int64) (User, error)
-
-	// UpdateSetup locks user writes, reads setup state, then calls update.
-	// It saves the returned administrator only if update and the write succeed.
-	UpdateSetup(ctx context.Context, update func(SetupState) (NewAdmin, error)) (User, error)
 }
 
-// Service holds local account rules. Only the setup token's digest is kept.
+// Service holds local account rules.
 type Service struct {
-	storage   Storage
-	tokenHash *[sha256.Size]byte // nil: no setup token configured
-	now       func() time.Time
+	storage Storage
 }
 
-// NewService uses an empty token or one whose length was checked at
-// startup, and dates the first administrator by now.
-func NewService(storage Storage, token string, now func() time.Time) *Service {
-	service := &Service{storage: storage, now: now}
-	if token != "" {
-		digest := sha256.Sum256([]byte(token))
-		service.tokenHash = &digest
-	}
-	return service
+// NewService returns a [Service] that reads accounts through storage.
+func NewService(storage Storage) *Service {
+	return &Service{storage: storage}
 }
 
 // UserByID returns the account's current identity and assigned role.

@@ -76,6 +76,7 @@ components:
       - internal/identity/recovery
       - internal/identity/registration
       - internal/identity/session
+      - internal/identity/setup
       - internal/identity/systememail
       - internal/identity/totp
   mail-rules:
@@ -119,8 +120,8 @@ components:
   # import only the standard library and other helpers.
   util:                { in: internal/util/* }
 
-  # Test kits: imported only by tests. Each has its own entry, as each
-  # plays the other side of a different package. One entry holds every
+  # Test kits: imported only by tests. Each has its own entry, because
+  # each has its own importers and libraries. One entry holds every
   # package directly under testkit, the kits that serve several packages'
   # tests and know no feature.
   googleemulator:      { in: internal/mail/provider/google/googleemulator }

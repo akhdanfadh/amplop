@@ -13,13 +13,14 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 )
 
 func TestStartSignInPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken, time.Now)
+	accounts := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := accounts.Setup(t.Context(), account.SetupInput{
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
 	})
 	require.NoError(t, err)
@@ -60,8 +61,8 @@ func TestStartSignInPersistence(t *testing.T) {
 // and saves a session with enrollment access only.
 func TestSignInFirstAdminPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken, time.Now)
-	user, err := accounts.Setup(t.Context(), account.SetupInput{
+	accounts := account.NewService(db)
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "admin@example.com", Password: "a long sign-in password",
 	})
 	require.NoError(t, err)

@@ -16,16 +16,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/postgrestest"
 )
 
 func sessionStorage(t *testing.T) (*DB, session.State) {
 	t.Helper()
 	db, _ := setupStorage(t)
-	user, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-		return account.NewAdmin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
 	})
 	require.NoError(t, err)
 	created := time.Date(2020, time.January, 1, 12, 0, 0, 0, time.UTC)

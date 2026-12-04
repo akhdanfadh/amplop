@@ -3734,8 +3734,8 @@ setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
 those rules to the outside world. Three of them hold one layer for every
-feature and sit directly under `internal`: `httpapi`,
-`repository/postgres`, and `dbos`.
+feature and sit outside the areas: `httpapi`, `repository/postgres`, and
+`dbos`; the others sit in the area they serve.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3756,19 +3756,19 @@ feature and sit directly under `internal`: `httpapi`,
   implements the `Sender` interface that `systememail` declares, using the
   emersion SMTP libraries. A technology package is named for its
   technology. `meilisearch` implements `search`'s `Index` the same way.
-  One that serves a single feature sits under it: `systememail/smtp`,
-  `search/meilisearch`, `messagecontent/s3`.
+  A technology package that serves a single feature sits under it:
+  `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
 - A helper that knows no feature, and that both areas or code outside
-  them use, sits in `util/`, a package each, named
-  for its rule: `emailaddress` (the address rule), `attemptlimit` (the
-  window count), `randomsecret` (emailed link secrets and their hashes),
-  `clientprefix` (which addresses count as one client), `encryption`
-  (stored secrets under a rotating key list), or `sensitive` (a secret
-  that prints as a placeholder and that encoders refuse).
+  them use, sits in `util/`, a package each, named for its rule:
+  `emailaddress` (the address rule), `attemptlimit` (the window count),
+  `randomsecret` (emailed link secrets and their hashes), `clientprefix`
+  (which addresses count as one client), `encryption` (stored secrets
+  under a rotating key list), or `sensitive` (a secret that prints as a
+  placeholder and that encoders refuse).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)
@@ -3782,6 +3782,10 @@ feature and sit directly under `internal`: `httpapi`,
   fills with `systememail`'s `Mailer`. A feature may import another's plain
   rules directly: `registration` uses `account.ValidatePassword` and
   `account.User`.
+- `account` holds what the identity features share about one account:
+  `User`, `Role`, the stored credentials and their check, and the
+  password rule. `members`, `setup`, and `recovery` are features of their
+  own that import it.
 - `google`, like `smtp`, is a technology package: it implements the
   Google side `connectedaccount` declares for its connect flow, its token
   access, and its revocations: the OAuth client, the ID token checks, the

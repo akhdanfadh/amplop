@@ -233,7 +233,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 			f := newRecovery(t)
 			_, err := f.conn.Exec(t.Context(), "UPDATE users SET password_hash=$1 WHERE id=$2", hashPassword(t, "the old recovery password"), f.state.UserID)
 			require.NoError(t, err)
-			accounts := &recoveryAccounts{service: account.NewService(f.db, "", time.Now), checked: make(chan struct{}), resume: make(chan struct{})}
+			accounts := &recoveryAccounts{service: account.NewService(f.db), checked: make(chan struct{}), resume: make(chan struct{})}
 			clock := time.Now
 			service := session.NewService(f.db, accounts, session.NewThrottle(f.db, clock), clock)
 			type outcome struct {
@@ -266,7 +266,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 				require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM "+table+" WHERE user_id=$1", f.state.UserID).Scan(&count))
 				assert.Zero(t, count, table)
 			}
-			fresh := session.NewService(f.db, account.NewService(f.db, "", time.Now), session.NewThrottle(f.db, clock), clock)
+			fresh := session.NewService(f.db, account.NewService(f.db), session.NewThrottle(f.db, clock), clock)
 			issued, err := fresh.StartSignIn(t.Context(), "admin@example.com", password, session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
 			require.NoError(t, err)
 			assert.Equal(t, session.SignInStepComplete, issued.Step)

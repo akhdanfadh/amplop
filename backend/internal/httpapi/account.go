@@ -12,15 +12,17 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/util/emailaddress"
 )
 
 const setupPath = "/setup"
 
-// accountService is the account behavior called by these HTTP operations.
+// accountService reports whether the first administrator can be created,
+// and creates it.
 type accountService interface {
-	SetupStatus(ctx context.Context) (account.SetupStatus, error)
-	Setup(ctx context.Context, input account.SetupInput) (account.User, error)
+	Status(ctx context.Context) (setup.Status, error)
+	Setup(ctx context.Context, input setup.Input) (account.User, error)
 }
 
 // firstAdminSignIn signs in the administrator setup just created.
@@ -47,7 +49,7 @@ func registerAccount(api huma.API, service accountService, throttle setupThrottl
 // ========================
 
 type setupStatus struct {
-	Status account.SetupStatus `json:"status" enum:"unconfigured,open,done"`
+	Status setup.Status `json:"status" enum:"unconfigured,open,done"`
 }
 
 // registerSetupStatus adds the public setup-state operation.
@@ -65,7 +67,7 @@ func registerSetupStatus(api huma.API, handler accountHandler) {
 
 // handleGetSetupStatus reports the first-admin setup state.
 func (h accountHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (*output[setupStatus], error) {
-	status, err := h.service.SetupStatus(ctx)
+	status, err := h.service.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +145,7 @@ func (h accountHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInp
 	}
 
 	// 2. Claim setup. A failure keeps the attempt, so it counts.
-	user, err := h.service.Setup(ctx, account.SetupInput{
+	user, err := h.service.Setup(ctx, setup.Input{
 		Token:    in.Body.Token,
 		Email:    in.Body.Email,
 		Password: in.Body.Password,
@@ -175,13 +177,13 @@ func firstAdminResponses(api huma.API) map[string]*huma.Response {
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Setup is complete or no setup token is configured."
 	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
-		"setupDone":         {Value: firstAdminProblem(account.ErrSetupDone)},
-		"setupUnconfigured": {Value: firstAdminProblem(account.ErrSetupUnconfigured)},
+		"setupDone":         {Value: firstAdminProblem(setup.ErrDone)},
+		"setupUnconfigured": {Value: firstAdminProblem(setup.ErrUnconfigured)},
 	}
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "The setup token is invalid."
-	forbidden.Content[problemContentType].Example = firstAdminProblem(account.ErrSetupTokenInvalid)
+	forbidden.Content[problemContentType].Example = firstAdminProblem(setup.ErrTokenInvalid)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent failed attempts from this address."
@@ -192,11 +194,11 @@ func firstAdminResponses(api huma.API) map[string]*huma.Response {
 
 func firstAdminProblem(err error) error {
 	switch {
-	case errors.Is(err, account.ErrSetupDone):
+	case errors.Is(err, setup.ErrDone):
 		return newProblem(http.StatusConflict, setupDoneType, "Setup complete", "An administrator has already been created.")
-	case errors.Is(err, account.ErrSetupUnconfigured):
+	case errors.Is(err, setup.ErrUnconfigured):
 		return newProblem(http.StatusConflict, setupUnconfiguredType, "Setup unavailable", "Configure AMPLOP_SETUP_TOKEN to enable setup.")
-	case errors.Is(err, account.ErrSetupTokenInvalid):
+	case errors.Is(err, setup.ErrTokenInvalid):
 		return newProblem(http.StatusForbidden, setupTokenInvalidType, "Setup token invalid", "The setup token is invalid.")
 	case errors.Is(err, emailaddress.ErrInvalid):
 		return invalidEmailProblem("body.email")

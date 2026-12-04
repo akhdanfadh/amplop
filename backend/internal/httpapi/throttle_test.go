@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/attemptlimit"
 )
@@ -54,9 +55,9 @@ func TestSetupThrottling(t *testing.T) {
 		removed   []int64
 	}{
 		{"success", nil, nil, nil, http.StatusCreated, 1, []int64{42}},
-		{"invalid token", nil, account.ErrSetupTokenInvalid, nil, http.StatusForbidden, 1, nil},
-		{"complete", nil, account.ErrSetupDone, nil, http.StatusConflict, 1, nil},
-		{"unconfigured", nil, account.ErrSetupUnconfigured, nil, http.StatusConflict, 1, nil},
+		{"invalid token", nil, setup.ErrTokenInvalid, nil, http.StatusForbidden, 1, nil},
+		{"complete", nil, setup.ErrDone, nil, http.StatusConflict, 1, nil},
+		{"unconfigured", nil, setup.ErrUnconfigured, nil, http.StatusConflict, 1, nil},
 		{"throttled", session.ErrThrottled, nil, nil, http.StatusTooManyRequests, 0, nil},
 		{"reserve failure", lost, nil, nil, http.StatusInternalServerError, 0, nil},
 		{"setup storage failure", nil, lost, nil, http.StatusInternalServerError, 1, nil},

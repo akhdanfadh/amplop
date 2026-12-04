@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/setup"
 	"amplop/internal/postgrestest"
 )
 
@@ -131,27 +132,27 @@ func TestReadSetup(t *testing.T) {
 
 	state, err := db.ReadSetup(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, account.SetupState{}, state)
+	assert.Equal(t, setup.State{}, state)
 
 	_, err = conn.Exec(t.Context(), insert, "member@example.com", setupTestHash, "member")
 	require.NoError(t, err)
 	state, err = db.ReadSetup(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, account.SetupState{}, state, "a member does not finish setup")
+	assert.Equal(t, setup.State{}, state, "a member does not finish setup")
 
 	_, err = conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash, "admin")
 	require.NoError(t, err)
 	state, err = db.ReadSetup(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, account.SetupState{AdminExists: true}, state)
+	assert.Equal(t, setup.State{AdminExists: true}, state)
 }
 
 func TestUpdateSetup(t *testing.T) {
 	db, conn := setupStorage(t)
 	setupAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
-	service := account.NewService(db, setupTestToken, func() time.Time { return setupAt })
+	service := setup.NewService(db, setupTestToken, func() time.Time { return setupAt })
 
-	user, err := service.Setup(t.Context(), account.SetupInput{
+	user, err := service.Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: " ADMIN@Example.COM ", Password: "a long setup password",
 	})
 
@@ -168,9 +169,9 @@ func TestUpdateSetup(t *testing.T) {
 	assert.Equal(t, "admin", role)
 	assert.Equal(t, setupAt, createdAt.UTC())
 
-	status, err := service.SetupStatus(t.Context())
+	status, err := service.Status(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, account.SetupDone, status)
+	assert.Equal(t, setup.StatusDone, status)
 }
 
 // Keep the first claim open and observe the second waiting on PostgreSQL's
@@ -179,13 +180,13 @@ func TestUpdateSetupSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	var first account.User
 	finish := holdInCallback(t, conn, func(pause func() error) (err error) {
-		first, err = db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-			return account.NewAdmin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
+		first, err = db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+			return setup.Admin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
 		})
 		return err
 	})
 
-	var state account.SetupState
+	var state setup.State
 	err := postgrestest.NotBlocked(t, conn, func() (err error) {
 		state, err = db.ReadSetup(t.Context())
 		return err
@@ -195,17 +196,17 @@ func TestUpdateSetupSerializes(t *testing.T) {
 
 	var second account.User
 	secondDone := postgrestest.Blocked(t, conn, func() (err error) {
-		second, err = db.UpdateSetup(t.Context(), func(state account.SetupState) (account.NewAdmin, error) {
+		second, err = db.UpdateSetup(t.Context(), func(state setup.State) (setup.Admin, error) {
 			if state.AdminExists {
-				return account.NewAdmin{}, account.ErrSetupDone
+				return setup.Admin{}, setup.ErrDone
 			}
-			return account.NewAdmin{Email: "second@example.com", PasswordHash: setupTestHash}, nil
+			return setup.Admin{Email: "second@example.com", PasswordHash: setupTestHash}, nil
 		})
 		return err
 	}, "second claim did not wait on the table lock")
 
 	require.NoError(t, finish())
-	require.ErrorIs(t, <-secondDone, account.ErrSetupDone)
+	require.ErrorIs(t, <-secondDone, setup.ErrDone)
 	assert.Equal(t, "first@example.com", first.Email)
 	assert.Zero(t, second)
 	assert.Equal(t, int64(1), countUsers(t, conn))
@@ -213,7 +214,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := account.NewService(db, setupTestToken, time.Now)
+	service := setup.NewService(db, setupTestToken, time.Now)
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})
@@ -221,7 +222,7 @@ func TestSetupConcurrent(t *testing.T) {
 	for i, email := range emails {
 		wg.Go(func() {
 			<-start
-			results[i].user, results[i].err = service.Setup(t.Context(), account.SetupInput{
+			results[i].user, results[i].err = service.Setup(t.Context(), setup.Input{
 				Token: setupTestToken, Email: email, Password: "a long setup password",
 			})
 		})
@@ -237,7 +238,7 @@ func TestSetupConcurrent(t *testing.T) {
 			assert.Positive(t, result.user.ID)
 			continue
 		}
-		require.ErrorIs(t, result.err, account.ErrSetupDone)
+		require.ErrorIs(t, result.err, setup.ErrDone)
 		assert.Zero(t, result.user)
 	}
 	assert.Equal(t, 1, winners)
@@ -248,8 +249,8 @@ func TestUpdateSetupRejected(t *testing.T) {
 	db, conn := setupStorage(t)
 	rejected := errors.New("claim rejected")
 
-	user, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-		return account.NewAdmin{Email: "admin@example.com", PasswordHash: setupTestHash}, rejected
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, rejected
 	})
 
 	require.ErrorIs(t, err, rejected)
@@ -267,17 +268,17 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		CREATE CONSTRAINT TRIGGER reject_setup AFTER INSERT ON users
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
-	service := account.NewService(db, setupTestToken, time.Now)
-	input := account.SetupInput{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
+	service := setup.NewService(db, setupTestToken, time.Now)
+	input := setup.Input{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	user, err := service.Setup(t.Context(), input)
 
 	require.ErrorContains(t, err, "forced setup failure")
 	assert.Zero(t, user)
 	assert.Equal(t, int64(0), countUsers(t, conn))
-	status, err := service.SetupStatus(t.Context())
+	status, err := service.Status(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, account.SetupOpen, status)
+	assert.Equal(t, setup.StatusOpen, status)
 
 	_, err = conn.Exec(t.Context(), "DROP TRIGGER reject_setup ON users")
 	require.NoError(t, err)

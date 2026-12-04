@@ -26,6 +26,7 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/identity/totp"
@@ -76,13 +77,13 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	db = db.WithWorkflows(jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
-	accounts := account.NewService(db, cfg.SetupToken.Reveal(), now)
+	setups := setup.NewService(db, cfg.SetupToken.Reveal(), now)
 	if !cfg.SetupToken.IsZero() {
-		status, err := accounts.SetupStatus(ctx)
+		status, err := setups.Status(ctx)
 		if err != nil {
 			return fmt.Errorf("check setup status: %w", err)
 		}
-		if status == account.SetupDone {
+		if status == setup.StatusDone {
 			logger.WarnContext(ctx, "setup is complete; remove AMPLOP_SETUP_TOKEN from configuration")
 		}
 	}
@@ -90,6 +91,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	// 4. Build the services and the API.
 	throttle := session.NewThrottle(db, now)
 	codeThrottle := totp.NewThrottle(db, now, logger)
+	accounts := account.NewService(db)
 	sessions := session.NewService(db, accounts, throttle, now)
 	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
 	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption, now)
@@ -108,7 +110,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		CodeSignIn:              session.NewCodeSignIn(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
 		Enrollment:              session.NewEnrollment(db, now),
 		TOTP:                    totp.NewService(db, cfg.Encryption, sessions, totp.NewVerifier(now), codeThrottle, now),
-		Account:                 accounts,
+		Account:                 setups,
 		Session:                 sessions,
 		FirstAdminSignIn:        sessions,
 		Throttle:                throttle,

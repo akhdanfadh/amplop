@@ -48,7 +48,7 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, "", time.Now)
+	accounts := account.NewService(db)
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now),
