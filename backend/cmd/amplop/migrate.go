@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"amplop/internal/config"
+	"amplop/internal/infra/config"
 	"amplop/internal/repository/postgres"
 )
 

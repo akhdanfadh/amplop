@@ -18,7 +18,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"amplop/internal/logging"
+	"amplop/internal/infra/logging"
 )
 
 const (

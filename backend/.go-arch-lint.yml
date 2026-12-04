@@ -60,7 +60,7 @@ components:
   # and wires it into httpapi; and the settings they read.
   cmd:                 { in: cmd/amplop }
   server:              { in: internal/server }
-  config:              { in: internal/config }
+  config:              { in: internal/infra/config }
 
   # Features: a feature's rules, its Service and its Storage interface.
   account:             { in: internal/account }
@@ -88,7 +88,7 @@ components:
   sqlc:                { in: internal/repository/postgres/sqlc }
   s3:                  { in: internal/s3 }
   smtp:                { in: internal/smtp }
-  webapp:              { in: internal/webapp }
+  webapp:              { in: internal/infra/webapp }
 
   # Helpers that know no feature, a package each. One entry holds every
   # package directly under util, so a new helper needs no entry and may
@@ -96,7 +96,7 @@ components:
   util:                { in: internal/util/* }
 
   # Leaves: one rule other packages share.
-  logging:             { in: internal/logging }
+  logging:             { in: internal/infra/logging }
   msgid:               { in: internal/msgid }
   passwordhash:        { in: internal/passwordhash }
 

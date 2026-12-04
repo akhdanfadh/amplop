@@ -22,9 +22,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/config"
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/logging"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/logging"
 	"amplop/internal/postgrestest"
 	"amplop/internal/server"
 )

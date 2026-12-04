@@ -16,7 +16,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
-	"amplop/internal/logging"
+	"amplop/internal/infra/logging"
 )
 
 // migrations holds the SQL files Goose applies, ordered by their number

@@ -19,13 +19,14 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/config"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/conversation"
 	"amplop/internal/dbos"
 	"amplop/internal/emailverification"
 	"amplop/internal/google"
 	"amplop/internal/httpapi"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/webapp"
 	"amplop/internal/label"
 	"amplop/internal/mailsync"
 	"amplop/internal/meilisearch"
@@ -40,7 +41,6 @@ import (
 	"amplop/internal/smtp"
 	"amplop/internal/systememail"
 	"amplop/internal/totp"
-	"amplop/internal/webapp"
 )
 
 // Serve connects to the database in cfg and opens a DBOS client for the

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"amplop/internal/config"
+	"amplop/internal/infra/config"
 )
 
 // healthTimeout bounds one check.

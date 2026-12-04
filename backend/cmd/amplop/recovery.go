@@ -15,8 +15,8 @@ import (
 	"golang.org/x/term"
 
 	"amplop/internal/account"
-	"amplop/internal/config"
 	"amplop/internal/dbos"
+	"amplop/internal/infra/config"
 	"amplop/internal/repository/postgres"
 	"amplop/internal/util/emailaddress"
 )

@@ -51,7 +51,7 @@ FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3
 WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY backend/ ./
-COPY --from=web /src/web/dist/client/ internal/webapp/dist/
+COPY --from=web /src/web/dist/client/ internal/infra/webapp/dist/
 RUN --mount=type=cache,id=amplop-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=amplop-gobuild,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/amplop ./cmd/amplop

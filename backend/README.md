@@ -752,13 +752,14 @@ make backend-build
 ```
 
 It builds the web app, copies `web/dist/client` into
-`backend/internal/webapp/dist`, and writes `backend/bin/amplop`. Go embeds
-that folder when it compiles, so rebuild after any web change. Only the
-folder's `.gitkeep` is committed. The copy stays after the build, so later
-`go build`, `go run`, and Air also include it until you empty the folder:
+`backend/internal/infra/webapp/dist`, and writes `backend/bin/amplop`. Go
+embeds that folder when it compiles, so rebuild after any web change. Only
+the folder's `.gitkeep` is committed. The copy stays after the build, so
+later `go build`, `go run`, and Air also include it until you empty the
+folder:
 
 ```sh
-find backend/internal/webapp/dist -mindepth 1 ! -path backend/internal/webapp/dist/.gitkeep -delete
+find backend/internal/infra/webapp/dist -mindepth 1 ! -path backend/internal/infra/webapp/dist/.gitkeep -delete
 ```
 
 For a GET or HEAD outside `/api`:
@@ -3761,9 +3762,11 @@ rules.
   (stored secrets under a rotating key list).
 - A leaf package sits directly under `internal`, named for its rule:
   `msgid` (which msg-ids amplop writes, and how References is trimmed,
-  for sync and replies) is mail's, `passwordhash` (Argon2id hashes of
-  passwords and backup codes) is identity's, and `logging` builds loggers
-  and tags them with the request.
+  for sync and replies) is mail's, and `passwordhash` (Argon2id hashes of
+  passwords and backup codes) is identity's.
+- `infra/` holds the machinery that knows no feature: `config`,
+  `logging` (how loggers are built and tagged with the request), and
+  `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain

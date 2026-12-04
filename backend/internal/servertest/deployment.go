@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/config"
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/googleemulator"
 	"amplop/internal/httpapi"
+	"amplop/internal/infra/config"
 	"amplop/internal/meilisearch"
 	"amplop/internal/postgrestest"
 	"amplop/internal/s3"

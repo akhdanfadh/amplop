@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/config"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/dbos"
 	"amplop/internal/emailverification"
 	"amplop/internal/google"
+	"amplop/internal/infra/config"
 	"amplop/internal/mailsync"
 	"amplop/internal/meilisearch"
 	"amplop/internal/messagecontent"
