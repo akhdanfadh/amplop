@@ -56,11 +56,10 @@ vendors:
   zerolog:         { in: github.com/rs/zerolog }
 
 components:
-  # The command; the processes it runs, where server builds every Service
-  # and wires it into httpapi; and the settings they read.
+  # The command, and the processes it runs, where server builds every
+  # Service and wires it into httpapi.
   cmd:                 { in: cmd/amplop }
   server:              { in: internal/server }
-  config:              { in: internal/infra/config }
 
   # Features: a feature's rules, its Service and its Storage interface.
   account:             { in: internal/account }
@@ -88,6 +87,12 @@ components:
   sqlc:                { in: internal/repository/postgres/sqlc }
   s3:                  { in: internal/s3 }
   smtp:                { in: internal/smtp }
+
+  # Machinery that knows no feature: the settings, the loggers, and the
+  # built web app. Each package has its own entry, because each has its
+  # own importers and libraries. No entry in this group lists a feature.
+  config:              { in: internal/infra/config }
+  logging:             { in: internal/infra/logging }
   webapp:              { in: internal/infra/webapp }
 
   # Helpers that know no feature, a package each. One entry holds every
@@ -95,8 +100,8 @@ components:
   # import only the standard library and other helpers.
   util:                { in: internal/util/* }
 
-  # Leaves: one rule other packages share.
-  logging:             { in: internal/infra/logging }
+  # A helper one area uses: listed by its importers, so the other area
+  # cannot import it.
   msgid:               { in: internal/msgid }
   passwordhash:        { in: internal/passwordhash }
 
@@ -110,12 +115,9 @@ components:
   smtptest:            { in: internal/smtptest }
   tlstest:             { in: internal/tlstest }
 
-# Any package may import a helper or a leaf.
+# Any package may import a helper.
 commonComponents:
   - util
-  - logging
-  - msgid
-  - passwordhash
 
 deps:
   cmd:
@@ -124,6 +126,7 @@ deps:
       - config
       - dbos
       - httpapi
+      - logging
       - postgres
       - server
     canUse: [term]
@@ -158,7 +161,7 @@ deps:
   # A feature imports no technology package and none of their
   # libraries: no Gin, Huma, pgx, job library or service client.
   account:
-    mayDependOn: [systememail]
+    mayDependOn: [passwordhash, systememail]
   conversation:
     mayDependOn: [connectedaccount, mailsync]
     canUse: [errgroup]
@@ -172,12 +175,12 @@ deps:
     mayDependOn: [connectedaccount, mailsync]
     canUse: [css-parse, html]
   outgoingmessage:
-    mayDependOn: [connectedaccount]
+    mayDependOn: [connectedaccount, msgid]
     canUse: [go-message]
   passwordreset:
-    mayDependOn: [account, systememail]
+    mayDependOn: [account, passwordhash, systememail]
   registration:
-    mayDependOn: [account, systememail]
+    mayDependOn: [account, passwordhash, systememail]
   search:
     mayDependOn: [conversation, mailsync, messagecontent]
     canUse: [html]
@@ -185,7 +188,7 @@ deps:
     mayDependOn: [account, totp]
     canUse: [useragent]
   totp:
-    mayDependOn: [account]
+    mayDependOn: [account, passwordhash]
     canUse: [otp]
 
   # A technology package imports the features it connects. Only
@@ -195,6 +198,7 @@ deps:
     mayDependOn:
       - account
       - connectedaccount
+      - logging
       - mailsync
       - messagecontent
       - outgoingmessage
@@ -208,6 +212,7 @@ deps:
       - label
       - mailsync
       - messagecontent
+      - msgid
       - outgoingmessage
     canUse: [errgroup, gmail, go-message, oauth2, rate]
   httpapi:
@@ -217,6 +222,7 @@ deps:
       - conversation
       - emailverification
       - label
+      - logging
       - mailsync
       - messagecontent
       - outgoingmessage
@@ -237,6 +243,7 @@ deps:
       - conversation
       - emailverification
       - label
+      - logging
       - mailsync
       - messagecontent
       - outgoingmessage
@@ -282,6 +289,7 @@ deps:
       - deployimage
       - googleemulator
       - httpapi
+      - logging
       - meilisearch
       - postgres
       - postgrestest

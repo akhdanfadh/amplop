@@ -3760,10 +3760,11 @@ rules.
   window count), `randomsecret` (emailed link secrets and their hashes),
   `clientprefix` (which addresses count as one client), or `encryption`
   (stored secrets under a rotating key list).
-- A leaf package sits directly under `internal`, named for its rule:
-  `msgid` (which msg-ids amplop writes, and how References is trimmed,
-  for sync and replies) is mail's, and `passwordhash` (Argon2id hashes of
-  passwords and backup codes) is identity's.
+- A helper that one area alone uses sits directly under `internal`,
+  named for its rule, and only that area may import it: `msgid` (which
+  msg-ids amplop writes, and how References is trimmed, for sync and
+  replies) is mail's, and `passwordhash` (Argon2id hashes of passwords
+  and backup codes) is identity's.
 - `infra/` holds the machinery that knows no feature: `config`,
   `logging` (how loggers are built and tagged with the request), and
   `webapp`.
