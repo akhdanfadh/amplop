@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/util/emailaddress"
 
 	"github.com/stretchr/testify/assert"
@@ -18,11 +19,11 @@ import (
 type recoveryService struct {
 	email, password     string
 	findErr, recoverErr error
-	blocker             account.NoticeOutcome
+	blocker             recovery.NoticeOutcome
 	blockerErr          error
 }
 
-func (f *recoveryService) NoticeBlocker(context.Context) (account.NoticeOutcome, error) {
+func (f *recoveryService) NoticeBlocker(context.Context) (recovery.NoticeOutcome, error) {
 	return f.blocker, f.blockerErr
 }
 
@@ -30,9 +31,9 @@ func (f *recoveryService) Administrator(_ context.Context, email string) (accoun
 	f.email = email
 	return account.User{Email: "admin@example.com", Role: account.RoleAdmin}, f.findErr
 }
-func (f *recoveryService) Recover(_ context.Context, email, password string) (account.RecoveryResult, error) {
+func (f *recoveryService) Recover(_ context.Context, email, password string) (recovery.Result, error) {
 	f.email, f.password = email, password
-	return account.RecoveryResult{Factors: 1, BackupCodes: 4, Sessions: 2, Challenges: 3, TOTPAttempts: 20, SignInAttempts: 5, ResetLinks: 6}, f.recoverErr
+	return recovery.Result{Factors: 1, BackupCodes: 4, Sessions: 2, Challenges: 3, TOTPAttempts: 20, SignInAttempts: 5, ResetLinks: 6}, f.recoverErr
 }
 
 func TestRecoveryStdin(t *testing.T) {
@@ -57,12 +58,12 @@ func TestRecoveryStdin(t *testing.T) {
 // emailed, and why not; recovery stands either way.
 func TestRecoveryNoticeLine(t *testing.T) {
 	cases := map[string]struct {
-		blocker account.NoticeOutcome
+		blocker recovery.NoticeOutcome
 		err     error
 		want    string
 	}{
-		"not configured": {blocker: account.NoticeNotConfigured, want: "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries."},
-		"not tested":     {blocker: account.NoticeNotTested, want: "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries."},
+		"not configured": {blocker: recovery.NoticeNotConfigured, want: "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries."},
+		"not tested":     {blocker: recovery.NoticeNotTested, want: "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries."},
 		"unknown":        {err: errors.New("connection lost"), want: "Could not check whether the administrators will be emailed."},
 	}
 	for name, c := range cases {
@@ -127,7 +128,7 @@ func TestRecoveryFailures(t *testing.T) {
 		findErr, recoverErr error
 	}{
 		{name: "missing", input: secret, findErr: account.ErrUserNotFound},
-		{name: "member", input: secret, findErr: account.ErrRecoveryForbidden},
+		{name: "member", input: secret, findErr: recovery.ErrForbidden},
 		{name: "lookup failure", input: secret, findErr: errors.New(secret)},
 		{name: "write failure", input: secret, recoverErr: errors.New(secret)},
 		{name: "invalid password", input: secret, recoverErr: account.ErrPasswordInvalid},

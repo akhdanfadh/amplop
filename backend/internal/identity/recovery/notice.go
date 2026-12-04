@@ -1,4 +1,4 @@
-package account
+package recovery
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
 )
@@ -31,9 +32,9 @@ const (
 // unconfirmed, never the server's reply.
 var ErrNoticeNotSent = errors.New("recovery notice not sent")
 
-// RecoveryNoticeState is what one recovery notice needs from storage: its
+// NoticeState is what one recovery notice needs from storage: its
 // recipient now, and the recovered account's email.
-type RecoveryNoticeState struct {
+type NoticeState struct {
 	RecipientEmail  string
 	RecipientActive bool   // deactivated_at is not set
 	RecoveredEmail  string // empty when that account no longer exists
@@ -41,10 +42,10 @@ type RecoveryNoticeState struct {
 
 // recoveryNoticeStorage reads what a recovery notice needs.
 type recoveryNoticeStorage interface {
-	// ReadRecoveryNotice returns the [RecoveryNoticeState] of the notice to
-	// the user with recipientID about the one with recoveredID, who may be
-	// the same. A missing recipient returns [ErrUserNotFound].
-	ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (RecoveryNoticeState, error)
+	// ReadRecoveryNotice returns the [NoticeState] of the notice to the
+	// user with recipientID about the one with recoveredID, who may be the
+	// same. A missing recipient returns [account.ErrUserNotFound].
+	ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (NoticeState, error)
 
 	// ListActiveAdministrators returns the IDs of the administrators that
 	// are not deactivated, oldest first.
@@ -55,25 +56,25 @@ type noticeSender interface {
 	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
 }
 
-// RecoveryNotices tells every administrator that host recovery replaced an
+// Notices tells every administrator that host recovery replaced an
 // administrator's password, so someone else running it does not go
 // unnoticed: the recovered one gets a notice, the others an alert.
-type RecoveryNotices struct {
+type Notices struct {
 	storage   recoveryNoticeStorage
 	mailer    noticeSender
 	publicURL *url.URL
 }
 
-// NewRecoveryNotices returns [RecoveryNotices] given storage, the
-// [systememail.Mailer] that sends, and the public URL links start with.
-func NewRecoveryNotices(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *RecoveryNotices {
-	return &RecoveryNotices{storage: storage, mailer: mailer, publicURL: publicURL}
+// NewNotices returns [Notices] given storage, the [systememail.Mailer]
+// that sends, and the public URL links start with.
+func NewNotices(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *Notices {
+	return &Notices{storage: storage, mailer: mailer, publicURL: publicURL}
 }
 
 // Administrators returns the IDs of the administrators a recovery is
 // reported to: every active one, the recovered one included. It returns
 // storage's error.
-func (n *RecoveryNotices) Administrators(ctx context.Context) ([]int64, error) {
+func (n *Notices) Administrators(ctx context.Context) ([]int64, error) {
 	return n.storage.ListActiveAdministrators(ctx)
 }
 
@@ -87,12 +88,12 @@ func (n *RecoveryNotices) Administrators(ctx context.Context) ([]int64, error) {
 // with no outcome, only for a failure worth retrying: storage's,
 // [ErrNoticeNotSent] for a failed send, an unconfirmed one included, or
 // ctx's error.
-func (n *RecoveryNotices) Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (NoticeOutcome, error) {
+func (n *Notices) Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (NoticeOutcome, error) {
 	// 1. Read the recipient now, not when the list was made: a retry or a
 	// resumed run can come long after, and workers check that an account
 	// is active before acting for it.
 	state, err := n.storage.ReadRecoveryNotice(ctx, recoveredID, recipientID)
-	if errors.Is(err, ErrUserNotFound) {
+	if errors.Is(err, account.ErrUserNotFound) {
 		return NoticeNoRecipient, nil
 	}
 	if err != nil {
@@ -163,7 +164,7 @@ func on(at time.Time) string {
 
 // ownBody returns the plain-text notice to the recovered administrator,
 // whose address is email, recovered at recoveredAt.
-func (n *RecoveryNotices) ownBody(email string, recoveredAt time.Time) string {
+func (n *Notices) ownBody(email string, recoveredAt time.Time) string {
 	signIn := *n.publicURL
 	signIn.Path = "/sign-in"
 	security := *n.publicURL
@@ -194,10 +195,10 @@ func (n *RecoveryNotices) ownBody(email string, recoveredAt time.Time) string {
 // alertBody returns the plain-text alert to another administrator about
 // the recovery at recoveredAt of the account with email, empty when that
 // account no longer exists.
-func (n *RecoveryNotices) alertBody(email string, recoveredAt time.Time) string {
-	account := "an administrator account"
+func (n *Notices) alertBody(email string, recoveredAt time.Time) string {
+	recovered := "an administrator account"
 	if email != "" {
-		account = "the administrator account " + email
+		recovered = "the administrator account " + email
 	}
 
 	var b strings.Builder
@@ -205,7 +206,7 @@ func (n *RecoveryNotices) alertBody(email string, recoveredAt time.Time) string 
 	b.WriteString(", someone with access to the server that runs amplop at ")
 	b.WriteString(n.publicURL.String())
 	b.WriteString(" used host recovery on ")
-	b.WriteString(account)
+	b.WriteString(recovered)
 	b.WriteString(". It replaced that account's password with one they chose, ")
 	b.WriteString("disconnected its authenticator app, deleted its backup codes, and signed it out everywhere.\n\n")
 	b.WriteString("You are getting this because you are also an administrator. If you expected this, there is nothing to do.\n\n")

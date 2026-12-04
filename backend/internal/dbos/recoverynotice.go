@@ -9,7 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/identity/account"
+	"amplop/internal/identity/recovery"
 )
 
 // recoveryNoticeWorkflow names the recovery notice in DBOS's tables, where
@@ -26,17 +26,17 @@ type RecoveryNoticeInput struct {
 }
 
 // recoveryNotices lists and sends recovery notices, e.g.
-// [account.RecoveryNotices].
+// [recovery.Notices].
 type recoveryNotices interface {
 	Administrators(ctx context.Context) ([]int64, error)
-	Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (account.NoticeOutcome, error)
+	Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (recovery.NoticeOutcome, error)
 }
 
 // recipientOutcome is how the notice to one administrator ended, as the
 // workflow's output records it.
 type recipientOutcome struct {
 	UserID  int64
-	Outcome account.NoticeOutcome
+	Outcome recovery.NoticeOutcome
 }
 
 // registerRecoveryNotice registers the workflow that sends recovery notices
@@ -90,7 +90,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	var outcomes []recipientOutcome
 	var failures []error
 	for _, admin := range admins {
-		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (account.NoticeOutcome, error) {
+		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (recovery.NoticeOutcome, error) {
 			return notices.Send(stepCtx, input.UserID, input.RecoveredAt, admin)
 		}, append(jobs.NoticeRetries.options(), dbos.WithStepName("send notice"))...)
 		if ctx.Err() != nil {
@@ -104,7 +104,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 		}
 
 		level := slog.LevelInfo
-		if outcome != account.NoticeSent {
+		if outcome != recovery.NoticeSent {
 			level = slog.LevelWarn
 		}
 		logger.Log(ctx, level, "recovery notice", "recovered_id", input.UserID, "user_id", admin, "outcome", outcome)

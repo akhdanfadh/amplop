@@ -1,4 +1,4 @@
-package account
+package recovery
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
 )
@@ -37,15 +38,15 @@ type noticeMemory struct {
 	readErr error
 }
 
-func (m *noticeMemory) ReadRecoveryNotice(_ context.Context, recoveredID, recipientID int64) (RecoveryNoticeState, error) {
+func (m *noticeMemory) ReadRecoveryNotice(_ context.Context, recoveredID, recipientID int64) (NoticeState, error) {
 	if m.readErr != nil {
-		return RecoveryNoticeState{}, m.readErr
+		return NoticeState{}, m.readErr
 	}
 	recipient, ok := m.users[recipientID]
 	if !ok {
-		return RecoveryNoticeState{}, ErrUserNotFound
+		return NoticeState{}, account.ErrUserNotFound
 	}
-	return RecoveryNoticeState{
+	return NoticeState{
 		RecipientEmail:  recipient.email,
 		RecipientActive: recipient.active,
 		RecoveredEmail:  m.users[recoveredID].email,
@@ -79,8 +80,8 @@ func twoAdmins() *noticeMemory {
 	}
 }
 
-func testNotices(storage *noticeMemory, mailer *noticeMailer) *RecoveryNotices {
-	return NewRecoveryNotices(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"})
+func testNotices(storage *noticeMemory, mailer *noticeMailer) *Notices {
+	return NewNotices(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"})
 }
 
 // The notice goes to every active administrator storage lists.

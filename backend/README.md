@@ -3955,8 +3955,7 @@ schedule a worker saves; server tests save them paused before a worker
 starts.
 
 For a job that runs once per request, follow the recovery notice
-(`internal/identity/account/recoverynotice.go`,
-`internal/dbos/recoverynotice.go`):
+(`internal/identity/recovery/notice.go`, `internal/dbos/recoverynotice.go`):
 
 1. The feature: a type whose methods are the steps, each returning a
    value DBOS can save as JSON, e.g. the IDs a later step works through.

@@ -1,21 +1,25 @@
-package account
+// Package recovery is host recovery of an administrator account: [Service]
+// replaces its password and removes its old authentication data, for the
+// recover-admin command, and [Notices] tells every administrator that it
+// happened, from the worker.
+package recovery
 
 import (
 	"context"
 	"errors"
 	"time"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 )
 
-// ErrRecoveryForbidden means the account to recover is not an
-// administrator.
-var ErrRecoveryForbidden = errors.New("recovery requires an administrator")
+// ErrForbidden means the account to recover is not an administrator.
+var ErrForbidden = errors.New("recovery requires an administrator")
 
-// RecoveryResult contains only counts of removed authentication data.
-type RecoveryResult struct {
+// Result contains only counts of removed authentication data.
+type Result struct {
 	Factors        int64
 	BackupCodes    int64
 	Sessions       int64
@@ -25,84 +29,84 @@ type RecoveryResult struct {
 	ResetLinks     int64 // password reset links, deleted so none can undo the recovery
 }
 
-// RecoveryChange is what [Recovery.Recover] saves: the new password's hash
-// and when the recovery happens, which its audit event records and its
-// notice reports.
-type RecoveryChange struct {
+// Change is what [Service.Recover] saves: the new password's hash and
+// when the recovery happens, which its audit event records and its notice
+// reports.
+type Change struct {
 	PasswordHash string
 	At           time.Time
 }
 
 type recoveryStore interface {
-	ReadCredentials(ctx context.Context, email string) (Credentials, error)
+	ReadCredentials(ctx context.Context, email string) (account.Credentials, error)
 
 	// UpdateRecovery locks the user before calling update. It saves the
 	// returned hash, clears authentication data, records an audit event at
 	// the returned time, and saves the recovery notice for the worker,
 	// atomically.
-	UpdateRecovery(ctx context.Context, userID int64, update func(User) (RecoveryChange, error)) (RecoveryResult, error)
+	UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (Change, error)) (Result, error)
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.
 	ReadSystemEmail(ctx context.Context) (*systememail.Record, error)
 }
 
-// Recovery restores password access for a host operator, without encryption keys.
-type Recovery struct {
+// Service restores password access for a host operator, without encryption keys.
+type Service struct {
 	storage recoveryStore
 	now     func() time.Time
 }
 
-// NewRecovery returns a Recovery that reads and changes accounts through
+// NewService returns a Service that reads and changes accounts through
 // storage and dates recoveries by now.
-func NewRecovery(storage recoveryStore, now func() time.Time) *Recovery {
-	return &Recovery{storage: storage, now: now}
+func NewService(storage recoveryStore, now func() time.Time) *Service {
+	return &Service{storage: storage, now: now}
 }
 
 // Recover replaces an administrator's password and removes old authentication data.
 // Administrator access requires fresh TOTP enrollment through the web app.
-func (s *Recovery) Recover(ctx context.Context, email, password string) (RecoveryResult, error) {
+func (s *Service) Recover(ctx context.Context, email, password string) (Result, error) {
 	// 1. Refuse a target that is not an administrator.
 	user, err := s.Administrator(ctx, email)
 	if err != nil {
-		return RecoveryResult{}, err
+		return Result{}, err
 	}
 
 	// 2. Refuse a password that breaks the rule.
-	if err := ValidatePassword(password); err != nil {
-		return RecoveryResult{}, err
+	if err := account.ValidatePassword(password); err != nil {
+		return Result{}, err
 	}
 
 	// 3. Finish Argon2id before acquiring the user lock.
 	hash, err := passwordhash.Hash(ctx, password)
 	if err != nil {
-		return RecoveryResult{}, err
+		return Result{}, err
 	}
 
 	// 4. Under the user's lock, check the role again and replace the
 	// password.
-	return s.storage.UpdateRecovery(ctx, user.ID, func(user User) (RecoveryChange, error) {
-		if user.Role != RoleAdmin {
-			return RecoveryChange{}, ErrRecoveryForbidden
+	return s.storage.UpdateRecovery(ctx, user.ID, func(user account.User) (Change, error) {
+		if user.Role != account.RoleAdmin {
+			return Change{}, ErrForbidden
 		}
-		return RecoveryChange{PasswordHash: hash, At: s.now().UTC()}, nil
+		return Change{PasswordHash: hash, At: s.now().UTC()}, nil
 	})
 }
 
 // Administrator checks the recovery target before the command reads a password.
-// [Recovery.Recover] repeats the lookup and checks the role again under the
+// [Service.Recover] repeats the lookup and checks the role again under the
 // storage lock. It returns [emailaddress.ErrInvalid] for an invalid email.
-func (s *Recovery) Administrator(ctx context.Context, email string) (User, error) {
+func (s *Service) Administrator(ctx context.Context, email string) (account.User, error) {
 	email, err := emailaddress.Parse(email)
 	if err != nil {
-		return User{}, err
+		return account.User{}, err
 	}
 	credentials, err := s.storage.ReadCredentials(ctx, email)
 	if err != nil {
-		return User{}, err
+		return account.User{}, err
 	}
-	if credentials.User.Role != RoleAdmin {
-		return User{}, ErrRecoveryForbidden
+	if credentials.User.Role != account.RoleAdmin {
+		return account.User{}, ErrForbidden
 	}
 	return credentials.User, nil
 }
@@ -111,7 +115,7 @@ func (s *Recovery) Administrator(ctx context.Context, email string) (User, error
 // now, [NoticeNotConfigured] or [NoticeNotTested], or "" when it can. It
 // reads no keys, so the command can tell the operator before the worker
 // tries. It returns storage's error.
-func (s *Recovery) NoticeBlocker(ctx context.Context) (NoticeOutcome, error) {
+func (s *Service) NoticeBlocker(ctx context.Context) (NoticeOutcome, error) {
 	settings, err := s.storage.ReadSystemEmail(ctx)
 	switch {
 	case err != nil:

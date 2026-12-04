@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -17,8 +18,8 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (account.RecoveryChange, error)) (account.RecoveryResult, error) {
-	var result account.RecoveryResult
+func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (recovery.Change, error)) (recovery.Result, error) {
+	var result recovery.Result
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -90,7 +91,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		return nil
 	})
 	if err != nil {
-		return account.RecoveryResult{}, err
+		return recovery.Result{}, err
 	}
 	return result, nil
 }
@@ -99,15 +100,15 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 // email of the user with recipientID and whether they are active, and the
 // email of the user with recoveredID, empty when that user is gone. A
 // missing recipient returns [account.ErrUserNotFound].
-func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (account.RecoveryNoticeState, error) {
+func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (recovery.NoticeState, error) {
 	row, err := sqlc.New(db.pool).ReadRecoveryNotice(ctx, sqlc.ReadRecoveryNoticeParams{RecoveredID: recoveredID, RecipientID: recipientID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return account.RecoveryNoticeState{}, account.ErrUserNotFound
+		return recovery.NoticeState{}, account.ErrUserNotFound
 	}
 	if err != nil {
-		return account.RecoveryNoticeState{}, fmt.Errorf("read recovery notice: %w", err)
+		return recovery.NoticeState{}, fmt.Errorf("read recovery notice: %w", err)
 	}
-	state := account.RecoveryNoticeState{RecipientEmail: row.RecipientEmail, RecipientActive: row.RecipientActive}
+	state := recovery.NoticeState{RecipientEmail: row.RecipientEmail, RecipientActive: row.RecipientActive}
 	if row.RecoveredEmail != nil {
 		state.RecoveredEmail = *row.RecoveredEmail
 	}

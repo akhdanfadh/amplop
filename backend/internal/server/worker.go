@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"amplop/internal/dbos"
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
@@ -104,7 +104,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
 		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, now),
-		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, cfg.PublicURL),
+		RecoveryNotices:             recovery.NewNotices(db, mailer, cfg.PublicURL),
 		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, now),
 		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, cfg.PublicURL),
 		MessageContent:              content,

@@ -1,4 +1,4 @@
-package account
+package recovery
 
 import (
 	"cmp"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
@@ -15,12 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// recoveryNow is the time the recovery tests' services read.
+var recoveryNow = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
+
+// recoveryClock reads recoveryNow.
+func recoveryClock() time.Time { return recoveryNow }
+
 type recoveryStorage struct {
-	user        User
+	user        account.User
 	email       string
 	hash        string
 	at          time.Time
-	locked      *User
+	locked      *account.User
 	readErr     error
 	writeErr    error
 	settings    *systememail.Record
@@ -31,32 +38,32 @@ func (f *recoveryStorage) ReadSystemEmail(context.Context) (*systememail.Record,
 	return f.settings, f.settingsErr
 }
 
-func (f *recoveryStorage) ReadCredentials(_ context.Context, email string) (Credentials, error) {
+func (f *recoveryStorage) ReadCredentials(_ context.Context, email string) (account.Credentials, error) {
 	f.email = email
-	return Credentials{User: f.user}, f.readErr
+	return account.Credentials{User: f.user}, f.readErr
 }
 
-func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(User) (RecoveryChange, error)) (RecoveryResult, error) {
+func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(account.User) (Change, error)) (Result, error) {
 	user := f.user
 	if f.locked != nil {
 		user = *f.locked
 	}
 	change, err := update(user)
 	if err != nil {
-		return RecoveryResult{}, err
+		return Result{}, err
 	}
 	if f.writeErr != nil {
-		return RecoveryResult{}, f.writeErr
+		return Result{}, f.writeErr
 	}
 	f.hash, f.at = change.PasswordHash, change.At
-	return RecoveryResult{Sessions: 2}, nil
+	return Result{Sessions: 2}, nil
 }
 
 func TestRecovery(t *testing.T) {
-	storage := &recoveryStorage{user: User{ID: 1, Email: "admin@example.com", Role: RoleAdmin}}
+	storage := &recoveryStorage{user: account.User{ID: 1, Email: "admin@example.com", Role: account.RoleAdmin}}
 	password := "a new recovery password"
 
-	result, err := NewRecovery(storage, accountClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
+	result, err := NewService(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
 
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", storage.email)
@@ -64,7 +71,7 @@ func TestRecovery(t *testing.T) {
 	match, err := passwordhash.Verify(t.Context(), password, storage.hash)
 	require.NoError(t, err)
 	assert.True(t, match)
-	assert.Equal(t, accountNow, storage.at)
+	assert.Equal(t, recoveryNow, storage.at)
 }
 
 func TestRecoveryRejected(t *testing.T) {
@@ -72,27 +79,27 @@ func TestRecoveryRejected(t *testing.T) {
 	for _, c := range []struct {
 		name, email       string
 		password          string
-		role              Role
-		locked            *User
+		role              account.Role
+		locked            *account.User
 		readErr, writeErr error
 		want              error
 	}{
 		{name: "invalid email", email: "admin.example.com", want: emailaddress.ErrInvalid},
-		{name: "invalid password", role: RoleAdmin, password: "too short", want: ErrPasswordInvalid},
-		{name: "missing", readErr: ErrUserNotFound, want: ErrUserNotFound},
-		{name: "member", role: RoleMember, want: ErrRecoveryForbidden},
-		{name: "unknown role", role: Role("future"), want: ErrRecoveryForbidden},
-		{name: "demoted", role: RoleAdmin, locked: &User{Role: RoleMember}, want: ErrRecoveryForbidden},
+		{name: "invalid password", role: account.RoleAdmin, password: "too short", want: account.ErrPasswordInvalid},
+		{name: "missing", readErr: account.ErrUserNotFound, want: account.ErrUserNotFound},
+		{name: "member", role: account.RoleMember, want: ErrForbidden},
+		{name: "unknown role", role: account.Role("future"), want: ErrForbidden},
+		{name: "demoted", role: account.RoleAdmin, locked: &account.User{Role: account.RoleMember}, want: ErrForbidden},
 		{name: "read failure", readErr: lost, want: lost},
-		{name: "write failure", role: RoleAdmin, writeErr: lost, want: lost},
+		{name: "write failure", role: account.RoleAdmin, writeErr: lost, want: lost},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			storage := &recoveryStorage{user: User{ID: 1, Role: c.role}, locked: c.locked, readErr: c.readErr, writeErr: c.writeErr}
+			storage := &recoveryStorage{user: account.User{ID: 1, Role: c.role}, locked: c.locked, readErr: c.readErr, writeErr: c.writeErr}
 			email := cmp.Or(c.email, "admin@example.com")
 
 			password := cmp.Or(c.password, "a new recovery password")
 
-			result, err := NewRecovery(storage, accountClock).Recover(t.Context(), email, password)
+			result, err := NewService(storage, recoveryClock).Recover(t.Context(), email, password)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, result)
@@ -102,8 +109,8 @@ func TestRecoveryRejected(t *testing.T) {
 }
 
 func TestRecoveryAdministrator(t *testing.T) {
-	storage := &recoveryStorage{user: User{ID: 1, Email: "admin@example.com", Role: RoleAdmin}}
-	service := NewRecovery(storage, accountClock)
+	storage := &recoveryStorage{user: account.User{ID: 1, Email: "admin@example.com", Role: account.RoleAdmin}}
+	service := NewService(storage, recoveryClock)
 
 	user, err := service.Administrator(t.Context(), " \tADMIN@Example.COM\t")
 
@@ -111,12 +118,12 @@ func TestRecoveryAdministrator(t *testing.T) {
 	assert.Equal(t, storage.user, user)
 	assert.Equal(t, "admin@example.com", storage.email)
 	assert.Empty(t, storage.hash)
-	storage.user.Role = RoleMember
+	storage.user.Role = account.RoleMember
 	_, err = service.Administrator(t.Context(), "admin@example.com")
-	require.ErrorIs(t, err, ErrRecoveryForbidden)
-	storage.readErr = ErrUserNotFound
+	require.ErrorIs(t, err, ErrForbidden)
+	storage.readErr = account.ErrUserNotFound
 	_, err = service.Administrator(t.Context(), "admin@example.com")
-	require.ErrorIs(t, err, ErrUserNotFound)
+	require.ErrorIs(t, err, account.ErrUserNotFound)
 }
 
 // NoticeBlocker says why system email cannot send the recovery notice, or
@@ -133,7 +140,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			blocker, err := NewRecovery(&recoveryStorage{settings: c.settings}, accountClock).NoticeBlocker(t.Context())
+			blocker, err := NewService(&recoveryStorage{settings: c.settings}, recoveryClock).NoticeBlocker(t.Context())
 			require.NoError(t, err)
 
 			assert.Equal(t, c.want, blocker)
@@ -145,7 +152,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 func TestRecoveryNoticeBlockerError(t *testing.T) {
 	lost := errors.New("connection lost")
 
-	_, err := NewRecovery(&recoveryStorage{settingsErr: lost}, accountClock).NoticeBlocker(t.Context())
+	_, err := NewService(&recoveryStorage{settingsErr: lost}, recoveryClock).NoticeBlocker(t.Context())
 
 	require.ErrorIs(t, err, lost)
 }
