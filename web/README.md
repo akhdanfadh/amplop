@@ -1583,7 +1583,9 @@ pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). The harness's own tests sit in `src/test`.
+and the root route). The harness's own tests sit in `src/test`. Helpers
+that only one feature's tests use sit in that feature's `test` folder,
+e.g. `features/totp/test/helpers.ts`.
 
 ## Styling and components
 

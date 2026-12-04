@@ -17,7 +17,7 @@ import {
   toQr,
   totpApi,
   type TotpApi,
-} from "./test-helpers";
+} from "./test/helpers";
 import { waitFor } from "@/test/wait";
 
 // The tests of setting up two-factor authentication on its page under

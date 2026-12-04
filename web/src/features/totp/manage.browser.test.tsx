@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { lose, problem } from "@/test/server";
-import { codeField, on, totpApi, type TotpApi } from "./test-helpers";
+import { codeField, on, totpApi, type TotpApi } from "./test/helpers";
 
 // The tests of the two-factor page under Security while two-factor
 // authentication is on: replacing the backup codes and turning it off,
