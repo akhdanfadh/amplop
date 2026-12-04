@@ -201,6 +201,53 @@ schedule off after 60 days with no activity in the repository;
 `gh workflow enable weekly.yml` and `gh workflow enable renovate.yml`
 turn them back on.
 
+## What a green check promises
+
+A green pull request has passed what `make check` and `make check-app`
+run ([Make](#make), [Checks on GitHub](#checks-on-github)). Ranked by
+harm to a member, they catch:
+
+1. Mail lost or sent twice: job steps with a failure or a crash forced
+   at the edge to Gmail, two copies of the server on one database, and
+   storage tests on a real PostgreSQL.
+2. A secret leaked: behaviour tested through real requests, lint rules
+   on links, the message frame, and browser storage, and GitHub's push
+   protection; a hijacked dependency: Renovate's 7-day wait on ordinary
+   updates, and pnpm's trust policy for npm packages.
+3. A wrong answer or a broken contract: every answer of the server
+   checked against the API spec, the web app tested against a fake
+   server typed from it, and, from `/api/v1` on, the API check.
+4. Everything else they run: the build, lint, races, and the built image
+   in Chromium.
+
+A release adds checks of its own before it is published: upgrades and
+going back, backups, each role, arm64, and the owner's try of the image
+on a real mailbox.
+
+Not checked: speed at the target size, measured by hand; Gmail beyond
+what the emulator plays, tried by the owner at each release; meaning
+shared by server and web, look and feel, and assistive tools, left to
+review and a trial stack; whether a test would notice a break; a pull
+request that changes the checks themselves (the workflows, the
+`Makefile`, and the scripts and settings they run), whose run follows
+its own change: review holds it; and code in Renovate's own packages,
+which runs with a token that can merge to `dev` unreviewed: Renovate's
+waits, its lockfile, and its own pull request hold it.
+
+Not yet true: the checks are not required until the web test that
+fails to load by chance is fixed and twenty runs in a row are green, so
+until then a pull request whose last commit says `[skip ci]` runs no
+checks and shows nothing red; no release workflow exists, so no release
+check runs; there is no
+migration linter and no test of two servers updating one database at
+once; and a secret prints as itself.
+
+A red result means something is broken. Nothing retries by itself, at
+any level: a retry would hide a test that fails by chance. A test that
+fails with no cause in the code is a bug: it is fixed, or taken out of
+the run with an issue, within 7 days. A run that is red because a
+registry or GitHub was down is run again by hand from its page.
+
 ## Dependency updates
 
 Renovate proposes updates as pull requests and keeps one issue, the
