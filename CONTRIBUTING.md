@@ -129,7 +129,26 @@ Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
 `check-backend-race`, `check-web`, and `check-app`. `make <job>` repeats
 a red job on a machine with Docker. A new push to a pull request cancels
-its older run.
+its older run. A last job, `checks-passed`, passes only when every job
+before it passed, so a ruleset needs to require only that one check. A
+new job in `.github/workflows/checks.yml` is added to its `needs`, never
+to the ruleset.
+
+A pull request need not be on the latest `dev` to merge. Pull requests
+are tested apart, so after a batch of merges, e.g. Monday's Renovate
+pull requests, the run on `dev` tests them together. GitHub emails a red
+run on `dev` to whoever merged. It blocks nothing by itself, but every
+new pull request then starts from a red `dev`, and running it again does
+not help. Fix it with GitHub's Revert button on the merged pull request
+the red run names, which opens a new pull request that goes through the
+checks, or with a fix.
+
+A workflow names each action by its tag, and
+`.github/workflows/actions.lock`, written by `gh actions-lock`, pins it
+to a commit. The repository's Actions settings refuse an action that is
+not pinned, and run only GitHub's own actions and those on the
+settings' allowed list, so a new action from anyone else is added there,
+as `owner/name@*`, before its first run.
 
 The goal is 15 minutes for the slowest job, on GitHub's standard
 runner. A slower check is a bug to fix. Each job is stopped at 30
