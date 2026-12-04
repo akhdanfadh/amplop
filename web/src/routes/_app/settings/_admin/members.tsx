@@ -5,9 +5,14 @@ import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
 import { MemberTable } from "@/features/members/table";
-import { accountsAbout, accountsTitle, listReadFailed, membersLead } from "@/features/members/text";
+import {
+  accountsAbout,
+  accountsTitle,
+  listReadFailed,
+  membersLead,
+  membersName,
+} from "@/features/members/text";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
-import { pageName } from "@/features/settings/text";
 
 const unauthorized = 401;
 
@@ -29,7 +34,7 @@ function Members(): ReactElement {
   const members = (list.data ?? loaded).data.members;
 
   return (
-    <SettingsPage title={pageName.members} lead={membersLead} height="fill">
+    <SettingsPage title={membersName} lead={membersLead} height="fill">
       {/* A failed refresh keeps the list and says why (DESIGN.md "States");
           a 401 is the session-end rule's. */}
       {list.error && list.error.status !== unauthorized && (

@@ -18,10 +18,10 @@ import {
   listReadFailed,
   outcomeNotice,
   pageLead,
+  connectedAccountsName,
   type PageNotice,
 } from "@/features/connected-accounts/text";
 import { SettingsPage } from "@/components/settings-page";
-import { pageName } from "@/features/settings/text";
 
 const unauthorized = 401;
 
@@ -98,7 +98,7 @@ function ConnectedAccounts(): ReactElement {
 
   return (
     <SettingsPage
-      title={pageName.connectedAccounts}
+      title={connectedAccountsName}
       lead={pageLead}
       notice={notice?.text}
       noticeTone={notice?.tone}

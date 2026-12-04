@@ -102,12 +102,13 @@ Keep code for one feature together, including its form schemas and tests.
 Put shared code in the folder for its responsibility:
 
 - `src/features/setup`: first-admin form, validation, and installation gate.
-- `src/features/auth`: sign-in form, validation, session messages, the code
-  step's rule for when a sign-in has ended, and what a page shows once
-  its session ended (`SessionEndedBanner`, `SignInAgain`).
+- `src/features/auth`: sign-in form, validation, session messages, and the
+  code step's rule for when a sign-in has ended.
 - `src/features/totp`: two-factor setup (`useSetupFlow`), backup-code
   replacement, turning it off, and Security's two-factor section.
 - `src/features/sessions`: the signed-in browser list and ending sessions.
+- `src/features/security`: the Security page's name, which the settings
+  sidebar and two-factor's way back share, and the page's test.
 - `src/features/email-verification`: the Security page's Email section, the
   `/verify-email` page, and their wording. That page, unlike the other link
   pages, lives here whole: its outcome screens read the session and the
@@ -158,20 +159,24 @@ Put shared code in the folder for its responsibility:
   delete (`label-actions.tsx`), the page of a label gone
   (`label-gone.tsx`), how a row shows its date and people, and the
   address Back to mail returns to.
-- `src/features/settings`: the settings sidebar.
-- `src/components`: shared components, such as the shell around every page
-  (`AppShell`), the password input, the request error under a form, the
-  status badge, the link styles, the signed-in frame and its member menu,
-  the banner and the offline banner, the recipient chips input
-  (`RecipientInput`), and the pages for loading, failure,
-  and Page not found, and `SignedOutPage`, the card every signed-out page
-  puts its content in, with `OutcomeLinks` for the buttons of its outcome
-  screens, and the settings page layout (`SettingsPage`,
-  `SettingsSection`) every settings page uses. `ui/` holds the shadcn
-  components we own. `form/` is the form kit, kept together because its parts only work as one: `useAppForm` with
-  the field kinds and the form parts it is built from, and
-  `useFormRequest`, which sends a form's values and whose check plugs into
-  it; "Forms" below says how to use it.
+- `src/app`: the code around the pages, which draws features: the shell
+  around every page (`AppShell`), the signed-in frame (`Frame`) and its
+  member menu, and the settings sidebar.
+- `src/components`: shared components, such as the password input, the
+  request error under a form, the status badge, the link styles, the
+  banner, the offline banner, and the banner of a session that ended on
+  an open page (`SessionEndedBanner`, `SignInAgain`), the box on the
+  frame's top bar a page puts its own bar in (`useTopBarSlot`), the
+  recipient chips input (`RecipientInput`), and the pages for loading,
+  failure, and Page not found, and `SignedOutPage`, the card every
+  signed-out page puts its content in, with `OutcomeLinks` for the
+  buttons of its outcome screens, and the settings page layout
+  (`SettingsPage`, `SettingsSection`) every settings page uses. `ui/`
+  holds the shadcn components we own. `form/` is the form kit, kept
+  together because its parts only work as one: `useAppForm` with the
+  field kinds and the form parts it is built from, and `useFormRequest`,
+  which sends a form's values and whose check plugs into it; "Forms"
+  below says how to use it.
 - `src/api`: generated client and schemas, transport, shared validation and
   error messages, retry handling, the cached read every loader uses
   (`cachedRead`, `cachedLoader`), the report of every 401
@@ -369,7 +374,7 @@ TypeScript checks against the routes, params included; a bare object
 misses a param left out. Its `routerOptions`, e.g. `replace`, reach the
 router.
 
-The signed-in pages sit in a frame (`components/frame.tsx`) that fills
+The signed-in pages sit in a frame (`app/frame.tsx`) that fills
 the window at every width ([DESIGN.md](DESIGN.md#panes-and-widths)):
 from 1280 px the sidebar sits beside the content, and its open or
 collapsed state is kept in `localStorage`; from 1024 px it is a rail,
@@ -398,7 +403,7 @@ edge with more beyond it
 (`scroll-fade-y` in `styles.css`, a scroll-driven animation). Where the
 sidebar is a drawer, a place's heading, account, and Check for new mail
 sit in the top bar instead of above the list: `Frame` gives its top bar
-a box (`useTopBarSlot`), and the place page puts its header there with a
+a box, and the place page puts its header there (`useTopBarSlot`) with a
 React portal, so the heading keeps its focus and the list's `main` keeps
 its name. The mail sidebar's Outbox, among the views after Sent and
 outside the account filter (DESIGN.md "Sidebar"), shows how many of its messages are

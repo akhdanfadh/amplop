@@ -4,7 +4,9 @@ import type { SystemEmailState } from "./state";
 
 type Security = SystemEmailSettings["security"];
 
-// The page's lead: what system email is.
+// The page's name, in the settings sidebar and as its title, and its
+// lead: what system email is.
+export const systemEmailName = "System email";
 export const systemEmailLead =
   "The mail server amplop sends its own messages through, like sign-in codes. Members' mailboxes are separate.";
 

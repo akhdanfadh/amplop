@@ -17,8 +17,17 @@ import {
   SidebarMenu,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { connectedAccountsName } from "@/features/connected-accounts/text";
 import { mailHref } from "@/features/mail/places";
-import { backToMail, pageName, thisAmplop } from "./text";
+import { membersName } from "@/features/members/text";
+import { registrationName } from "@/features/registration/text";
+import { securityName } from "@/features/security/text";
+import { systemEmailName } from "@/features/system-email/text";
+
+// The sidebar's own words (DESIGN.md "Settings and signed-out pages"); a
+// page's name is its feature's.
+const backToMail = "Back to mail";
+const thisAmplop = "This amplop";
 
 // A settings page, as the router names it.
 type SettingsPath = Extract<NonNullable<ToOptions["to"]>, `/settings/${string}`>;
@@ -55,8 +64,8 @@ export function SettingsNav(): ReactElement {
       </SidebarGroup>
       <SidebarGroup>
         <SidebarMenu>
-          {item("/settings/security", pageName.security, ShieldIcon)}
-          {item("/settings/connected-accounts", pageName.connectedAccounts, LinkIcon)}
+          {item("/settings/security", securityName, ShieldIcon)}
+          {item("/settings/connected-accounts", connectedAccountsName, LinkIcon)}
         </SidebarMenu>
       </SidebarGroup>
       {session?.role === "admin" && (
@@ -64,9 +73,9 @@ export function SettingsNav(): ReactElement {
           <SidebarGroupLabel elementType="h2">{thisAmplop}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {item("/settings/members", pageName.members, UsersIcon)}
-              {item("/settings/registration", pageName.registration, UserPlusIcon)}
-              {item("/settings/system-email", pageName.systemEmail, MailIcon)}
+              {item("/settings/members", membersName, UsersIcon)}
+              {item("/settings/registration", registrationName, UserPlusIcon)}
+              {item("/settings/system-email", systemEmailName, MailIcon)}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

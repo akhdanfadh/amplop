@@ -60,7 +60,9 @@ export function outcomeNotice(outcome: ConnectOutcome): PageNotice {
   return outcomeNotices[outcome];
 }
 
-// The page's lead, its one section, and the Gmail-less instance.
+// The page's name, in the settings sidebar and as its title, its lead,
+// its one section, and the Gmail-less instance.
+export const connectedAccountsName = "Connected accounts";
 export const pageLead = "The Gmail accounts amplop gets your mail from and sends it with.";
 export const sectionTitle = "Gmail accounts";
 export const sectionAbout = "Each account's mail shows in your inbox, under its name.";

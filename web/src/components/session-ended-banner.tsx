@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
-import { Banner } from "@/components/banner";
-import { textLinkClass } from "@/components/link-style";
-import { useCompose } from "@/features/outgoing-messages/compose-store";
+import { Banner } from "./banner";
+import { textLinkClass } from "./link-style";
 import { useKeptSignedOut } from "@/api/session-end";
 
 // The banner's landmark name.
@@ -39,9 +38,15 @@ export function SignInAgain({
 // stands: "frame" above the page, where the frame's other banners are, or
 // "window" in the compose window, which shows it while it covers the page
 // and the frame's is hidden under it; exactly one shows at a time.
-export function SessionEndedBanner({ place }: { place: "frame" | "window" }): ReactElement {
+// covering says whether the compose window covers the page now.
+export function SessionEndedBanner({
+  place,
+  covering,
+}: {
+  place: "frame" | "window";
+  covering: boolean;
+}): ReactElement {
   const ended = useKeptSignedOut();
-  const covering = useCompose().state.covering;
   const shown = ended && covering === (place === "window");
   // Whether the live region exists yet: a screen reader announces a live
   // region's change, not what it already holds when it appears (MDN, "ARIA

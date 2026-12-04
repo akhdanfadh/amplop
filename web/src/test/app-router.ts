@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { AppShell } from "@/components/app-shell";
+import { AppShell } from "@/app/app-shell";
 import { buildRouter } from "@/router";
 import { routeTree } from "@/routeTree.gen";
 import { rememberQueryClient } from "./query-client";

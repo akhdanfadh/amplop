@@ -13,7 +13,7 @@ import { I18nProvider, RouterProvider, type LinkProps } from "react-aria-compone
 import appCss from "../styles.css?url";
 import pressableCss from "../react-aria-pressable.css?url";
 import inputOtpCss from "../components/ui/input-otp.css?url";
-import { AppShell } from "@/components/app-shell";
+import { AppShell } from "@/app/app-shell";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
 import type { ComposeStore } from "@/features/outgoing-messages/compose-store";

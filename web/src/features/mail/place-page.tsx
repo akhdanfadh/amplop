@@ -8,11 +8,10 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, SearchIcon } from "lucide-react";
 import { AccountMark, accountName } from "@/components/account-mark";
-import { useTopBarSlot } from "@/components/frame";
+import { useTopBarSlot } from "@/components/top-bar-slot";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
@@ -77,13 +76,7 @@ export function PlacePage({
   const [boxFocused, setBoxFocused] = useState(false);
   // Try again on a list whose first page failed starts it anew.
   const [attempt, setAttempt] = useState(0);
-  const topBar = useTopBarSlot();
-  const slot = topBar?.box ?? null;
-  const inBar = topBar?.shown ?? false;
-  // In a top bar the header waits for its box, which the frame has after
-  // its first draw, so the heading is drawn once, in its place, and
-  // focused there.
-  const placed = !inBar || slot !== null;
+  const { inBar, placed, put } = useTopBarSlot();
   const searching = search !== undefined;
   // Where the top bar has the box, it shows once its button is pressed,
   // and for a search's results.
@@ -312,7 +305,7 @@ export function PlacePage({
         pane={pane}
         list={
           <main ref={mainRef} className="flex h-full flex-col" aria-labelledby="place-heading">
-            {slot ? !hidden && createPortal(barContent, slot) : null}
+            {!hidden && put(barContent)}
             {!inBar && <div className="px-4 pt-3">{searchBox(false)}</div>}
             {search ? (
               <>

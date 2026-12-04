@@ -23,7 +23,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { textLinkClass } from "@/components/link-style";
 import { isSessionEnded } from "@/api/session";
-import { SignInAgain } from "@/features/auth/session-ended-banner";
+import { SignInAgain } from "./session-ended-banner";
 
 // StateRegion says where a route state shows: "page" in place of a whole
 // page, or "pane" in a pane of a page that holds its own main and h1, e.g.

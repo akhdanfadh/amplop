@@ -14,11 +14,14 @@ import { sessionMessage } from "@/features/auth/session-error";
 import { EmailVerificationSection } from "@/features/email-verification/section";
 import { SessionList } from "@/features/sessions/list";
 import { SettingsPage } from "@/components/settings-page";
-import { pageName, securityLead } from "@/features/settings/text";
+import { securityName } from "@/features/security/text";
 import { TwoFactorSection } from "@/features/totp/security-section";
 import { changeNotice } from "@/features/totp/text";
 
 const unauthorized = 401;
+
+// Security's lead: what the page holds.
+const securityLead = "Your email address, two-factor authentication, and where you're signed in.";
 
 export const Route = createFileRoute("/_app/settings/security/")({
   component: Security,
@@ -75,7 +78,7 @@ function Security(): ReactElement {
   }, [handedOver, navigate]);
 
   return (
-    <SettingsPage title={pageName.security} lead={securityLead} notice={notice}>
+    <SettingsPage title={securityName} lead={securityLead} notice={notice}>
       {/* Only a first check says so: DESIGN.md has background re-reads
           show nothing, and the text would push the page down and back. */}
       {current.isFetching && !current.data && (
