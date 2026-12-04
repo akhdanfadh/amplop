@@ -28,7 +28,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	// DBOS's progress lines would only clutter the command's output.
-	client, err := dbos.NewClient(ctx, url, slog.New(slog.DiscardHandler))
+	client, err := dbos.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}

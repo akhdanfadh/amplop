@@ -15,5 +15,5 @@ func migrate(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return postgres.Migrate(ctx, url, logger)
+	return postgres.Migrate(ctx, url.Reveal(), logger)
 }

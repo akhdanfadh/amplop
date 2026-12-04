@@ -28,19 +28,19 @@ func TestOwnIndexesAndBucket(t *testing.T) {
 		store := s3.New(s3.Settings{
 			Endpoint:        api.Config.S3.Endpoint,
 			AccessKeyID:     api.Config.S3.AccessKeyID,
-			SecretAccessKey: api.Config.S3.SecretAccessKey,
+			SecretAccessKey: api.Config.S3.SecretAccessKey.Reveal(),
 			Bucket:          api.Config.S3.Bucket,
 		})
 		for _, err := range store.ListOlder(t.Context(), time.Now()) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
-		index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key, api.Config.Search.IndexPrefix)
+		index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)
 		require.NoError(t, index.Upsert(t.Context(), []search.Document{{OwnerUserID: 1}}))
 		owners, err := index.Owners(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, []int64{1}, owners)
 	})
-	index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key, api.Config.Search.IndexPrefix)
+	index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)
 	owners, err := index.Owners(t.Context())
 	require.NoError(t, err)
 

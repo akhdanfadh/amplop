@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -97,7 +98,7 @@ var (
 
 // Config holds the settings of amplop serve and amplop worker.
 type Config struct {
-	DatabaseURL    string              // PostgreSQL connection URL
+	DatabaseURL    sensitive.Text      // PostgreSQL connection URL
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
 	HTTPAddr       string              // host:port serve listens on, e.g. 0.0.0.0:8080
@@ -105,7 +106,7 @@ type Config struct {
 	RequestTimeout time.Duration       // each request's time in serve, which httpapi's Services.RequestTimeout takes; no variable sets it
 	S3             S3                  // where message content is kept
 	Search         Search              // where Meilisearch answers
-	SetupToken     string              // empty disables first-admin setup
+	SetupToken     sensitive.Text      // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
 	WorkerHTTPAddr string              // host:port the worker answers health checks on
 	WorkerID       string              // the name the worker resumes its unfinished work under
@@ -114,15 +115,15 @@ type Config struct {
 // Search names the Meilisearch server members search and the key amplop
 // signs in with.
 type Search struct {
-	URL         string // the server's origin, without a trailing slash
-	Key         string // Meilisearch's master key
-	IndexPrefix string // starts each member's index name; no variable sets it
+	URL         string         // the server's origin, without a trailing slash
+	Key         sensitive.Text // Meilisearch's master key
+	IndexPrefix string         // starts each member's index name; no variable sets it
 }
 
 // Google holds the OAuth client members connect Gmail accounts with.
 type Google struct {
 	ClientID     string
-	ClientSecret string
+	ClientSecret sensitive.Text
 	// BaseURL is one server on this machine that answers for Google, e.g.
 	// the emulator, with the emulator's paths: scheme, host, and port only.
 	// Nil means Google's own hosts.
@@ -134,7 +135,7 @@ type Google struct {
 type S3 struct {
 	Endpoint        *url.URL // scheme, host, and port only, e.g. http://seaweedfs:8333
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey sensitive.Text
 	Bucket          string // holds all of amplop's content; no variable sets it
 }
 
@@ -161,13 +162,14 @@ func Parse(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		HTTPAddr:       addr,
 		WorkerHTTPAddr: workerAddr,
-		SetupToken:     getenv(envSetupToken),
 	}
 
 	// Count characters, not bytes, and keep the token out of errors.
-	if cfg.SetupToken != "" && utf8.RuneCountInString(cfg.SetupToken) < minSetupTokenLength {
+	token := getenv(envSetupToken)
+	if token != "" && utf8.RuneCountInString(token) < minSetupTokenLength {
 		return Config{}, fmt.Errorf("%s must be at least %d characters", envSetupToken, minSetupTokenLength)
 	}
+	cfg.SetupToken = sensitive.NewText(token)
 
 	if value := strings.TrimSpace(getenv(envTrustedProxies)); value != "" {
 		for entry := range strings.SplitSeq(value, ",") {
@@ -226,18 +228,19 @@ func s3Settings(getenv func(string) string) (S3, error) {
 		return S3{}, err
 	}
 	store := S3{
-		Endpoint:        endpoint,
-		AccessKeyID:     getenv(envS3AccessKeyID),
-		SecretAccessKey: getenv(envS3SecretAccessKey),
-		Bucket:          bucket,
+		Endpoint:    endpoint,
+		AccessKeyID: getenv(envS3AccessKeyID),
+		Bucket:      bucket,
 	}
+	secret := getenv(envS3SecretAccessKey)
 	// Taken as they are otherwise: a space may belong to the key.
 	if strings.TrimSpace(store.AccessKeyID) == "" {
 		return S3{}, fmt.Errorf("%s is required", envS3AccessKeyID)
 	}
-	if strings.TrimSpace(store.SecretAccessKey) == "" {
+	if strings.TrimSpace(secret) == "" {
 		return S3{}, fmt.Errorf("%s is required", envS3SecretAccessKey)
 	}
+	store.SecretAccessKey = sensitive.NewText(secret)
 	return store, nil
 }
 
@@ -302,18 +305,18 @@ func httpAddr(getenv func(string) string, fallback string) (string, error) {
 // DatabaseURL reads the PostgreSQL connection URL from the process's
 // environment, for a command that needs no other setting. It has no
 // default.
-func DatabaseURL() (string, error) {
+func DatabaseURL() (sensitive.Text, error) {
 	return databaseURL(os.Getenv)
 }
 
 // databaseURL reads the PostgreSQL connection URL from getenv, which has
 // no default.
-func databaseURL(getenv func(string) string) (string, error) {
+func databaseURL(getenv func(string) string) (sensitive.Text, error) {
 	url := getenv(envDatabaseURL)
 	if url == "" {
-		return "", errNoDatabaseURL
+		return sensitive.Text{}, errNoDatabaseURL
 	}
-	return url, nil
+	return sensitive.NewText(url), nil
 }
 
 // Errors for unusable search index settings. None includes the value.
@@ -343,7 +346,7 @@ func searchIndex(getenv func(string) string) (Search, error) {
 	if key == "" {
 		return Search{}, errNoSearchKey
 	}
-	return Search{URL: strings.TrimSuffix(address, "/"), Key: key, IndexPrefix: indexPrefix}, nil
+	return Search{URL: strings.TrimSuffix(address, "/"), Key: sensitive.NewText(key), IndexPrefix: indexPrefix}, nil
 }
 
 // errWorkerID does not include the value.
@@ -415,7 +418,7 @@ func googleSettings(getenv func(string) string) (*Google, error) {
 	case id == "" || secret == "":
 		return nil, errGoogleClientPair
 	}
-	google := &Google{ClientID: id, ClientSecret: secret}
+	google := &Google{ClientID: id, ClientSecret: sensitive.NewText(secret)}
 	if base == "" {
 		return google, nil
 	}

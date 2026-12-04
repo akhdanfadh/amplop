@@ -120,7 +120,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	db, err := postgres.Open(ctx, url, "amplop recover-admin")
+	db, err := postgres.Open(ctx, url.Reveal(), "amplop recover-admin")
 	if err != nil {
 		return errors.New("cannot connect to database for recovery")
 	}
@@ -129,7 +129,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// 2. Open a DBOS client, which saves the notice for the worker in the
 	// recovery's transaction. DBOS's progress lines would only clutter the
 	// command's output.
-	client, err := dbos.NewClient(ctx, url, slog.New(slog.DiscardHandler))
+	client, err := dbos.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return errors.New("cannot open background work for recovery; run amplop migrate first")
 	}

@@ -3826,7 +3826,9 @@ rules.
   clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
-  variable sets with amplop's values, e.g. the content bucket.
+  variable sets with amplop's values, e.g. the content bucket. It holds
+  each secret, e.g. the database URL or the setup token, as
+  `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `serve` and `worker`; `migrate`, `health`,
   `export`, `recover-admin`, and `search rebuild` live there.

@@ -57,7 +57,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	// 1. Apply the search index's settings before any job writes to it. The
 	// worker does so, not serve: it is the index's writer, and a search
 	// index that is down then stops no one signing in.
-	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key, cfg.Search.IndexPrefix)
+	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix)
 	prepareCtx, cancel := context.WithTimeout(ctx, prepareSearchTimeout)
 	err = index.Prepare(prepareCtx)
 	cancel()
@@ -83,11 +83,11 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	// workflow's own context in a caller's transaction. Not ctx: it ends
 	// at the shutdown signal, while running steps still unwind; step 5
 	// closes the client after them.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL, "amplop worker "+cfg.WorkerID)
+	db, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop worker "+cfg.WorkerID)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL, logger)
+	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
 	if err != nil {
 		db.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
@@ -119,7 +119,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		// refreshing send no redirect URI, so the worker's client has none.
 		client := google.New(google.Settings{
 			ClientID:     cfg.Google.ClientID,
-			ClientSecret: cfg.Google.ClientSecret,
+			ClientSecret: cfg.Google.ClientSecret.Reveal(),
 			BaseURL:      cfg.Google.BaseURL,
 		}, now)
 		services.AccountRemovals = connectedaccount.NewRemovals(db, cfg.Encryption, client)
@@ -130,7 +130,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		services.SyncSchedule = mailsync.NewSchedule(db, client, access, now)
 		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, now, logger)
 	}
-	w, err := dbos.NewWorker(cfg.DatabaseURL, cfg.WorkerID, services, jobs, logger)
+	w, err := dbos.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, services, jobs, logger)
 	if err != nil {
 		db.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
@@ -174,7 +174,7 @@ func s3Settings(cfg config.S3) s3.Settings {
 	return s3.Settings{
 		Endpoint:        cfg.Endpoint,
 		AccessKeyID:     cfg.AccessKeyID,
-		SecretAccessKey: cfg.SecretAccessKey,
+		SecretAccessKey: cfg.SecretAccessKey.Reveal(),
 		Bucket:          cfg.Bucket,
 	}
 }

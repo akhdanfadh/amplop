@@ -49,6 +49,10 @@ the area you change before editing it:
 - Services take a `*slog.Logger` from `internal/server`, built by
   `logging.New` in `cmd/amplop`. Log with the request's context, e.g.
   `logger.WarnContext(ctx, ...)`, so the line carries its `request_id`.
+- Hold a new secret (a password, a token, a key) as `sensitive.Text`
+  (`internal/util/sensitive`), and call `Reveal` only where code takes
+  the text itself. The settings' secrets are held so: `server` and
+  `cmd/amplop` reveal each where they hand it to the code that uses it.
 - No `var _ Interface = (*Type)(nil)` checks: `internal/server` passes each
   implementation to the constructor that takes the interface, so the
   build already fails where one stops fitting.

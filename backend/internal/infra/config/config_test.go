@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -52,7 +54,7 @@ func TestParseDefault(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:8081", cfg.WorkerHTTPAddr)
 	assert.Equal(t, "worker", cfg.WorkerID)
 	assert.Empty(t, cfg.TrustedProxies)
-	assert.Empty(t, cfg.SetupToken)
+	assert.Empty(t, cfg.SetupToken.Reveal())
 }
 
 // The settings no variable sets take amplop's values.
@@ -154,7 +156,7 @@ func TestParseSetupToken(t *testing.T) {
 			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
-			assert.Equal(t, c.token, cfg.SetupToken)
+			assert.Equal(t, c.token, cfg.SetupToken.Reveal())
 		})
 	}
 }
@@ -177,7 +179,7 @@ func TestParseShortSetupToken(t *testing.T) {
 			cfg, err := Parse(e.get)
 
 			require.EqualError(t, err, "AMPLOP_SETUP_TOKEN must be at least 32 characters")
-			assert.Empty(t, cfg.SetupToken)
+			assert.Empty(t, cfg.SetupToken.Reveal())
 			assert.NotContains(t, err.Error(), c.token)
 		})
 	}
@@ -191,8 +193,8 @@ func TestParseDatabaseAndSearch(t *testing.T) {
 	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
-	assert.Equal(t, testDatabaseURL, cfg.DatabaseURL)
-	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: testSearchKey, IndexPrefix: "messages_"}, cfg.Search)
+	assert.Equal(t, testDatabaseURL, cfg.DatabaseURL.Reveal())
+	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: sensitive.NewText(testSearchKey), IndexPrefix: "messages_"}, cfg.Search)
 }
 
 // Parse stops without the database or the search index, naming the
@@ -345,7 +347,7 @@ func TestParseGoogle(t *testing.T) {
 
 	require.NotNil(t, cfg.Google)
 	assert.Equal(t, "amplop.apps.googleusercontent.com", cfg.Google.ClientID)
-	assert.Equal(t, "client-secret", cfg.Google.ClientSecret)
+	assert.Equal(t, "client-secret", cfg.Google.ClientSecret.Reveal())
 	assert.Nil(t, cfg.Google.BaseURL)
 }
 
@@ -459,7 +461,7 @@ func TestParseSearchIndex(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, want, cfg.Search.URL)
-			assert.Equal(t, testSearchKey, cfg.Search.Key)
+			assert.Equal(t, testSearchKey, cfg.Search.Key.Reveal())
 		})
 	}
 }
@@ -498,7 +500,7 @@ func TestParseS3(t *testing.T) {
 	require.NotNil(t, cfg.S3.Endpoint)
 	assert.Equal(t, testS3Endpoint, cfg.S3.Endpoint.String())
 	assert.Equal(t, testS3AccessKeyID, cfg.S3.AccessKeyID)
-	assert.Equal(t, testS3SecretAccessKey, cfg.S3.SecretAccessKey)
+	assert.Equal(t, testS3SecretAccessKey, cfg.S3.SecretAccessKey.Reveal())
 }
 
 func TestParseS3Endpoint(t *testing.T) {
@@ -564,7 +566,7 @@ func TestParseS3Keys(t *testing.T) {
 	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
-	assert.Equal(t, " spaced secret ", cfg.S3.SecretAccessKey)
+	assert.Equal(t, " spaced secret ", cfg.S3.SecretAccessKey.Reveal())
 }
 
 func TestParseS3KeysRequired(t *testing.T) {
