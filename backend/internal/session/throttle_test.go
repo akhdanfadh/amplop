@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/emailaddress"
 )
 
 type memoryAttempts struct {

@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
-	"amplop/internal/randomsecret"
 	"amplop/internal/totp"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/randomsecret"
 )
 
 type signInAccounts struct {

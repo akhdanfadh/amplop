@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/encryption"
 	"amplop/internal/postgrestest"
+	"amplop/internal/util/encryption"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard

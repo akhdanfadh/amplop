@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 // NoticeOutcome is how a recovery notice ended without an error worth

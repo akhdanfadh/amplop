@@ -10,8 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 	"golang.org/x/time/rate"
 
-	"amplop/internal/clientprefix"
 	"amplop/internal/session"
+	"amplop/internal/util/clientprefix"
 )
 
 const (

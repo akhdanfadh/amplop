@@ -18,7 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // Errors a caller shows the member. None includes an email, subject, or

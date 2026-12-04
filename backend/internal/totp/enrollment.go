@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 // State identifies whether a factor is absent, being set up, past its enrollment

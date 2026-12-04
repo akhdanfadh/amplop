@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/session"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 type fakeSystemEmail struct {

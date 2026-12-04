@@ -8,9 +8,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/attemptlimit"
 	"amplop/internal/session"
 	"amplop/internal/totp"
+	"amplop/internal/util/attemptlimit"
 )
 
 const retryAfterHeader = "Retry-After"

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 // ErrRecoveryForbidden means the account to recover is not an

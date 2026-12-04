@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
-	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/randomsecret"
 )
 
 const testPassword = "correct horse battery"

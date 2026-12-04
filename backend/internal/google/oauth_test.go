@@ -13,7 +13,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"amplop/internal/connectedaccount"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 func TestAuthCodeURL(t *testing.T) {

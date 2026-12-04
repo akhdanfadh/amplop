@@ -13,8 +13,8 @@ import (
 	"time"
 	"uuid"
 
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
+	"amplop/internal/util/attemptlimit"
 )
 
 // Errors a caller shows the member. None includes an address or any other

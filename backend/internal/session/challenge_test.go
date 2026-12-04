@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 func TestNewChallenge(t *testing.T) {

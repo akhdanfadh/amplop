@@ -17,8 +17,8 @@ import (
 	"amplop/internal/account"
 	"amplop/internal/config"
 	"amplop/internal/dbos"
-	"amplop/internal/emailaddress"
 	"amplop/internal/repository/postgres"
+	"amplop/internal/util/emailaddress"
 )
 
 type adminRecovery interface {

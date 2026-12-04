@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/net/idna"
 
-	"amplop/internal/encryption"
+	"amplop/internal/util/encryption"
 )
 
 const (

@@ -9,11 +9,11 @@ import (
 	"net/url"
 	"time"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/clientprefix"
-	"amplop/internal/emailaddress"
-	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/clientprefix"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/randomsecret"
 )
 
 const linkLifetime = 24 * time.Hour

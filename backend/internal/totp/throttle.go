@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"amplop/internal/attemptlimit"
+	"amplop/internal/util/attemptlimit"
 )
 
 // Product policy: OWASP recommends strict limits without prescribing these values.

@@ -11,8 +11,8 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/msgid"
+	"amplop/internal/util/emailaddress"
 )
 
 // amplopMessageIDHeader carries [Message.AmplopMessageID]. Gmail keeps it

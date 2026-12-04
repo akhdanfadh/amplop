@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/logging"
+	"amplop/internal/util/emailaddress"
 )
 
 // testMailer sends with sender, decrypts with keys, and logs to logs as

@@ -11,8 +11,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/session"
+	"amplop/internal/util/emailaddress"
 )
 
 const setupPath = "/setup"

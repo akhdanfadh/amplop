@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/encryption"
 	"amplop/internal/httpapi"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/totp"
+	"amplop/internal/util/encryption"
 )
 
 func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Disabler) {

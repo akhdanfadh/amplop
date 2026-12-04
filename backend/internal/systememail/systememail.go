@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // Security selects how the connection to the mail server is protected.

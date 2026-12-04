@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/encryption"
+	"amplop/internal/util/encryption"
 )
 
 func key(seed byte) string {

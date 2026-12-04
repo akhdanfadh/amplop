@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 var noticeRecoveredAt = time.Date(2026, 11, 3, 11, 16, 0, 0, time.UTC)

@@ -23,11 +23,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
-	"amplop/internal/emailaddress"
 	"amplop/internal/registration"
 	"amplop/internal/session"
 	"amplop/internal/systememail"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/emailaddress"
 )
 
 type fakeRegistration struct {

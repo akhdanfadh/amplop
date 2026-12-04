@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 var (

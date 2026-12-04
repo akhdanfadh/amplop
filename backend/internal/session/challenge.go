@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 const (

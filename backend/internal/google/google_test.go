@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/googleemulator"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/randomsecret"
 )
 
 // testNow is the clock stub clients read.

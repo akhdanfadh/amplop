@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/emailaddress"
+	"amplop/internal/util/emailaddress"
 )
 
 // fakeSender records each send and answers with err. During, if set, runs

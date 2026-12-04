@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
-	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/randomsecret"
 )
 
 const (

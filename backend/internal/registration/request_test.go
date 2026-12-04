@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/emailaddress"
 	"amplop/internal/systememail"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/emailaddress"
 )
 
 var testNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)

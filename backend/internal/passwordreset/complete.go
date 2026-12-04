@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"amplop/internal/account"
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/randomsecret"
 )
 
 // CompleteState is what completeStorage reads for one reset link.

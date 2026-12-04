@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/encryption"
 	"amplop/internal/postgrestest"
 	"amplop/internal/systememail"
+	"amplop/internal/util/encryption"
 )
 
 // uniqueViolation is PostgreSQL's error code for a duplicate key.

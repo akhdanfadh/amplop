@@ -20,8 +20,8 @@ import (
 	"amplop/internal/passwordhash"
 	"amplop/internal/passwordreset"
 	"amplop/internal/postgrestest"
-	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
+	"amplop/internal/util/randomsecret"
 )
 
 const resetPassword = "a new reset password"

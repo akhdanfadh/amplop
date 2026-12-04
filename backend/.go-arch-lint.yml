@@ -90,15 +90,15 @@ components:
   smtp:                { in: internal/smtp }
   webapp:              { in: internal/webapp }
 
+  # Helpers that know no feature, a package each. One entry holds every
+  # package directly under util, so a new helper needs no entry and may
+  # import only the standard library and other helpers.
+  util:                { in: internal/util/* }
+
   # Leaves: one rule other packages share.
-  attemptlimit:        { in: internal/attemptlimit }
-  clientprefix:        { in: internal/clientprefix }
-  emailaddress:        { in: internal/emailaddress }
-  encryption:          { in: internal/encryption }
   logging:             { in: internal/logging }
   msgid:               { in: internal/msgid }
   passwordhash:        { in: internal/passwordhash }
-  randomsecret:        { in: internal/randomsecret }
 
   # Test kits: imported only by tests.
   deployimage:         { in: internal/deployimage }
@@ -110,16 +110,12 @@ components:
   smtptest:            { in: internal/smtptest }
   tlstest:             { in: internal/tlstest }
 
-# Any package may import a leaf.
+# Any package may import a helper or a leaf.
 commonComponents:
-  - attemptlimit
-  - clientprefix
-  - emailaddress
-  - encryption
+  - util
   - logging
   - msgid
   - passwordhash
-  - randomsecret
 
 deps:
   cmd:

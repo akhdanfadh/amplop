@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/systememail"
+	"amplop/internal/util/emailaddress"
 )
 
 // Outcome is how a password reset email job ended without an error worth

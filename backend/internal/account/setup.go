@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/emailaddress"
 	"amplop/internal/passwordhash"
+	"amplop/internal/util/emailaddress"
 )
 
 // SetupStatus describes whether the first administrator can be created.

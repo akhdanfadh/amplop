@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/randomsecret"
 	"amplop/internal/systememail"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/randomsecret"
 )
 
 // Product policy: enough for a lost or slow email, too few to flood an inbox.

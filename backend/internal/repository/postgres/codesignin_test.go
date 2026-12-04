@@ -19,12 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/encryption"
 	"amplop/internal/httpapi"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/session"
 	"amplop/internal/totp"
+	"amplop/internal/util/encryption"
 )
 
 const codeSignInPassword = "a long sign-in password"

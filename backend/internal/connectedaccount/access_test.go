@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/encryption"
+	"amplop/internal/util/encryption"
 )
 
 func (m *memoryStorage) ReadConnectedAccountAccess(_ context.Context, accountID int64) (AccessState, error) {

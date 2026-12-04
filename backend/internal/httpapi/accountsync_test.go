@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/account"
-	"amplop/internal/attemptlimit"
 	"amplop/internal/connectedaccount"
 	"amplop/internal/mailsync"
+	"amplop/internal/util/attemptlimit"
 )
 
 // fakeSyncs answers with reports by account, stopped, and requestErr, and

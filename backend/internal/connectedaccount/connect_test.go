@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/attemptlimit"
-	"amplop/internal/encryption"
-	"amplop/internal/randomsecret"
+	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/randomsecret"
 )
 
 func (m *memoryStorage) InsertConnectState(_ context.Context, userID int64, create func([]time.Time) (ConnectState, error)) error {

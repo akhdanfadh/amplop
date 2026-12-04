@@ -3576,7 +3576,8 @@ where a rule deserves a pure-function test of its own.
    `src/features/system-email/page.browser.test.tsx`
    ([Checks and tests](../web/README.md#checks-and-tests)).
 6. **A pure function** tests a rule, e.g. `TestParse` in
-   `internal/emailaddress`, which holds what counts as an email address.
+   `internal/util/emailaddress`, which holds what counts as an email
+   address.
 
 In the Go tests, a stand-in plays only what is outside amplop, e.g.
 Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -3750,12 +3751,19 @@ rules.
   [Message content store](#message-content-store): it implements the
   `Store` interface that `messagecontent` declares, using AWS's Go SDK,
   whose types never leave the package.
-- A leaf package holds one rule that several features share, such as
-  `emailaddress` (the address rule), `attemptlimit` (the window count),
+- The features fall into two areas: identity (accounts, sign-in,
+  two-factor, registration, system email) and mail (connected mailboxes
+  and what is in them). A helper that knows no feature, and that both
+  areas or code outside them use, sits in `util/`, a package each, named
+  for its rule: `emailaddress` (the address rule), `attemptlimit` (the
+  window count), `randomsecret` (emailed link secrets and their hashes),
+  `clientprefix` (which addresses count as one client), or `encryption`
+  (stored secrets under a rotating key list).
+- A leaf package sits directly under `internal`, named for its rule:
   `msgid` (which msg-ids amplop writes, and how References is trimmed,
-  for sync and replies), `randomsecret` (emailed link secrets and their hashes), `clientprefix`
-  (which addresses count as one client), or `logging` (how loggers are
-  built and tagged with the request). It is named for its rule.
+  for sync and replies) is mail's, `passwordhash` (Argon2id hashes of
+  passwords and backup codes) is identity's, and `logging` builds loggers
+  and tags them with the request.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
