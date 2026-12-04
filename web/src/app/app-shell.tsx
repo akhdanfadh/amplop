@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { CatchBoundary } from "@tanstack/react-router";
 import { CrashScreen } from "@/components/route-states";
-import { SetupGate } from "@/features/setup/gate";
+import { SetupGate } from "@/features/identity/setup/gate";
 import { watchTheme } from "@/lib/theme";
 
 // AppShell renders children, the matched route, behind the installation

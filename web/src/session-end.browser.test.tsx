@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedSessions, TotpStatus } from "@/api/generated/model";
-import { refreshNewest } from "@/features/mail/conversations";
+import { refreshNewest } from "@/features/mail/conversations/conversations";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { pressInDialog } from "@/test/dialog";

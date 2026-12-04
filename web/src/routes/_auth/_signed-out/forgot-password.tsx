@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { RequestForm } from "@/features/password-reset/request-form";
-import { requested } from "@/features/password-reset/text";
+import { RequestForm } from "@/features/identity/password-reset/request-form";
+import { requested } from "@/features/identity/password-reset/text";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";

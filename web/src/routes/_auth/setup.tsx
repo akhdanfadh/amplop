@@ -4,8 +4,8 @@ import { userMessage } from "@/api/problem";
 import { RequestError } from "@/components/request-error";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { SetupForm } from "@/features/setup/form";
-import { useSetup } from "@/features/setup/gate";
+import { SetupForm } from "@/features/identity/setup/form";
+import { useSetup } from "@/features/identity/setup/gate";
 
 export const Route = createFileRoute("/_auth/setup")({
   component: Setup,

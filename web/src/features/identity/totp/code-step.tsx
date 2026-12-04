@@ -6,7 +6,7 @@ import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
-import { codeFormats, codePaste } from "@/features/auth/code-schema";
+import { codeFormats, codePaste } from "@/features/identity/auth/code-schema";
 import type { EnrollmentCodeSchema } from "./schema";
 
 const codeFields = ["code"] as const;

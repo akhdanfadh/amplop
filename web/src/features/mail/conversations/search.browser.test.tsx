@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { ConversationRow, PlaceCount } from "@/api/generated/model";
-import { searchAfterMs } from "@/features/mail/search-box";
+import { searchAfterMs } from "@/features/mail/conversations/search-box";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";

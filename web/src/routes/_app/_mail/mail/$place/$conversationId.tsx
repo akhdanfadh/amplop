@@ -4,12 +4,12 @@ import * as z from "zod";
 import { cachedRead } from "@/api/cached-read";
 import { getGetConversationQueryOptions } from "@/api/generated/amplop";
 import { ApiError } from "@/api/transport";
-import { conversationIdSchema } from "@/features/mail/address";
-import { currentMail } from "@/features/mail/conversations";
-import { listKey } from "@/features/mail/focus-request";
-import { searchPlace } from "@/features/mail/places";
-import { Reader } from "@/features/mail/reader";
-import { searchPlaces } from "@/features/mail/search";
+import { conversationIdSchema } from "@/features/mail/conversations/address";
+import { currentMail } from "@/features/mail/conversations/conversations";
+import { listKey } from "@/features/mail/conversations/focus-request";
+import { searchPlace } from "@/features/mail/conversations/places";
+import { Reader } from "@/features/mail/conversations/reader";
+import { searchPlaces } from "@/features/mail/conversations/search";
 
 const notFoundStatus = 404;
 

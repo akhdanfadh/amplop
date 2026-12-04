@@ -8,9 +8,9 @@ import { MemberMenu } from "./member-menu";
 import { OfflineBanner } from "@/components/offline-banner";
 import { ProvideTopBarSlot } from "@/components/top-bar-slot";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
-import { SyncStopped } from "@/features/connected-accounts/sync-stopped";
-import { useCompose } from "@/features/outgoing-messages/compose-store";
-import { SetupReminder } from "@/features/setup-reminder/reminder";
+import { SyncStopped } from "@/features/mail/connected-accounts/sync-stopped";
+import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
+import { SetupReminder } from "@/features/identity/setup-reminder/reminder";
 import {
   Sidebar,
   SidebarContent,

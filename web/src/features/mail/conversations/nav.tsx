@@ -46,8 +46,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { refreshInterval } from "@/features/connected-accounts/sync";
-import { tryAgainText } from "@/features/connected-accounts/text";
+import { refreshInterval } from "@/features/mail/connected-accounts/sync";
+import { tryAgainText } from "@/features/mail/connected-accounts/text";
 import { isViewPlace, viewPlaces, type AppHref, type ViewPlace } from "./places";
 import { accountDetail, accountStatus } from "./account-status";
 import { accountFold, labelFold, setUnfolded, unfold, useUnfolded, type FoldKey } from "./folds";
@@ -57,8 +57,8 @@ import { labelsOf, type Label } from "./labels";
 import { LabelDialog } from "./label-dialog";
 import { DeleteLabelDialog, LabelActionsMenu, type LabelAsk } from "./label-actions";
 import type { PlaceCount } from "./conversations";
-import { useOutbox } from "@/features/outgoing-messages/outbox";
-import { useCompose } from "@/features/outgoing-messages/compose-store";
+import { useOutbox } from "@/features/mail/outgoing-messages/outbox";
+import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import {
   accountFoldName,
   accountsName,

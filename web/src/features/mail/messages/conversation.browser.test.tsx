@@ -7,7 +7,7 @@ import {
   type ConversationMessage,
 } from "./conversation";
 import type { ListedAccount, MessageContent } from "@/api/generated/model";
-import type { MailAddress } from "@/features/outgoing-messages/reply-defaults";
+import type { MailAddress } from "@/features/mail/outgoing-messages/reply-defaults";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { type Server, data } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";

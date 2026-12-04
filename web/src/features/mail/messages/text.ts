@@ -1,4 +1,4 @@
-import { fullDate, headerDate } from "@/features/mail/dates";
+import { fullDate, headerDate } from "@/features/mail/conversations/dates";
 
 // formatReceived shows a timestamp in the browser's time zone, short for
 // the header and in full for its tooltip, in the words and clock the list

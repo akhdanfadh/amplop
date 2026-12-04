@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
 import { Outlet, createFileRoute } from "@tanstack/react-router";
 import { Frame } from "@/app/frame";
-import { MailNav } from "@/features/mail/nav";
-import { useRememberMailPage } from "@/features/mail/places";
+import { MailNav } from "@/features/mail/conversations/nav";
+import { useRememberMailPage } from "@/features/mail/conversations/places";
 
 // The mail frame: the mail sidebar beside a place's panes, the Outbox, or
 // a new message.

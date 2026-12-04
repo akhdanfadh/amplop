@@ -13,11 +13,11 @@ import {
   GridListSectionHeader,
 } from "@/components/ui/grid-list";
 import { useKeptSignedOut } from "@/api/session-end";
-import { useToday } from "@/features/mail/dates";
-import { Placeholder } from "@/features/mail/list";
-import { useRowSize } from "@/features/mail/list-state";
-import { MailPanes } from "@/features/mail/panes";
-import { createOpenStore, headingHeight } from "@/features/mail/row";
+import { useToday } from "@/features/mail/conversations/dates";
+import { Placeholder } from "@/features/mail/conversations/list";
+import { useRowSize } from "@/features/mail/conversations/list-state";
+import { MailPanes } from "@/features/mail/conversations/panes";
+import { createOpenStore, headingHeight } from "@/features/mail/conversations/row";
 import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
 import { useOutbox } from "./outbox";

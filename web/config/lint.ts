@@ -10,7 +10,11 @@ export const generated = ["src/routeTree.gen.ts"];
 
 // Browser storage, reached only through its helpers, which survive a
 // browser refusing it. A new way to keep a value joins this list.
-const storageHelpers = ["src/lib/theme.ts", "src/lib/local-store.ts", "src/features/mail/folds.ts"];
+const storageHelpers = [
+  "src/lib/theme.ts",
+  "src/lib/local-store.ts",
+  "src/features/mail/conversations/folds.ts",
+];
 const storageMessage =
   "Reach browser storage only in the files storageHelpers names (web/config/lint.ts).";
 // Every browser API that keeps data, as a global and on any object, e.g.

@@ -12,11 +12,11 @@ import { cn } from "@/lib/cn";
 import { AccountMark, type AccountColor } from "@/components/account-mark";
 import { inlineLinkButtonClass } from "@/components/link-style";
 import { Button } from "@/components/ui/button";
-import type { MailAddress } from "@/features/outgoing-messages/reply-defaults";
-import { listDate } from "@/features/mail/dates";
-import { fullNames } from "@/features/mail/people";
-import { SenderAvatar } from "@/features/mail/sender-avatar";
-import { unknownSender } from "@/features/mail/text";
+import type { MailAddress } from "@/features/mail/outgoing-messages/reply-defaults";
+import { listDate } from "@/features/mail/conversations/dates";
+import { fullNames } from "@/features/mail/conversations/people";
+import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
+import { unknownSender } from "@/features/mail/conversations/text";
 import {
   answersLead,
   answersOn,

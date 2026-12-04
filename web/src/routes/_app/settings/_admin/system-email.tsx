@@ -6,9 +6,9 @@ import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
-import { SettingsForm } from "@/features/system-email/settings-form";
-import { Summary, SystemEmailBadge } from "@/features/system-email/summary";
-import { TestMessageForm } from "@/features/system-email/test-message-form";
+import { SettingsForm } from "@/features/identity/system-email/settings-form";
+import { Summary, SystemEmailBadge } from "@/features/identity/system-email/summary";
+import { TestMessageForm } from "@/features/identity/system-email/test-message-form";
 import {
   formText,
   mailServerAbout,
@@ -19,7 +19,7 @@ import {
   systemEmailName,
   testAbout,
   testTitle,
-} from "@/features/system-email/text";
+} from "@/features/identity/system-email/text";
 
 const unauthorized = 401;
 

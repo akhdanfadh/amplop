@@ -7,8 +7,8 @@ import { textLinkClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { RequestForm } from "@/features/registration/request-form";
-import { requested } from "@/features/registration/visitor-text";
+import { RequestForm } from "@/features/identity/registration/request-form";
+import { requested } from "@/features/identity/registration/visitor-text";
 
 export const Route = createFileRoute("/_auth/_signed-out/register/")({
   component: Register,

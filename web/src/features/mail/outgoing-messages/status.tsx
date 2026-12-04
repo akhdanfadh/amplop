@@ -21,7 +21,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { accountDot } from "@/components/account-mark";
 import { stepEnterClass } from "@/components/step-change";
-import { formatReceived } from "@/features/messages/text";
+import { formatReceived } from "@/features/mail/messages/text";
 import { cn } from "@/lib/cn";
 import { useCompose } from "./compose-store";
 import { MessageStatusMark } from "./status-badge";

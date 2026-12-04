@@ -10,13 +10,13 @@ import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { clearAccountData } from "@/api/account-data";
-import { sessionMessage } from "@/features/auth/session-error";
-import { EmailVerificationSection } from "@/features/email-verification/section";
-import { SessionList } from "@/features/sessions/list";
+import { sessionMessage } from "@/features/identity/auth/session-error";
+import { EmailVerificationSection } from "@/features/identity/email-verification/section";
+import { SessionList } from "@/features/identity/sessions/list";
 import { SettingsPage } from "@/components/settings-page";
-import { securityName } from "@/features/security/text";
-import { TwoFactorSection } from "@/features/totp/security-section";
-import { changeNotice } from "@/features/totp/text";
+import { securityName } from "@/features/identity/security/text";
+import { TwoFactorSection } from "@/features/identity/totp/security-section";
+import { changeNotice } from "@/features/identity/totp/text";
 
 const unauthorized = 401;
 

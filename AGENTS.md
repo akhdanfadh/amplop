@@ -125,7 +125,7 @@ The web app reads these from the contract; keep them stable:
 
 - Writes go through generated mutation hooks, e.g.
   `useCreateLabel()`; `useQuery` is for GET operations. Mail
-  actions are the exception: `runAction` (`web/src/features/mail/actions.ts`)
+  actions are the exception: `runAction` (`web/src/features/mail/conversations/actions.ts`)
   writes through the mail's TanStack DB collection, so every list shows
   the change at once and a refusal puts it back.
 - A page never handles a 401 itself: `transport` tells the one

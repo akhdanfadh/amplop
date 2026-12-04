@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { RecipientInput } from "@/components/recipient-input";
-import { isAddress } from "@/features/outgoing-messages/compose-schema";
+import { isAddress } from "@/features/mail/outgoing-messages/compose-schema";
 import { dayDate } from "@/lib/datetime";
 import { useLabels, type Label } from "./labels";
 import { isViewPlace, viewPlaces, type Place } from "./places";

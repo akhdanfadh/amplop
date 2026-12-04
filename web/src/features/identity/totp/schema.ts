@@ -6,7 +6,7 @@ import {
   TotpReplacementCode,
   TotpEnrollmentCode,
 } from "@/api/generated/model";
-import { completeCode, type CodeKind } from "@/features/auth/code-schema";
+import { completeCode, type CodeKind } from "@/features/identity/auth/code-schema";
 
 // EnrollmentCodeSchema is the first code from the authenticator being set up.
 export const EnrollmentCodeSchema = TotpEnrollmentCode.extend({

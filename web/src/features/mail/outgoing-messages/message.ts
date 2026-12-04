@@ -1,6 +1,6 @@
 import type { OutgoingMessage } from "@/api/generated/model";
-import type { OpenMessageHead } from "@/features/messages/open-message";
-import type { MessageContent } from "@/features/messages/view";
+import type { OpenMessageHead } from "@/features/mail/messages/open-message";
+import type { MessageContent } from "@/features/mail/messages/view";
 import type { MailAddress } from "./reply-defaults";
 
 // messageHead returns the header of message as an open message shows it:

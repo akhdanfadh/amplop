@@ -9,7 +9,7 @@ import { NotFound } from "@/components/route-states";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { Spinner } from "@/components/ui/spinner";
-import { ConversationView } from "@/features/messages/conversation";
+import { ConversationView } from "@/features/mail/messages/conversation";
 import { isSessionEnded } from "@/api/session";
 import { useLayout } from "@/hooks/use-layout";
 import { offeredIn, useAct, type ReaderList } from "./act";

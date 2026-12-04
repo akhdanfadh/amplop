@@ -5,7 +5,7 @@ import { useGetCurrentSession, useGetSystemEmail } from "@/api/generated/amplop"
 import { Banner } from "@/components/banner";
 import { textLinkClass } from "@/components/link-style";
 import { loadedFreshMs } from "@/api/cached-read";
-import { systemEmailState } from "@/features/system-email/state";
+import { systemEmailState } from "@/features/identity/system-email/state";
 import { reminderText, remindersLabel } from "./text";
 
 // A setup step the signed-in member can still owe.

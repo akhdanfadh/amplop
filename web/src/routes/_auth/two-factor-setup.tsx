@@ -9,10 +9,15 @@ import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
 import { readSession, resetSession } from "@/api/session";
 import { clearAccountData } from "@/api/account-data";
-import { sessionMessage } from "@/features/auth/session-error";
-import { SetupDoneNotice } from "@/features/setup/done-notice";
-import { useSetupFlow } from "@/features/totp/setup";
-import { adminSetupLead, cardSignOut, changeNotice, setUpName } from "@/features/totp/text";
+import { sessionMessage } from "@/features/identity/auth/session-error";
+import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
+import { useSetupFlow } from "@/features/identity/totp/setup";
+import {
+  adminSetupLead,
+  cardSignOut,
+  changeNotice,
+  setUpName,
+} from "@/features/identity/totp/text";
 
 const unauthorized = 401;
 

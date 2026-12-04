@@ -7,17 +7,21 @@ import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { stepEnterClass } from "@/components/step-change";
 import { SettingsPage } from "@/components/settings-page";
-import { securityName } from "@/features/security/text";
-import { BackupCodesSection, TurnOffSection, type OpenSection } from "@/features/totp/manage";
-import { TwoFactorBadge } from "@/features/totp/security-section";
-import { useSetupFlow, type SetupStage } from "@/features/totp/setup";
+import { securityName } from "@/features/identity/security/text";
+import {
+  BackupCodesSection,
+  TurnOffSection,
+  type OpenSection,
+} from "@/features/identity/totp/manage";
+import { TwoFactorBadge } from "@/features/identity/totp/security-section";
+import { useSetupFlow, type SetupStage } from "@/features/identity/totp/setup";
 import {
   backupText,
   setUpName,
   setupLead,
   twoFactorAbout,
   twoFactorTitle,
-} from "@/features/totp/text";
+} from "@/features/identity/totp/text";
 
 const unauthorized = 401;
 

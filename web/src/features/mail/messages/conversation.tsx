@@ -17,12 +17,12 @@ import {
   ReplyEditorSlot,
   ReplyProvider,
   useAnsweredId,
-} from "@/features/outgoing-messages/reply";
-import type { AnsweredMessage } from "@/features/outgoing-messages/reply-defaults";
-import { listDate, useToday } from "@/features/mail/dates";
-import { fullNames } from "@/features/mail/people";
-import { SenderAvatar } from "@/features/mail/sender-avatar";
-import { subjectText, unknownSender } from "@/features/mail/text";
+} from "@/features/mail/outgoing-messages/reply";
+import type { AnsweredMessage } from "@/features/mail/outgoing-messages/reply-defaults";
+import { listDate, useToday } from "@/features/mail/conversations/dates";
+import { fullNames } from "@/features/mail/conversations/people";
+import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
+import { subjectText, unknownSender } from "@/features/mail/conversations/text";
 import { useMessageContent } from "./content";
 import { foldRows, initiallyOpen, type Folding } from "./folding";
 import {

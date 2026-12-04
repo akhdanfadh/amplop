@@ -6,7 +6,7 @@ import {
   gmailNotConfiguredType,
   needsReconnectType,
   throttledType,
-} from "@/features/connected-accounts/text";
+} from "@/features/mail/connected-accounts/text";
 import type { ViewPlace } from "./places";
 
 const notFound = 404;

@@ -1,9 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { NotFound, RouteError, RoutePending } from "@/components/route-states";
-import { verifyEmailPath } from "@/features/email-verification/path";
-import { resetPath } from "@/features/password-reset/path";
-import { completePath } from "@/features/registration/path";
+import { verifyEmailPath } from "@/features/identity/email-verification/path";
+import { resetPath } from "@/features/identity/password-reset/path";
+import { completePath } from "@/features/identity/registration/path";
 import { forgetLinkSecret, linkSecret } from "@/lib/link-secret";
 import { getRouter } from "./router";
 

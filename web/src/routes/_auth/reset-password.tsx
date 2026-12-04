@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { resetPath } from "@/features/password-reset/path";
-import { ResetForm } from "@/features/password-reset/reset-form";
-import type { Ended } from "@/features/password-reset/text";
+import { resetPath } from "@/features/identity/password-reset/path";
+import { ResetForm } from "@/features/identity/password-reset/reset-form";
+import type { Ended } from "@/features/identity/password-reset/text";
 import { useLinkSecret } from "@/hooks/use-link-secret";
 import { textLinkClass } from "@/components/link-style";
 import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";

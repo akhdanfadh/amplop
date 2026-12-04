@@ -17,12 +17,12 @@ import {
   SidebarMenu,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { connectedAccountsName } from "@/features/connected-accounts/text";
-import { mailHref } from "@/features/mail/places";
-import { membersName } from "@/features/members/text";
-import { registrationName } from "@/features/registration/text";
-import { securityName } from "@/features/security/text";
-import { systemEmailName } from "@/features/system-email/text";
+import { connectedAccountsName } from "@/features/mail/connected-accounts/text";
+import { mailHref } from "@/features/mail/conversations/places";
+import { membersName } from "@/features/identity/members/text";
+import { registrationName } from "@/features/identity/registration/text";
+import { securityName } from "@/features/identity/security/text";
+import { systemEmailName } from "@/features/identity/system-email/text";
 
 // The sidebar's own words (DESIGN.md "Settings and signed-out pages"); a
 // page's name is its feature's.

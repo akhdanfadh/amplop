@@ -3,12 +3,12 @@ import { linkOptions } from "@tanstack/react-router";
 import type { OutgoingMessageSummary } from "@/api/generated/model";
 import { accountName, type AccountColor } from "@/components/account-mark";
 import { GridListItem } from "@/components/ui/grid-list";
-import { fullDate, listDate } from "@/features/mail/dates";
-import { senders } from "@/features/mail/people";
-import { useIsOpen, type OpenStore } from "@/features/mail/row";
-import { SenderAvatar } from "@/features/mail/sender-avatar";
-import { subjectText } from "@/features/mail/text";
-import { noRecipients } from "@/features/messages/text";
+import { fullDate, listDate } from "@/features/mail/conversations/dates";
+import { senders } from "@/features/mail/conversations/people";
+import { useIsOpen, type OpenStore } from "@/features/mail/conversations/row";
+import { SenderAvatar } from "@/features/mail/conversations/sender-avatar";
+import { subjectText } from "@/features/mail/conversations/text";
+import { noRecipients } from "@/features/mail/messages/text";
 import { MessageStatusWord, messageLook } from "./status-badge";
 import { outboxRowName, rowReason, rowTo } from "./text";
 

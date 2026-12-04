@@ -11,16 +11,16 @@ import { cachedRead, loadedFreshMs } from "@/api/cached-read";
 import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { isSessionEnded } from "@/api/session";
-import { AccountList } from "@/features/connected-accounts/list";
-import { connectSearch } from "@/features/connected-accounts/search";
-import { refreshInterval, syncNowRefresh } from "@/features/connected-accounts/sync";
+import { AccountList } from "@/features/mail/connected-accounts/list";
+import { connectSearch } from "@/features/mail/connected-accounts/search";
+import { refreshInterval, syncNowRefresh } from "@/features/mail/connected-accounts/sync";
 import {
   listReadFailed,
   outcomeNotice,
   pageLead,
   connectedAccountsName,
   type PageNotice,
-} from "@/features/connected-accounts/text";
+} from "@/features/mail/connected-accounts/text";
 import { SettingsPage } from "@/components/settings-page";
 
 const unauthorized = 401;

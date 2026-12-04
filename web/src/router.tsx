@@ -7,7 +7,7 @@ import { retryOptions } from "@/api/retry";
 import { NotFound, RouteError, RoutePending, pendingAfterMs } from "@/components/route-states";
 import { sessionFreshMs } from "@/api/session";
 import { watchSessionEnd } from "@/api/session-end";
-import { ComposeStore } from "@/features/outgoing-messages/compose-store";
+import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
 
