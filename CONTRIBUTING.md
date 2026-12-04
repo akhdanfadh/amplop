@@ -109,8 +109,9 @@ that needs no mail in Chromium, failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone,
 checks that versions which must match do, e.g. Go's in the Dockerfile
-and `backend/go.mod`, and compares the API with the last release's; its
-first run builds golangci-lint and go-arch-lint, and oasdiff once a
+and `backend/go.mod`, compares the API with the last release's, and
+checks the GitHub workflows (`make lint-workflows`); its first run
+builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff once a
 release exists. `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks

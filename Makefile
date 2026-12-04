@@ -56,6 +56,16 @@ GO_ARCH_LINT := go -C backend run github.com/fe3dback/go-arch-lint@$(GO_ARCH_LIN
 OASDIFF_VERSION := v1.41.0
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
+# The workflows' mistakes, for lint-workflows: syntax, expressions,
+# action inputs, and security holes, e.g. a template injection (a rule for
+# each of zizmor's audits). It reads no network. Its shellcheck and
+# pyflakes passes are off: they run only where those are installed, so
+# lint would differ by machine, and the workflows' run lines only call
+# make or set up a tool.
+# renovate: datasource=go depName=github.com/jdx/jactionlint/v2
+JACTIONLINT_VERSION := v2.7.0
+JACTIONLINT := go -C backend run github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION) --shellcheck= --pyflakes=
+
 # Known vulnerabilities in the Go code amplop calls, for audit-backend.
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION := v1.10.0
@@ -75,7 +85,7 @@ GOVULNCHECK := go -C backend run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK
 	generate generate-sqlc generate-api generate-web \
 	check check-backend check-backend-race check-web check-deploy check-versions check-api \
 	check-fuzz-corpus check-app \
-	lint lint-backend lint-web lint-versions lint-api \
+	lint lint-backend lint-web lint-versions lint-api lint-workflows \
 	fresh-backend fresh-web \
 	test test-backend test-backend-race test-web \
 	audit audit-backend audit-web fuzz-backend renovate-install renovate \
@@ -217,7 +227,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 # together.
 check: fresh-backend fresh-web lint check-backend check-web check-deploy check-versions check-api check-fuzz-corpus ## Everything a commit must pass
 
-lint: lint-versions lint-api lint-backend lint-web ## Linters alone, in seconds
+lint: lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters and import rules
 	$(GOLANGCI_LINT) run ./...
@@ -257,6 +267,11 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 	$(GO_CHECKS)
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
 	$(GO_TEST_RACE)
+
+# A finding is fixed, or silenced at its line with
+# "# jactionlint ignore=<rule>" and the reason beside it.
+lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with jactionlint
+	$(JACTIONLINT)
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
