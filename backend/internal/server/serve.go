@@ -22,6 +22,7 @@ import (
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
@@ -94,7 +95,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption, now)
 	services := httpapi.Services{
 		EmailVerification:       emailverification.NewService(db, mailer, cfg.PublicURL, now),
-		Members:                 account.NewMembers(db, now),
+		Members:                 members.NewService(db, now),
 		SystemEmail:             systememail.NewService(db, cfg.Encryption, now),
 		TestMessages:            systememail.NewTestMessages(db, mailer, now),
 		Registration:            registration.NewService(db, now),

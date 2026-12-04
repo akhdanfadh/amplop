@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 )
 
@@ -25,8 +26,8 @@ var (
 
 // fakeMembers records what the member operations ask of the service.
 type fakeMembers struct {
-	members []account.Member
-	member  account.Member
+	members []members.Member
+	member  members.Member
 	err     error
 
 	calls    int
@@ -35,18 +36,18 @@ type fakeMembers struct {
 	action   string // "deactivate" or "reactivate"
 }
 
-func (f *fakeMembers) List(context.Context) ([]account.Member, error) {
+func (f *fakeMembers) List(context.Context) ([]members.Member, error) {
 	f.calls++
 	return f.members, f.err
 }
 
-func (f *fakeMembers) Deactivate(_ context.Context, actorID, memberID int64) (account.Member, error) {
+func (f *fakeMembers) Deactivate(_ context.Context, actorID, memberID int64) (members.Member, error) {
 	f.calls++
 	f.actorID, f.memberID, f.action = actorID, memberID, "deactivate"
 	return f.member, f.err
 }
 
-func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (account.Member, error) {
+func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (members.Member, error) {
 	f.calls++
 	f.actorID, f.memberID, f.action = actorID, memberID, "reactivate"
 	return f.member, f.err
@@ -54,9 +55,9 @@ func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (ac
 
 // deactivatedMember is a verified member with a confirmed factor,
 // deactivated at [membersDeactivated].
-func deactivatedMember() account.Member {
+func deactivatedMember() members.Member {
 	deactivated := membersDeactivated
-	return account.Member{
+	return members.Member{
 		User:     account.User{ID: 7, Email: "member@example.com", Role: account.RoleMember},
 		JoinedAt: membersJoined, EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
 	}
@@ -67,7 +68,7 @@ const deactivatedMemberJSON = `{"id":7,"email":"member@example.com","role":"memb
 	`"allowedActions":["deactivate","reactivate"]}`
 
 func TestListMembers(t *testing.T) {
-	service := &fakeMembers{members: []account.Member{
+	service := &fakeMembers{members: []members.Member{
 		{User: account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: membersJoined.Add(-time.Hour)},
 		deactivatedMember(),
 	}}
@@ -125,7 +126,7 @@ func TestChangeMemberRefused(t *testing.T) {
 			typ    string
 		}{
 			{"unknown", account.ErrUserNotFound, http.StatusNotFound, "member-not-found"},
-			{"administrator", fmt.Errorf("wrapped: %w", account.ErrAdminTarget), http.StatusConflict, "member-is-administrator"},
+			{"administrator", fmt.Errorf("wrapped: %w", members.ErrAdminTarget), http.StatusConflict, "member-is-administrator"},
 		} {
 			t.Run(action+" "+c.name, func(t *testing.T) {
 				api := New(discard, Services{Members: &fakeMembers{err: c.err}, Session: adminSessions()})

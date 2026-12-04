@@ -1,4 +1,4 @@
-package account
+package members
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/identity/account"
 )
 
 var membersNow = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
@@ -38,10 +40,10 @@ func (s *memberStorage) ReadMembers(context.Context) ([]Member, error) {
 	return members, nil
 }
 
-func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64, update func(Member) (MemberChange, error)) (Member, error) {
+func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64, update func(Member) (Change, error)) (Member, error) {
 	member, ok := s.members[memberID]
 	if !ok {
-		return Member{}, ErrUserNotFound
+		return Member{}, account.ErrUserNotFound
 	}
 	change, err := update(member)
 	if err != nil {
@@ -51,9 +53,9 @@ func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64,
 		return Member{}, s.err
 	}
 	switch change.Action {
-	case MemberDeactivate:
+	case ActionDeactivate:
 		member.DeactivatedAt = &change.At
-	case MemberReactivate:
+	case ActionReactivate:
 		member.DeactivatedAt = nil
 	default:
 		return member, nil
@@ -67,12 +69,12 @@ func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64,
 // newMembers returns storage holding the administrator and an active
 // member with [membersMemberID], and the service using it with its clock
 // at [membersNow].
-func newMembers() (*memberStorage, *Members) {
+func newMembers() (*memberStorage, *Service) {
 	storage := &memberStorage{members: map[int64]Member{
-		membersAdminID:  {User: User{ID: membersAdminID, Email: "admin@example.com", Role: RoleAdmin}},
-		membersMemberID: {User: User{ID: membersMemberID, Email: "member@example.com", Role: RoleMember}},
+		membersAdminID:  {User: account.User{ID: membersAdminID, Email: "admin@example.com", Role: account.RoleAdmin}},
+		membersMemberID: {User: account.User{ID: membersMemberID, Email: "member@example.com", Role: account.RoleMember}},
 	}}
-	return storage, NewMembers(storage, func() time.Time { return membersNow })
+	return storage, NewService(storage, func() time.Time { return membersNow })
 }
 
 // Deactivating a member saves the time it happened, in UTC, by the acting
@@ -138,7 +140,7 @@ func TestMembersReactivateActive(t *testing.T) {
 // unknown account, and a refused change saves nothing.
 func TestMembersRefused(t *testing.T) {
 	storage, members := newMembers()
-	storage.members[3] = Member{User: User{ID: 3, Email: "other-admin@example.com", Role: RoleAdmin}}
+	storage.members[3] = Member{User: account.User{ID: 3, Email: "other-admin@example.com", Role: account.RoleAdmin}}
 	before := maps.Clone(storage.members)
 
 	for _, c := range []struct {
@@ -148,7 +150,7 @@ func TestMembersRefused(t *testing.T) {
 	}{
 		{"self", membersAdminID, ErrAdminTarget},
 		{"other administrator", 3, ErrAdminTarget},
-		{"unknown", 99, ErrUserNotFound},
+		{"unknown", 99, account.ErrUserNotFound},
 	} {
 		for _, change := range []struct {
 			name string
@@ -168,18 +170,18 @@ func TestMembersRefused(t *testing.T) {
 	assert.Empty(t, storage.actors)
 }
 
-// The actions offered are the ones [Members.Deactivate] and
-// [Members.Reactivate] accept, a change to nothing included.
+// The actions offered are the ones [Service.Deactivate] and
+// [Service.Reactivate] accept, a change to nothing included.
 func TestMemberAllowedActions(t *testing.T) {
 	deactivated := membersNow
 	for _, c := range []struct {
 		name   string
 		member Member
-		want   []MemberAction
+		want   []Action
 	}{
-		{"active member", Member{User: User{Role: RoleMember}}, []MemberAction{MemberDeactivate, MemberReactivate}},
-		{"deactivated member", Member{User: User{Role: RoleMember}, DeactivatedAt: &deactivated}, []MemberAction{MemberDeactivate, MemberReactivate}},
-		{"administrator", Member{User: User{Role: RoleAdmin}}, nil},
+		{"active member", Member{User: account.User{Role: account.RoleMember}}, []Action{ActionDeactivate, ActionReactivate}},
+		{"deactivated member", Member{User: account.User{Role: account.RoleMember}, DeactivatedAt: &deactivated}, []Action{ActionDeactivate, ActionReactivate}},
+		{"administrator", Member{User: account.User{Role: account.RoleAdmin}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.Equal(t, c.want, c.member.AllowedActions())

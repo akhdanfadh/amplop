@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -17,23 +18,23 @@ const (
 	memberReactivatedAction = "member-reactivated"
 )
 
-// ReadMembers implements [account.MemberStorage.ReadMembers].
-func (db *DB) ReadMembers(ctx context.Context) ([]account.Member, error) {
+// ReadMembers implements [members.Storage.ReadMembers].
+func (db *DB) ReadMembers(ctx context.Context) ([]members.Member, error) {
 	rows, err := sqlc.New(db.pool).ReadMemberUsers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read members: %w", err)
 	}
-	members := make([]account.Member, len(rows))
+	listed := make([]members.Member, len(rows))
 	for i, row := range rows {
 		// Both queries select the same columns, so one mapping serves them.
-		members[i] = memberFromRow(sqlc.LockMemberUserRow(row))
+		listed[i] = memberFromRow(sqlc.LockMemberUserRow(row))
 	}
-	return members, nil
+	return listed, nil
 }
 
-// UpdateMember implements [account.MemberStorage.UpdateMember].
-func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update func(account.Member) (account.MemberChange, error)) (account.Member, error) {
-	var member account.Member
+// UpdateMember implements [members.Storage.UpdateMember].
+func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update func(members.Member) (members.Change, error)) (members.Member, error) {
+	var member members.Member
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -55,11 +56,11 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 		var action string
 		var deactivatedAt *time.Time
 		switch change.Action {
-		case account.MemberKeep:
+		case members.ActionKeep:
 			return nil
-		case account.MemberDeactivate:
+		case members.ActionDeactivate:
 			action, deactivatedAt = memberDeactivatedAction, &change.At
-		case account.MemberReactivate:
+		case members.ActionReactivate:
 			action = memberReactivatedAction
 		default:
 			return fmt.Errorf("unknown member action %d", change.Action)
@@ -75,7 +76,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 		}
 		row.DeactivatedAt = saved
 		member = memberFromRow(row)
-		if change.Action == account.MemberDeactivate {
+		if change.Action == members.ActionDeactivate {
 			// 4. On deactivation, end every way in the member has. The
 			// password and factor stay, so reactivating restores the account
 			// as it was.
@@ -100,14 +101,14 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 		return nil
 	})
 	if err != nil {
-		return account.Member{}, err
+		return members.Member{}, err
 	}
 	return member, nil
 }
 
 // memberFromRow returns the member a row describes, with times in UTC.
-func memberFromRow(row sqlc.LockMemberUserRow) account.Member {
-	member := account.Member{
+func memberFromRow(row sqlc.LockMemberUserRow) members.Member {
+	member := members.Member{
 		User:          account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)},
 		JoinedAt:      row.CreatedAt.UTC(),
 		EmailVerified: row.EmailVerified,

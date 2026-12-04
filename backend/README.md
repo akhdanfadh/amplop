@@ -2116,7 +2116,7 @@ user.
 `joinedAt`, `emailVerified`, `totpEnabled`, `deactivatedAt`, null while
 active, and `allowedActions`: `deactivate` and `reactivate` for a member
 (either may change nothing), none for an administrator. Deactivate and
-Reactivate refuse through the same rule (`account.Member.AllowedActions`).
+Reactivate refuse through the same rule (`members.Member.AllowedActions`).
 It holds nothing about mail, sessions, or activity. There is no paging.
 
 `POST /api/v0/members/{id}/deactivate` and `.../reactivate` return HTTP 200

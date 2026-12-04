@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
@@ -329,8 +330,8 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})
 		return err
 	})
@@ -428,8 +429,8 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})
 		return err
 	})
@@ -895,8 +896,8 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-			return account.MemberChange{Action: account.MemberDeactivate, At: time.Now()}, pause()
+		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})
 		return err
 	})

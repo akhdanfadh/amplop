@@ -20,6 +20,7 @@ import (
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
@@ -35,7 +36,7 @@ type deactivatedAccounts struct {
 	db       *DB
 	conn     *pgx.Conn
 	sessions *session.Service
-	members  *account.Members
+	members  *members.Service
 	admin    int64
 	member   int64
 }
@@ -51,7 +52,7 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now),
-		members:  account.NewMembers(db, time.Now),
+		members:  members.NewService(db, time.Now),
 	}
 	// The accounts joined before a member a test registers at requestNow.
 	joined := requestNow.Add(-time.Hour)

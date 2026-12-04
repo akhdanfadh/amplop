@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 )
 
@@ -21,9 +22,9 @@ const (
 )
 
 type membersService interface {
-	List(ctx context.Context) ([]account.Member, error)
-	Deactivate(ctx context.Context, actorID, memberID int64) (account.Member, error)
-	Reactivate(ctx context.Context, actorID, memberID int64) (account.Member, error)
+	List(ctx context.Context) ([]members.Member, error)
+	Deactivate(ctx context.Context, actorID, memberID int64) (members.Member, error)
+	Reactivate(ctx context.Context, actorID, memberID int64) (members.Member, error)
 }
 
 type membersHandler struct {
@@ -53,26 +54,26 @@ type member struct {
 	AllowedActions []string `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of this account now: deactivate (Deactivate Member) and reactivate (Reactivate Member). Empty for an administrator's account, which can't be deactivated or reactivated. An action that would change nothing, e.g. deactivating an account already deactivated, is listed and succeeds without a change. A listed action can still be refused when the account changed since this read. Clients ignore values they don't know."`
 }
 
-// TransformSchema lists allowedActions' values from [account.MemberActions].
+// TransformSchema lists allowedActions' values from [members.Actions].
 func (member) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	values := make([]any, 0, len(account.MemberActions))
-	for _, action := range account.MemberActions {
+	values := make([]any, 0, len(members.Actions))
+	for _, action := range members.Actions {
 		values = append(values, memberActionNames[action])
 	}
 	s.Properties["allowedActions"].Items.Enum = values
 	return s
 }
 
-// memberActionNames are the API's names of [account.MemberAction] values.
-var memberActionNames = map[account.MemberAction]string{
-	account.MemberDeactivate: "deactivate",
-	account.MemberReactivate: "reactivate",
+// memberActionNames are the API's names of [members.Action] values.
+var memberActionNames = map[members.Action]string{
+	members.ActionDeactivate: "deactivate",
+	members.ActionReactivate: "reactivate",
 }
 
 // memberOf returns the response form of m.
-func memberOf(m account.Member) member {
+func memberOf(m members.Member) member {
 	// Empty, not nil: the contract promises a list, never null.
-	actions := make([]string, 0, len(account.MemberActions))
+	actions := make([]string, 0, len(members.Actions))
 	for _, action := range m.AllowedActions() {
 		actions = append(actions, memberActionNames[action])
 	}
@@ -104,7 +105,7 @@ func memberChangeResponses(api huma.API) map[string]*huma.Response {
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The account is an administrator's. Administrators can't be deactivated or reactivated."
-	conflict.Content[problemContentType].Example = memberChangeProblem(account.ErrAdminTarget)
+	conflict.Content[problemContentType].Example = memberChangeProblem(members.ErrAdminTarget)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The ID is not a positive whole number."
@@ -118,7 +119,7 @@ func memberChangeProblem(err error) error {
 	switch {
 	case errors.Is(err, account.ErrUserNotFound):
 		return newProblem(http.StatusNotFound, memberNotFoundType, "Member not found", "This account doesn't exist.")
-	case errors.Is(err, account.ErrAdminTarget):
+	case errors.Is(err, members.ErrAdminTarget):
 		return newProblem(http.StatusConflict, memberIsAdministratorType, "Member is an administrator", "Administrators can't be deactivated or reactivated.")
 	default:
 		return err
@@ -147,12 +148,12 @@ func registerMemberList(api huma.API, handler membersHandler) {
 }
 
 func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*output[listedMembers], error) {
-	members, err := h.service.List(ctx)
+	accounts, err := h.service.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	listed := listedMembers{Members: make([]member, 0, len(members))}
-	for _, m := range members {
+	listed := listedMembers{Members: make([]member, 0, len(accounts))}
+	for _, m := range accounts {
 		listed.Members = append(listed.Members, memberOf(m))
 	}
 	return respondData(listed), nil

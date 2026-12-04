@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/members"
 	"amplop/internal/postgrestest"
 )
 
@@ -23,7 +24,7 @@ var (
 type memberAccounts struct {
 	db        *DB
 	conn      *pgx.Conn
-	service   *account.Members
+	service   *members.Service
 	admin     int64 // signed in
 	member    int64 // verified, with a confirmed factor, signed in
 	bystander int64 // signed in too, joined before member
@@ -39,7 +40,7 @@ func newMemberAccounts(t *testing.T) memberAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	f := memberAccounts{db: db, conn: conn, service: account.NewMembers(db, func() time.Time { return membersNow })}
+	f := memberAccounts{db: db, conn: conn, service: members.NewService(db, func() time.Time { return membersNow })}
 	insert := func(email, role, joined string) int64 {
 		var id int64
 		require.NoError(t, conn.QueryRow(t.Context(),
@@ -132,16 +133,16 @@ func TestMembersRead(t *testing.T) {
 	_, err = f.conn.Exec(t.Context(), "UPDATE users SET created_at = '2026-02-01T00:00:00Z' WHERE id = $1", f.admin)
 	require.NoError(t, err)
 
-	members, err := f.service.List(t.Context())
+	listed, err := f.service.List(t.Context())
 	require.NoError(t, err)
 
 	deactivated := membersSaved
-	want := []account.Member{
+	want := []members.Member{
 		{User: account.User{ID: f.admin, Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
 		{User: account.User{ID: f.bystander, Email: "bystander@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), DeactivatedAt: &deactivated},
 		{User: account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true},
 	}
-	assert.Equal(t, want, members)
+	assert.Equal(t, want, listed)
 }
 
 // Deactivating a member saves the time, ends their sessions, challenges, and
@@ -156,13 +157,13 @@ func TestMembersDeactivatePersistence(t *testing.T) {
 	require.NoError(t, err)
 
 	deactivated := membersSaved
-	assert.Equal(t, account.Member{
+	assert.Equal(t, members.Member{
 		User:     account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember},
 		JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
 	}, member)
-	members, err := f.service.List(t.Context())
+	listed, err := f.service.List(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, members, member)
+	assert.Contains(t, listed, member)
 	for _, table := range []string{"sessions", "sign_in_challenges", "email_verification_links", "password_reset_links"} {
 		assert.Zero(t, memberRowCount(t, f.conn, table, f.member), table)
 	}
@@ -183,7 +184,7 @@ func TestMembersDeactivateRepeated(t *testing.T) {
 	require.NoError(t, err)
 	before := memberSnapshot(t, f.conn, f.member)
 
-	again, err := account.NewMembers(f.db, func() time.Time { return membersNow.Add(time.Hour) }).Deactivate(t.Context(), f.admin, f.member)
+	again, err := members.NewService(f.db, func() time.Time { return membersNow.Add(time.Hour) }).Deactivate(t.Context(), f.admin, f.member)
 	require.NoError(t, err)
 
 	assert.Equal(t, first, again)
@@ -234,7 +235,7 @@ func TestMembersRoleRecheck(t *testing.T) {
 	})
 	require.NoError(t, tx.Commit(t.Context()))
 
-	require.ErrorIs(t, <-results, account.ErrAdminTarget)
+	require.ErrorIs(t, <-results, members.ErrAdminTarget)
 	var deactivated bool
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT deactivated_at IS NOT NULL FROM users WHERE id = $1", f.member).Scan(&deactivated))
 	assert.False(t, deactivated)
@@ -271,8 +272,8 @@ func TestMembersUnknownAction(t *testing.T) {
 	f := newMemberAccounts(t)
 	before := memberSnapshot(t, f.conn, f.member)
 
-	_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(account.Member) (account.MemberChange, error) {
-		return account.MemberChange{Action: account.MemberReactivate + 1}, nil
+	_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+		return members.Change{Action: members.ActionReactivate + 1}, nil
 	})
 
 	require.Error(t, err)
@@ -284,9 +285,9 @@ func TestMembersMissingUser(t *testing.T) {
 	f := newMemberAccounts(t)
 	called := false
 
-	_, err := f.db.UpdateMember(t.Context(), f.admin, f.bystander+1, func(account.Member) (account.MemberChange, error) {
+	_, err := f.db.UpdateMember(t.Context(), f.admin, f.bystander+1, func(members.Member) (members.Change, error) {
 		called = true
-		return account.MemberChange{}, nil
+		return members.Change{}, nil
 	})
 
 	require.ErrorIs(t, err, account.ErrUserNotFound)
