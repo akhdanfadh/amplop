@@ -45,5 +45,5 @@ func composeFile() string {
 	// From this source file's path, not the working directory, which is each
 	// calling package's own. go test -trimpath would leave no such path.
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "deploy", "compose.yaml")
+	return filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "deploy", "compose.yaml")
 }

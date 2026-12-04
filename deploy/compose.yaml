@@ -9,9 +9,9 @@
 # Dockerfile's base images; the Dockerfile says how they are updated. The
 # Go tests find their images here by service name (postgres, meilisearch,
 # seaweedfs): renaming one of those services needs
-# backend/internal/deployimage's callers changed too. Go's test cache does
-# not see this file, so after changing an image, run the Go tests uncached,
-# as backend/README.md's "Checks" says.
+# backend/internal/testkit/deployimage's callers changed too. Go's test
+# cache does not see this file, so after changing an image, run the Go
+# tests uncached, as backend/README.md's "Checks" says.
 
 # Not "amplop": the development stack in a checkout named amplop has that
 # name, and sharing it would share its database volume.

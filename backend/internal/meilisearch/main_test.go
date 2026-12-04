@@ -19,8 +19,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcmeilisearch "github.com/testcontainers/testcontainers-go/modules/meilisearch"
 
-	"amplop/internal/deployimage"
 	"amplop/internal/search"
+	"amplop/internal/testkit/deployimage"
 )
 
 // Where the package's Meilisearch answers, and its master key.

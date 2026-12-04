@@ -31,7 +31,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
-	"amplop/internal/deployimage"
+	"amplop/internal/testkit/deployimage"
 )
 
 // templateName is the database [Main] migrates and [Migrated] copies.

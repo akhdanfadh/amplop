@@ -105,15 +105,16 @@ components:
   msgid:               { in: internal/msgid }
   passwordhash:        { in: internal/passwordhash }
 
-  # Test kits: imported only by tests.
-  deployimage:         { in: internal/deployimage }
+  # Test kits: imported only by tests. One entry holds every package
+  # directly under testkit, the kits that serve several packages' tests
+  # and know no feature.
   googleemulator:      { in: internal/googleemulator }
   messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
   searchtest:          { in: internal/search/searchtest }
   servertest:          { in: internal/servertest }
   smtptest:            { in: internal/smtptest }
-  tlstest:             { in: internal/tlstest }
+  testkit:             { in: internal/testkit/* }
 
 # Any package may import a helper.
 commonComponents:
@@ -269,15 +270,13 @@ deps:
   passwordhash:
     canUse: [password-hash]
 
-  deployimage:
-    canUse: [yaml]
   googleemulator:
     canUse: [docker, testcontainers, testify]
   messagecontenttest:
     mayDependOn: [messagecontent]
     canUse: [testify]
   postgrestest:
-    mayDependOn: [deployimage]
+    mayDependOn: [testkit]
     canUse: [pgx, testcontainers, testify]
   searchtest:
     mayDependOn: [search]
@@ -286,7 +285,6 @@ deps:
     mayDependOn:
       - config
       - dbos
-      - deployimage
       - googleemulator
       - httpapi
       - logging
@@ -297,7 +295,7 @@ deps:
       - server
       - smtptest
       - systememail
-      - tlstest
+      - testkit
     canUse:
       - clockwork
       - dbos-sdk
@@ -313,7 +311,7 @@ deps:
       - toxiproxy
       - zerolog
   smtptest:
-    mayDependOn: [systememail, tlstest]
+    mayDependOn: [systememail, testkit]
     canUse: [go-sasl, go-smtp, testify]
-  tlstest:
-    canUse: [testcerts, testify]
+  testkit:
+    canUse: [testcerts, testify, yaml]

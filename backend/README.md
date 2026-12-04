@@ -3801,6 +3801,8 @@ rules.
   it sits directly under `internal`, named for the package it tests with
   `test` added. `server/apitests` holds the tests that use it.
 - `deployimage` reads the images tests start from `deploy/compose.yaml`.
+- `deployimage` and `tlstest` serve several packages' tests and know no
+  feature, so they sit in `internal/testkit/`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` declares a `webApp`
