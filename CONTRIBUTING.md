@@ -279,18 +279,18 @@ request. Every other update comes alone, e.g. each image and each
 come monthly, on the first Sunday.
 
 On other days it opens only what was ticked, a Go patch (below), and a
-fix for a Dependabot alert, which never waits. A fix younger than pnpm's
-own minimum release age (1 day) makes pnpm write an exception for it
-into the project's `pnpm-workspace.yaml`, and the fix's pull request
-commits that file with the lockfile. An alert on `vitest`,
-`@vitest/browser-playwright`, or the `vite` alias gets no pull request,
-since Vite+ sets those: tick `vite-plus` on the Dashboard. An ordinary
-release waits 7 days. In a group, a release still in its wait is left
-out of the pull request, is not listed on the Dashboard, and joins on
-its group's first Sunday after its wait. An image or a tool still in its
-wait has a branch of its own, listed under Pending Status Checks: a tick
-takes it now. At most 20 of Renovate's pull requests are open at once; a
-security fix ignores that limit.
+fix for a Dependabot alert once it is a day old. Until then the fix is
+listed under Pending Status Checks, where a tick takes it now: pnpm then
+writes an exception for it into the project's `pnpm-workspace.yaml`, and
+the fix's pull request commits that file with the lockfile. An alert on
+`vitest`, `@vitest/browser-playwright`, or the `vite` alias gets no pull
+request, since Vite+ sets those: tick `vite-plus` on the Dashboard. An
+ordinary release waits 7 days. In a group, a release still in its wait
+is left out of the pull request, is not listed on the Dashboard, and
+joins on its group's first Sunday after its wait. An image or a tool
+still in its wait has a branch of its own, listed under Pending Status
+Checks: a tick takes it now. At most 20 of Renovate's pull requests are
+open at once; a security fix ignores that limit.
 
 A tick on the Dashboard takes what is listed under:
 
