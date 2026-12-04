@@ -98,45 +98,50 @@ there, run `pnpm install`, then `pnpm exec vp migrate` to move `vite` and
 
 ## Source layout
 
-Keep code for one feature together, including its form schemas and tests.
-Put shared code in the folder for its responsibility:
+Keep code for one feature together, including its form schemas and tests,
+and put shared code in the folder for its responsibility. A feature's
+folder sits in one of the server's two areas, `src/features/identity` or
+`src/features/mail` ([Package layout](../backend/README.md#package-layout)),
+so a new feature is a new folder in its area. Lint holds what may import
+what, and its settings say why (`config/lint.ts`). What each folder
+holds:
 
-- `src/features/setup`: first-admin form, validation, and installation gate.
-- `src/features/auth`: sign-in form, validation, session messages, and the
+- `src/features/identity/setup`: first-admin form, validation, and installation gate.
+- `src/features/identity/auth`: sign-in form, validation, session messages, and the
   code step's rule for when a sign-in has ended.
-- `src/features/totp`: two-factor setup (`useSetupFlow`), backup-code
+- `src/features/identity/totp`: two-factor setup (`useSetupFlow`), backup-code
   replacement, turning it off, and Security's two-factor section.
-- `src/features/sessions`: the signed-in browser list and ending sessions.
-- `src/features/security`: the Security page's name, which the settings
+- `src/features/identity/sessions`: the signed-in browser list and ending sessions.
+- `src/features/identity/security`: the Security page's name, which the settings
   sidebar and two-factor's way back share, and the page's test.
-- `src/features/email-verification`: the Security page's Email section, the
+- `src/features/identity/email-verification`: the Security page's Email section, the
   `/verify-email` page, and their wording. That page, unlike the other link
   pages, lives here whole: its outcome screens read the session and the
   redeem's result.
-- `src/features/system-email`: the system email settings form, its schema,
+- `src/features/identity/system-email`: the system email settings form, its schema,
   the test message form and its result wording, and whether the saved
   settings passed a test (`systemEmailState`), which the badge and the
   setup reminder share.
-- `src/features/setup-reminder`: the banners for each setup step the
+- `src/features/identity/setup-reminder`: the banners for each setup step the
   signed-in member owes (`SetupReminder`), and their wording.
-- `src/features/members`: the member list's columns and cells, the table
+- `src/features/identity/members`: the member list's columns and cells, the table
   with its confirmation dialog, and its wording.
-- `src/features/registration`: the Registration page's section and badge,
+- `src/features/identity/registration`: the Registration page's section and badge,
   the `/register` and `/register/complete` forms, and their wording.
-- `src/features/password-reset`: the `/forgot-password` and
+- `src/features/identity/password-reset`: the `/forgot-password` and
   `/reset-password` forms, the reset form's schema, and their wording.
-- `src/features/connected-accounts`: the Connected accounts section with
+- `src/features/mail/connected-accounts`: the Connected accounts section with
   its connect, rename, check, reconnect, and disconnect actions, the
   banner every signed-in page shows while syncing has stopped, and the
   page's wording, including each way a connection can end and where each
   sync stands.
-- `src/features/messages`: the conversation view (`ConversationView`),
+- `src/features/mail/messages`: the conversation view (`ConversationView`),
   the reading pane's frame (`ReadingPane`) and an open message
   (`OpenMessage`), which the Outbox shares, a message's content, its HTML
   and plain-text bodies, sizing the body's frame, plain-text links, the
   header's wording, and whether a Reply-To sends replies to another
   domain (`reply-to.ts`).
-- `src/features/outgoing-messages`: the compose window, the store that
+- `src/features/mail/outgoing-messages`: the compose window, the store that
   owns it (`compose-store.ts`), its form and schema, the reply editor
   with its defaults and schema, the parts both editors share
   (`editor.tsx`: the card, the recipient rows, the send's key), the
@@ -144,9 +149,9 @@ Put shared code in the folder for its responsibility:
   comes from (`outbox.ts`), one
   message's status with Send again and Edit and send, their wording, and
   when the Outbox reads again (`pollWhile`).
-- `src/features/mail`: the mail frame's sidebar, its places and their
+- `src/features/mail/conversations`: the mail frame's sidebar, its places and their
   names, the conversation list and its rows, the reading pane and its
-  toolbar, mail's TanStack DB collections (`conversations.ts`), what
+  toolbar, mail's TanStack DB collections (`mail-data.ts`), what
   actions guess and which places a conversation is in (`rules.ts`), each
   action's words (`words.ts`), running an action on one conversation or
   many (`perform.ts`) and its Undo bar (`undo.tsx`), picking rows, in a
@@ -196,16 +201,24 @@ Put shared code in the folder for its responsibility:
 - `src/routes`: route registration and page composition.
 - `src/test`: setup for the tests, the fake server (`fakeServer`),
   `appRouter`, the app's router loaded at an address, `stubRouter`, a
-  made-up router around one component, and `testQueryClient`, a test's
-  query cache.
+  made-up router around one component, `testQueryClient`, a test's
+  query cache, and the API contract (`contract`).
 - `src/styles.css`: the tokens and base styles. Beside it,
   `react-aria-pressable.css` holds a React Aria rule the
   Content-Security-Policy would otherwise block; the file says why.
 
+What this layout costs:
+
+- `src/features/mail/conversations` stays the largest folder by far, one
+  flat list: its parts import each other too much to come apart.
+- What puts features together lives outside them, in a route or
+  `src/app`: the mail frame is written in its route, and the settings
+  sidebar, which names pages of both areas, in `src/app`.
+
 Keep feature folders flat until they need more structure. File names can omit
-what the folder already says, e.g. `features/setup/form.tsx` exports
+what the folder already says, e.g. `features/identity/setup/form.tsx` exports
 `SetupForm`. Keep names that identify a particular operation, such as
-`features/auth/sign-in-form.tsx`. Tests stay beside the code they test.
+`features/identity/auth/sign-in-form.tsx`. Tests stay beside the code they test.
 
 ## Routes
 
@@ -386,20 +399,20 @@ first download (`codeSplitGroupings`), so a page still loading when the
 member moves between pages shows its loading view inside the frame; the
 first load is one loading view over the window, as above. In mail, the
 list grows with the window from 300 px to 440 px beside the reading pane
-(`features/mail/panes.tsx`), with no divider to drag; below 780 px one
+(`features/mail/conversations/panes.tsx`), with no divider to drag; below 780 px one
 pane shows at a time. A state in the reading pane, e.g. a conversation
 not found, is a section with an `h2` (`StateRegion`), since the list
 holds the page's `main`. In the mail sidebar, an account's labels and a
 parent label's children fold behind a chevron (React Aria's
 `Disclosure`); what is unfolded is a TanStack DB collection in the tab's
-`sessionStorage` (`features/mail/folds.ts`), so each tab keeps its own
+`sessionStorage` (`features/mail/conversations/folds.ts`), so each tab keeps its own
 through reloads, and a tab without folds of its own starts from the
 folds as the member last pressed a chevron in any tab, a plain
 `localStorage` key; the sidebar also unfolds the way to the open place,
 which leaves that key as it was, and the folds clear at sign-out in the
 tab that signs out, and in another tab when it next signs in. A name cut
 short is offered in full in a tooltip, measured by `useOverflow`
-(`features/mail/overflow.ts`). The sidebar's scrolling content fades at an
+(`features/mail/conversations/overflow.ts`). The sidebar's scrolling content fades at an
 edge with more beyond it
 (`scroll-fade-y` in `styles.css`, a scroll-driven animation). Where the
 sidebar is a drawer, a place's heading, account, and Check for new mail
@@ -491,7 +504,7 @@ after a lost response also shows the instructions.
 
 The `/sign-in` page submits credentials through the generated mutation hook.
 `/sign-in?redirect=<path>` returns to that path after sign-in, else to `/`;
-anything but a path on this site is dropped (`features/auth/search.ts`), so
+anything but a path on this site is dropped (`features/identity/auth/search.ts`), so
 a crafted link can't send a member elsewhere.
 Accounts with TOTP then enter six authenticator digits in two groups of three.
 "Use a backup code" switches the same control to ten characters in two groups
@@ -739,7 +752,7 @@ offers what its `allowedActions` from the server include, never the
 page's own copy of the rule: Check now (`sync`) for an account amplop can
 use whose sync is not already moving, Reconnect for one it can't, and
 Disconnect. The pencil beside the name (Rename) opens the name form
-(`features/connected-accounts/name-form.tsx`, on the form kit) in its
+(`features/mail/connected-accounts/name-form.tsx`, on the form kit) in its
 place, under the account's dot and address, so the row still says whose
 name it is, with focus in the field: Save sends Rename Account and puts the
 server's answer in the accounts list, so the sidebar and every From list
@@ -999,13 +1012,13 @@ anew; focus moves from the gone button to the status, unless the member
 moved it elsewhere meanwhile. Its write waits for the list's reread, so
 the button stays pending, reading "Dismissing...", until the message
 shows dismissed; a lost answer the reread shows done says nothing. One function, `nextSteps`
-(`src/features/outgoing-messages/text.ts`), works out both what a
+(`src/features/mail/outgoing-messages/text.ts`), works out both what a
 message's page says and what it offers, so the two cannot disagree.
 
 ### Reply
 
 A conversation's one reply editor answers a message through Reply to
-Message. `ReplyProvider` (`src/features/outgoing-messages/reply.tsx`)
+Message. `ReplyProvider` (`src/features/mail/outgoing-messages/reply.tsx`)
 holds it around the conversation: which message it answers, in which
 mode, and the last reply sent. The conversation view places its pieces:
 `MessageReplyActions` in each open message's header (Reply, and Reply all
@@ -1069,7 +1082,7 @@ keeps too.
 
 ## Message view
 
-`MessageContentView` (`src/features/messages/view.tsx`) shows a message's
+`MessageContentView` (`src/features/mail/messages/view.tsx`) shows a message's
 content: its bodies one after another, then its attachments, under the
 header an open message draws (`OpenMessage`, "Conversation view"). Its
 prop:
@@ -1138,7 +1151,7 @@ them.
 
 ## Conversation view
 
-`ConversationView` (`src/features/messages/conversation.tsx`) shows one
+`ConversationView` (`src/features/mail/messages/conversation.tsx`) shows one
 conversation as DESIGN.md "Reading pane" describes it. Its frame, the
 pinned toolbar, the title, the line under it, and any marks under that,
 is `ReadingPane`
@@ -1161,7 +1174,7 @@ name cannot reorder the address after it. Its props:
 - `back`: the way back to the list at the toolbar's start, where one pane
   shows at a time; `actions`: the conversation's actions at its end.
 - `marks`: where the conversation is, e.g. its label chips
-  (`mail/label-chips.tsx`), under the account line.
+  (`mail/conversations/label-chips.tsx`), under the account line.
 - `messageActions(message)`: a message's other actions in its header,
   after Reply; shown only while the message is open.
 
@@ -1200,10 +1213,10 @@ The layout follows the pane, not the window, with container queries
 (`@container`, `@lg:`, 512 px at the default text size).
 
 It shares the mail list's pieces: names and initials
-(`mail/people.ts`), the sender's avatar (`mail/sender-avatar.tsx`), dates
-and `useToday` (`mail/dates.ts`), and words such as `subjectText` and
-"Unknown sender" (`mail/text.ts`). The mail's `Reader`
-(`mail/reader.tsx`) puts it in the reading pane: it reads Get
+(`mail/conversations/people.ts`), the sender's avatar (`mail/conversations/sender-avatar.tsx`), dates
+and `useToday` (`mail/conversations/dates.ts`), and words such as `subjectText` and
+"Unknown sender" (`mail/conversations/text.ts`). The mail's `Reader`
+(`mail/conversations/reader.tsx`) puts it in the reading pane: it reads Get
 Conversation and takes the subject and account from the list's row, not
 as the query's placeholder, which the query drops once a read fails, so
 the frame stays while the messages load or a read fails, with Try again
@@ -1212,39 +1225,39 @@ nothing is shown (a 404 on a later read leaves a reply being typed in
 place), and says when the accounts could not be read. It reads the conversation's row by ID from the mail
 collection, so an action anywhere shows at once, and marks an unread
 conversation read once its messages are read and the tab shows. Its
-toolbar (`mail/toolbar.tsx`) offers what `actionsFor` (`mail/rules.ts`)
+toolbar (`mail/conversations/toolbar.tsx`) offers what `actionsFor` (`mail/conversations/rules.ts`)
 gives for the conversation in the list it was opened from, and More's
 Move to and Labels, which open their picker under More
-(`mail/label-menu.tsx`), each run by `perform` (`mail/perform.ts`),
+(`mail/conversations/label-menu.tsx`), each run by `perform` (`mail/conversations/perform.ts`),
 which takes an action or changes as they are, e.g. a move to a label
-with its words, shows its Undo in the Undo bar (`mail/undo.tsx`), and
+with its words, shows its Undo in the Undo bar (`mail/conversations/undo.tsx`), and
 says why a refused one failed. Under the title, the label chips
-(`mail/label-chips.tsx`) run Archive from the Inbox's and take a label
+(`mail/conversations/label-chips.tsx`) run Archive from the Inbox's and take a label
 off from a label's. The labels the pane reads come from the
 mail it already holds (`useLabelsIn`), so a pane that outlives the
 member's mail, e.g. as sign-in opens, starts no reads. An action that
 takes the conversation out of that list (`leavesList`) goes back to it,
 through history when a row of it opened the conversation (the row's
 link sets `fromList` in its history state, or keeps the flag of the
-open conversation's entry it replaces), else to the list in its place, and asks the list, through `mail/focus-request.ts`, to focus the
+open conversation's entry it replaces), else to the list in its place, and asks the list, through `mail/conversations/focus-request.ts`, to focus the
 row that took its place, or the conversation's own row after Mark
-unread. That rule is `useAct` (`mail/act.ts`), which the list and a
+unread. That rule is `useAct` (`mail/conversations/act.ts`), which the list and a
 search's results run too for a hovered row's actions (`RowActions` in
-`mail/row.tsx`): the open row's as the toolbar's, another row's taking
+`mail/conversations/row.tsx`): the open row's as the toolbar's, another row's taking
 focus to the row that took its place at once. The toolbar, the picking
 bar, and the row lay out their buttons by one slots module
-(`mail/slots.ts`), and a list drops its presses for a double click's
-time after a row's action (`mail/press-guard.ts`), so a double press
+(`mail/conversations/slots.ts`), and a list drops its presses for a double click's
+time after a row's action (`mail/conversations/press-guard.ts`), so a double press
 acts once.
 
 A conversation takes actions only while its account's `allowedActions`
-from the server include `change-mail` (`changersOf` in `mail/rules.ts`).
+from the server include `change-mail` (`changersOf` in `mail/conversations/rules.ts`).
 `actionsFor` and `targetsOf`
 leave the others out, so the toolbar, the picking bar, a hovered row,
 Move to, and Labels follow from them, as does marking read on open; the
 label chips drop their ×, a row's star becomes a plain mark, and More
 shows only while it holds something. A conversation refused as
-`needs-reconnect` reads the accounts again (`send` in `mail/actions.ts`),
+`needs-reconnect` reads the accounts again (`send` in `mail/conversations/actions.ts`),
 so an account that broke while the page was open loses its actions and
 the sidebar offers Reconnect.
 
@@ -1440,6 +1453,10 @@ its own route.
 
 ### Setup and cleanup
 
+Before every test file, `src/test/setup.ts` loads the app's Zod settings
+(`src/zod-config.ts`), as `src/router.tsx` does for the app, so a
+schema's errors read in the app's words in every test.
+
 Cleanup is central. Before each test Vitest puts back every stubbed
 global and every spied method (`unstubGlobals` and `restoreMocks` in
 `vite.config.ts`), and after each test `src/test/setup.ts` puts back the
@@ -1451,7 +1468,7 @@ only until its first test. The three exceptions put the real thing back
 before their test ends, because something reads it before the next
 test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears
 the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
-browser's language), and `src/features/mail/folds.browser.test.tsx`
+browser's language), and `src/features/mail/conversations/folds.browser.test.tsx`
 (the page gets its real `sessionStorage` back before the test goes on).
 
 After each browser test `src/test/browser-setup.ts` also, in this order:
@@ -1498,7 +1515,7 @@ order, and returns once the page has drawn what they changed. The setup
 puts the real clock back after each test. Only two kinds of test call
 `vi.useFakeTimers` themselves: the transport's unit tests
 (`src/api/retry.test.ts`, `retry-after.test.ts`, `timeout.test.ts`,
-`offline.test.ts`), and `src/features/messages/frame.browser.test.tsx`,
+`offline.test.ts`), and `src/features/mail/messages/frame.browser.test.tsx`,
 which fakes only the date, with its reason beside the call.
 
 A wait that proves nothing happened moves the clock past where it would
@@ -1577,15 +1594,19 @@ passes after a change no member could notice.
 ### Where tests live
 
 Tests sit next to the code they test. A page's test sits in its
-feature's folder, e.g. `features/members/page.browser.test.tsx`, or
-`features/password-reset/pages.browser.test.tsx` for a feature's several
+feature's folder, e.g. `features/identity/members/page.browser.test.tsx`, or
+`features/identity/password-reset/pages.browser.test.tsx` for a feature's several
 pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). The harness's own tests sit in `src/test`. Helpers
-that only one feature's tests use sit in that feature's `test` folder,
-e.g. `features/totp/test/helpers.ts`.
+and the root route). A test of how the frame lays out what features put
+in it sits in `src/app` beside the frame, whether it draws the frame or
+opens the app: `mail-top-bar` (a mail place's bar in the frame's top
+bar) and `setup-reminders` (the reminders under a phone's top bar). The
+test kit's own tests sit in `src/test`. Helpers that only one feature's
+tests use sit in that feature's `test` folder, e.g.
+`features/identity/totp/test/helpers.ts`.
 
 ## Styling and components
 
@@ -1666,7 +1687,7 @@ from the registry here:
 - `avatar`: as the registry's; the conversation row rings it in the
   account colour. `empty`: words only.
 - `toast` is ours: the registry offers only `sonner` (see DESIGN.md).
-  It shows failures only; an action's Undo is `features/mail/undo.tsx`'s
+  It shows failures only; an action's Undo is `features/mail/conversations/undo.tsx`'s
   `UndoBar`, docked under the mail panes, which `showUndo` fills and
   `closeUndo` empties: a landmark F6 reaches (React Aria's
   `useLandmark`, from `react-aria`), whose Undo also runs on Ctrl or
@@ -1737,7 +1758,7 @@ used even for a plain list, so every table shares typed column definitions
 and cell data, and sorting or paging can be added without a rewrite. A table
 used in one place calls `useTable` directly, with its column definitions and
 features at module scope in a `columns.tsx` beside it, as
-`src/features/members` does. Values that cells need from the component,
+`src/features/identity/members` does. Values that cells need from the component,
 such as handlers, go through the table's typed `meta`. Move to
 `createTableHook` once several tables share features or cells. The package
 ships agent guides for its installed version in
@@ -1896,11 +1917,11 @@ values available with the uncertain-outcome message above.
 
 Mail is the exception: its lists read conversations through a [TanStack
 DB](https://tanstack.com/db) collection over the generated client
-(`features/mail/conversations.ts`), pinned to 1.0.0-rc.1.4 and patched
+(`features/mail/conversations/mail-data.ts`), pinned to 1.0.0-rc.1.4 and patched
 (`patches/`, see the NOTE in `pnpm-workspace.yaml`), with
 `@tanstack/query-db-collection` under it, so every list shares one
 copy of each conversation. A list is a live query that loads 50 rows at
-a time as it scrolls; `conversations.ts` turns each load into the API's
+a time as it scrolls; `mail-data.ts` turns each load into the API's
 pages, and re-reads only each open list's newest page: every 30 s while
 the tab shows, when it shows again, and back online (`refreshMail`). The
 sidebar's unread counts are a second collection over List Places, read
@@ -1908,11 +1929,11 @@ whole and again with those pages, so a count changes with the rows it
 counts; it shares List Places' query with the place route's loader, so a
 page reads them once (TanStack DB's `select` takes the list out of the
 answer). The connected accounts, whose sync status the sidebar words,
-are read then too. Check for new mail (`features/mail/check-mail.tsx`)
+are read then too. Check for new mail (`features/mail/conversations/check-mail.tsx`)
 asks the server to sync each account the list shows whose
 `allowedActions` include `sync`, then reads all
 three every 2 s for 30 s. When a page fails, TanStack DB asks for the
-whole place to repair the list; `conversations.ts` refuses that
+whole place to repair the list; `mail-data.ts` refuses that
 (hundreds of requests for a large Inbox), so the list keeps its rows,
 stops loading, and offers Try again, which replaces the conversations
 collection with an empty one (`restartMail`); the counts stay. The rules
@@ -1923,12 +1944,12 @@ router's loaded pages. `clearAccountData` tells the browser's other
 amplop tabs over a `BroadcastChannel`, and a signed-in frame that hears
 it loads again, so a tab never shows one member's mail beside another's.
 Mail actions, e.g. the row's star or the picking bar's Archive, go
-through `perform` (`features/mail/perform.ts`), which gives the picking
+through `perform` (`features/mail/conversations/perform.ts`), which gives the picking
 bar's every action an Undo (`from: "picked"`), leaves feedback about a conversation
 to the latest action that changed the same thing on it (its place, read
 state, or star), sends several conversations in requests of at most the
 contract's limit, one after another (`runAction`'s `after`), and runs
-`runAction` (`features/mail/actions.ts`) instead of a mutation hook: it
+`runAction` (`features/mail/conversations/actions.ts`) instead of a mutation hook: it
 changes the rows and their unread counts at once, sends the action, and
 keeps the rows and counts the API answers with; a conversation the API
 refuses, or every one when the request fails, goes back as it was, and
@@ -1956,7 +1977,7 @@ collection by ID, loaded from Get Conversation when no list holds it, so
 an action anywhere shows there at once; a failed read of it keeps the
 row as last confirmed, without an action's guess, and only a 404 lets it
 go. Opening an unread conversation runs `read`. A search's results
-(`features/mail/search.ts`, `search-results.tsx`) are a TanStack Query
+(`features/mail/conversations/search.ts`, `search-results.tsx`) are a TanStack Query
 infinite read of Search Conversations, 50 a page, whose conversations join
 the same collection as a load of their IDs (`idsOf`), which takes the
 rows the search just read (`holdFound`) rather than asking again; so an
@@ -2004,7 +2025,7 @@ which is how sign-out finds them (below).
   holds.
 - Rows changed one at a time: a TanStack DB collection from
   `localStorageCollectionOptions`, read through a live query. In
-  `sessionStorage` the rows are the tab's own, as `features/mail/folds.ts`
+  `sessionStorage` the rows are the tab's own, as `features/mail/conversations/folds.ts`
   keeps them. In `localStorage`, give it `window.localStorage` itself: each
   tab then takes the others' writes into its rows, so its next write
   keeps them, where a whole set written by hand from an old copy would
@@ -2034,7 +2055,7 @@ Forms use [TanStack Form](https://tanstack.com/form) through the app's
 kit in `src/components/form/`: `useAppForm`, built with
 [`createFormHook`](https://tanstack.com/form/latest/docs/framework/react/guides/form-composition),
 renders each field as a field kind and the form as `form.Form` with a
-`form.SubmitButton`. `src/features/auth/sign-in-form.tsx` is the example:
+`form.SubmitButton`. `src/features/identity/auth/sign-in-form.tsx` is the example:
 
 ```tsx
 const create = useCreateSession({ mutation: { gcTime: 0 } });

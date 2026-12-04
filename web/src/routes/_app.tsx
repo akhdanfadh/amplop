@@ -3,8 +3,8 @@ import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 import { getGetSystemEmailQueryOptions } from "@/api/generated/amplop";
 import { cachedRead } from "@/api/cached-read";
 import { readSession } from "@/api/session";
-import { ComposeWindow } from "@/features/outgoing-messages/compose-window";
-import { ComposeProvider, useCompose } from "@/features/outgoing-messages/compose-store";
+import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
+import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/compose-store";
 
 // The signed-in part of amplop: mail and settings. Before any of it draws,
 // a visitor without a session goes to sign-in, which brings them back

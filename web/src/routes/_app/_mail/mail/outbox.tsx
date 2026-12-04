@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { Outlet, createFileRoute, useMatch } from "@tanstack/react-router";
-import { OutboxPage } from "@/features/outgoing-messages/outbox-page";
-import { outboxName } from "@/features/outgoing-messages/text";
+import { OutboxPage } from "@/features/mail/outgoing-messages/outbox-page";
+import { outboxName } from "@/features/mail/outgoing-messages/text";
 
 // The Outbox, /mail/outbox: the member's messages from amplop beside the
 // reading pane, which holds the open message, /mail/outbox/<message id>,

@@ -7,8 +7,12 @@ import {
 import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
-import { RegistrationBadge, RegistrationSection } from "@/features/registration/section";
-import { readFailed, registrationLead, registrationName } from "@/features/registration/text";
+import { RegistrationBadge, RegistrationSection } from "@/features/identity/registration/section";
+import {
+  readFailed,
+  registrationLead,
+  registrationName,
+} from "@/features/identity/registration/text";
 import { SettingsPage } from "@/components/settings-page";
 
 const unauthorized = 401;

@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetTitle } from "@/components/ui/sheet";
+import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useFocusOnOpen } from "./use-focus-on-open";
 
 // Place is a page whose heading names place, which a pick in a drawer
@@ -16,19 +15,23 @@ function Place({ focus }: { focus: "on open" | "never" }) {
   return (
     <>
       <Button onPress={() => setDrawerOpen(true)}>Open sidebar</Button>
-      <Sheet isOpen={drawerOpen} onOpenChange={setDrawerOpen} side="left">
-        <SheetTitle>Mail</SheetTitle>
-        <Button
-          onPress={() => {
-            // The page changes before the drawer closes, as the router's
-            // navigation draws first in the app.
-            setPlace("Starred");
-            requestAnimationFrame(() => setDrawerOpen(false));
-          }}
-        >
-          Starred
-        </Button>
-      </Sheet>
+      <ModalOverlay isOpen={drawerOpen} onOpenChange={setDrawerOpen} isDismissable>
+        <Modal>
+          <Dialog>
+            <Heading slot="title">Mail</Heading>
+            <Button
+              onPress={() => {
+                // The page changes before the drawer closes, as the router's
+                // navigation draws first in the app.
+                setPlace("Starred");
+                requestAnimationFrame(() => setDrawerOpen(false));
+              }}
+            >
+              Starred
+            </Button>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
       <h1 ref={headingRef} tabIndex={-1}>
         {place}
       </h1>
@@ -44,9 +47,13 @@ function Page({ opened, drawerOpen }: { opened: string | null; drawerOpen: boole
   return (
     <>
       <Button>Elsewhere</Button>
-      <Sheet isOpen={drawerOpen} side="left">
-        <SheetTitle>Mail</SheetTitle>
-      </Sheet>
+      <ModalOverlay isOpen={drawerOpen}>
+        <Modal>
+          <Dialog>
+            <Heading slot="title">Mail</Heading>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
       <h1 ref={headingRef} tabIndex={-1}>
         Inbox
       </h1>

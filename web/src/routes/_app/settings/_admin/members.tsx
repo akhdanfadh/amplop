@@ -4,14 +4,14 @@ import { getListMembersQueryOptions, useListMembers } from "@/api/generated/ampl
 import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
-import { MemberTable } from "@/features/members/table";
+import { MemberTable } from "@/features/identity/members/table";
 import {
   accountsAbout,
   accountsTitle,
   listReadFailed,
   membersLead,
   membersName,
-} from "@/features/members/text";
+} from "@/features/identity/members/text";
 import { SettingsPage, SettingsSection } from "@/components/settings-page";
 
 const unauthorized = 401;

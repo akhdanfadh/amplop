@@ -481,7 +481,7 @@ authentication to `/two-factor-setup`; `_app/settings/_admin` the role;
   Trash), and Mark read or unread, as `actionsFor` offers them in the
   list's place, a search's results in each result's own ("all" across
   places), laid out by the toolbar's and the picking bar's slots
-  (`features/mail/slots.ts`). They take the date's place on the first
+  (`features/mail/conversations/slots.ts`). They take the date's place on the first
   line, as in Gmail's list: the list header's 32 px buttons, 4 px apart,
   their icons `muted-foreground`, lit to `foreground` on hover as the
   star is, with no fill of their own, named by tooltips, on the row's own
@@ -579,7 +579,7 @@ authentication to `/two-factor-setup`; `_app/settings/_admin` the role;
   Gmail's own page for the conversation in a new tab, an address Google
   does not document.
   The actions follow the conversation, not the address, except in Spam
-  and Trash (`actionsFor` in `features/mail/rules.ts`): in a Spam list,
+  and Trash (`actionsFor` in `features/mail/conversations/rules.ts`): in a Spam list,
   Not spam, Delete, Mark read or unread, Star; in a Trash list, Move to
   Inbox, Mark read or unread, Star; elsewhere in the inbox, Archive,
   Delete, Report spam, Mark read or unread, Star; archived, Move to
@@ -625,7 +625,7 @@ authentication to `/two-factor-setup`; `_app/settings/_admin` the role;
   "Labels…" close More and open a picker in its place, under More's
   button, at every width (a submenu beside More ran off a 320 px screen
   and large text); one picker for both
-  (`features/mail/label-menu.tsx`): its title, "Move to" or "Labels",
+  (`features/mail/conversations/label-menu.tsx`): its title, "Move to" or "Labels",
   which names the dialog, as the two read alike once More closes; a
   filter field under it (React Aria's `Autocomplete`, focused as it
   opens, but not from a touch, where the keyboard would cover the list),
@@ -1342,7 +1342,7 @@ outcome.
   offline.
 - `perform` runs a mail action with its guess, counts, Undo bar, and
   error toast; toolbars, menus, the picked-rows bar, the Undo bar, and
-  toasts read its words from `features/mail/words.ts`.
+  toasts read its words from `features/mail/conversations/words.ts`.
 
 ### States
 
@@ -1425,7 +1425,7 @@ Mail lists, the reading pane, and mail actions use TanStack DB collections
 over the generated client functions; everything else uses TanStack Query
 hooks. A message's content is the exception inside the reading pane: it
 never changes, so each open message reads it with its generated Query
-hook, cached for good (`messages/content.ts`). Rules confirmed against
+hook, cached for good (`mail/messages/content.ts`). Rules confirmed against
 the real API:
 
 - Sort by the date as a number (`dateMs`), then the ID

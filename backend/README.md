@@ -3577,7 +3577,7 @@ where a rule deserves a pure-function test of its own.
 5. **The web app in a real browser, against a fake server,** tests what
    a member sees and does, e.g. "saves and sends a test, from the button
    or Enter in a field" in the web's
-   `src/features/system-email/page.browser.test.tsx`
+   `src/features/identity/system-email/page.browser.test.tsx`
    ([Checks and tests](../web/README.md#checks-and-tests)).
 6. **A pure function** tests a rule, e.g. `TestParse` in
    `internal/util/emailaddress`, which holds what counts as an email

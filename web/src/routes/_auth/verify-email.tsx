@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useLinkSecret } from "@/hooks/use-link-secret";
-import { verifyEmailPath } from "@/features/email-verification/path";
-import { VerifyEmail } from "@/features/email-verification/verify-email";
+import { verifyEmailPath } from "@/features/identity/email-verification/path";
+import { VerifyEmail } from "@/features/identity/email-verification/verify-email";
 
 export const Route = createFileRoute("/_auth/verify-email")({
   component: VerifyEmailPage,

@@ -23,11 +23,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSignedInSession } from "@/api/session";
 import { clearAccountData } from "@/api/account-data";
-import { sessionMessage } from "@/features/auth/session-error";
+import { sessionMessage } from "@/features/identity/auth/session-error";
 import { useTheme } from "@/hooks/use-theme";
 import { ChoiceDialog } from "@/components/choice-dialog";
-import { useCompose } from "@/features/outgoing-messages/compose-store";
-import { signOutText } from "@/features/outgoing-messages/text";
+import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
+import { signOutText } from "@/features/mail/outgoing-messages/text";
 import type { Theme } from "@/lib/theme";
 
 const unauthorized = 401;

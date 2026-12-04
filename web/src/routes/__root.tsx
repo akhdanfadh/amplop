@@ -16,7 +16,7 @@ import inputOtpCss from "../components/ui/input-otp.css?url";
 import { AppShell } from "@/app/app-shell";
 import { Toaster } from "@/components/ui/toast";
 import { onAccountDataClear } from "@/api/account-data";
-import type { ComposeStore } from "@/features/outgoing-messages/compose-store";
+import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
 // A link to something that is not a page of the app, written as the

@@ -8,13 +8,13 @@ import type {
 } from "@/api/generated/model";
 // Only its type: the contract's paths and methods, so a route for a path
 // or method the API does not have is a type error.
-import type spec from "../../../api/generated/openapi.json";
+import type { contract } from "./contract";
 
 const ok = 200;
 const unauthenticated = 401;
 const notFound = 404;
 
-type Paths = (typeof spec)["paths"];
+type Paths = (typeof contract)["paths"];
 
 // Path is an API path as the contract writes it, e.g.
 // "/api/v0/connected-accounts/{id}/sync".

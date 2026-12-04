@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
-import { OutgoingReader } from "@/features/outgoing-messages/reader";
+import { OutgoingReader } from "@/features/mail/outgoing-messages/reader";
 
 // A message's ID, which the client puts in the API's path as is.
 const messageId = z.uuid();

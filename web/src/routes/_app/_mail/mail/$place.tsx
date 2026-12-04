@@ -14,16 +14,16 @@ import {
   getListPlacesQueryOptions,
   useListConnectedAccounts,
 } from "@/api/generated/amplop";
-import { isPlace } from "@/features/mail/address";
-import { LabelGone } from "@/features/mail/label-gone";
-import { PlacePage } from "@/features/mail/place-page";
-import { labelPath } from "@/features/mail/place-counts";
-import { mailData } from "@/features/mail/conversations";
+import { isPlace } from "@/features/mail/conversations/address";
+import { LabelGone } from "@/features/mail/conversations/label-gone";
+import { PlacePage } from "@/features/mail/conversations/place-page";
+import { labelPath } from "@/features/mail/conversations/place-counts";
+import { mailData } from "@/features/mail/conversations/mail-data";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLiveQuery } from "@tanstack/react-db";
-import { isViewPlace, searchPlace } from "@/features/mail/places";
-import { mailSearch } from "@/features/mail/search";
-import { placeName, resultsHeading } from "@/features/mail/text";
+import { isViewPlace, searchPlace } from "@/features/mail/conversations/places";
+import { mailSearch } from "@/features/mail/conversations/search";
+import { placeName, resultsHeading } from "@/features/mail/conversations/text";
 import { NotFound } from "@/components/route-states";
 
 // What a label's address that names no label of the member's throws, so

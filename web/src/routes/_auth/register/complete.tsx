@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CompleteForm } from "@/features/registration/complete-form";
-import { completePath } from "@/features/registration/path";
-import type { Ended } from "@/features/registration/visitor-text";
+import { CompleteForm } from "@/features/identity/registration/complete-form";
+import { completePath } from "@/features/identity/registration/path";
+import type { Ended } from "@/features/identity/registration/visitor-text";
 import { useLinkSecret } from "@/hooks/use-link-secret";
 import { textLinkClass } from "@/components/link-style";
 import { OutcomeLinks, type OutcomeLink } from "@/components/outcome-links";
