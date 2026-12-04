@@ -307,6 +307,20 @@
       "enabled": false
     },
 
+    // React Aria: 3.54.0 stops the browser's own End scroll in a list, and
+    // its End then no longer reaches rows a load-more row has just added,
+    // so End stops a page short. Held until a release reaches them: tick
+    // it on the Dashboard to try one.
+    {
+      "matchPackageNames": ["react-aria", "react-aria-components"],
+      "groupName": "React Aria",
+      "dependencyDashboardApproval": true,
+      "dependencyDashboardCategory": "React Aria: End must reach rows a load-more just added",
+      "prBodyNotes": [
+        "Held since react-aria 3.54.0, whose End stops a page short of rows a load-more row has just added. The web test \"lists a place newest first and ends where the copied mail ends\" shows whether this release fixes it."
+      ]
+    },
+
     // Meilisearch: each version starts on a new, empty volume named after
     // it, so every operator rebuilds the search index.
     {
