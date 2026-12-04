@@ -21,8 +21,8 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { showError } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { useSignedInSession } from "@/features/auth/session";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { useSignedInSession } from "@/api/session";
+import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/auth/session-error";
 import { useTheme } from "@/hooks/use-theme";
 import { ChoiceDialog } from "@/components/choice-dialog";
@@ -72,7 +72,7 @@ export function MemberMenu(): ReactElement {
   });
 
   function finishSignOut(): void {
-    clearAccountCache(client);
+    clearAccountData(client);
     // Sign out leaves without the page's leave warning: the session is
     // gone, and a page that stayed would show a signed-out member's work.
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });

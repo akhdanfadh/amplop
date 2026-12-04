@@ -9,6 +9,7 @@ import {
   UNSTABLE_ToastRegion as ToastRegionPrimitive,
 } from "react-aria-components";
 import { ChevronRightIcon, CircleAlertIcon, XIcon } from "lucide-react";
+import { onAccountDataClear } from "@/api/account-data";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
@@ -90,6 +91,10 @@ export function shownAbout(): Set<string> {
 export function closeToasts(): void {
   queue.clear();
 }
+
+// A toast is about one member's data: it ends with it.
+// The module lives as long as the page, so it never stops listening.
+void onAccountDataClear(closeToasts);
 
 // The space the toasts take from the bottom of the window, as a CSS
 // variable, which a scrolling box sets as its scroll-padding-bottom

@@ -32,7 +32,7 @@ export type ActionMail = {
 };
 
 // isCurrent reports whether mail is still its client's mail: false once
-// the member's session ended (clearAccountCache), after which the client
+// the member's session ended (clearAccountData), after which the client
 // may hold the next member's mail, or a failed list replaced the
 // conversations (restartMail).
 export function isCurrent(mail: ActionMail): boolean {

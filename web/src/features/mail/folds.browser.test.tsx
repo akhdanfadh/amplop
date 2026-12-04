@@ -1,7 +1,7 @@
 import { testQueryClient } from "@/test/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 
 // This tab's folds, in sessionStorage, and the member's last choice in any
 // tab, in localStorage.
@@ -232,7 +232,7 @@ describe("the sidebar's folds", () => {
 
     // Only this load's own clearing reaches its rows: once refused, they
     // live in its memory alone.
-    clearAccountCache(testQueryClient());
+    clearAccountData(testQueryClient());
 
     await expect.poll(() => result.current.size).toBe(0);
   });

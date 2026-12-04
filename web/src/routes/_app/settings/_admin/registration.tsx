@@ -9,7 +9,7 @@ import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "@/features/registration/section";
 import { readFailed, registrationLead } from "@/features/registration/text";
-import { SettingsPage } from "@/features/settings/page";
+import { SettingsPage } from "@/components/settings-page";
 import { pageName } from "@/features/settings/text";
 
 const unauthorized = 401;

@@ -29,7 +29,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { endTabAccount, onAccountEndedElsewhere } from "@/features/auth/session-cache";
+import { clearTabAccountDataAndReload, onAccountDataClearedElsewhere } from "@/api/account-data";
 import { localStore, sidebarOpenKey } from "@/lib/local-store";
 
 // The logo is a link to the start page, as in most apps; as tall as the
@@ -88,7 +88,10 @@ export function Frame({
   // guard reads whose session the browser holds.
   const client = useQueryClient();
   useEffect(
-    () => onAccountEndedElsewhere(() => endTabAccount(client, () => window.location.reload())),
+    () =>
+      onAccountDataClearedElsewhere(() =>
+        clearTabAccountDataAndReload(client, () => window.location.reload()),
+      ),
     [client],
   );
   const store = useCallback((value: boolean) => {

@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useCreateSession, useGetCurrentSession } from "@/api/generated/amplop";
 import { uncertainOutcome, userMessage } from "@/api/problem";
 import { sessionMessage } from "./session-error";
-import { clearAccountCache } from "./session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { SignInSchema } from "./sign-in-schema";
 import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
@@ -41,7 +41,7 @@ export function SignInForm({
     mutation: {
       gcTime: 0,
       // The response may change the cookie even after this form unmounts.
-      onSettled: () => clearAccountCache(queryClient),
+      onSettled: () => clearAccountData(queryClient),
     },
   });
   const request = useFormRequest(create, signInFields);

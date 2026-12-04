@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { ChoiceDialog, type ChoiceText } from "@/components/choice-dialog";
-import { useHeldWork } from "@/features/auth/session-end";
+import { useHeldWork } from "@/api/session-end";
 
 // The words of one leave warning, as a ChoiceDialog asks them.
 export type LeaveWarningText = ChoiceText;

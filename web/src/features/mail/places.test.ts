@@ -1,5 +1,7 @@
 import { linkOptions } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
+import { clearAccountData } from "@/api/account-data";
+import { testQueryClient } from "@/test/query-client";
 import { forgetMailHref, isViewPlace, mailHref, rememberMailHref } from "./places";
 
 describe("isViewPlace", () => {
@@ -31,4 +33,10 @@ describe("mailHref", () => {
     forgetMailHref();
     expect(mailHref()).toEqual({ to: "/mail/$place", params: { place: "inbox" } });
   });
+});
+
+it("sends Back to mail to the Inbox, so the next member never gets the last one's page", () => {
+  rememberMailHref(linkOptions({ to: "/mail/outbox/$id", params: { id: "a" } }));
+  clearAccountData(testQueryClient());
+  expect(mailHref()).toEqual({ to: "/mail/$place", params: { place: "inbox" } });
 });

@@ -1,12 +1,15 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import type { AnyRouter } from "@tanstack/react-router";
-import { onUnauthorized } from "@/api/transport";
-import { clearAccountCache, onAccountCacheClear } from "./session-cache";
+import type { AnyRouter, RegisteredRouter, RouteIds } from "@tanstack/react-router";
+import { clearAccountData, onAccountDataClear } from "./account-data";
+import { onUnauthorized } from "./transport";
 
 // The routes whose pages need a session: the signed-in app, and the
 // administrator's two-factor setup, whose session may do nothing else.
-const signedInRoutes = new Set(["/_app", "/_auth/two-factor-setup"]);
+const signedInRoutes = new Set<RouteIds<RegisteredRouter["routeTree"]>>([
+  "/_app",
+  "/_auth/two-factor-setup",
+]);
 
 // Whether a session ended while the page held work (useKeptSignedOut).
 let ended = false;
@@ -21,7 +24,7 @@ let endNow: (() => void) | undefined;
 let stopWatching: (() => void) | undefined;
 
 // A new member starts with no ended session.
-onAccountCacheClear(() => setEnded(false));
+onAccountDataClear(() => setEnded(false));
 
 // setEnded sets ended to value, telling useKeptSignedOut's components when
 // it changes.
@@ -79,10 +82,10 @@ function end(client: QueryClient, router: AnyRouter): void {
   if (!needsSession(router, router.latestLocation.pathname)) {
     // Already on the way to sign-in, e.g. by the banner's link: the data
     // the held work needed goes now.
-    if (ended) clearAccountCache(client);
+    if (ended) clearAccountData(client);
     return;
   }
-  clearAccountCache(client);
+  clearAccountData(client);
   void router.navigate({
     to: "/sign-in",
     search: { redirect: router.latestLocation.href },

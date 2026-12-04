@@ -7,6 +7,7 @@ import {
   type RegisteredRouter,
 } from "@tanstack/react-router";
 import type { LinkProps } from "react-aria-components";
+import { onAccountDataClear } from "@/api/account-data";
 
 // The views the sidebar lists, in its order (DESIGN.md "Sidebar"); each
 // is a place in the address, /mail/<place>.
@@ -83,6 +84,10 @@ export function rememberMailHref(href: AppHref): void {
 export function forgetMailHref(): void {
   lastMailHref = inbox;
 }
+
+// Back to mail's page is one member's: it ends with their data.
+// The module lives as long as the page, so it never stops listening.
+void onAccountDataClear(forgetMailHref);
 
 // mailHref returns the page Back to mail opens.
 export function mailHref(): AppHref {

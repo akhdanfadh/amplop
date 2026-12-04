@@ -6,7 +6,7 @@ import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
 import { MemberTable } from "@/features/members/table";
 import { accountsAbout, accountsTitle, listReadFailed, membersLead } from "@/features/members/text";
-import { SettingsPage, SettingsSection } from "@/features/settings/page";
+import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { pageName } from "@/features/settings/text";
 
 const unauthorized = 401;

@@ -1,16 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { testQueryClient } from "@/test/query-client";
-import { linkOptions } from "@tanstack/react-router";
 import { expect, it } from "vite-plus/test";
 import { getGetSetupStatusQueryKey, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
-import { mailHref, rememberMailHref } from "@/features/mail/places";
 import {
-  clearAccountCache,
+  clearAccountData,
   clearTabAccountData,
-  endTabAccount,
-  onAccountCacheClear,
-  onAccountEndedElsewhere,
-} from "./session-cache";
+  clearTabAccountDataAndReload,
+  onAccountDataClear,
+  onAccountDataClearedElsewhere,
+} from "./account-data";
 
 it("clears account data and credentials while retaining public setup status", async () => {
   const client = testQueryClient();
@@ -23,7 +21,7 @@ it("clears account data and credentials while retaining public setup status", as
   });
   await mutation.execute({ password: "test-only-password" });
 
-  clearAccountCache(client);
+  clearAccountData(client);
 
   expect(client.getQueryData(getGetSetupStatusQueryKey())).toEqual(setup);
   expect(client.getQueryData(getGetCurrentSessionQueryKey())).toBeUndefined();
@@ -45,7 +43,7 @@ it("cancels an outstanding account read so it cannot repopulate the cache", asyn
     })
     .catch(() => undefined);
 
-  clearAccountCache(client);
+  clearAccountData(client);
   await request;
 
   expect(requestSignal?.aborted).toBe(true);
@@ -53,19 +51,13 @@ it("cancels an outstanding account read so it cannot repopulate the cache", asyn
   client.clear();
 });
 
-it("sends Back to mail to the Inbox, so the next member never gets the last one's page", () => {
-  rememberMailHref(linkOptions({ to: "/mail/outbox/$id", params: { id: "a" } }));
-  clearAccountCache(testQueryClient());
-  expect(mailHref()).toEqual({ to: "/mail/$place", params: { place: "inbox" } });
-});
-
 it("clears what else holds a member's data, until it stops", () => {
   const client = testQueryClient();
   const cleared: QueryClient[] = [];
-  const stop = onAccountCacheClear((c) => cleared.push(c));
-  clearAccountCache(client);
+  const stop = onAccountDataClear((c) => cleared.push(c));
+  clearAccountData(client);
   stop();
-  clearAccountCache(client);
+  clearAccountData(client);
   expect(cleared).toEqual([client]);
 });
 
@@ -76,11 +68,11 @@ it("tells this browser's other tabs, and hears theirs", async () => {
     const told = new Promise((resolve) => {
       otherTab.addEventListener("message", (event) => resolve(event.data), { once: true });
     });
-    clearAccountCache(testQueryClient());
+    clearAccountData(testQueryClient());
     expect(await told).toBe("ended");
 
     const heard = new Promise<void>((resolve) => {
-      const stop = onAccountEndedElsewhere(() => {
+      const stop = onAccountDataClearedElsewhere(() => {
         stop();
         resolve();
       });
@@ -103,7 +95,7 @@ it("clears this tab alone for another tab's end, telling no tab back", async () 
     const client = testQueryClient();
     client.setQueryData(["account-data"], 1);
     const cleared: QueryClient[] = [];
-    const stop = onAccountCacheClear((cleared_) => cleared.push(cleared_));
+    const stop = onAccountDataClear((cleared_) => cleared.push(cleared_));
 
     clearTabAccountData(client);
     stop();
@@ -128,11 +120,11 @@ it("clears this tab before reloading it for another tab's end", () => {
   const client = testQueryClient();
   client.setQueryData(["account-data"], 1);
   const seen: string[] = [];
-  const stop = onAccountCacheClear(() => seen.push("cleared"));
+  const stop = onAccountDataClear(() => seen.push("cleared"));
 
   // The reload is the page's own; what matters is that clearing comes first,
   // so a leave warning that cancels the reload keeps nothing.
-  endTabAccount(client, () => {
+  clearTabAccountDataAndReload(client, () => {
     seen.push(client.getQueryData(["account-data"]) === undefined ? "reload, cleared" : "reload");
   });
   stop();

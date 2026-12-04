@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { readSession } from "@/features/auth/guard";
-import { keptSignedOut } from "@/features/auth/session-end";
+import { readSession } from "@/api/session";
+import { keptSignedOut } from "@/api/session-end";
 
 // Pages only for visitors without a session: sign-in, password reset,
 // registration. A signed-in member goes to their mail instead.

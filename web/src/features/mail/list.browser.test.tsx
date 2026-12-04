@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
 import { Toaster } from "@/components/ui/toast";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { doubleClickTime } from "@/lib/double-click";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, type Clock } from "@/test/clock";
@@ -1043,7 +1043,7 @@ describe("Check for new mail", () => {
     // Sign-out: the page goes and the member's data ends; the next page,
     // e.g. sign-in, has the app's toasts.
     await cleanup();
-    clearAccountCache(client);
+    clearAccountData(client);
     await render(<Toaster />);
     answer.resolve();
     await answer.promise;

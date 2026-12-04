@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import type { Place } from "./places";
 
 // FocusRequest is a row an action took out of view, e.g. one in the
@@ -19,10 +19,10 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
-// One member's requests end with their session (session-cache.ts), so the
+// One member's requests end with their session (onAccountDataClear), so the
 // next member's list never moves focus by them.
 // The module lives as long as the page, so it never stops listening.
-void onAccountCacheClear(() => {
+void onAccountDataClear(() => {
   requests.clear();
   emit();
 });

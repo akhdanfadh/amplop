@@ -2,7 +2,7 @@ import { createLiveQueryCollection } from "@tanstack/react-db";
 import { describe, expect, it } from "vite-plus/test";
 import { getListPlacesQueryKey } from "@/api/generated/amplop";
 import type { PlaceCount } from "@/api/generated/model";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { testQueryClient } from "@/test/query-client";
 import { data, held } from "@/test/server";
@@ -221,7 +221,7 @@ describe("runAction", () => {
     const second = runAction(mail, { action: "unstar", ids: [row.id] });
 
     // When the member signs out and the next signs in on the same client.
-    clearAccountCache(mail.client);
+    clearAccountData(mail.client);
     const next: PlaceCount = { ...inbox, accountId: 2, unread: 5 };
     api.places = [next];
     const { placeCounts } = mailData(mail.client);
@@ -230,7 +230,7 @@ describe("runAction", () => {
     answerFirst.resolve();
     await Promise.allSettled([first, second]);
 
-    // The session cache's rule, which no screen shows: the next member's
+    // The account data's rule, which no screen shows: the next member's
     // cache holds nothing the first one's late answer brought.
     expect(mail.client.getQueryData(getListPlacesQueryKey())).toEqual({
       data: { places: [next] },

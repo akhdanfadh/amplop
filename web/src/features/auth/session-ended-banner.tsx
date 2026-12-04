@@ -4,7 +4,7 @@ import { LogOutIcon } from "lucide-react";
 import { Banner } from "@/components/banner";
 import { textLinkClass } from "@/components/link-style";
 import { useCompose } from "@/features/outgoing-messages/compose-store";
-import { useKeptSignedOut } from "./session-end";
+import { useKeptSignedOut } from "@/api/session-end";
 
 // The banner's landmark name.
 export const signedOutLabel = "Signed out";

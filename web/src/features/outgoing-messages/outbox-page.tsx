@@ -13,7 +13,7 @@ import {
   GridListSection,
   GridListSectionHeader,
 } from "@/components/ui/grid-list";
-import { useKeptSignedOut } from "@/features/auth/session-end";
+import { useKeptSignedOut } from "@/api/session-end";
 import { useToday } from "@/features/mail/dates";
 import { Placeholder } from "@/features/mail/list";
 import { useRowSize } from "@/features/mail/list-state";

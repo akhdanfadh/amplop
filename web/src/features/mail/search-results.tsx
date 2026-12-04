@@ -13,7 +13,7 @@ import { linkOptions, useRouter } from "@tanstack/react-router";
 import { inArray, useLiveQuery } from "@tanstack/react-db";
 import { Collection, Button as AriaButton } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
-import { isSessionEnded } from "@/features/auth/guard";
+import { isSessionEnded } from "@/api/session";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";

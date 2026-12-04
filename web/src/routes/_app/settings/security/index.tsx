@@ -9,11 +9,11 @@ import {
 import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/auth/session-error";
 import { EmailVerificationSection } from "@/features/email-verification/section";
 import { SessionList } from "@/features/sessions/list";
-import { SettingsPage } from "@/features/settings/page";
+import { SettingsPage } from "@/components/settings-page";
 import { pageName, securityLead } from "@/features/settings/text";
 import { TwoFactorSection } from "@/features/totp/security-section";
 import { changeNotice } from "@/features/totp/text";
@@ -61,7 +61,7 @@ function Security(): ReactElement {
   const ready = current.isSuccess && !current.isFetching && !current.isPaused;
 
   function finishSignOut(): void {
-    clearAccountCache(client);
+    clearAccountData(client);
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }
 

@@ -20,7 +20,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/status-badge";
-import { SettingsSection } from "@/features/settings/page";
+import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import {
   browserName,

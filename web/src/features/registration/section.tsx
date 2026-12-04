@@ -11,7 +11,7 @@ import type { RegistrationSettings } from "@/api/generated/model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { SettingsSection } from "@/features/settings/page";
+import { SettingsSection } from "@/components/settings-page";
 import {
   actionWords,
   badgeText,

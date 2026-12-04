@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { clearTabAccountData } from "@/features/auth/session-cache";
+import { clearTabAccountData } from "@/api/account-data";
 
 // The clients the harness made since the last endQueryClients. Only the
 // browser tests' setup ends them; a unit test's go with its file's modules.
@@ -26,14 +26,14 @@ export function rememberQueryClient(client: QueryClient): QueryClient {
 // running, and forgets the clients. The browser tests' setup calls it
 // after each test, once the page is gone.
 //
-// DESIGN: clearTabAccountData, not clearAccountCache, which also tells
+// DESIGN: clearTabAccountData, not clearAccountData, which also tells
 // the browser's other tabs: a test has none, and the message, delivered
 // later, would reach a channel the next test opens.
 export async function endQueryClients(): Promise<void> {
   await Promise.all(
     made.splice(0).map(async (client) => {
       // Mail's collections, the undo bar, the folds, whatever else
-      // registered with onAccountCacheClear, and the amplop- storage keys
+      // registered with onAccountDataClear, and the amplop- storage keys
       // but the browser's end here too.
       clearTabAccountData(client);
       // The setup status, which the line above keeps, goes as well.

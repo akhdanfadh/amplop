@@ -8,7 +8,7 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
-import { useSignedInSession } from "@/features/auth/session";
+import { useSignedInSession } from "@/api/session";
 import { NavItem, within } from "@/components/nav-item";
 import {
   SidebarGroup,

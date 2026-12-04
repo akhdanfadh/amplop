@@ -6,7 +6,7 @@ import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { stepEnterClass } from "@/components/step-change";
-import { SettingsPage } from "@/features/settings/page";
+import { SettingsPage } from "@/components/settings-page";
 import { pageName } from "@/features/settings/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "@/features/totp/manage";
 import { TwoFactorBadge } from "@/features/totp/security-section";

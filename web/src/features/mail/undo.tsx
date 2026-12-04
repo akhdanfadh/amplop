@@ -13,7 +13,7 @@ import { useLandmark } from "react-aria/useLandmark";
 import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import { cn } from "@/lib/cn";
 import { isShortcut, shortcutName } from "@/lib/shortcut";
 import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from "./text";
@@ -104,9 +104,9 @@ export function say(text: string): void {
   set({ pending: state.pending, said: { key: keys, text } });
 }
 
-// One member's Undo ends with their session (session-cache.ts).
+// One member's Undo ends with their session (onAccountDataClear).
 // The module lives as long as the page, so it never stops listening.
-void onAccountCacheClear(() => closeUndo());
+void onAccountDataClear(() => closeUndo());
 
 // undoSaid returns what screen readers hear as undo shows: what it did,
 // to which conversations, and where they went.

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
+import { clearAccountData } from "@/api/account-data";
 import { fakeClock, type Clock } from "@/test/clock";
+import { testQueryClient } from "@/test/query-client";
 import { Button } from "./button";
 import { Sheet, SheetTitle } from "./sheet";
 import { closeAbout, closeToasts, showError, shownAbout, Toaster } from "./toast";
@@ -258,4 +260,13 @@ describe("Toaster", () => {
     expect(toasts()).toBe(0);
     await expect.element(page.getByRole("dialog", { name: "Mail" })).toBeVisible();
   });
+});
+
+it("closes every toast, so the next member sees none of the last one's", async () => {
+  await render(<Toaster />);
+  showError("Couldn't sign out");
+  await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+  clearAccountData(testQueryClient());
+  await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 });

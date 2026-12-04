@@ -2,7 +2,7 @@ import { useMemo } from "react";
 // oxlint-disable-next-line no-restricted-imports -- a storage helper: the folds keep their rows in this tab's sessionStorage.
 import { createCollection, localStorageCollectionOptions } from "@tanstack/db";
 import { useLiveQuery } from "@tanstack/react-db";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import { localStore } from "@/lib/local-store";
 
 // FoldKey names a sidebar item that folds: an account, by ID, or a parent
@@ -176,7 +176,7 @@ if (isNewTab) {
 // browser starts with everything folded: the session's end removes the
 // stored keys, and this empties the rows this tab holds in memory.
 // The module lives as long as the page, so it never stops listening.
-void onAccountCacheClear(() => {
+void onAccountDataClear(() => {
   const keys = [...unfolded.keys()];
   if (keys.length > 0) unfolded.delete(keys);
 });

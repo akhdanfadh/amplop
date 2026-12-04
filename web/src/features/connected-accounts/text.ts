@@ -2,7 +2,7 @@ import type { ConnectOutcome, ProblemType } from "@/api/generated/model";
 import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
 import { retryAfterTime } from "@/api/retry-after";
 import type { ApiError } from "@/api/transport";
-import type { NoticeTone } from "@/features/settings/page";
+import type { NoticeTone } from "@/components/settings-page";
 import { formatCount } from "@/lib/count";
 import type { FailedStatus, SyncFailure } from "./sync";
 import { clockTime, dayAndTime, dayDate } from "@/lib/datetime";

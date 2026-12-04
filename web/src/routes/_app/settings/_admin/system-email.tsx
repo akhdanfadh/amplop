@@ -5,7 +5,7 @@ import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
-import { SettingsPage, SettingsSection } from "@/features/settings/page";
+import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { pageName } from "@/features/settings/text";
 import { SettingsForm } from "@/features/system-email/settings-form";
 import { Summary, SystemEmailBadge } from "@/features/system-email/summary";
