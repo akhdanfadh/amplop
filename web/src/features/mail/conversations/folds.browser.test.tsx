@@ -2,6 +2,8 @@ import { testQueryClient } from "@/test/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
 import { clearAccountData } from "@/api/account-data";
+// Only its type: fresh loads the module itself, anew each time.
+import type * as Folds from "./folds";
 
 // This tab's folds, in sessionStorage, and the member's last choice in any
 // tab, in localStorage.
@@ -12,7 +14,7 @@ let loads = 0;
 
 // fresh returns the folds module as a new page load gets it, so it reads
 // this tab's and this browser's storage anew.
-async function fresh(): Promise<typeof import("./folds")> {
+async function fresh(): Promise<typeof Folds> {
   loads++;
   // NOTE: browser mode keeps a module through vi.resetModules; another
   // address is another module.
@@ -60,7 +62,7 @@ function tabStore(saved: readonly string[] = []): {
 // NOTE: the page gets its real sessionStorage back before the test goes
 // on: replacing Storage's methods for the whole page across a test's
 // awaits froze the browser test run.
-async function freshWith(storage: TabStorage): Promise<typeof import("./folds")> {
+async function freshWith(storage: TabStorage): Promise<typeof Folds> {
   vi.stubGlobal("sessionStorage", storage);
   try {
     return await fresh();

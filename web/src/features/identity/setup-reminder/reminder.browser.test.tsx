@@ -14,7 +14,6 @@ import {
   getGetSystemEmailQueryOptions,
 } from "@/api/generated/amplop";
 import type { CurrentSession, SystemEmailSettings } from "@/api/generated/model";
-import { Frame } from "@/app/frame";
 import { appRouter } from "@/test/app-router";
 import { testQueryClient } from "@/test/query-client";
 import { type Server, data, fakeServer, held, memberSession, problem } from "@/test/server";
@@ -59,14 +58,10 @@ function serve(opened: Opened): Server {
   return server;
 }
 
-// open shows SetupReminder alone, or around "frame" the whole Frame around
-// a page, at address for opened, whose session the query client already
-// holds, as the route guard leaves it. It returns the query client and
-// the server.
-async function open(
-  opened: Opened,
-  { address = "/", around = "reminder" }: { address?: string; around?: "reminder" | "frame" } = {},
-) {
+// open shows SetupReminder alone at address for opened, whose session
+// the query client already holds, as the route guard leaves it. It
+// returns the query client and the server.
+async function open(opened: Opened, { address = "/" }: { address?: string } = {}) {
   const server = serve(opened).install();
   const client = testQueryClient();
   client.setQueryData(getGetCurrentSessionQueryKey(), { data: server.session });
@@ -79,17 +74,12 @@ async function open(
       "/settings/security/two-factor",
       "/sign-in",
     ],
-    layout: (shown) =>
-      around === "frame" ? (
-        <Frame label="Mail" nav={null}>
-          {shown}
-        </Frame>
-      ) : (
-        <>
-          <SetupReminder />
-          {shown}
-        </>
-      ),
+    layout: (shown) => (
+      <>
+        <SetupReminder />
+        {shown}
+      </>
+    ),
     client,
   });
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -260,25 +250,6 @@ describe("SetupReminder", () => {
       .not.toBeInTheDocument();
     // Resetting the focus after the test must not reread with the real fetch.
     client.clear();
-  });
-
-  it("sits under the offline banner in the frame, which is still announced", async () => {
-    onlineManager.setOnline(false);
-    await open({ role: "member", emailVerified: false }, { around: "frame" });
-
-    const offline = page.getByRole("status");
-    await expect
-      .element(offline)
-      .toHaveTextContent(
-        "You're offline. amplop shows what it already loaded and catches up when the connection returns.",
-      );
-    await expect.element(reminders()).toBeVisible();
-    // Found again as a landmark of its own while it shows.
-    await expect.element(page.getByRole("region", { name: "Offline" })).toBeVisible();
-    expect(
-      offline.element().compareDocumentPosition(reminders().element()) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 });
 

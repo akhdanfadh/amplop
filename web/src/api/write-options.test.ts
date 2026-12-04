@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import spec from "../../../api/generated/openapi.json";
+import { contract } from "@/test/contract";
 import { idempotentWrites, writeOptions } from "./write-options";
 
 const writeMethods = new Set(["post", "put", "patch", "delete"]);
 
 // The contract's writes: each operation's ID and whether it is marked
 // x-idempotent.
-const writes = Object.values(spec.paths).flatMap((item) =>
+const writes = Object.values(contract.paths).flatMap((item) =>
   Object.entries(item)
     .filter(([method]) => writeMethods.has(method))
     .map(([, operation]) => ({

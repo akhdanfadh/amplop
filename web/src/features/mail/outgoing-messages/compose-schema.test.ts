@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-// The app's words for Zod's own checks, e.g. a length limit, as the form shows them.
-import "@/zod-config";
 import type { OutgoingMessage } from "@/api/generated/model";
 import {
   ComposeSchema,

@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-// The app's words for Zod's own checks, e.g. a length limit, as the form shows them.
-import "@/zod-config";
 import { newReplyBodyMax } from "@/api/generated/model";
 import type { ReplyValues } from "./reply-defaults";
 import { ReplySchema, replyRequest } from "./reply-schema";

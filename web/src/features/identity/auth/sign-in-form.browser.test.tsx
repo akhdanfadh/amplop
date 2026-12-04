@@ -1,4 +1,3 @@
-import "@/zod-config";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent, page } from "vite-plus/test/browser/context";

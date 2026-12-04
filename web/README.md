@@ -196,8 +196,8 @@ Put shared code in the folder for its responsibility:
 - `src/routes`: route registration and page composition.
 - `src/test`: setup for the tests, the fake server (`fakeServer`),
   `appRouter`, the app's router loaded at an address, `stubRouter`, a
-  made-up router around one component, and `testQueryClient`, a test's
-  query cache.
+  made-up router around one component, `testQueryClient`, a test's
+  query cache, and the API contract (`contract`).
 - `src/styles.css`: the tokens and base styles. Beside it,
   `react-aria-pressable.css` holds a React Aria rule the
   Content-Security-Policy would otherwise block; the file says why.
@@ -1440,6 +1440,10 @@ its own route.
 
 ### Setup and cleanup
 
+Before every test file, `src/test/setup.ts` loads the app's Zod settings
+(`src/zod-config.ts`), as `src/router.tsx` does for the app, so a
+schema's errors read in the app's words in every test.
+
 Cleanup is central. Before each test Vitest puts back every stubbed
 global and every spied method (`unstubGlobals` and `restoreMocks` in
 `vite.config.ts`), and after each test `src/test/setup.ts` puts back the
@@ -1583,9 +1587,13 @@ pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). The harness's own tests sit in `src/test`. Helpers
-that only one feature's tests use sit in that feature's `test` folder,
-e.g. `features/identity/totp/test/helpers.ts`.
+and the root route). A test of how the frame lays out what features put
+in it sits in `src/app` beside the frame, whether it draws the frame or
+opens the app: `mail-top-bar` (a mail place's bar in the frame's top
+bar) and `setup-reminders` (the reminders under a phone's top bar). The
+test kit's own tests sit in `src/test`. Helpers that only one feature's
+tests use sit in that feature's `test` folder, e.g.
+`features/identity/totp/test/helpers.ts`.
 
 ## Styling and components
 

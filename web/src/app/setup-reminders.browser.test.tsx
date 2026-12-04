@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { memberSession } from "@/test/server";
-import { reminderText, remindersLabel } from "./text";
+import { reminderText, remindersLabel } from "@/features/identity/setup-reminder/text";
 import { waitFor } from "@/test/wait";
 
 // A phone's window width, where the frame has a top bar.

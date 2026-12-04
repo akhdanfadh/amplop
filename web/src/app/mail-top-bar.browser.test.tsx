@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
-import { Frame } from "@/app/frame";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
-import { PlacePage, type PlaceAccount } from "./place-page";
+import { PlacePage, type PlaceAccount } from "@/features/mail/conversations/place-page";
+import { Frame } from "./frame";
 
 const projects = "22222222-2222-4222-8222-222222222222";
 

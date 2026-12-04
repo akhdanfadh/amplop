@@ -135,7 +135,8 @@ const libraryImports = {
 // What may import what, under src/. A folder imports only the folders
 // after it on this line:
 //
-//   routes/, app/, and the files in src/ -> features/ -> components/ -> api/ -> hooks/ -> lib/
+//   routes/, app/, the test kit's start, and the files in src/
+//     -> features/ -> components/ -> api/ -> hooks/ -> lib/
 //
 // - lib, api, hooks and components are shared code, in layers: what
 //   every page loads never depends on a page, and the lower a file is,
@@ -144,27 +145,31 @@ const libraryImports = {
 //   must hear from a lower one registers with it, as onAccountDataClear's
 //   callers do.
 // - features/ holds one folder per feature. Shared code imports none.
-// - app/ is the frame around the pages. With routes/ and the files in
-//   src/, e.g. the router, it is the only code that puts features
-//   together, so only they import it, or a file in src/.
+// - app/ is the frame around the pages. With routes/, the files in src/,
+//   e.g. the router, and the test kit's start, it is the only code that
+//   puts features together, so only they import it, or a file in src/.
+// - test/ is the test kit. Its start (testKitStart) sits on the top
+//   line. The rest, e.g. the fake server or the clock, imports no feature
+//   and not the frame, since a helper for every test knows neither.
 // - Test code is a test file, or a file in a test folder: src/test, the
 //   test kit, and a feature's own test/, its tests' helpers. Only test
 //   code imports it, and a build that bundles any fails
 //   (testCodeOutOfBuild), so no fake server or test step reaches it.
 //
-// A test may import what its folder may not, e.g. a feature's test draws
-// its page in the frame, so these rules leave test code out (held's
-// excludeFiles); the library bans above still hold there.
+// Test code follows its folder's rules as the app's code does, and may
+// also import test code, so a test imports directly only what its folder
+// may. A page's test still loads the whole app through appRouter, as a
+// member's browser does.
 //
-// The rules read an import's text, so below routes/ and app/ an import
-// that leaves its folder is written from @/, one way: noParent refuses a
-// path with a .. step or an empty one, and an @/ path with a . step. Not
-// seen: what a file receives without importing it, e.g. a component
-// passed as a prop or a feature's name written into shared code; an
-// import whose path is computed, or one import.meta.glob makes; a new
-// folder under src/ as something others import, until it has its line
-// and its place in the layers; and files outside src/, e.g.
-// vite.config.ts, which imports the test kit for the test projects.
+// The rules read an import's text, so below the top line an import that
+// leaves its folder is written from @/, one way: noParent refuses a path
+// with a .. step or an empty one, and an @/ path with a . step. Not seen:
+// what a file receives without importing it, e.g. a component passed as
+// a prop or a feature's name written into shared code; an import whose
+// path is computed, or one import.meta.glob makes; a new folder under
+// src/ as something others import, until it has its line and its place
+// in the layers; and files outside src/, e.g. vite.config.ts, which
+// imports the test kit for the test projects.
 //
 // NOTE: no group here uses a negation ("!..."): Oxlint applies it to
 // every group of the rule, not only its own, so a "!@/lib/**" meant for
@@ -173,12 +178,12 @@ type ImportGroup = { group: string[]; message: string };
 const noLayers = (...folders: string[]): ImportGroup => ({
   group: folders.map((folder) => `@/${folder}/**`),
   message:
-    "Shared code is layered: components, then api, then hooks, then lib, and a folder imports only the ones after it. Move what both need down, or let the upper file register with the lower one, as onAccountDataClear's callers do.",
+    "Shared code is layered: components, then api, then hooks, then lib, and a folder imports only the ones after it. Move what both need down, or let the upper file register with the lower one, as onAccountDataClear's callers do. A test follows its folder's rules too: a test that needs an upper layer belongs with that layer.",
 });
 const noFeature: ImportGroup = {
   group: ["@/features/**"],
   message:
-    "Shared code imports no feature. Take what it needs as a prop or a callback, or let the feature register with it, as onAccountDataClear's callers do.",
+    "Shared code, and the test kit's helpers, import no feature. Take what it needs as a prop or a callback, or let the feature register with it, as onAccountDataClear's callers do. A test follows its folder's rules too: a test that needs a feature belongs in that feature.",
 };
 // NOTE: "@/*" matches a file directly in src/, e.g. @/router, and not
 // @/lib/cn: Oxlint's * stops at a /. Under ESLint's matching it would
@@ -187,7 +192,7 @@ const noFeature: ImportGroup = {
 const noFrame: ImportGroup = {
   group: ["@/app/**", "@/*"],
   message:
-    "Only src/routes, src/app and the files in src/ import src/app or a file in src/, e.g. the router. What a feature gives the frame goes through shared code, e.g. useTopBarSlot (src/components/top-bar-slot.tsx).",
+    "Only src/routes, src/app, the test kit's start (appRouter, the tests' setup) and the files in src/ import src/app or a file in src/, e.g. the router. What a feature gives the frame goes through shared code, e.g. useTopBarSlot (src/components/top-bar-slot.tsx). A page's test opens it in the frame through appRouter (src/test/app-router.ts); a test of how the frame lays out what features put in it sits in src/app.",
 };
 const noKit: ImportGroup = {
   group: ["**/test", "**/test/**", "**/*.test", "**/*.test.*", "**/*.spec", "**/*.spec.*"],
@@ -224,16 +229,33 @@ const typeImports: ["error", { disallowTypeAnnotations: boolean }] = [
   { disallowTypeAnnotations: true },
 ];
 
-// held returns the override that, in files, refuses the imports in
-// groups and any import of test code; test code itself is left out.
-const held = (files: string[], ...groups: ImportGroup[]) => ({
-  files,
-  excludeFiles: testCode,
-  rules: {
-    "no-restricted-imports": importRule(...groups, noKit),
-    "typescript/consistent-type-imports": typeImports,
+// The test kit's start, on the top line: appRouter builds the app's
+// router with its frame; setup.ts loads the app's Zod settings
+// (src/zod-config.ts), a file in src/, into every test; and
+// browser-setup.ts loads the stylesheet into every browser test, as the
+// root route does, by a ../ path.
+const testKitStart = ["src/test/app-router.ts", "src/test/setup.ts", "src/test/browser-setup.ts"];
+
+// held returns the overrides that, in files, refuse the imports in groups,
+// and in the app's code also any import of test code.
+//
+// NOTE: the second override replaces the first's no-restricted-imports in
+// the app's code (importRule's NOTE), so it repeats groups; test code,
+// which it leaves out, keeps the first.
+const held = (files: string[], ...groups: ImportGroup[]) => [
+  {
+    files,
+    rules: {
+      "no-restricted-imports": importRule(...groups),
+      "typescript/consistent-type-imports": typeImports,
+    },
   },
-});
+  {
+    files,
+    excludeFiles: testCode,
+    rules: { "no-restricted-imports": importRule(...groups, noKit) },
+  },
+];
 
 export const lint = {
   // react-perf flags idiomatic inline handlers. import is on for the
@@ -375,19 +397,20 @@ export const lint = {
     "better-tailwindcss/no-concatenated-classes": "error",
   },
   overrides: [
-    // What may import what (the comment above noLayers says why). A
+    // What may import what (the comment above ImportGroup says why). A
     // later override replaces an earlier one, so the first is the rule
     // for whatever no later line names, e.g. a new folder under src/,
     // which imports nothing from src/ until it is given its line. All come
     // before the generated client's override, which turns the import
     // bans off there.
-    held(["src/**"], noPlace, noParent),
-    held(["src/lib/**"], noLayers("hooks", "api", "components"), noFeature, noFrame, noParent),
-    held(["src/hooks/**"], noLayers("api", "components"), noFeature, noFrame, noParent),
-    held(["src/api/**"], noLayers("components"), noFeature, noFrame, noParent),
-    held(["src/components/**"], noFeature, noFrame, noParent),
-    held(["src/features/**"], noFrame, noParent),
-    held(["src/app/**", "src/routes/**", "src/*.{ts,tsx}"]),
+    ...held(["src/**"], noPlace, noParent),
+    ...held(["src/lib/**"], noLayers("hooks", "api", "components"), noFeature, noFrame, noParent),
+    ...held(["src/hooks/**"], noLayers("api", "components"), noFeature, noFrame, noParent),
+    ...held(["src/api/**"], noLayers("components"), noFeature, noFrame, noParent),
+    ...held(["src/components/**"], noFeature, noFrame, noParent),
+    ...held(["src/features/**"], noFrame, noParent),
+    ...held(["src/test/**"], noFeature, noFrame, noParent),
+    ...held(["src/app/**", "src/routes/**", ...testKitStart, "src/*.{ts,tsx}"]),
     // Orval's generated code breaks three rules by design: it casts its
     // own types, reverses in place the arrays its header helper builds
     // itself, and turns each value of a repeated query parameter, e.g.

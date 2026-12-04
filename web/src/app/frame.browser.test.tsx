@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
+import { onlineManager } from "@tanstack/react-query";
+import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { CurrentSession } from "@/api/generated/model";
 import { ComposeProvider, ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { pressInDialog } from "@/test/dialog";
+import { testQueryClient } from "@/test/query-client";
 import { type Server, fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { Frame } from "./frame";
@@ -198,5 +201,39 @@ describe("Frame", () => {
     await expect.poll(() => window.element().contains(document.activeElement)).toBe(true);
     await userEvent.keyboard("{F6}");
     await expect.element(page.getByRole("button", { name: "Archive" })).toHaveFocus();
+  });
+
+  it("puts the setup reminders under the offline banner, which is still announced", async () => {
+    onlineManager.setOnline(false);
+    // Offline, nothing is read: the session is in the cache already, as
+    // the route guard leaves it.
+    const server = fakeServer({ ...memberSession, emailVerified: false }).install();
+    const client = testQueryClient();
+    client.setQueryData(getGetCurrentSessionQueryKey(), { data: server.session });
+    await stubRouter(null, {
+      pages: ["/"],
+      layout: (shown) => (
+        <Frame label="Mail" nav={null}>
+          {shown}
+        </Frame>
+      ),
+      client,
+    });
+    await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    const reminders = page.getByRole("region", { name: "Setup reminders" });
+    const offline = page.getByRole("status");
+    await expect
+      .element(offline)
+      .toHaveTextContent(
+        "You're offline. amplop shows what it already loaded and catches up when the connection returns.",
+      );
+    await expect.element(reminders).toBeVisible();
+    // Found again as a landmark of its own while it shows.
+    await expect.element(page.getByRole("region", { name: "Offline" })).toBeVisible();
+    expect(
+      offline.element().compareDocumentPosition(reminders.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

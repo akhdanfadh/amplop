@@ -1,4 +1,3 @@
-import "@/zod-config";
 import { StrictMode } from "react";
 import { revalidateLogic } from "@tanstack/react-form";
 // oxlint-disable-next-line no-restricted-imports -- the kit's test sends through a mutation of its own, as a generated hook would.
