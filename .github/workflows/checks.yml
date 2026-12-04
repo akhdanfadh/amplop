@@ -40,11 +40,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # No Go cache here. With the same dependency files the two Go jobs
-      # share one key, a saved key is never replaced, and this job ends
-      # first, so the slower race job would never keep its compiled tests.
-      # A key of its own would add a second Go cache of about 700 MB to the
-      # repository's 10 GB for a job that is not the slowest.
+      # No Go cache here: it would add a second Go cache of about 850 MB,
+      # beside the race job's, to the repository's 10 GB for a job that is
+      # not the slowest.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
@@ -76,11 +74,20 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      # The cache also holds test results. The Go tests read
+      # deploy/compose.yaml (internal/deployimage) and google-emulator/
+      # (internal/googleemulator) from outside the module, which Go's test
+      # cache cannot see, so a change to either starts a fresh cache; each
+      # update of an image deploy/compose.yaml names starts one too. A
+      # tool's new version in the Makefile does not, so sqlc builds anew in
+      # each run until go.sum changes.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: |
             backend/go.sum
+            deploy/compose.yaml
+            google-emulator/**
       - run: make check-backend-race
 
   check-web:
@@ -134,7 +141,7 @@ jobs:
           require-lockfile: true
       - run: pnpm exec playwright install chromium
         working-directory: web
-      # For check-versions and check-api. A Go cache here would add a third
+      # For check-versions and check-api. A Go cache here would add another
       # Go cache of about 700 MB (see lint's comment) to save check-api's
       # build of oasdiff, about 30 s in a job that is not the slowest.
       - uses: actions/setup-go@v7.1.0
