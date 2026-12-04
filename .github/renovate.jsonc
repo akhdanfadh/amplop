@@ -164,15 +164,15 @@
       "schedule": ["* 18-23 1-7 * 0"]
     },
 
-    // Renovate's own packages. pnpm names no audit.ignore entry in
-    // .github/renovate/pnpm-workspace.yaml that matches nothing, so a pull
-    // request that changes these packages asks for the list to be
-    // rechecked: an entry this update moves past, or whose reason no
-    // longer holds, goes.
+    // Renovate's own packages. pnpm names no audit.ignore or
+    // trustPolicyExclude entry in .github/renovate/pnpm-workspace.yaml
+    // that matches nothing, so a pull request that changes these packages
+    // asks for both lists to be rechecked: an entry this update moves
+    // past, or whose reason no longer holds, goes.
     {
       "matchFileNames": [".github/renovate/package.json"],
       "prBodyNotes": [
-        "This changes Renovate's own packages. In `.github/renovate/pnpm-workspace.yaml`, delete each `audit.ignore` entry this update moves past (delete it and run `make audit-web`: if the audit stays green, it stays deleted), and check that each remaining entry's reason still holds."
+        "This changes Renovate's own packages. In `.github/renovate/pnpm-workspace.yaml`, delete each `audit.ignore` and `trustPolicyExclude` entry this update moves past (delete it and run `make audit-web` for the first, `make renovate-install` for the second: if it stays green, the entry stays deleted), and check that each remaining entry's reason still holds."
       ]
     },
     // No lookups of Alpine packages, e.g. a Dockerfile's pinned `apk add`:
