@@ -56,7 +56,10 @@ type HeldReply struct {
 // answer never reaches amplop.
 //
 // When the test ends, a reply still held is dropped, and the test fails
-// if no request matched or the matched one got no reply to hold.
+// if no request matched or the matched one got no reply to hold. An
+// answer the emulator gives from the headers alone, e.g. a 401 to a call
+// without a token, is a reply to hold if it comes before the client's body
+// breaks off.
 //
 // Call Hold after starting anything whose cleanup waits for the held
 // request, such as the server under test: cleanups run last first, and
