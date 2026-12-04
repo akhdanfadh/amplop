@@ -96,13 +96,13 @@ half of it, each without its linters; `make check-backend-race` runs
 reports two goroutines touching the same memory, and
 `make test-backend-race` runs those tests alone; `make check` leaves both
 out because the detector makes the tests much slower
-([Checks](backend/README.md#checks)). `make check-deploy` tests
-`deploy/upgrade.sh`'s order and rollbacks, `make check-versions` that
-each rule of `make lint`'s version check still fails on its drift,
-`make check-api` that its API check picks the right release and catches
-each kind of change, and `make check-fuzz-corpus` the weekly run's fuzz
-corpus download, with [bats](https://github.com/bats-core/bats-core),
-which `npx` fetches on a machine's first run. `make check-app` builds the
+([Checks](backend/README.md#checks)). `make check-scripts` tests the
+shell scripts with [bats](https://github.com/bats-core/bats-core), which
+`npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
+rollbacks, that each rule of `make lint`'s version check still fails on
+its drift, that its API check picks the right release and catches each
+kind of change, and the weekly run's fuzz corpus download; the
+`Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, and
 walks the first administrator's setup, two-factor setup, and every page
 that needs no mail in Chromium, failing on anything the browser blocks;

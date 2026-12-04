@@ -7,8 +7,8 @@
 # Node where its packages installed it. Every run must leave the copy's files as they were.
 # It checks only that each rule fails with its message; whether the
 # printed fix commands work is checked by hand. Needs what the script
-# needs: web's packages installed, Go, and Docker's CLI. Run it with
-# make check-versions.
+# needs: web's packages installed, Go, and Docker's CLI. make
+# check-scripts runs it.
 
 setup() {
 	ROOT="$BATS_TEST_DIRNAME/.."

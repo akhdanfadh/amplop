@@ -154,8 +154,8 @@ jobs:
           require-lockfile: true
       - run: pnpm exec playwright install chromium
         working-directory: web
-      # For check-versions and check-api. A Go cache here would add another
-      # Go cache of about 700 MB (see lint's comment) to save check-api's
+      # For check-scripts' version and API tests. A Go cache here would add
+      # another Go cache of about 850 MB (see lint's comment) to save their
       # build of oasdiff, about 30 s in a job that is not the slowest.
       - uses: actions/setup-go@v7.1.0
         with:

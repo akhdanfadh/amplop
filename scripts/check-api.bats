@@ -5,7 +5,7 @@
 # contract there, and runs the copied script, which reads the copy since
 # it starts from its own folder's parent. The contract is the real one, so
 # a test that names a schema or an operation the contract no longer has
-# fails on its edit. Run it with make check-api, which sets OASDIFF.
+# fails on its edit. make check-scripts runs it and sets OASDIFF.
 
 setup() {
 	ROOT="$BATS_TEST_DIRNAME/.."

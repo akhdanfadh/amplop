@@ -4,7 +4,7 @@
 # amplop:local points to at that moment, answers only the questions the
 # script should ask, and fails the calls a test names.
 # It checks only the script's decisions; what Docker does with each call
-# is a trial stack's to check. Run it with make check-deploy.
+# is a trial stack's to check. make check-scripts runs it.
 
 setup() {
 	SCRIPT="$BATS_TEST_DIRNAME/upgrade.sh"
