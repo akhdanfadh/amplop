@@ -2,17 +2,13 @@ package postgrestest_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,28 +17,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: downTo, MaxConnections: maxConnections})
+	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: postgres.DownTo, MaxConnections: maxConnections})
 }
 
 // maxConnections is a value other than PostgreSQL's default of 100, so
 // [TestMainMaxConnections] sees it applied.
 const maxConnections = 150
-
-// downTo undoes migrations from the files on disk, as repository/postgres's
-// tests do from the embedded ones.
-func downTo(ctx context.Context, url string, version int64) error {
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("../repository/postgres/migrations"))
-	if err != nil {
-		return err
-	}
-	_, err = provider.DownTo(ctx, version)
-	return err
-}
 
 // The template stays closed to connections: PostgreSQL refuses to copy a
 // template another session is connected to, so one would fail every copy.

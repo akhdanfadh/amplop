@@ -149,8 +149,8 @@ describe("useOutgoingMessage", () => {
     await clock.advance(sendPollMs);
     await expect.poll(() => reads.outbox).toBe(2);
     await expect.poll(() => reads.message).toBe(2);
-    // The second read's answer reaches the hook once the clock moves,
-    // which the retrying assertion does.
+    // The second read's answer reaches the hook through a zero-delay
+    // timer, which runs while the retrying assertion waits.
     await expect.poll(() => result.current.message?.sentAgainAs).toBe(copy.id);
   });
 

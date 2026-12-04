@@ -2,13 +2,18 @@
 # returns 404. Every `vitest` import must get the Vitest that `vp test`
 # runs, or tests see two copies of `expect` and mocks.
 # Why: https://viteplus.dev/guide/local-cli
-# Upgrade: `pnpm update vite-plus@<new>`, then `pnpm exec vp migrate`, then
-# set @vitest/browser-playwright to vitest's version.
+# vite, vite-plus, vitest, and @vitest/browser-playwright move together;
+# make lint checks them and prints the upgrade steps.
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
   vite-plus: 1.6.0
   vitest: 5.1.0
   "@vitest/browser-playwright": 5.1.0
+  # The web tests' browser provider and the built-app check (e2e/) drive
+  # the Chromium that `playwright install` fetches for this version, so
+  # both packages move together.
+  playwright: 1.65.0
+  "@playwright/test": 1.65.0
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"
@@ -62,3 +67,10 @@ minimumReleaseAgeExclude:
 # lockfile.
 patchedDependencies:
   "@tanstack/db@1.0.0-rc.1.4": patches/@tanstack__db@1.0.0-rc.1.4.patch
+
+# A release with less proof of where it was built than an earlier one of
+# the same package, e.g. no provenance or trusted publisher after
+# releases that had one, is refused: a hijacked account's publish usually
+# lacks the proof the package's own release pipeline adds.
+# https://pnpm.io/settings/dependency-resolution#trustpolicy
+trustPolicy: no-downgrade

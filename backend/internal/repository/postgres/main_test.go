@@ -1,8 +1,6 @@
 package postgres
 
 import (
-	"context"
-	"database/sql"
 	"fmt"
 	"sync"
 	"testing"
@@ -14,23 +12,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: Migrate, DownTo: downTo})
-}
-
-// downTo undoes the migrations above version at url.
-func downTo(ctx context.Context, url string, version int64) error {
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	provider, err := newProvider(db)
-	if err != nil {
-		return err
-	}
-	_, err = provider.DownTo(ctx, version)
-	return err
+	postgrestest.Main(m, postgrestest.Options{Up: Migrate, DownTo: DownTo})
 }
 
 // hashPassword returns password's Argon2id hash, failing the test on an

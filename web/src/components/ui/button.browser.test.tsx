@@ -3,6 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { Button } from "./button";
 import { Popover, PopoverTrigger } from "./popover";
+import { waitFor } from "@/test/wait";
 
 describe("Button", () => {
   it("keeps focus and ignores presses while pending", async () => {
@@ -47,7 +48,7 @@ describe("Button", () => {
 
     // DESIGN.md "Space, size, shape, motion", Press: a pressed button
     // scales to 97%.
-    await vi.waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("0.97"));
+    await waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("0.97"));
     await userEvent.keyboard("{/ }");
   });
 
@@ -63,6 +64,6 @@ describe("Button", () => {
     await expect.element(page.getByRole("dialog", { name: "Account menu" })).toBeVisible();
 
     await expect.element(button).toHaveAttribute("aria-expanded", "true");
-    await vi.waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("none"));
+    await waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("none"));
   });
 });

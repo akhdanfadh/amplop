@@ -1,5 +1,5 @@
 # SQLC turns the SQL in queries/ into typed Go methods.
-# From backend: go tool -modfile=tools.mod sqlc generate
+# From the repository root: make generate-sqlc
 version: "2"
 sql:
   - engine: postgresql

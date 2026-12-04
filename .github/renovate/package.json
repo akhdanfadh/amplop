@@ -1,0 +1,20 @@
+{
+  "name": "amplop-renovate",
+  "private": true,
+  "description": "Renovate, which .github/workflows/renovate.yml and make renovate run; see .github/renovate.jsonc.",
+  "devDependencies": {
+    "renovate": "44.263.6"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.8.1",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^24.23.0",
+      "onFail": "download"
+    }
+  }
+}

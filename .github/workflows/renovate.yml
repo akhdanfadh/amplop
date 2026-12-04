@@ -1,0 +1,107 @@
+# Renovate, run by the repository's own GitHub App: it opens the
+# dependency update pull requests and keeps the Dependency Dashboard
+# issue. .github/renovate.jsonc says what it opens and when;
+# CONTRIBUTING.md, "Dependency updates", says what to do with them.
+name: renovate
+
+on:
+  # Every evening at 18:17 UTC, the weekly run's time (weekly.yml's
+  # schedule says why then). Sunday's run opens the week's pull requests;
+  # on other days a run opens only a security fix, a Go patch, and what
+  # was ticked (renovate.jsonc's schedule).
+  schedule:
+    - cron: "17 18 * * *"
+    # A second chance inside Sunday's window: GitHub may drop a scheduled
+    # run, and a missed one would hold the week's pull requests a week,
+    # the first Sunday's a month. It finds nothing to do when the first ran.
+    - cron: "17 21 * * 0"
+  # A tick on the Dependency Dashboard is an edit of that issue, and
+  # starts a run within minutes instead of at the evening's.
+  issues:
+    types: [edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    # `on` cannot filter an issue by its author, so this does. Of the
+    # issues, only the bot's own Dashboard: anyone may edit their own
+    # issue, and without this check any edit would start a run. Only a
+    # person's edit of it: Renovate rewrites the Dashboard at the end of
+    # each run, and that edit would start the next run.
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.issue.user.login == 'amplop-renovate[bot]' &&
+       github.event.sender.type == 'User')
+    # One run at a time: two would push the same branches. A run started
+    # meanwhile waits, and reads the Dashboard as it is then, so no tick
+    # is lost. On the job, not the workflow: a job its if skips never
+    # joins the group, so an edit of another issue cannot replace a
+    # waiting run.
+    concurrency:
+      group: renovate
+    runs-on: ubuntu-26.04
+    # Also inside the App token's one hour.
+    timeout-minutes: 30
+    # Holds the App's key, and only a run of dev may use it.
+    environment: renovate
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # For go get and go mod tidy. No Go cache, as in weekly.yml.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # pnpm and Node only. Renovate starts with this pnpm, which switches
+      # to each project's own to update its lockfile.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: .github/renovate
+          install: false
+      # Renovate's packages, without their install scripts, before the
+      # token exists, and from nothing another job can write: the Makefile
+      # says how.
+      - run: make renovate-install
+      # A token for this repository only, with what Renovate uses. The App
+      # holds these and nothing more: its key, which this job also holds,
+      # can make a token with every permission the App has. A permission
+      # added here is added in the App's settings too.
+      - id: token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          # GitHub refuses a push that changes a workflow without it.
+          permission-workflows: write
+          # Its renovate/stability-days and renovate/artifacts statuses.
+          permission-statuses: write
+          permission-checks: read
+          # Dependabot alerts, for the security fixes.
+          permission-vulnerability-alerts: read
+      # Renovate hands the token to gh itself when it regenerates
+      # actions.lock, so the step needs no GH_TOKEN. It installs gh's
+      # actions-lock extension with --pin at the version its own default
+      # names (constraints.ghActionsLock), so that pin moves only with
+      # Renovate's own updates, which wait their 7 days.
+      - run: make renovate
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          # The settings are in the repository already, so no onboarding
+          # pull request.
+          RENOVATE_ONBOARDING: "false"
+          # The one command a post-upgrade task may run: the lockfile-only
+          # install renovate.jsonc's vulnerabilityAlerts runs again.
+          RENOVATE_ALLOWED_COMMANDS: '["^pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile$"]'
+          # info, unless the run is GitHub's "Re-run jobs" with "Enable
+          # debug logging": at debug Renovate prints the Dependabot alerts,
+          # which only the owner may see, into the public Actions log.
+          LOG_LEVEL: ${{ runner.debug == '1' && 'debug' || 'info' }}

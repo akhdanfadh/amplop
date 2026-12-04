@@ -38,6 +38,11 @@ async function open(
   return router;
 }
 
+// trashReads returns how many reads of Trash's list api has received.
+function trashReads(): number {
+  return api.requests.filter((r) => r.includes("place=trash")).length;
+}
+
 // toolbar returns the reading pane's toolbar.
 function toolbar() {
   return page.getByRole("toolbar", { name: "Conversation actions" });
@@ -183,8 +188,11 @@ describe("the reading pane's actions", () => {
     await userEvent.click(
       page.getByRole("navigation", { name: "Mail" }).getByRole("link", { name: /Trash/ }).first(),
     );
-    // Trash's first page is asked for, and answers late.
-    await expect.poll(() => api.requests.some((r) => r.includes("place=trash"))).toBe(true);
+    // Trash's first page is asked for, and answers late; then read again,
+    // and that answers late too.
+    await expect.poll(trashReads).toBe(1);
+    await clock.advance(lateMs);
+    await expect.poll(trashReads).toBe(2);
     await clock.advance(lateMs);
 
     await expect.element(list().getByRole("row", { name: /Subject 3/ })).toBeVisible();

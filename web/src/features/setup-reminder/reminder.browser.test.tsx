@@ -20,6 +20,7 @@ import { testQueryClient } from "@/test/query-client";
 import { type Server, data, fakeServer, held, memberSession, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { SetupReminder } from "./reminder";
+import { waitFor } from "@/test/wait";
 
 const fault = 500;
 const settings: SystemEmailSettings = {
@@ -98,7 +99,7 @@ async function open(
 // settled waits until the system email read has answered and React has
 // drawn what it says.
 async function settled(client: QueryClient): Promise<void> {
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(client.getQueryState(getGetSystemEmailQueryKey())?.status).not.toBe("pending"),
   );
   await new Promise((resolve) =>
@@ -195,7 +196,7 @@ describe("SetupReminder", () => {
     systemEmail = "waiting";
     const { server } = await open({ role: "admin", emailVerified: false });
 
-    await vi.waitFor(() => expect(systemEmailReads(server)).toBe(1));
+    await waitFor(() => expect(systemEmailReads(server)).toBe(1));
     await expect.element(page.getByRole("link", { name: "Verify it in Security" })).toBeVisible();
     expect(page.getByText(/Finish setting up/).query()).toBeNull();
   });
@@ -350,7 +351,7 @@ describe("the signed-in app's loader", () => {
     onlineManager.setOnline(false);
     const reminder = new QueryObserver(client, getGetSystemEmailQueryOptions());
     const stop = reminder.subscribe(() => {});
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(client.getQueryState(getGetSystemEmailQueryKey())?.fetchStatus).toBe("paused"),
     );
 
@@ -371,7 +372,7 @@ describe("the signed-in app's loader", () => {
     const stop = reminder.subscribe(() => {});
     onlineManager.setOnline(false);
     void client.invalidateQueries({ queryKey: getGetSystemEmailQueryKey() });
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(client.getQueryState(getGetSystemEmailQueryKey())?.fetchStatus).toBe("paused"),
     );
 

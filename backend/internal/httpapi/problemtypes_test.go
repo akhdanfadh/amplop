@@ -66,8 +66,8 @@ func TestProblemExamples(t *testing.T) {
 	}
 }
 
-// Problem.type is a listed type or any other URI reference, and the exported
-// document keeps the list.
+// Problem.type is any URI reference and links the list of known types,
+// which the exported document keeps.
 func TestProblemTypeField(t *testing.T) {
 	a := New(discard, Services{})
 
@@ -84,7 +84,7 @@ func TestProblemTypeField(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(doc, &exported))
 	assert.Contains(t, exported.Components.Schemas[problemTypeSchemaName].Enum, setupDoneType)
-	assert.JSONEq(t, `{"anyOf":[{"$ref":"#/components/schemas/ProblemType"},{"type":"string","format":"uri-reference"}]}`,
+	assert.JSONEq(t, `{"type":"string","format":"uri-reference","x-known-types":{"$ref":"#/components/schemas/ProblemType"}}`,
 		string(exported.Components.Schemas["Problem"].Properties["type"]))
 }
 

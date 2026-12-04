@@ -14,3 +14,10 @@
 # patch-commit <folder>. Drop an edit once emulate ships its fix.
 patchedDependencies:
   emulate@0.13.0: patches/emulate@0.13.0.patch
+
+# A release with less proof of where it was built than an earlier one of
+# the same package, e.g. no provenance or trusted publisher after
+# releases that had one, is refused: a hijacked account's publish usually
+# lacks the proof the package's own release pipeline adds.
+# https://pnpm.io/settings/dependency-resolution#trustpolicy
+trustPolicy: no-downgrade

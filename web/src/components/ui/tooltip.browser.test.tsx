@@ -46,7 +46,6 @@ describe("Tooltip", () => {
     // mode, where hovering shows tooltips.
     const screen = await render(<Rail buttons="not yet" />);
     await userEvent.click(page.getByText("Away"));
-    // Nothing below waits on Playwright, so the clock moves only here.
     const clock = fakeClock();
     await screen.rerender(<Rail buttons="drawn" />);
     pointTo(page.getByRole("button", { name: "Inbox" }).element());

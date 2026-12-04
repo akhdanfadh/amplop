@@ -53,9 +53,13 @@ would be cached the same way and its changes not seen.
 
 Go sends the built app with a Content-Security-Policy; its value is in
 [Security headers](../backend/README.md#security-headers). The
-development server sends none. When a change touches any of these, run
-`make backend-build`, start `backend/bin/amplop serve`, and check that the
-browser console logs no Content Security Policy violation:
+development server sends none, so `make check-app` ("Checks on GitHub" in
+[CONTRIBUTING.md](../CONTRIBUTING.md#checks-on-github)) is the one check
+that runs the built app under the policy. Its walk (`e2e/app.spec.ts`)
+visits every page but those that need mail, and fails on anything
+blocked on them; after a change to a conversation, the outbox, or
+compose with an account, check its console in the built app by hand.
+What the policy lets through:
 
 - Scripts: only the build's own files and the shell's inline scripts run.
   No inline event attributes such as `onclick`.
@@ -1273,8 +1277,11 @@ file names each takes:
   mode](https://vitest.dev/guide/browser/)), for components and anything
   that needs focus, pointer events, layout, or storage.
 
-The browser project needs Playwright's Chromium, once per machine and
-again after a Playwright upgrade. From `web`:
+`e2e/` holds the built-app check, which `make check-app` runs with
+Playwright Test and `pnpm test` leaves out.
+
+The browser project and `make check-app` need Playwright's Chromium, once
+per machine and again after a Playwright upgrade. From `web`:
 
 ```sh
 pnpm exec playwright install chromium
@@ -1495,26 +1502,17 @@ What a test author must know about a fake clock in browser mode
 
 - Call `fakeClock()` before the test renders. A timer the app set on the
   real clock stays real.
-- Vitest's own waits run on the real clock: a retrying assertion still
-  retries, and a hanging test still times out.
-- `expect.element` and `expect.poll` leave the clock alone when they
-  pass at the first look. Each failed look moves it: `expect.poll` by
-  50 ms, `expect.element` by 0, 20, 50, 100, 100, then 500 ms a look
-  while its element is missing. So while an assertion waits, fake time
-  runs about as fast as real time, in steps of up to 500 ms.
-  `vi.waitFor` moves it 50 ms before every look, the first too.
-- An action on an element (`click`, `fill`, `hover`) moves the clock
-  50 ms for each 50 ms of real time it takes: usually nothing, more on
-  a busy machine. `userEvent.keyboard`, `userEvent.tab`,
-  `page.viewport`, and `locator.elements()` never move it. A check that
-  something has not happened yet, e.g. no tooltip at 499 ms, holds only
-  with nothing but those between the clock's moves; `pointTo`
-  (`src/test/pointer.ts`) hovers without a round trip for that.
-- TanStack Query hands a result to its components through
-  `setTimeout(0)`, so under a fake clock an answer, or the page a click
-  opens, shows only once the clock moves, by any amount. A retrying
-  assertion does that by itself. So wait for what an action shows before
-  moving the clock past the next timer.
+- Only `clock.advance` moves the clock. A retrying wait
+  (`expect.element`, `expect.poll`, and `waitFor` and `repeatUntil` from
+  `src/test/wait.ts`) and an action on an element run on the real clock
+  and leave the fake one where it is. So a check that a timer fired holds
+  only after the clock moved by the app's own constant, and a check that
+  something has not happened yet needs no margin.
+- A zero-delay timer runs on the real clock, as in a browser. TanStack
+  Query hands a result to its components through `setTimeout(0)`, so an
+  answer shows while a retrying assertion waits; `clock.advance` waits for
+  one round of them, so a plain `expect` after a read needs
+  `await clock.advance(0)` first.
 - A poll that comes due while its read is still running joins that read.
   Between two polls, wait for the first one's answer: what it shows, or
   `client.isFetching()` back at 0.
@@ -1889,7 +1887,7 @@ Mail is the exception: its lists read conversations through a [TanStack
 DB](https://tanstack.com/db) collection over the generated client
 (`features/mail/conversations.ts`), pinned to 1.0.0-rc.1.4 and patched
 (`patches/`, see the NOTE in `pnpm-workspace.yaml`), with
-`@tanstack/query-db-collection` 1.5.1 under it, so every list shares one
+`@tanstack/query-db-collection` under it, so every list shares one
 copy of each conversation. A list is a live query that loads 50 rows at
 a time as it scrolls; `conversations.ts` turns each load into the API's
 pages, and re-reads only each open list's newest page: every 30 s while

@@ -1,0 +1,197 @@
+# The checks for every pull request, every push to dev, and the weekly
+# run (weekly.yml), as jobs side by side. Each job sets up its tools and
+# runs the make target it is named after, so `make <job>` repeats a red
+# job on a laptop with Docker; the last, checks-passed, only gathers
+# their results.
+# CONTRIBUTING.md, "Checks on GitHub", says how long a run may take.
+name: checks
+
+on:
+  pull_request:
+  # The run on dev re-confirms dev as merged, and saves the caches every
+  # pull request reads: a pull request's own saved caches are scoped to
+  # it, so no other pull request can read them.
+  push:
+    branches: [dev]
+  workflow_call:
+    inputs:
+      # Whether check-backend-race expires Go's cached test results first.
+      fresh-test-cache:
+        type: boolean
+        default: false
+
+# A new push to a pull request cancels its older run. Each push to dev
+# gets a group of its own: a group holds one waiting run, and a newer one
+# would cancel it. Called by weekly.yml, github.workflow is the caller's
+# name, so the group is weekly-<commit>, never the caller's own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # pnpm's store, cached by lint and restored by check-web and check-app.
+  # Outside pnpm/setup's folder (~/setup-pnpm), which it deletes before
+  # it installs pnpm.
+  PNPM_CONFIG_STORE_DIR: ~/.cache/pnpm-store
+
+jobs:
+  lint:
+    # Each job names the runner image's version, so a new Ubuntu arrives as
+    # a change of ours, not as a red run with no cause in the code.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      # The whole history: lint-api reads the last release's contract from
+      # its tag, and a shallow clone has no tags.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No Go cache here: it would add a second Go cache of about 850 MB,
+      # beside the race job's, to the repository's 10 GB for a job that is
+      # not the slowest.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # NOTE: pnpm's store is cached here, not by pnpm/setup. Its cache
+      # prunes the store before saving, and prune drops the packages pnpm
+      # copies instead of linking (ours: a patched one, and one whose
+      # install script is off), so every run downloaded them again and saved
+      # another copy of the store (https://github.com/pnpm/setup/issues/110).
+      # Go back to its cache when that issue is fixed.
+      # The key is the lockfile alone, so the store is saved once per
+      # change of it. Nothing is restored from an older lockfile's store:
+      # unpruned, it would carry every old package forward.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      # pnpm's and Node's versions come from devEngines in web/package.json.
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      - run: make lint
+
+  check-backend-race:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      # Empty outside workflow_call.
+      FRESH_TEST_CACHE: ${{ inputs.fresh-test-cache }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The cache also holds test results. The Go tests read
+      # deploy/compose.yaml (internal/deployimage) and google-emulator/
+      # (internal/googleemulator) from outside the module, which Go's test
+      # cache cannot see, so a change to either starts a fresh cache; each
+      # update of an image deploy/compose.yaml names starts one too. A
+      # tool's new version in the Makefile does not, so sqlc builds anew in
+      # each run until go.sum changes.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            deploy/compose.yaml
+            google-emulator/**
+      - run: make check-backend-race
+
+  check-web:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Restores the store lint saves (see there); saving the same packages
+      # here too would add a second copy to the repository's caches.
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      # Installed on every run: Playwright advises against caching it.
+      # Without --with-deps: the runner image already has Chromium's
+      # libraries, and the apt step it adds once took 13 minutes on a slow
+      # mirror (December 2026).
+      - run: pnpm exec playwright install chromium
+        working-directory: web
+      - run: make check-web
+      # A failed browser test's screenshot, kept with the run.
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-failure-screenshots
+          path: web/.vitest/attachments/
+          if-no-files-found: ignore
+
+  check-app:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm and the web's packages, for Playwright. Restores the store
+      # lint saves (see there).
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: web
+          require-lockfile: true
+      - run: pnpm exec playwright install chromium
+        working-directory: web
+      # For check-scripts' version and API tests. A Go cache here would add
+      # another Go cache of about 850 MB (see lint's comment) to save their
+      # build of oasdiff, about 30 s in a job that is not the slowest.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      # The image is built with nothing saved between runs. GitHub's cache
+      # for Docker's layers made the job slower: installed web packages took
+      # as long to download as to install, compiled Go stays in cache
+      # mounts GitHub does not keep, and uploading the changed layers took
+      # up to 3 minutes (2:43 without it; with it, 3:35 on its first run and
+      # 6:22 on a web-only change, December 2026).
+      - run: make check-app
+      # The failed check's trace (web/e2e/playwright.config.ts).
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: check-app-trace
+          path: web/.playwright/
+          if-no-files-found: ignore
+
+  # The one check a ruleset needs to require: it passes only when
+  # every job above passed, so the list of what must pass lives here, in
+  # the repository, beside the jobs. A new job is added to needs.
+  # always(): without it, a failed job would skip this one, and GitHub
+  # counts a required check skipped that way as passed. No checkout and
+  # no action: it only reads the needed jobs' results.
+  checks-passed:
+    if: always()
+    needs: [lint, check-backend-race, check-web, check-app]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: A needed job failed, was cancelled, or was skipped
+        if: >-
+          contains(needs.*.result, 'failure') ||
+          contains(needs.*.result, 'cancelled') ||
+          contains(needs.*.result, 'skipped')
+        run: exit 1

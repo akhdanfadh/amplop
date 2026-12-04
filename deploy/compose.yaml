@@ -6,7 +6,7 @@
 # with ./upgrade.sh. The repository root's compose.yaml is for development.
 #
 # NOTE: The images below are pinned by version and digest, like the
-# Dockerfile's base images; the Dockerfile says how to update a digest. The
+# Dockerfile's base images; the Dockerfile says how they are updated. The
 # Go tests find their images here by service name (postgres, meilisearch,
 # seaweedfs): renaming one of those services needs
 # backend/internal/deployimage's callers changed too. Go's test cache does
@@ -73,8 +73,8 @@ services:
     # NOTE: The volume is named after the image's version. A Meilisearch
     # version refuses to open data another version wrote, so an upgrade
     # starts on a new, empty volume and the index is rebuilt; upgrade.sh
-    # deletes the other versions' volumes. Change the name here and below
-    # whenever the image changes.
+    # deletes the other versions' volumes. make lint checks the name here
+    # and below against the image.
     volumes:
       - meilisearch-1.56.1:/meili_data
 

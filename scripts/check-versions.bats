@@ -1,0 +1,233 @@
+#!/usr/bin/env bats
+# Tests that each rule of check-versions.sh still fails on its drift: every
+# test copies only the files the script reads into a temporary repository,
+# changes one value there, and runs the copied script, which reads the
+# copy since it starts from its own folder's parent. web/node_modules is a
+# link to the checkout's, for yaml, the installed vite-plus, and web's
+# Node where its packages installed it. Every run must leave the copy's files as they were.
+# It checks only that each rule fails with its message; whether the
+# printed fix commands work is checked by hand. Needs what the script
+# needs: web's packages installed, Go, and Docker's CLI. make
+# check-scripts runs it.
+
+setup() {
+	ROOT="$BATS_TEST_DIRNAME/.."
+	WORK="$BATS_TEST_TMPDIR/repo"
+	# The Node the script runs, as it finds it.
+	NODE="$ROOT/web/node_modules/.bin/node"
+	if [ ! -x "$NODE" ]; then
+		NODE=$(command -v node)
+	fi
+	for file in scripts/check-versions.sh \
+		backend/go.mod backend/go.sum \
+		Dockerfile compose.yaml deploy/compose.yaml \
+		google-emulator/Dockerfile google-emulator/package.json google-emulator/pnpm-lock.yaml \
+		site/landing/package.json site/landing/pnpm-lock.yaml \
+		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
+		.github/renovate/package.json .github/renovate/pnpm-lock.yaml; do
+		mkdir -p "$WORK/$(dirname "$file")"
+		cp "$ROOT/$file" "$WORK/$file"
+	done
+	ln -s "$ROOT/web/node_modules" "$WORK/web/node_modules"
+}
+
+# fingerprint prints a checksum of every file in the copy, and of the
+# files pnpm writes when it installs into the linked web/node_modules,
+# which find does not follow the link to.
+fingerprint() {
+	(cd "$WORK" && find . -type f -exec cksum {} + | sort)
+	for file in web/node_modules/.modules.yaml web/node_modules/.pnpm/lock.yaml; do
+		if [ -f "$WORK/$file" ]; then
+			cksum "$WORK/$file"
+		fi
+	done
+}
+
+# check runs the copied script, with CHECK_PATH as its PATH if set, then
+# fails the test if the run changed any file fingerprint covers: the
+# script must never write.
+check() {
+	local before
+	before=$(fingerprint)
+	run env PATH="${CHECK_PATH:-$PATH}" /bin/sh "$WORK/scripts/check-versions.sh"
+	[ "$(fingerprint)" = "$before" ]
+}
+
+# failed_with passes if the last check failed and printed $1.
+failed_with() {
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"$1"* ]]
+}
+
+# replace FILE PATTERN TEXT replaces the first match of the sed PATTERN on
+# each line of FILE in the copy, and fails the test if nothing matched.
+replace() {
+	sed "s|$2|$3|" "$WORK/$1" > "$WORK/$1.new"
+	# Not "! cmp": set -e, under which bats runs a test, ignores a negated
+	# command.
+	cmp -s "$WORK/$1" "$WORK/$1.new" && return 1
+	mv "$WORK/$1.new" "$WORK/$1"
+}
+
+# set_json FILE VALUE KEY... sets the value under the KEYs in JSON file
+# FILE in the copy, e.g. set_json web/package.json 1.0.0 version.
+set_json() {
+	(cd "$WORK" && "$NODE" -e '
+		const fs = require("fs");
+		const [file, value, ...keys] = process.argv.slice(1);
+		const json = JSON.parse(fs.readFileSync(file, "utf8"));
+		const last = keys.pop();
+		keys.reduce((object, key) => object[key], json)[last] = value;
+		fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");' "$@")
+}
+
+# set_catalog NAME VALUE sets NAME's entry in web's catalog in the copy.
+set_catalog() {
+	(cd "$WORK" && "$NODE" -e '
+		const fs = require("fs");
+		const { parseDocument } = require("./web/node_modules/yaml");
+		const file = "web/pnpm-workspace.yaml";
+		const doc = parseDocument(fs.readFileSync(file, "utf8"));
+		doc.setIn(["catalog", process.argv[1]], process.argv[2]);
+		fs.writeFileSync(file, doc.toString());' "$1" "$2")
+}
+
+# vite_plus_names VITE replaces the copy's link to web/node_modules with a
+# folder of links to what the script reads there, and an installed
+# vite-plus whose vite dependency is VITE, or none if VITE is empty; the
+# rest of its package.json is the checkout's.
+vite_plus_names() {
+	rm "$WORK/web/node_modules"
+	mkdir -p "$WORK/web/node_modules/vite-plus"
+	for entry in .bin yaml; do
+		ln -s "$ROOT/web/node_modules/$entry" "$WORK/web/node_modules/$entry"
+	done
+	"$NODE" -e '
+		const fs = require("fs");
+		const [from, to, vite] = process.argv.slice(1);
+		const json = JSON.parse(fs.readFileSync(from, "utf8"));
+		if (vite) json.dependencies.vite = vite;
+		else delete json.dependencies.vite;
+		fs.writeFileSync(to, JSON.stringify(json, null, 2) + "\n");' \
+		"$ROOT/web/node_modules/vite-plus/package.json" \
+		"$WORK/web/node_modules/vite-plus/package.json" "$1"
+}
+
+@test "the repository's versions agree" {
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
+@test "Go in the golang image differs from go.mod's" {
+	replace Dockerfile '^FROM golang:[^-@]*' 'FROM golang:1.0.0'
+	check
+	failed_with "Go differs: Dockerfile's golang image has 1.0.0"
+}
+
+@test "Go in go.mod differs from the image's" {
+	go -C "$WORK/backend" mod edit -go=1.21.0
+	check
+	failed_with "backend/go.mod has 1.21.0."
+}
+
+@test "pnpm in site/landing's package.json differs from web's" {
+	set_json site/landing/package.json 0.0.0 devEngines packageManager version
+	check
+	failed_with "(cd site/landing && pnpm pkg set devEngines.packageManager.version="
+}
+
+@test "pnpm in Renovate's package.json may differ from web's" {
+	set_json .github/renovate/package.json 0.0.0 devEngines packageManager version
+	check
+	[ "$status" -eq 0 ]
+}
+
+@test "pnpm in web's package.json differs from the others'" {
+	set_json web/package.json 0.0.0 devEngines packageManager version
+	check
+	failed_with "(cd google-emulator && pnpm pkg set devEngines.packageManager.version=0.0.0"
+}
+
+@test "the pnpm image may differ from devEngines" {
+	replace Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.0'
+	replace google-emulator/Dockerfile '^FROM ghcr.io/pnpm/pnpm:[^@]*' 'FROM ghcr.io/pnpm/pnpm:0.0.1'
+	check
+	[ "$status" -eq 0 ]
+}
+
+@test "the vite alias differs from vite-plus" {
+	set_catalog vite npm:@voidzero-dev/vite-plus-core@0.0.0
+	check
+	failed_with "vite is npm:@voidzero-dev/vite-plus-core@0.0.0, but vite-plus"
+}
+
+# Since Vite+ 1.7, vite-plus's vite dependency names Vite's version, not
+# its own, e.g. 8.3.8001 for vite-plus 1.8.0.
+@test "the vite alias is the Vite version vite-plus names" {
+	vite_plus_names npm:@voidzero-dev/vite-plus-core@8.3.8001
+	set_catalog vite npm:@voidzero-dev/vite-plus-core@8.3.8001
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
+@test "the vite alias differs from the Vite version vite-plus names" {
+	vite_plus_names npm:@voidzero-dev/vite-plus-core@8.3.8001
+	check
+	failed_with "bundles npm:@voidzero-dev/vite-plus-core@8.3.8001"
+}
+
+@test "the installed vite-plus names no vite" {
+	vite_plus_names ""
+	check
+	failed_with "web/node_modules/vite-plus/package.json has no vite dependency"
+}
+
+@test "the installed vite-plus is not the catalog's" {
+	set_catalog vite-plus 0.0.0
+	check
+	failed_with "the catalog 0.0.0, so the Vite and Vitest it bundles are unknown"
+}
+
+@test "vitest differs from the one vite-plus bundles" {
+	set_catalog vitest 0.0.0
+	check
+	failed_with "vitest is 0.0.0, but vite-plus"
+}
+
+@test "@vitest/browser-playwright alone differs from vitest" {
+	set_catalog @vitest/browser-playwright 0.0.0
+	check
+	failed_with "catalog has @vitest/browser-playwright 0.0.0, but vitest"
+}
+
+@test "the Compose files run different Meilisearch images" {
+	replace deploy/compose.yaml 'getmeili/meilisearch:[^@]*' 'getmeili/meilisearch:v0.0.0'
+	check
+	failed_with "Meilisearch differs: compose.yaml runs"
+}
+
+@test "Meilisearch's volume is not named after its version" {
+	replace compose.yaml '- meilisearch-[^:]*:/meili_data' '- meilisearch-0.0.0:/meili_data'
+	replace compose.yaml '^  meilisearch-[^:]*:$' '  meilisearch-0.0.0:'
+	check
+	failed_with "Meilisearch's volume in compose.yaml is meilisearch-0.0.0 (top-level volumes key: meilisearch-0.0.0)"
+}
+
+@test "Meilisearch's volume is missing from the top-level volumes key" {
+	replace compose.yaml '^  meilisearch-[^:]*:$' '  meilisearch-0.0.0:'
+	check
+	failed_with "(top-level volumes key: missing)"
+}
+
+# A PATH with the other commands the script runs, and without docker.
+@test "Docker's CLI is missing" {
+	mkdir "$BATS_TEST_TMPDIR/bin"
+	for tool in go sed dirname; do
+		ln -s "$(command -v "$tool")" "$BATS_TEST_TMPDIR/bin/$tool"
+	done
+	ln -s "$NODE" "$BATS_TEST_TMPDIR/bin/node"
+	CHECK_PATH="$BATS_TEST_TMPDIR/bin" check
+	failed_with "docker is missing"
+}

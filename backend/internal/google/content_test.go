@@ -3,8 +3,6 @@ package google
 import (
 	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -236,9 +234,9 @@ func TestContentPaceDeadline(t *testing.T) {
 // by attachmentId, comes as sent, its charset left to the caller, while
 // the inline text beside it is already UTF-8.
 func TestPartContentRecorded(t *testing.T) {
-	message, err := os.ReadFile(filepath.Join("testdata", "recorded", "latin1-text-file.json"))
+	message, err := testdata.ReadFile("testdata/recorded/latin1-text-file.json")
 	require.NoError(t, err)
-	attachment, err := os.ReadFile(filepath.Join("testdata", "recorded", "latin1-text-file.attachment.json"))
+	attachment, err := testdata.ReadFile("testdata/recorded/latin1-text-file.attachment.json")
 	require.NoError(t, err)
 	client, _ := stubGmail(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/attachments/") {

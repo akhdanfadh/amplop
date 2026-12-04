@@ -54,11 +54,12 @@ them.
 
 ## OTP dependency
 
-Pinned: `github.com/pquerna/otp` v1.5.0. Its release includes the fix that
-uses `io.ReadFull` when generating random secrets. Maintenance is infrequent:
-the repository's latest commit was dated 2025-08-07 when checked on 2026-10-29.
-GitHub listed no published advisories; OSV returned no known vulnerabilities
-for v1.5.0. These checks do not establish that the package has no defects.
+Checked at `github.com/pquerna/otp` v1.5.0 on 2026-10-29: its release
+includes the fix that uses `io.ReadFull` when generating random secrets.
+Maintenance is infrequent: the repository's latest commit was dated
+2025-08-07. GitHub listed no published advisories; OSV returned no known
+vulnerabilities for v1.5.0. These checks do not establish that the package
+has no defects.
 
 - Source and releases: https://github.com/pquerna/otp
 - Advisories: https://github.com/pquerna/otp/security/advisories

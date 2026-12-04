@@ -1,9 +1,8 @@
 package google
 
 import (
+	"embed"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,10 +23,16 @@ import (
 // charsets, which the recordings in testdata/recorded showed Gmail never
 // sends. No generator is kept: edit the JSON.
 
+// testdata holds the fixtures, embedded as backend/README.md, "Writing
+// tests", says.
+//
+//go:embed testdata/*.json testdata/recorded/*
+var testdata embed.FS
+
 // parsed returns the part tree and text of the fixture in testdata/name.
 func parsed(t *testing.T, name string) (messagecontent.Part, []messagecontent.Text) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", name+".json"))
+	raw, err := testdata.ReadFile("testdata/" + name + ".json")
 	require.NoError(t, err)
 	var message gmail.Message
 	require.NoError(t, json.Unmarshal(raw, &message))

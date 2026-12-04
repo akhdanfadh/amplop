@@ -3,3 +3,5 @@ dist/
 node_modules/
 # Vitest browser mode: screenshots of failed tests.
 .vitest/
+# Playwright: the built-app check's results and traces (e2e/).
+.playwright/

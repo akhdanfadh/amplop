@@ -2332,15 +2332,11 @@
             "type": "string"
           },
           "type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProblemType"
-              },
-              {
-                "format": "uri-reference",
-                "type": "string"
-              }
-            ]
+            "format": "uri-reference",
+            "type": "string",
+            "x-known-types": {
+              "$ref": "#/components/schemas/ProblemType"
+            }
           }
         },
         "required": [
