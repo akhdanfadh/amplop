@@ -11,8 +11,8 @@ import (
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 
-	"amplop/internal/googleemulator"
-	"amplop/internal/mailsync"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider/google/googleemulator"
 )
 
 // runFullSync runs every step of accountID's full sync in order, as the

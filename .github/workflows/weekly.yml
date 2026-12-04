@@ -90,7 +90,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: fuzz-failure
-          path: backend/internal/messagecontent/testdata/fuzz/
+          path: backend/internal/mail/messagecontent/testdata/fuzz/
           if-no-files-found: ignore
       # The corpus: the inputs Go found worth keeping, which the next run
       # starts from, so each week's fuzz builds on the last. Inputs that

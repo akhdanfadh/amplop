@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/connectedaccount"
-	"amplop/internal/passwordreset"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/recovery"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
 	"amplop/internal/util/encryption"
@@ -64,7 +64,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 	// exactly: it stores microseconds, and Go's clock has nanoseconds on
 	// Linux.
 	recoveredAt := time.Date(2026, 11, 20, 9, 30, 0, 123456000, time.UTC)
-	_, err := account.NewRecovery(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err := recovery.NewService(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	// Then its notice waits in the queue until a worker sends it.
@@ -97,7 +97,7 @@ func TestClientRecoveryRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When an administrator is recovered.
-	_, err = account.NewRecovery(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err = recovery.NewService(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 	// Then the recovery fails and no notice is saved.
 	require.ErrorContains(t, err, "recovery rejected")
@@ -120,7 +120,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		_, err := account.NewRecovery(db, time.Now).Recover(ctx, "admin@example.com", "a new recovery password")
+		_, err := recovery.NewService(db, time.Now).Recover(ctx, "admin@example.com", "a new recovery password")
 		return err
 	}, "the recovery did not wait for the workflow table")
 

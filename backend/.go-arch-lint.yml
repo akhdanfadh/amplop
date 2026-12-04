@@ -1,10 +1,10 @@
 version: 3
 
-# Which package may import which. Every package is a component with an
-# allow-list, so a package with no component fails, a component whose
-# folder is gone fails, and a package imports only what its entry under
-# deps lists. The standard library is never checked. README.md, "Package
-# layout", says why.
+# Which package may import which. Every package belongs to a component
+# with an allow-list, so a package in no component fails, a component
+# whose folder is gone fails, and a package imports only what its
+# component's entry under deps lists. The standard library is never
+# checked. README.md, "Package layout", says why.
 
 allow:
   # A library is imported only where a component's canUse lists it.
@@ -61,32 +61,52 @@ components:
   cmd:                 { in: cmd/amplop }
   server:              { in: internal/server }
 
-  # Features: a feature's rules, its Service and its Storage interface.
-  account:             { in: internal/account }
-  connectedaccount:    { in: internal/connectedaccount }
-  conversation:        { in: internal/conversation }
-  emailverification:   { in: internal/emailverification }
-  label:               { in: internal/label }
-  mailsync:            { in: internal/mailsync }
-  messagecontent:      { in: internal/messagecontent }
-  outgoingmessage:     { in: internal/outgoingmessage }
-  passwordreset:       { in: internal/passwordreset }
-  registration:        { in: internal/registration }
-  search:              { in: internal/search }
-  session:             { in: internal/session }
-  systememail:         { in: internal/systememail }
-  totp:                { in: internal/totp }
+  # The rules packages of each area: a feature's types, its rules, its
+  # Service and its Storage interface. An area's packages share one
+  # entry, so each rule on them below is written once. A new rules
+  # package joins its area's list: that says what kind of package the
+  # folder is, which its place under the area will not say once the
+  # area's handler, job and database packages sit beside it.
+  identity-rules:
+    in:
+      - internal/identity/account
+      - internal/identity/emailverification
+      - internal/identity/members
+      - internal/identity/passwordreset
+      - internal/identity/recovery
+      - internal/identity/registration
+      - internal/identity/session
+      - internal/identity/setup
+      - internal/identity/systememail
+      - internal/identity/totp
+  mail-rules:
+    in:
+      - internal/mail/connectedaccount
+      - internal/mail/conversation
+      - internal/mail/label
+      - internal/mail/mailsync
+      - internal/mail/messagecontent
+      - internal/mail/outgoingmessage
+      - internal/mail/search
 
-  # Technologies: each connects features to the outside world. sqlc is
-  # postgres's generated queries.
+  # Helpers one area alone uses, a package each, as util below. Only that
+  # area's entries list them, so the other area cannot import them.
+  identity-util:       { in: internal/identity/util/* }
+  mail-util:           { in: internal/mail/util/* }
+
+  # Connectors: each talks to one outside system for its area, with that
+  # system's library, which no rules package may import.
+  google:              { in: internal/mail/provider/google }
+  meilisearch:         { in: internal/mail/search/meilisearch }
+  s3:                  { in: internal/mail/messagecontent/s3 }
+  smtp:                { in: internal/identity/systememail/smtp }
+
+  # The three packages that hold one layer for every feature, until each
+  # is split by area. sqlc is postgres's generated queries.
   dbos:                { in: internal/dbos }
-  google:              { in: internal/google }
   httpapi:             { in: internal/httpapi }
-  meilisearch:         { in: internal/meilisearch }
   postgres:            { in: internal/repository/postgres }
   sqlc:                { in: internal/repository/postgres/sqlc }
-  s3:                  { in: internal/s3 }
-  smtp:                { in: internal/smtp }
 
   # Machinery that knows no feature: the settings, the loggers, and the
   # built web app. Each package has its own entry, because each has its
@@ -100,20 +120,16 @@ components:
   # import only the standard library and other helpers.
   util:                { in: internal/util/* }
 
-  # A helper one area uses: listed by its importers, so the other area
-  # cannot import it.
-  msgid:               { in: internal/msgid }
-  passwordhash:        { in: internal/passwordhash }
-
-  # Test kits: imported only by tests. One entry holds every package
-  # directly under testkit, the kits that serve several packages' tests
-  # and know no feature.
-  googleemulator:      { in: internal/googleemulator }
-  messagecontenttest:  { in: internal/messagecontent/messagecontenttest }
+  # Test kits: imported only by tests. Each has its own entry, because
+  # each has its own importers and libraries. One entry holds every
+  # package directly under testkit, the kits that serve several packages'
+  # tests and know no feature.
+  googleemulator:      { in: internal/mail/provider/google/googleemulator }
+  messagecontenttest:  { in: internal/mail/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/postgrestest }
-  searchtest:          { in: internal/search/searchtest }
+  searchtest:          { in: internal/mail/search/searchtest }
   servertest:          { in: internal/server/servertest }
-  smtptest:            { in: internal/smtptest }
+  smtptest:            { in: internal/identity/systememail/smtp/smtptest }
   testkit:             { in: internal/testkit/* }
 
 # Any package may import a helper.
@@ -123,163 +139,84 @@ commonComponents:
 deps:
   cmd:
     mayDependOn:
-      - account
       - config
       - dbos
       - httpapi
+      - identity-rules
       - logging
       - postgres
       - server
     canUse: [term]
   server:
     mayDependOn:
-      - account
       - config
-      - connectedaccount
-      - conversation
       - dbos
-      - emailverification
       - google
       - httpapi
-      - label
-      - mailsync
+      - identity-rules
+      - mail-rules
       - meilisearch
-      - messagecontent
-      - outgoingmessage
-      - passwordreset
       - postgres
-      - registration
       - s3
-      - search
-      - session
       - smtp
-      - systememail
-      - totp
       - webapp
   config:
     canUse: [idna]
 
-  # A feature imports no technology package and none of their
-  # libraries: no Gin, Huma, pgx, job library or service client.
-  account:
-    mayDependOn: [passwordhash, systememail]
-  conversation:
-    mayDependOn: [connectedaccount, mailsync]
-    canUse: [errgroup]
-  emailverification:
-    mayDependOn: [systememail]
-  label:
-    mayDependOn: [connectedaccount, mailsync]
-  mailsync:
-    mayDependOn: [connectedaccount]
-  messagecontent:
-    mayDependOn: [connectedaccount, mailsync]
-    canUse: [css-parse, html]
-  outgoingmessage:
-    mayDependOn: [connectedaccount, msgid]
-    canUse: [go-message]
-  passwordreset:
-    mayDependOn: [account, passwordhash, systememail]
-  registration:
-    mayDependOn: [account, passwordhash, systememail]
-  search:
-    mayDependOn: [conversation, mailsync, messagecontent]
-    canUse: [html]
-  session:
-    mayDependOn: [account, totp]
-    canUse: [useragent]
-  totp:
-    mayDependOn: [account, passwordhash]
-    canUse: [otp]
+  # An area's rules packages import each other, their area's helpers and
+  # the shared helpers. Nothing else: not the other area, no connector,
+  # no test kit, and no library for HTTP, the database or jobs.
+  identity-rules:
+    mayDependOn: [identity-rules, identity-util]
+    canUse: [otp, useragent]
+  mail-rules:
+    mayDependOn: [mail-rules, mail-util]
+    canUse: [css-parse, errgroup, go-message, html]
 
-  # A technology package imports the features it connects. Only
-  # technology packages use a library for HTTP, SQL, jobs or another
-  # service, each the one its entry lists.
-  dbos:
-    mayDependOn:
-      - account
-      - connectedaccount
-      - logging
-      - mailsync
-      - messagecontent
-      - outgoingmessage
-      - passwordreset
-      - search
-    canUse: [dbos-sdk, pgx]
+  identity-util:
+    canUse: [password-hash]
+
+  # A connector imports its own area's rules packages, whose types it
+  # returns, and the library of the system it talks to.
   google:
-    mayDependOn:
-      - connectedaccount
-      - conversation
-      - label
-      - mailsync
-      - messagecontent
-      - msgid
-      - outgoingmessage
+    mayDependOn: [mail-rules, mail-util]
     canUse: [errgroup, gmail, go-message, oauth2, rate]
-  httpapi:
-    mayDependOn:
-      - account
-      - connectedaccount
-      - conversation
-      - emailverification
-      - label
-      - logging
-      - mailsync
-      - messagecontent
-      - outgoingmessage
-      - passwordreset
-      - registration
-      - search
-      - session
-      - systememail
-      - totp
-    canUse: [gin, huma, rate]
   meilisearch:
-    mayDependOn: [search]
+    mayDependOn: [mail-rules]
     canUse: [meilisearch-sdk]
+  s3:
+    mayDependOn: [mail-rules]
+    canUse: [aws-sdk]
+  smtp:
+    mayDependOn: [identity-rules]
+    canUse: [go-message, go-sasl, go-smtp]
+
+  # A layer package imports the rules packages it connects, and the
+  # library of its layer: HTTP, SQL or jobs.
+  dbos:
+    mayDependOn: [identity-rules, logging, mail-rules]
+    canUse: [dbos-sdk, pgx]
+  httpapi:
+    mayDependOn: [identity-rules, logging, mail-rules]
+    canUse: [gin, huma, rate]
   postgres:
-    mayDependOn:
-      - account
-      - connectedaccount
-      - conversation
-      - emailverification
-      - label
-      - logging
-      - mailsync
-      - messagecontent
-      - outgoingmessage
-      - passwordreset
-      - registration
-      - search
-      - session
-      - sqlc
-      - systememail
-      - totp
+    mayDependOn: [identity-rules, logging, mail-rules, sqlc]
     canUse: [dbos-sdk, goose, pgerrcode, pgx]
   sqlc:
     canUse: [pgx]
-  s3:
-    mayDependOn: [messagecontent]
-    canUse: [aws-sdk]
-  smtp:
-    mayDependOn: [systememail]
-    canUse: [go-message, go-sasl, go-smtp]
   webapp:
     canUse: [html]
-
-  passwordhash:
-    canUse: [password-hash]
 
   googleemulator:
     canUse: [docker, testcontainers, testify]
   messagecontenttest:
-    mayDependOn: [messagecontent]
+    mayDependOn: [mail-rules]
     canUse: [testify]
   postgrestest:
     mayDependOn: [testkit]
     canUse: [pgx, testcontainers, testify]
   searchtest:
-    mayDependOn: [search]
+    mayDependOn: [mail-rules]
     canUse: [testify]
   servertest:
     mayDependOn:
@@ -287,6 +224,7 @@ deps:
       - dbos
       - googleemulator
       - httpapi
+      - identity-rules
       - logging
       - meilisearch
       - postgres
@@ -294,7 +232,6 @@ deps:
       - s3
       - server
       - smtptest
-      - systememail
       - testkit
     canUse:
       - clockwork
@@ -311,7 +248,7 @@ deps:
       - toxiproxy
       - zerolog
   smtptest:
-    mayDependOn: [systememail, testkit]
+    mayDependOn: [identity-rules, testkit]
     canUse: [go-sasl, go-smtp, testify]
   testkit:
     canUse: [testcerts, testify, yaml]

@@ -13,7 +13,7 @@ setup() {
 	cp "$BATS_TEST_DIRNAME/fuzz-corpus.sh" "$WORK/scripts/"
 	touch "$FAKE/calls"
 	echo '{"artifacts": []}' > "$FAKE/artifacts.json"
-	CORPUS="$FAKE/cache/fuzz/amplop/internal/messagecontent/FuzzSanitize"
+	CORPUS="$FAKE/cache/fuzz/amplop/internal/mail/messagecontent/FuzzSanitize"
 
 	# gh logs each call. repo view prints the default branch, dev, or fails
 	# when the file repo holds FAIL; api runs its --jq filter on the file
@@ -47,7 +47,7 @@ setup() {
 		#!/bin/sh
 		case "$3" in
 		env) echo "$FAKE/cache" ;;
-		list) cat "$FAKE/package" 2>/dev/null || echo amplop/internal/messagecontent ;;
+		list) cat "$FAKE/package" 2>/dev/null || echo amplop/internal/mail/messagecontent ;;
 		esac
 	EOF
 	chmod +x "$FAKE/bin/"*
@@ -161,9 +161,9 @@ downloaded() {
 }
 
 @test "the corpus folder follows the package's path" {
-	echo renamed/internal/messagecontent > "$FAKE/package"
+	echo renamed/internal/mail/messagecontent > "$FAKE/package"
 	artifacts 42:15
 	corpus
 	[ "$status" -eq 0 ]
-	grep -q -F -e "--dir $FAKE/cache/fuzz/renamed/internal/messagecontent/FuzzSanitize" "$FAKE/calls"
+	grep -q -F -e "--dir $FAKE/cache/fuzz/renamed/internal/mail/messagecontent/FuzzSanitize" "$FAKE/calls"
 }

@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/totp"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/totp"
 )
 
 // DisableTOTP removes userID's factor and backup codes and clears the attempt

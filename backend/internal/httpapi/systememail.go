@@ -10,8 +10,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/session"
-	"amplop/internal/systememail"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
 )
 

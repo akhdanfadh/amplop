@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/emailverification"
-	"amplop/internal/session"
-	"amplop/internal/systememail"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/systememail"
 )
 
 // fakeEmailVerification records each call and answers with address and err.

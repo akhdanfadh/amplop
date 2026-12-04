@@ -22,10 +22,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/registration"
-	"amplop/internal/session"
-	"amplop/internal/systememail"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/registration"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
 )

@@ -51,7 +51,7 @@ linters:
             500.5 equals 500: use Equal with matching types, or
             InDelta(t, want, got, 0) for a JSON number.
         - pattern: ^connectedaccount\.NewAccessToken$
-          pkg: ^amplop/internal/connectedaccount$
+          pkg: ^amplop/internal/mail/connectedaccount$
           msg: >-
             Get an account's access token from connectedaccount.Access: a
             token NewAccessToken makes has no Access to hear Google refuse
@@ -98,7 +98,7 @@ linters:
         text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer|Get an account's access token)"
       # The Google connector builds an access token from each answer of
       # Google's token endpoint; Access.Token keeps the one it trades for.
-      - path: internal/google/
+      - path: internal/mail/provider/google/
         linters: [forbidigo]
         text: "because \"Get an account's access token"
 

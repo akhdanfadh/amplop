@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/conversation"
-	"amplop/internal/mailsync"
-	"amplop/internal/search"
-	"amplop/internal/session"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/search"
 )
 
 // fakeSearches answers with page or err, or panics with panicWith when it

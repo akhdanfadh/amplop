@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/emailverification"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/postgrestest"
-	"amplop/internal/systememail"
 )
 
 var verificationNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

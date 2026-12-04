@@ -10,7 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 	"golang.org/x/time/rate"
 
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
 	"amplop/internal/util/clientprefix"
 )
 

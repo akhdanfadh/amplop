@@ -412,8 +412,8 @@ FUZZTIME ?= 10m
 
 # The newest corpus a weekly run on the default branch kept, if any
 # (scripts/fuzz-corpus.sh), then the fuzz. Go writes a failing input to
-# backend/internal/messagecontent/testdata/fuzz/FuzzSanitize/, where go
-# test replays it as a test once it is committed. Go's test cache then
+# backend/internal/mail/messagecontent/testdata/fuzz/FuzzSanitize/, where
+# go test replays it as a test once it is committed. Go's test cache then
 # keys messagecontent's results by that file's modification time, so they
 # are not reused after a checkout.
 #
@@ -424,10 +424,10 @@ FUZZTIME ?= 10m
 # own corpus is downloaded, which replays in seconds (1,167 inputs in
 # 2.4 s), so nothing checks for that.
 fuzz-backend: ## Feed generated HTML to the sanitizer for FUZZTIME
-	@go -C backend test -list='^FuzzSanitize$$' ./internal/messagecontent | grep -q -x -F FuzzSanitize || \
-		{ echo "go test lists no FuzzSanitize in backend/internal/messagecontent; name the fuzz test here and in scripts/fuzz-corpus.sh." >&2; exit 1; }
+	@go -C backend test -list='^FuzzSanitize$$' ./internal/mail/messagecontent | grep -q -x -F FuzzSanitize || \
+		{ echo "go test lists no FuzzSanitize in backend/internal/mail/messagecontent; name the fuzz test here and in scripts/fuzz-corpus.sh." >&2; exit 1; }
 	scripts/fuzz-corpus.sh
-	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/messagecontent
+	go -C backend test -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/mail/messagecontent
 
 ##@ Dependency updates
 

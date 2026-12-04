@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
+	"amplop/internal/mail/connectedaccount"
 )
 
 // insertConnectingSession adds a session for userID and returns its public

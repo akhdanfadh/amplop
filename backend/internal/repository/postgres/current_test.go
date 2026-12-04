@@ -10,15 +10,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/session"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 )
 
 func TestCurrentPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken, time.Now)
+	accounts := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := accounts.Setup(t.Context(), account.SetupInput{
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@example.com", Password: password,
 	})
 	require.NoError(t, err)
@@ -93,7 +94,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_session_delete();`)
 	require.NoError(t, err)
 	clock := func() time.Time { return state.LastUsedAt.Add(7 * 24 * time.Hour) }
-	service := session.NewService(db, account.NewService(db, "", time.Now), nil, clock)
+	service := session.NewService(db, account.NewService(db), nil, clock)
 
 	identity, err := service.Current(t.Context(), secret)
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 	"amplop/internal/repository/postgres/sqlc"
 )
 

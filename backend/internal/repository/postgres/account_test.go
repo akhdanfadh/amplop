@@ -7,14 +7,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/setup"
 )
 
 // Storage matches emails exactly; the account service normalizes them first.
 func TestReadCredentials(t *testing.T) {
 	db, _ := setupStorage(t)
-	user, err := db.UpdateSetup(t.Context(), func(account.SetupState) (account.NewAdmin, error) {
-		return account.NewAdmin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
 	})
 	require.NoError(t, err)
 
@@ -31,9 +32,9 @@ func TestReadCredentials(t *testing.T) {
 
 func TestAccountAuthentication(t *testing.T) {
 	db, _ := setupStorage(t)
-	service := account.NewService(db, setupTestToken, time.Now)
+	service := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := service.Setup(t.Context(), account.SetupInput{
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
 	})
 	require.NoError(t, err)
@@ -52,8 +53,8 @@ func TestAccountAuthentication(t *testing.T) {
 
 func TestReadUser(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db, setupTestToken, time.Now)
-	user, err := accounts.Setup(t.Context(), account.SetupInput{
+	accounts := account.NewService(db)
+	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@example.com", Password: "a long setup password",
 	})
 	require.NoError(t, err)

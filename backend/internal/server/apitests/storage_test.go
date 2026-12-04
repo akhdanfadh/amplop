@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/meilisearch"
-	"amplop/internal/s3"
-	"amplop/internal/search"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/search"
+	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/server/servertest"
 )
 

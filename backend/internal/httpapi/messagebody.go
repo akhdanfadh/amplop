@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/messagecontent"
 )
 
 // bodyContentType is a message body's type: [messagecontent.Sanitize]

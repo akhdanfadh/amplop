@@ -9,23 +9,23 @@ import (
 	"net/http"
 	"time"
 
-	"amplop/internal/account"
-	"amplop/internal/connectedaccount"
 	"amplop/internal/dbos"
-	"amplop/internal/emailverification"
-	"amplop/internal/google"
+	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/recovery"
+	"amplop/internal/identity/registration"
+	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/config"
-	"amplop/internal/mailsync"
-	"amplop/internal/meilisearch"
-	"amplop/internal/messagecontent"
-	"amplop/internal/outgoingmessage"
-	"amplop/internal/passwordreset"
-	"amplop/internal/registration"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/mail/search"
+	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/repository/postgres"
-	"amplop/internal/s3"
-	"amplop/internal/search"
-	"amplop/internal/smtp"
-	"amplop/internal/systememail"
 )
 
 // backgroundSendTimeout bounds one email the worker sends. No request
@@ -104,7 +104,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
 		ConnectStateCleanup:         connectedaccount.NewStateCleanup(db, now),
-		RecoveryNotices:             account.NewRecoveryNotices(db, mailer, cfg.PublicURL),
+		RecoveryNotices:             recovery.NewNotices(db, mailer, cfg.PublicURL),
 		PasswordResetLinks:          passwordreset.NewLinks(db, mailer, cfg.PublicURL, now),
 		PasswordChangedNotices:      passwordreset.NewNotices(db, mailer, cfg.PublicURL),
 		MessageContent:              content,

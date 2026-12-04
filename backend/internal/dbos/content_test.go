@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/mailsync"
-	"amplop/internal/messagecontent"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres"
 	"amplop/internal/util/encryption"

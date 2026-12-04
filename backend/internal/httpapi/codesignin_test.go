@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/session"
-	"amplop/internal/totp"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/totp"
 )
 
 type fakeCodeSignIn struct {

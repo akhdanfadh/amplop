@@ -9,7 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	"amplop/internal/search"
+	"amplop/internal/mail/search"
 )
 
 // The search index's workflows' names in DBOS's tables, where enqueued

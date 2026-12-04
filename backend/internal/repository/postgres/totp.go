@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/account"
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/totp"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/totp"
 )
 
 // ReadTOTPStatus reads only the metadata needed for display, nil if absent.

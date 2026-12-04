@@ -10,10 +10,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/connectedaccount"
-	"amplop/internal/label"
-	"amplop/internal/mailsync"
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailsync"
 )
 
 const labelsPath = "/labels"

@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/httpapi"
+	"amplop/internal/identity/totp"
 	"amplop/internal/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
-	"amplop/internal/totp"
 )
 
 // newReplacement turns the fixture's factor on, with two active backup

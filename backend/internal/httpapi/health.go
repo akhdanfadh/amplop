@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/session"
+	"amplop/internal/identity/session"
 )
 
 // registerHealth adds the health operation.

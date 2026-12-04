@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/googleemulator"
+	"amplop/internal/mail/provider/google/googleemulator"
 )
 
 // A hold that no request matched fails the test when it ends.

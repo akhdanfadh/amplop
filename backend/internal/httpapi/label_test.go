@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/account"
-	"amplop/internal/connectedaccount"
-	"amplop/internal/label"
-	"amplop/internal/mailsync"
+	"amplop/internal/identity/account"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailsync"
 )
 
 var (
