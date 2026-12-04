@@ -57,8 +57,8 @@ OASDIFF_VERSION := v1.41.0
 OASDIFF := go -C backend run github.com/oasdiff/oasdiff@$(OASDIFF_VERSION)
 
 # The workflows' mistakes, for lint-workflows: syntax, expressions,
-# action inputs, and security holes, e.g. a template injection (a rule for
-# each of zizmor's audits). It reads no network. Its shellcheck and
+# action inputs, and security holes, e.g. a template injection (rules
+# ported from zizmor's audits). It reads no network. Its shellcheck and
 # pyflakes passes are off: they run only where those are installed, so
 # lint would differ by machine, and the workflows' run lines only call
 # make or set up a tool.
