@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from "react";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { rowHeight } from "./row";
 
 // How long the pointer or focus rests on a row before its conversation is

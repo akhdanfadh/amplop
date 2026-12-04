@@ -1,7 +1,7 @@
 import { testQueryClient } from "@/test/query-client";
 import { expect, it } from "vite-plus/test";
 import { clearAccountData } from "@/api/account-data";
-import { currentMail, mailData } from "./conversations";
+import { currentMail, mailData } from "./mail-data";
 
 it("ends a member's mail with their session", () => {
   const client = testQueryClient();

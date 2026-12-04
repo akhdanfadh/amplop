@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PlaceCount } from "./conversations";
+import type { PlaceCount } from "./mail-data";
 import { canMoveFrom, labelsOf, rowLabelsOf } from "./labels";
 import { labelWords, moveWords } from "./words";
 

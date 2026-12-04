@@ -23,7 +23,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
 import { Spinner } from "@/components/ui/spinner";
 import { offeredIn, useAct } from "./act";
-import { holdFound, mailData, toConversation, type Conversation } from "./conversations";
+import { holdFound, mailData, toConversation, type Conversation } from "./mail-data";
 import { useToday } from "./dates";
 import { takeRowFocus, useRowFocusRequest } from "./focus-request";
 import { Placeholder, rowAccount, syncing } from "./list";

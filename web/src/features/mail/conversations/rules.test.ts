@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { conversation } from "@/test/mail-api";
-import { toConversation } from "./conversations";
+import { toConversation } from "./mail-data";
 import type { ConversationRow } from "@/api/generated/model";
 import {
   actionsFor,

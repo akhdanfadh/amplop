@@ -11,7 +11,7 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { pointTo } from "@/test/pointer";
 import { held } from "@/test/server";
-import { checkingEveryMs, currentMail, refreshNewest } from "./conversations";
+import { checkingEveryMs, currentMail, refreshNewest } from "./mail-data";
 import { repeatUntil, waitFor } from "@/test/wait";
 
 const serverError = 500;

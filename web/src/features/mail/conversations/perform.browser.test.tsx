@@ -8,7 +8,7 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 import { testQueryClient } from "@/test/query-client";
 import { held } from "@/test/server";
 import type { ActionMail } from "./actions";
-import { mailData, toConversation, type Conversation } from "./conversations";
+import { mailData, toConversation, type Conversation } from "./mail-data";
 import { perform } from "./perform";
 import { placeWhere } from "./rules";
 import { UndoBar } from "./undo";

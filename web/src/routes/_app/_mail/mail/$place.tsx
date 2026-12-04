@@ -18,7 +18,7 @@ import { isPlace } from "@/features/mail/conversations/address";
 import { LabelGone } from "@/features/mail/conversations/label-gone";
 import { PlacePage } from "@/features/mail/conversations/place-page";
 import { labelPath } from "@/features/mail/conversations/place-counts";
-import { mailData } from "@/features/mail/conversations/conversations";
+import { mailData } from "@/features/mail/conversations/mail-data";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLiveQuery } from "@tanstack/react-db";
 import { isViewPlace, searchPlace } from "@/features/mail/conversations/places";

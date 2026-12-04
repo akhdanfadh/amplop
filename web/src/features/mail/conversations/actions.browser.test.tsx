@@ -7,7 +7,7 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 import { testQueryClient } from "@/test/query-client";
 import { data, held } from "@/test/server";
 import { runAction, type ActionMail } from "./actions";
-import { mailData, placeKey, refreshNewest, toConversation } from "./conversations";
+import { mailData, placeKey, refreshNewest, toConversation } from "./mail-data";
 import { placeWhere } from "./rules";
 import { waitFor } from "@/test/wait";
 

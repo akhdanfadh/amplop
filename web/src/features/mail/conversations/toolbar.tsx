@@ -5,7 +5,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { LabelMenuItems, LabelPicker, pickersFor, type Picker } from "./label-menu";
 import type { Label } from "./labels";
 import type { Performed } from "./perform";

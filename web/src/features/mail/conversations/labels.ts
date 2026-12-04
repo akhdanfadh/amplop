@@ -1,7 +1,7 @@
 import { createContext, useMemo } from "react";
 import { useLiveQuery } from "@tanstack/react-db";
 import { ChangePlace } from "@/api/generated/model/changePlace.zod";
-import type { MailData, PlaceCount } from "./conversations";
+import type { MailData, PlaceCount } from "./mail-data";
 import { labelTree, usePlaceCounts, type LabelNode } from "./place-counts";
 import { isViewPlace, type Place } from "./places";
 import { twinName } from "./text";

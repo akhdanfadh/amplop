@@ -14,7 +14,7 @@ import { isSessionEnded } from "@/api/session";
 import { useLayout } from "@/hooks/use-layout";
 import { offeredIn, useAct, type ReaderList } from "./act";
 import { runAction, type ActionMail } from "./actions";
-import { currentMail } from "./conversations";
+import { currentMail } from "./mail-data";
 import { LabelChips } from "./label-chips";
 import { labelWords } from "./words";
 import { useLabelsIn } from "./labels";

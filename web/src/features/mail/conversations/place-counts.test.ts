@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PlaceCount } from "./conversations";
+import type { PlaceCount } from "./mail-data";
 import { labelPath, labelTree, unreadIn } from "./place-counts";
 
 // label returns account's label place, named name under parent.

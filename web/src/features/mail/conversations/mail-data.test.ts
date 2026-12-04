@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { IR } from "@tanstack/db";
-import { idOf, parseScope } from "./conversations";
+import { idOf, parseScope } from "./mail-data";
 
 const ref = (name: string) => new IR.PropRef([name]);
 const value = (v: unknown) => new IR.Value(v);

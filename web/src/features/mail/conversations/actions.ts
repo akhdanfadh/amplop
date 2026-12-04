@@ -15,7 +15,7 @@ import {
   toConversation,
   type Conversations,
   type PlaceCounts,
-} from "./conversations";
+} from "./mail-data";
 import { countChanges, guess, guessChanges, guessedFields, idsOf, type Request } from "./rules";
 
 // ActionResult is the API's answer to an action or changes: the

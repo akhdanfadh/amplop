@@ -5,7 +5,7 @@ import {
   getListConnectedAccountsQueryKey,
   getListConnectedAccountsQueryOptions,
 } from "@/api/generated/amplop";
-import { refreshMail } from "@/features/mail/conversations/conversations";
+import { refreshMail } from "@/features/mail/conversations/mail-data";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 
 const label = "11111111-1111-4111-8111-111111111111";

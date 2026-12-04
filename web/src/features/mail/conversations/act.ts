@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { ActionMail } from "./actions";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { requestRowFocus } from "./focus-request";
 import { perform, type Performed } from "./perform";
 import type { AppHref, Place } from "./places";

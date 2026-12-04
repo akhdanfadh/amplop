@@ -4,7 +4,7 @@ import { linkOptions } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import { badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import type { Label } from "./labels";
 import { PathName } from "./label-menu";
 import { inboxChip, marksName } from "./text";

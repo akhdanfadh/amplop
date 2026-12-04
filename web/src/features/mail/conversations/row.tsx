@@ -19,7 +19,7 @@ import { GridListItem } from "@/components/ui/grid-list";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SearchMatchOutput } from "@/api/generated/model/searchMatch.zod";
 import type { AppHref, Place } from "./places";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { fullDate, listDate } from "./dates";
 import { Marked } from "./marks";
 import { senders } from "./people";

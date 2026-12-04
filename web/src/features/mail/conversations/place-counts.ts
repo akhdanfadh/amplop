@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLiveQuery } from "@tanstack/react-db";
-import { mailData, type PlaceCount } from "./conversations";
+import { mailData, type PlaceCount } from "./mail-data";
 import type { Place } from "./places";
 
 // usePlaceCounts returns every place of the member's accounts with its

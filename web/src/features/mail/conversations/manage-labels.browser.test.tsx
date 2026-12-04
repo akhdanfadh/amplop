@@ -6,7 +6,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { refreshMail } from "./conversations";
+import { refreshMail } from "./mail-data";
 
 // Labels' ids, as List Places gives them.
 const clients = "00000000-0000-4000-8000-0000000000d1";

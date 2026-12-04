@@ -32,7 +32,7 @@ import {
   refreshNewest,
   restartMail,
   type Conversation,
-} from "./conversations";
+} from "./mail-data";
 import { useAct } from "./act";
 import { useToday } from "./dates";
 import { listKey, nextRow, takeRowFocus, useRowFocusRequest } from "./focus-request";

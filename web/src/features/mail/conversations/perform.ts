@@ -3,7 +3,7 @@ import { userMessage } from "@/api/problem";
 import { ApiError } from "@/api/transport";
 import { closeAbout, showError, shownAbout, type ToastDetail } from "@/components/ui/toast";
 import { isCurrent, runAction, type ActionMail, type ActionResult } from "./actions";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { requestOf, type Action, type ConversationChange } from "./rules";
 import {
   conversationCount,

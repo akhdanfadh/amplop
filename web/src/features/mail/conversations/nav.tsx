@@ -56,7 +56,7 @@ import { labelTree, unreadIn, usePlaceCounts, type LabelNode } from "./place-cou
 import { labelsOf, type Label } from "./labels";
 import { LabelDialog } from "./label-dialog";
 import { DeleteLabelDialog, LabelActionsMenu, type LabelAsk } from "./label-actions";
-import type { PlaceCount } from "./conversations";
+import type { PlaceCount } from "./mail-data";
 import { useOutbox } from "@/features/mail/outgoing-messages/outbox";
 import { useCompose } from "@/features/mail/outgoing-messages/compose-store";
 import {

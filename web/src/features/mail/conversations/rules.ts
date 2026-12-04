@@ -2,7 +2,7 @@ import { and, eq, inArray, type Ref } from "@tanstack/db";
 import type { ListedAccountOutput } from "@/api/generated/model/listedAccount.zod";
 import type { ConversationActionBodyOutput } from "@/api/generated/model/conversationActionBody.zod";
 import type { ConversationChangeOutput } from "@/api/generated/model/conversationChange.zod";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { isViewPlace, viewPlaces, type Place, type ViewPlace } from "./places";
 
 // Action is what the API can do to conversations, e.g. "star", by their

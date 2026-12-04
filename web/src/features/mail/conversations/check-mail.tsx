@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { showError } from "@/components/ui/toast";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { currentMail, mailData } from "./conversations";
+import { currentMail, mailData } from "./mail-data";
 import {
   accountsNotRead,
   checkFailedTitle,

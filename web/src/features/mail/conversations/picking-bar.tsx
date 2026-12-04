@@ -17,7 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { mailData, type Conversation } from "./conversations";
+import { mailData, type Conversation } from "./mail-data";
 import { offeredIn } from "./act";
 import { requestRowFocus } from "./focus-request";
 import { LabelMenuItems, LabelPicker, pickersFor, type Picker } from "./label-menu";

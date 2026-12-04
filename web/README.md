@@ -146,7 +146,7 @@ Put shared code in the folder for its responsibility:
   when the Outbox reads again (`pollWhile`).
 - `src/features/mail/conversations`: the mail frame's sidebar, its places and their
   names, the conversation list and its rows, the reading pane and its
-  toolbar, mail's TanStack DB collections (`conversations.ts`), what
+  toolbar, mail's TanStack DB collections (`mail-data.ts`), what
   actions guess and which places a conversation is in (`rules.ts`), each
   action's words (`words.ts`), running an action on one conversation or
   many (`perform.ts`) and its Undo bar (`undo.tsx`), picking rows, in a
@@ -1896,11 +1896,11 @@ values available with the uncertain-outcome message above.
 
 Mail is the exception: its lists read conversations through a [TanStack
 DB](https://tanstack.com/db) collection over the generated client
-(`features/mail/conversations/conversations.ts`), pinned to 1.0.0-rc.1.4 and patched
+(`features/mail/conversations/mail-data.ts`), pinned to 1.0.0-rc.1.4 and patched
 (`patches/`, see the NOTE in `pnpm-workspace.yaml`), with
 `@tanstack/query-db-collection` under it, so every list shares one
 copy of each conversation. A list is a live query that loads 50 rows at
-a time as it scrolls; `conversations.ts` turns each load into the API's
+a time as it scrolls; `mail-data.ts` turns each load into the API's
 pages, and re-reads only each open list's newest page: every 30 s while
 the tab shows, when it shows again, and back online (`refreshMail`). The
 sidebar's unread counts are a second collection over List Places, read
@@ -1912,7 +1912,7 @@ are read then too. Check for new mail (`features/mail/conversations/check-mail.t
 asks the server to sync each account the list shows whose
 `allowedActions` include `sync`, then reads all
 three every 2 s for 30 s. When a page fails, TanStack DB asks for the
-whole place to repair the list; `conversations.ts` refuses that
+whole place to repair the list; `mail-data.ts` refuses that
 (hundreds of requests for a large Inbox), so the list keeps its rows,
 stops loading, and offers Try again, which replaces the conversations
 collection with an empty one (`restartMail`); the counts stay. The rules

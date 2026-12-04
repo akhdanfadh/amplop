@@ -27,7 +27,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { cn } from "@/lib/cn";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { canMoveFrom, type Label } from "./labels";
 import { LabelDialog, sameText, splitTyped, type LabelStart } from "./label-dialog";
 import { isViewPlace, type Place } from "./places";

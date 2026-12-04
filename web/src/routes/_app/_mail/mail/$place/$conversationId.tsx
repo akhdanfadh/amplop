@@ -5,7 +5,7 @@ import { cachedRead } from "@/api/cached-read";
 import { getGetConversationQueryOptions } from "@/api/generated/amplop";
 import { ApiError } from "@/api/transport";
 import { conversationIdSchema } from "@/features/mail/conversations/address";
-import { currentMail } from "@/features/mail/conversations/conversations";
+import { currentMail } from "@/features/mail/conversations/mail-data";
 import { listKey } from "@/features/mail/conversations/focus-request";
 import { searchPlace } from "@/features/mail/conversations/places";
 import { Reader } from "@/features/mail/conversations/reader";

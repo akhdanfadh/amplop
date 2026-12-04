@@ -17,7 +17,7 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFocusOnOpen } from "@/hooks/use-focus-on-open";
 import { useLayout } from "@/hooks/use-layout";
 import { CheckMail } from "./check-mail";
-import type { Conversation } from "./conversations";
+import type { Conversation } from "./mail-data";
 import { listKey, useRowFocusRequest } from "./focus-request";
 import { ConversationList } from "./list";
 import { MailPanes } from "./panes";

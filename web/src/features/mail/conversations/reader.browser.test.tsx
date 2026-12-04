@@ -9,7 +9,7 @@ import { testQueryClient } from "@/test/query-client";
 import { data, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { runAction } from "./actions";
-import { mailData, placeKey, refreshNewest } from "./conversations";
+import { mailData, placeKey, refreshNewest } from "./mail-data";
 import { Reader } from "./reader";
 import { placeWhere } from "./rules";
 

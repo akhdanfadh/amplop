@@ -9,7 +9,7 @@ import { ConfirmDialog, type Failure } from "@/components/confirm-dialog";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
 import { cn } from "@/lib/cn";
-import { refreshNewest } from "./conversations";
+import { refreshNewest } from "./mail-data";
 import type { Label } from "./labels";
 import { say } from "./undo";
 import {
