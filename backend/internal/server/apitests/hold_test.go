@@ -36,14 +36,18 @@ func TestHoldNoReply(t *testing.T) {
 
 	t.Run("hold", func(t *testing.T) {
 		check = &failureRecorder{TB: t}
-		gmail.Hold(check, http.MethodPost, "/gmail/v1/users/me/messages/send")
+		// The emulator answers a token request only once it has read the
+		// whole body. A Gmail call without a token it refuses from its
+		// headers alone, and that refusal, if it comes before the body
+		// breaks off, is a reply the hold holds.
+		gmail.Hold(check, http.MethodPost, "/oauth2/token")
 
 		// A request whose body ends before its stated length: the proxy
 		// cannot pass it on, and answers once it gave up.
 		conn, err := net.Dial("tcp", gmail.BaseURL.Host)
 		require.NoError(t, err)
 		defer conn.Close()
-		_, err = io.WriteString(conn, "POST /gmail/v1/users/me/messages/send HTTP/1.1\r\nHost: "+gmail.BaseURL.Host+"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"raw\":")
+		_, err = io.WriteString(conn, "POST /oauth2/token HTTP/1.1\r\nHost: "+gmail.BaseURL.Host+"\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\ngrant_type=")
 		require.NoError(t, err)
 		require.NoError(t, conn.(*net.TCPConn).CloseWrite())
 		_, err = io.ReadAll(conn)
