@@ -7,8 +7,8 @@ import { cn } from "@/lib/cn";
 import { ReadError } from "@/components/read-error";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
-import { isSessionEnded } from "@/features/auth/guard";
-import { SettingsSection } from "@/features/settings/page";
+import { isSessionEnded } from "@/api/session";
+import { SettingsSection } from "@/components/settings-page";
 import {
   checkingStatus,
   codesLeft,

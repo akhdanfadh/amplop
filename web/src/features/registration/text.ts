@@ -57,7 +57,9 @@ const statuses: Record<RegistrationSettings["status"], string> = {
     "Paused. Registration is open, but visitors can't create accounts until a test message passes with the system email settings in use.",
 };
 
-// The page's lead, its section, and its badge words.
+// The page's name, in the settings sidebar and as its title, its lead,
+// its section, and its badge words.
+export const registrationName = "Registration";
 export const registrationLead =
   "Whether visitors can create their own member account on this amplop.";
 export const signUpTitle = "Sign-up";

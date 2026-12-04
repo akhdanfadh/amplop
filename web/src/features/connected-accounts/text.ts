@@ -2,7 +2,7 @@ import type { ConnectOutcome, ProblemType } from "@/api/generated/model";
 import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
 import { retryAfterTime } from "@/api/retry-after";
 import type { ApiError } from "@/api/transport";
-import type { NoticeTone } from "@/features/settings/page";
+import type { NoticeTone } from "@/components/settings-page";
 import { formatCount } from "@/lib/count";
 import type { FailedStatus, SyncFailure } from "./sync";
 import { clockTime, dayAndTime, dayDate } from "@/lib/datetime";
@@ -60,7 +60,9 @@ export function outcomeNotice(outcome: ConnectOutcome): PageNotice {
   return outcomeNotices[outcome];
 }
 
-// The page's lead, its one section, and the Gmail-less instance.
+// The page's name, in the settings sidebar and as its title, its lead,
+// its one section, and the Gmail-less instance.
+export const connectedAccountsName = "Connected accounts";
 export const pageLead = "The Gmail accounts amplop gets your mail from and sends it with.";
 export const sectionTitle = "Gmail accounts";
 export const sectionAbout = "Each account's mail shows in your inbox, under its name.";

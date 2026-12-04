@@ -16,7 +16,7 @@ import {
   toCodes,
   toQr,
   type TotpApi,
-} from "./test-helpers";
+} from "./test/helpers";
 
 // The tests of the setup card, /two-factor-setup, where an administrator
 // whose session may only set up two-factor authentication does so, through

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { SettingsPage, type NoticeTone } from "./page";
+import { SettingsPage, type NoticeTone } from "./settings-page";
 
 // open renders a settings page whose notice is text in tone.
 async function open(text: string, tone?: NoticeTone) {

@@ -8,7 +8,7 @@ import { pressInDialog } from "@/test/dialog";
 import { type Server, fakeServer, memberSession } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { Frame } from "./frame";
-import { LeaveWarning } from "./leave-warning";
+import { LeaveWarning } from "@/components/leave-warning";
 
 const noContent = 204;
 

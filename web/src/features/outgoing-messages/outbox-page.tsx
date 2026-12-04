@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Collection } from "react-aria-components";
 import { useListConnectedAccounts } from "@/api/generated/amplop";
 import type { ListedAccount } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
-import { useTopBarSlot } from "@/components/frame";
+import { useTopBarSlot } from "@/components/top-bar-slot";
 import { ReadError } from "@/components/read-error";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import {
@@ -13,7 +12,7 @@ import {
   GridListSection,
   GridListSectionHeader,
 } from "@/components/ui/grid-list";
-import { useKeptSignedOut } from "@/features/auth/session-end";
+import { useKeptSignedOut } from "@/api/session-end";
 import { useToday } from "@/features/mail/dates";
 import { Placeholder } from "@/features/mail/list";
 import { useRowSize } from "@/features/mail/list-state";
@@ -53,12 +52,7 @@ export function OutboxPage({
   reader: ReactNode;
 }): ReactElement {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const topBar = useTopBarSlot();
-  const slot = topBar?.box ?? null;
-  const inBar = topBar?.shown ?? false;
-  // In a top bar the heading waits for its box, as a place's does
-  // (place-page.tsx), so it is drawn once, in its place, and focused there.
-  const placed = !inBar || slot !== null;
+  const { inBar, placed, put } = useTopBarSlot();
   // The page focuses its heading when it opens (DESIGN.md "Focus"); what
   // the reading pane shows takes focus itself.
   useFocusOnOpen(headingRef, pane === "list" && placed ? "outbox" : null);
@@ -82,7 +76,7 @@ export function OutboxPage({
         pane={pane}
         list={
           <main className="flex h-full flex-col" aria-labelledby="outbox-heading">
-            {slot ? !hidden && createPortal(heading, slot) : null}
+            {!hidden && put(heading)}
             {!inBar && (
               // A place's header's size (place-page.tsx), without its buttons.
               <header className="flex min-h-12 items-center border-b py-2 pr-2 pl-4">

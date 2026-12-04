@@ -378,7 +378,7 @@
   }
 }
 
-/* The Undo bar's 10 s countdown, its only clock (features/mail/undo.tsx). */
+/* The Undo bar's 10 s countdown, its only clock (UndoBar). */
 @keyframes undo-drain {
   from {
     transform: scaleX(1);

@@ -14,7 +14,7 @@ import {
   getGetSystemEmailQueryOptions,
 } from "@/api/generated/amplop";
 import type { CurrentSession, SystemEmailSettings } from "@/api/generated/model";
-import { Frame } from "@/components/frame";
+import { Frame } from "@/app/frame";
 import { appRouter } from "@/test/app-router";
 import { testQueryClient } from "@/test/query-client";
 import { type Server, data, fakeServer, held, memberSession, problem } from "@/test/server";

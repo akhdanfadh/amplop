@@ -23,9 +23,9 @@ import { ReadError } from "@/components/read-error";
 import { ChoiceDialog } from "@/components/choice-dialog";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { isSessionEnded } from "@/features/auth/guard";
-import { useHeldWork } from "@/features/auth/session-end";
-import { SessionEndedBanner } from "@/features/auth/session-ended-banner";
+import { isSessionEnded } from "@/api/session";
+import { useHeldWork } from "@/api/session-end";
+import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
 import { ComposeForm } from "./compose-form";
@@ -361,7 +361,7 @@ function MessageContent({
   onClose: (moveFocus: CloseFocus) => void;
 }): ReactElement {
   const client = useQueryClient();
-  const { store } = useCompose();
+  const { store, state } = useCompose();
   const minimised = look === "window" && size === "minimised";
   const [sentId, setSentId] = useState<string | null>(null);
   const accounts = useListConnectedAccounts();
@@ -403,8 +403,9 @@ function MessageContent({
   }, [statusShown, section]);
 
   // Where the frame's signed-out banner is hidden, under the window
-  // covering the page.
-  const signedOut = <SessionEndedBanner place="window" />;
+  // covering the page. The store's covering, which the frame's banner
+  // reads too: the window's own reaches the store a render later.
+  const signedOut = <SessionEndedBanner place="window" covering={state.covering} />;
   // The editor's height while docked, which the status, shorter, doesn't take.
   const dockedHeight = look === "window" && size === "docked" && "h-[min(36rem,calc(100dvh-4rem))]";
 

@@ -19,7 +19,7 @@ import type { ResponsePlacesOutput } from "@/api/generated/model/responsePlaces.
 import type { ConversationRowOutput } from "@/api/generated/model/conversationRow.zod";
 import { listConversationsParamsLimitMax } from "@/api/generated/model/listConversationsParams.zod";
 import { ApiError } from "@/api/transport";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import { viewPlaces, type Place } from "./places";
 import { viewFlags, type Flag } from "./rules";
 
@@ -605,7 +605,7 @@ function dropMail(client: QueryClient): void {
   void data.placeCounts.cleanup({ dependents: true });
 }
 
-// One member's mail ends with their session (session-cache.ts): the next
+// One member's mail ends with their session (onAccountDataClear): the next
 // mailData starts empty.
 // The module lives as long as the page, so it never stops listening.
-void onAccountCacheClear(dropMail);
+void onAccountDataClear(dropMail);

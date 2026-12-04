@@ -5,8 +5,7 @@ import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { Button } from "@/components/ui/button";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
-import { SettingsPage, SettingsSection } from "@/features/settings/page";
-import { pageName } from "@/features/settings/text";
+import { SettingsPage, SettingsSection } from "@/components/settings-page";
 import { SettingsForm } from "@/features/system-email/settings-form";
 import { Summary, SystemEmailBadge } from "@/features/system-email/summary";
 import { TestMessageForm } from "@/features/system-email/test-message-form";
@@ -17,6 +16,7 @@ import {
   readFailed,
   savedNotice,
   systemEmailLead,
+  systemEmailName,
   testAbout,
   testTitle,
 } from "@/features/system-email/text";
@@ -69,7 +69,7 @@ function SystemEmail(): ReactElement {
 
   return (
     <SettingsPage
-      title={pageName.systemEmail}
+      title={systemEmailName}
       aside={<SystemEmailBadge settings={settings} />}
       lead={systemEmailLead}
     >

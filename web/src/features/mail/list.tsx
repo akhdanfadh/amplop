@@ -24,7 +24,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyTitle } from "@/components/
 import { GridList, GridListEnd, GridListLoadMore } from "@/components/ui/grid-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useKeptSignedOut } from "@/features/auth/session-end";
+import { useKeptSignedOut } from "@/api/session-end";
 import { cn } from "@/lib/cn";
 import {
   WholePlaceRefused,

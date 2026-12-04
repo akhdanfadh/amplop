@@ -13,9 +13,9 @@ import { I18nProvider, RouterProvider, type LinkProps } from "react-aria-compone
 import appCss from "../styles.css?url";
 import pressableCss from "../react-aria-pressable.css?url";
 import inputOtpCss from "../components/ui/input-otp.css?url";
-import { AppShell } from "@/components/app-shell";
+import { AppShell } from "@/app/app-shell";
 import { Toaster } from "@/components/ui/toast";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import type { ComposeStore } from "@/features/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
@@ -117,7 +117,7 @@ function Root(): ReactElement {
   const router = useRouter();
   // A page the router keeps loaded, e.g. a label's name from its loader,
   // is one member's data too: it ends with theirs.
-  useEffect(() => onAccountCacheClear(() => router.clearCache()), [router]);
+  useEffect(() => onAccountDataClear(() => router.clearCache()), [router]);
   // React Aria components with an href, e.g. a sidebar item, open it in the
   // app instead of loading the page again.
   const navigate = useCallback(

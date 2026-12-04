@@ -1224,7 +1224,7 @@ h2 {
     color: var(--foreground);
   }
 }
-/* row.tsx's star: foreground and filled once starred. */
+/* StarButton's star: foreground and filled once starred. */
 .star[aria-pressed="true"] {
   color: var(--foreground);
 }
@@ -1232,8 +1232,8 @@ h2 {
   fill: currentColor;
 }
 
-/* The Undo bar (actions.ts) as the app's
- * (web/src/features/mail/undo.tsx): docked under the list, border-t,
+/* The Undo bar (actions.ts) as the app's UndoBar draws it
+ * (web/DESIGN.md "Feedback"): docked under the list, border-t,
  * bg-muted, py-2 pr-2 pl-4, text-sm; a semibold title over the muted
  * subject, each cut to one line; Undo, a ghost button in primary; Close,
  * a ghost icon button; and a 2 px primary line along its top that
@@ -1313,9 +1313,9 @@ h2 {
   }
 }
 
-/* A message's sheet, white in both themes (DESIGN.md "sheet"), as
- * web/src/features/messages/html-body.tsx frames an HTML body, with an
- * edge to part it from the light tray. */
+/* A message's sheet, white in both themes (DESIGN.md "sheet"), as the
+ * app's HtmlBody frames an HTML body, with an edge to part it from the
+ * light tray. */
 .sheet {
   display: flex;
   flex-direction: column;
@@ -1329,8 +1329,8 @@ h2 {
 .sheet-from span {
   color: #666666;
 }
-/* The images notice (web/src/features/messages/view.tsx), with an
- * Alert's padding and radius (web/src/components/ui/alert.tsx). On the
+/* The images notice (the app's MessageContentView), with an Alert's
+ * padding and radius (web/src/components/ui/alert.tsx). On the
  * white sheet it takes a muted fill rather than the Alert's card and
  * border, in light values, as the sheet's text is. */
 .notice {

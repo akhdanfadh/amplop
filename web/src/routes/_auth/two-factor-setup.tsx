@@ -7,8 +7,8 @@ import { cn } from "@/lib/cn";
 import { smallTargetClass } from "@/components/link-style";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { readSession } from "@/features/auth/guard";
-import { clearAccountCache, resetSession } from "@/features/auth/session-cache";
+import { readSession, resetSession } from "@/api/session";
+import { clearAccountData } from "@/api/account-data";
 import { sessionMessage } from "@/features/auth/session-error";
 import { SetupDoneNotice } from "@/features/setup/done-notice";
 import { useSetupFlow } from "@/features/totp/setup";
@@ -56,7 +56,7 @@ function TwoFactorSetup(): ReactElement {
   const toSignIn = useCallback(() => {
     if (exit.current === "left") return;
     exit.current = "left";
-    clearAccountCache(client);
+    clearAccountData(client);
     void navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   }, [client, navigate]);
 

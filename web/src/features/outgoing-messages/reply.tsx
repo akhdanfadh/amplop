@@ -16,7 +16,7 @@ import type { ListedAccount, OutgoingMessage } from "@/api/generated/model";
 import { userMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { ReadError } from "@/components/read-error";
-import { isSessionEnded } from "@/features/auth/guard";
+import { isSessionEnded } from "@/api/session";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOutgoingMessage } from "./outbox";

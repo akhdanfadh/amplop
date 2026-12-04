@@ -3,7 +3,7 @@ import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCurrentSessionQueryKey, useRequestEmailVerification } from "@/api/generated/amplop";
 import { StatusBadge } from "@/components/status-badge";
-import { SettingsSection } from "@/features/settings/page";
+import { SettingsSection } from "@/components/settings-page";
 import { Button } from "@/components/ui/button";
 import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage } from "./text";
 

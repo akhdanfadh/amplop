@@ -32,7 +32,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { resetSession } from "@/features/auth/session-cache";
+import { resetSession } from "@/api/session";
 import { cn } from "@/lib/cn";
 import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
@@ -106,7 +106,7 @@ export function useSetupFlow({
       // one now would find it ended.
       onMutate: () => client.cancelQueries(),
       // What the app read about the old session ended with it. Reset, not
-      // removed as clearAccountCache does: a page already open, e.g.
+      // removed as clearAccountData does: a page already open, e.g.
       // Security after leaving mid-request, still watches its queries,
       // which then read afresh; a removed one would leave it waiting.
       onSuccess: () => void resetSession(client),

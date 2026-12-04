@@ -1,7 +1,7 @@
 import { testQueryClient } from "@/test/query-client";
 import { expect, it } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { accountFold, setUnfolded, useUnfolded } from "./folds";
 
 // This file loads the folds module once, as a page does: in a file with
@@ -15,7 +15,7 @@ it("ends the folds with the member's session, in this tab and for new ones", asy
   setUnfolded(accountFold(7), true);
   await expect.poll(() => [...result.current]).toEqual(["account:7"]);
 
-  clearAccountCache(testQueryClient());
+  clearAccountData(testQueryClient());
 
   await expect.poll(() => result.current.size).toBe(0);
   expect(sessionStorage.getItem(tabKey)).toBeNull();

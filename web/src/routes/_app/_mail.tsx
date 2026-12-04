@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
 import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { MailFrame } from "@/features/mail/frame";
+import { Frame } from "@/app/frame";
+import { MailNav } from "@/features/mail/nav";
+import { useRememberMailPage } from "@/features/mail/places";
 
 // The mail frame: the mail sidebar beside a place's panes, the Outbox, or
 // a new message.
@@ -10,13 +12,17 @@ export const Route = createFileRoute("/_app/_mail")({
   // between pages shows its loading view inside the frame, not over the
   // whole window; the first load is one loading view over the window.
   codeSplitGroupings: [["loader"]],
-  component: MailPages,
+  component: MailFrame,
 });
 
-function MailPages(): ReactElement {
+// MailFrame is the mail frame around a page in mail, whose address it
+// keeps for settings' Back to mail.
+function MailFrame(): ReactElement {
+  useRememberMailPage();
+
   return (
-    <MailFrame>
+    <Frame label="Mail" nav={<MailNav />}>
       <Outlet />
-    </MailFrame>
+    </Frame>
   );
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import type { ConversationRow } from "@/api/generated/model";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { shortcutModifier } from "@/lib/shortcut";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
@@ -494,7 +494,7 @@ describe("the reading pane's actions", () => {
     await userEvent.click(bar().getByRole("button", { name: "Undo" }));
     await expect.poll(changes.waiting).toBe(1);
 
-    clearAccountCache(router.options.context.queryClient);
+    clearAccountData(router.options.context.queryClient);
     api.failAction = 500;
     changes.release();
 

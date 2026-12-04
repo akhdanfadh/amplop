@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { Frame } from "@/components/frame";
-import { SettingsNav } from "@/features/settings/nav";
+import { Frame } from "@/app/frame";
+import { SettingsNav } from "@/app/settings-nav";
 
 // The settings frame: the settings sidebar beside one settings page.
 export const Route = createFileRoute("/_app/settings")({

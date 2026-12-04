@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import { useListConnectedAccounts, useSyncConnectedAccount } from "@/api/generated/amplop";
-import { isSessionEnded } from "@/features/auth/guard";
+import { isSessionEnded } from "@/api/session";
 import { ApiError } from "@/api/transport";
 import { accountName } from "@/components/account-mark";
 import { Button } from "@/components/ui/button";

@@ -70,7 +70,7 @@ describe("validationMessage", () => {
 describe("emailAddress", () => {
   const email = emailAddress(NewSession.shape.email);
 
-  // The server takes what Go's net/mail does (backend/internal/emailaddress),
+  // The server takes what Go's net/mail does (its emailaddress package),
   // including internationalized addresses (RFC 6531) and names without a dot.
   it.each([
     ["a plain address", "ana@example.com"],

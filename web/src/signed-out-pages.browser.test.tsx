@@ -5,8 +5,8 @@ import { render } from "vitest-browser-react";
 import { appRouter } from "@/test/app-router";
 
 // What every signed-out page does (SignedOutPage), shown on one of them.
-// Each page's own flows sit with its feature, e.g.
-// features/password-reset/pages.browser.test.tsx.
+// Each page's own flows sit with its feature, e.g. the "password reset
+// pages" tests.
 
 describe("signed-out pages", () => {
   it("open with focus on their title", async () => {

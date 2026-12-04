@@ -8,9 +8,8 @@ import { userMessage } from "@/api/problem";
 import { ReadError } from "@/components/read-error";
 import { cachedLoader, loadedFreshMs } from "@/api/cached-read";
 import { RegistrationBadge, RegistrationSection } from "@/features/registration/section";
-import { readFailed, registrationLead } from "@/features/registration/text";
-import { SettingsPage } from "@/features/settings/page";
-import { pageName } from "@/features/settings/text";
+import { readFailed, registrationLead, registrationName } from "@/features/registration/text";
+import { SettingsPage } from "@/components/settings-page";
 
 const unauthorized = 401;
 
@@ -31,7 +30,7 @@ function Registration(): ReactElement {
 
   return (
     <SettingsPage
-      title={pageName.registration}
+      title={registrationName}
       aside={<RegistrationBadge status={settings.status} />}
       lead={registrationLead}
     >

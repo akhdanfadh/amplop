@@ -9,7 +9,7 @@ import type {
   OutgoingMessage,
   TotpStatus,
 } from "@/api/generated/model";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { pressInDialog } from "@/test/dialog";
@@ -256,7 +256,7 @@ describe("ComposeWindow", () => {
     await userEvent.click(compose());
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
 
-    clearAccountCache(router.options.context.queryClient);
+    clearAccountData(router.options.context.queryClient);
     await expect.element(page.getByRole("region", { name: "Lunch" })).not.toBeInTheDocument();
     expect(router.options.context.compose.snapshot().message).toBeNull();
   });

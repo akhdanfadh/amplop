@@ -11,7 +11,7 @@ import { smallTargetClass } from "@/components/link-style";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
-import { clearAccountCache } from "./session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { challengeEnded, sessionMessage } from "./session-error";
 import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema";
 
@@ -48,7 +48,7 @@ export function CodeForm({
     mutation: {
       gcTime: 0,
       // Cookie changes still require cleanup if the page closes mid-request.
-      onSettled: () => clearAccountCache(queryClient),
+      onSettled: () => clearAccountData(queryClient),
     },
   });
   const request = useFormRequest(create, codeFields);

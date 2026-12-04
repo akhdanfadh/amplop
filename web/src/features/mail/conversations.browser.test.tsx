@@ -1,6 +1,6 @@
 import { testQueryClient } from "@/test/query-client";
 import { expect, it } from "vite-plus/test";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { currentMail, mailData } from "./conversations";
 
 it("ends a member's mail with their session", () => {
@@ -8,7 +8,7 @@ it("ends a member's mail with their session", () => {
   const { conversations } = mailData(client);
   expect(currentMail(client)?.conversations).toBe(conversations);
 
-  clearAccountCache(client);
+  clearAccountData(client);
 
   expect(currentMail(client)).toBeUndefined();
   expect(conversations.status).toBe("cleaned-up");

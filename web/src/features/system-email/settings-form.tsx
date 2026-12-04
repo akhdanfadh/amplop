@@ -17,7 +17,7 @@ import { LeaveWarning } from "@/components/leave-warning";
 import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
-import { isSessionEnded } from "@/features/auth/guard";
+import { isSessionEnded } from "@/api/session";
 import { followedPort, settingsSchema, settingsValues, usualPort } from "./settings-schema";
 import {
   fieldText,

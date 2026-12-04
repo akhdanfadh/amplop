@@ -1,6 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { OutgoingMessage } from "@/api/generated/model";
-import { onAccountCacheClear } from "@/features/auth/session-cache";
+import { onAccountDataClear } from "@/api/account-data";
 import type { LeaveState } from "./text";
 
 // One new message the compose window holds: id is new for each message,
@@ -58,7 +58,7 @@ export class ComposeStore {
     // The message is one member's data: it ends with theirs, e.g. on
     // sign-out, so the next member to sign in in this tab never sees it.
     // The store lives as long as its router, so it never unsubscribes.
-    onAccountCacheClear(() => this.close());
+    onAccountDataClear(() => this.close());
   }
 
   subscribe = (listener: () => void): (() => void) => {

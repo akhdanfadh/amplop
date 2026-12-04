@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CodeForm } from "@/features/auth/code-form";
 import { SetupDoneNotice } from "@/features/setup/done-notice";
 import { signInSearch } from "@/features/auth/search";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { textLinkClass } from "@/components/link-style";
 import { AddressLine, SignedOutPage } from "@/components/signed-out-page";
 
@@ -53,7 +53,7 @@ function SignIn(): ReactElement {
   }
 
   function finishSignIn(): void {
-    clearAccountCache(queryClient);
+    clearAccountData(queryClient);
     // Back to the page that sent the member here, else the start.
     void navigate({ href: redirect ?? "/", replace: true });
   }

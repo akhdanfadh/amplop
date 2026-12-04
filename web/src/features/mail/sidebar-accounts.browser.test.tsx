@@ -2,7 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { cleanup, render } from "vitest-browser-react";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import type { ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
@@ -248,7 +248,7 @@ describe("folding labels", () => {
     await userEvent.click(labelsOf("Personal"));
     await expect.element(labelsOf("Personal")).toHaveAttribute("aria-expanded", "true");
     await cleanup();
-    clearAccountCache(router.options.context.queryClient);
+    clearAccountData(router.options.context.queryClient);
 
     await open("/mail/inbox");
     await expect.element(labelsOf("Personal")).toHaveAttribute("aria-expanded", "false");

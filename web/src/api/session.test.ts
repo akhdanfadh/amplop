@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ApiError } from "@/api/transport";
+import { ApiError } from "./transport";
 import { fakeClock } from "@/test/clock";
 import { testQueryClient } from "@/test/query-client";
 import { fakeServer, memberSession, problem } from "@/test/server";
-import { readSession } from "./guard";
+import { readSession } from "./session";
 
 const busy = 503;
 // Longer than any staleTime a session read could have by accident.

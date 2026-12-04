@@ -39,15 +39,6 @@ export function initials(sender: Address | undefined): string {
   return picked.join("").toUpperCase();
 }
 
-// repliesElsewhere reports whether replyTo sends replies to a domain none
-// of from's addresses is at. A Reply-To at the sender's own domain, e.g.
-// news@ answered at help@, is common and harmless, so only another domain
-// is worth calling out (amplop's choice).
-export function repliesElsewhere(replyTo: readonly Address[], from: readonly Address[]): boolean {
-  const fromDomains = new Set(from.map(domain));
-  return replyTo.some((entry) => entry.address !== "" && !fromDomains.has(domain(entry)));
-}
-
 // Splits text into what a reader sees as single characters, so an accent
 // or an emoji's parts stay with their letter.
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -70,13 +61,6 @@ function first(entry: Address): string {
   if (word) return word;
   const at = entry.address.indexOf("@");
   return at > 0 ? entry.address.slice(0, at) : entry.address;
-}
-
-// domain returns the part of entry's address after its last @, in lower
-// case: the domain, as an address's local part may itself hold an @ in
-// quotes (RFC 5321 section 4.1.2).
-function domain(entry: Address): string {
-  return entry.address.slice(entry.address.lastIndexOf("@") + 1).toLowerCase();
 }
 
 // isOwn reports whether entry is the account's own address, own.

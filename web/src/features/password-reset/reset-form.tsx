@@ -11,7 +11,7 @@ import { useAppForm } from "@/components/form/app-form";
 import { useFormRequest } from "@/components/form/request";
 import { RequestError } from "@/components/request-error";
 import { FieldGroup } from "@/components/ui/field";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { ResetSchema } from "./reset-schema";
 import { completeErrorMessage, endOf, linkInvalid, type EarlierTries, type Ended } from "./text";
 
@@ -40,9 +40,9 @@ export function ResetForm({
       // A reset signs the account out everywhere, this browser too, so its
       // cached data goes, even when the answer arrives after the form
       // unmounted. A result that may have reset counts as one.
-      onSuccess: () => clearAccountCache(queryClient),
+      onSuccess: () => clearAccountData(queryClient),
       onError: (err) => {
-        if (uncertainOutcome(err)) clearAccountCache(queryClient);
+        if (uncertainOutcome(err)) clearAccountData(queryClient);
       },
     },
   });

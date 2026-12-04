@@ -102,13 +102,13 @@ Keep code for one feature together, including its form schemas and tests.
 Put shared code in the folder for its responsibility:
 
 - `src/features/setup`: first-admin form, validation, and installation gate.
-- `src/features/auth`: sign-in form, validation, session messages, the code
-  step's rule for when a sign-in has ended, account cache cleanup, and the
-  one rule for a session that ends on an open page (`watchSessionEnd`,
-  `useHeldWork`, `SessionEndedBanner`, `SignInAgain`).
+- `src/features/auth`: sign-in form, validation, session messages, and the
+  code step's rule for when a sign-in has ended.
 - `src/features/totp`: two-factor setup (`useSetupFlow`), backup-code
   replacement, turning it off, and Security's two-factor section.
 - `src/features/sessions`: the signed-in browser list and ending sessions.
+- `src/features/security`: the Security page's name, which the settings
+  sidebar and two-factor's way back share, and the page's test.
 - `src/features/email-verification`: the Security page's Email section, the
   `/verify-email` page, and their wording. That page, unlike the other link
   pages, lives here whole: its outcome screens read the session and the
@@ -133,8 +133,9 @@ Put shared code in the folder for its responsibility:
 - `src/features/messages`: the conversation view (`ConversationView`),
   the reading pane's frame (`ReadingPane`) and an open message
   (`OpenMessage`), which the Outbox shares, a message's content, its HTML
-  and plain-text bodies, sizing the body's frame, plain-text links, and
-  the header's wording.
+  and plain-text bodies, sizing the body's frame, plain-text links, the
+  header's wording, and whether a Reply-To sends replies to another
+  domain (`reply-to.ts`).
 - `src/features/outgoing-messages`: the compose window, the store that
   owns it (`compose-store.ts`), its form and schema, the reply editor
   with its defaults and schema, the parts both editors share
@@ -159,24 +160,32 @@ Put shared code in the folder for its responsibility:
   delete (`label-actions.tsx`), the page of a label gone
   (`label-gone.tsx`), how a row shows its date and people, and the
   address Back to mail returns to.
-- `src/features/settings`: the settings sidebar and the settings page
-  layout (`SettingsPage`, `SettingsSection`) every settings page uses.
-- `src/components`: shared components, such as the shell around every page
-  (`AppShell`), the password input, the request error under a form, the
-  status badge, the link styles, the signed-in frame and its member menu,
-  the banner and the offline banner, the recipient chips input
-  (`RecipientInput`), and the pages for loading, failure,
-  and Page not found, and `SignedOutPage`, the card every signed-out page
-  puts its content in, with `OutcomeLinks` for the buttons of its outcome
-  screens. `ui/` holds the shadcn components we own. `form/` is the form
-  kit, kept together because its parts only work as one: `useAppForm` with
-  the field kinds and the form parts it is built from, and
-  `useFormRequest`, which sends a form's values and whose check plugs into
-  it; "Forms" below says how to use it.
+- `src/app`: the code around the pages, which draws features: the shell
+  around every page (`AppShell`), the signed-in frame (`Frame`) and its
+  member menu, and the settings sidebar.
+- `src/components`: shared components, such as the password input, the
+  request error under a form, the status badge, the link styles, the
+  banner, the offline banner, and the banner of a session that ended on
+  an open page (`SessionEndedBanner`, `SignInAgain`), the box on the
+  frame's top bar a page puts its own bar in (`useTopBarSlot`), the
+  recipient chips input (`RecipientInput`), and the pages for loading,
+  failure, and Page not found, and `SignedOutPage`, the card every
+  signed-out page puts its content in, with `OutcomeLinks` for the
+  buttons of its outcome screens, and the settings page layout
+  (`SettingsPage`, `SettingsSection`) every settings page uses. `ui/`
+  holds the shadcn components we own. `form/` is the form kit, kept
+  together because its parts only work as one: `useAppForm` with the
+  field kinds and the form parts it is built from, and `useFormRequest`,
+  which sends a form's values and whose check plugs into it; "Forms"
+  below says how to use it.
 - `src/api`: generated client and schemas, transport, shared validation and
   error messages, retry handling, the cached read every loader uses
-  (`cachedRead`, `cachedLoader`), and the report of every 401
-  (`onUnauthorized`).
+  (`cachedRead`, `cachedLoader`), the report of every 401
+  (`onUnauthorized`), reading the signed-in session (`readSession`,
+  `useSignedInSession`, `resetSession`), and ending what the app holds
+  for a member (`clearAccountData`), which every other holder of a
+  member's data joins (`onAccountDataClear`), and the one rule for a
+  session that ends on an open page (`watchSessionEnd`, `useHeldWork`).
 - `src/lib`: code that knows no feature and no React, such as keeping the
   secret of an emailed link, keeping a server's field error through a
   blur, splitting typed recipients into addresses (`recipients.ts`), or
@@ -206,7 +215,7 @@ type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing
 to the address. Each guard runs in `beforeLoad`, before anything draws,
-and reads the session through `readSession` (`features/auth/guard.ts`),
+and reads the session through `readSession` (`api/session.ts`),
 which uses the cached session when a page has read it:
 
 | Layout route           | Pages                                       | Guard                                                                                                                                                 |
@@ -277,7 +286,7 @@ feature that adds a way to, e.g. a role change, decides what an open page
 does then.
 
 **When a session ends on an open page.** One rule, in one place
-(`watchSessionEnd`, `src/features/auth/session-end.ts`), which the router
+(`watchSessionEnd`, `src/api/session-end.ts`), which the router
 starts (`src/router.tsx`). Every request goes through `transport`
 (`src/api/transport.ts`), which tells it of each 401 before the caller
 sees the failure (`onUnauthorized`): reads, writes, mail's actions, mail's
@@ -289,7 +298,7 @@ never had a session, whom sign-in tells nothing; a page's own read that
 finds the session ended then shows `RouteError`'s signed-out view. A signed-in operation answers 401 only
 when no session is left (AGENTS.md, "API contract").
 
-- **Nothing to lose:** it clears the member's data (`clearAccountCache`)
+- **Nothing to lose:** it clears the member's data (`clearAccountData`)
   and opens sign-in with `redirect`, the page's address, and history
   state `sessionEnded`, so sign-in says "Your session ended. Sign in to
   continue." and returns to the page afterwards.
@@ -366,7 +375,7 @@ TypeScript checks against the routes, params included; a bare object
 misses a param left out. Its `routerOptions`, e.g. `replace`, reach the
 router.
 
-The signed-in pages sit in a frame (`components/frame.tsx`) that fills
+The signed-in pages sit in a frame (`app/frame.tsx`) that fills
 the window at every width ([DESIGN.md](DESIGN.md#panes-and-widths)):
 from 1280 px the sidebar sits beside the content, and its open or
 collapsed state is kept in `localStorage`; from 1024 px it is a rail,
@@ -390,12 +399,12 @@ folds as the member last pressed a chevron in any tab, a plain
 which leaves that key as it was, and the folds clear at sign-out in the
 tab that signs out, and in another tab when it next signs in. A name cut
 short is offered in full in a tooltip, measured by `useOverflow`
-(`hooks/use-overflow.ts`). The sidebar's scrolling content fades at an
+(`features/mail/overflow.ts`). The sidebar's scrolling content fades at an
 edge with more beyond it
 (`scroll-fade-y` in `styles.css`, a scroll-driven animation). Where the
 sidebar is a drawer, a place's heading, account, and Check for new mail
 sit in the top bar instead of above the list: `Frame` gives its top bar
-a box (`useTopBarSlot`), and the place page puts its header there with a
+a box, and the place page puts its header there (`useTopBarSlot`) with a
 React portal, so the heading keeps its focus and the list's `main` keeps
 its name. The mail sidebar's Outbox, among the views after Sent and
 outside the account filter (DESIGN.md "Sidebar"), shows how many of its messages are
@@ -648,7 +657,7 @@ under the card leads to `/forgot-password`. Success creates no session: the
 page opens sign-in in its place with the email filled in and a notice, the
 address on a line of its own, then "Your password is changed. Sign in with
 your new password." A reset signs the account out everywhere, so success,
-or a result that may have been one, clears this browser's account caches, even
+or a result that may have been one, clears this browser's account data, even
 if the page has closed. A spent or expired link ends the page with "Ask for
 a new link" and "Sign in"; after a lost result, sign-in comes first, as on
 `/register/complete`.
@@ -813,18 +822,18 @@ asked to tell their administrator, an administrator to check that the
 worker is running.
 
 Sign out, in the member menu, deletes the current session, then
-`clearAccountCache` clears account caches, closes any toasts, and sends
+`clearAccountData` clears the account's data, closes any toasts, and sends
 Back to mail to the Inbox, and sign-in opens without the page's leave
 warning. While the compose window would lose something, Sign out asks
 first, in words for typed text, a send running, or a try that may have
 saved (`signOutText`). Every
-sign-in, sign-out, and ended session calls `clearAccountCache`, so
+sign-in, sign-out, and ended session calls `clearAccountData`, so
 whatever else holds a member's data clears there too. A 401 also completes
 sign-out because that session is already absent or expired. Other failures
 show an error toast, and the member can sign out again. Signing in also
 clears account data and mutation variables when the request settles, even if the
 sign-in page has closed, so another account cannot inherit them. The public
-setup status survives authentication cache cleanup. Account actions wait for a fresh session
+setup status survives the clearing of the account's data. Account actions wait for a fresh session
 check when cached identity is being refreshed. Manual session checks attempt
 immediately despite the browser's offline indicator; editing or leaving the
 form invalidates their result.
@@ -835,7 +844,7 @@ the member moves between mail and settings. One `ComposeStore` per router
 (`compose-store.ts`, in the router's context) owns it: whether it is
 open, what it holds, what closing it would lose, and what opened it, for
 focus to go back to. It closes whenever one member's data ends
-(`onAccountCacheClear`), e.g. on sign-out, so the next member to sign in
+(`onAccountDataClear`), e.g. on sign-out, so the next member to sign in
 in the tab never sees it. The sidebar's Compose calls its `open()`,
 which brings back a window holding typed text instead
 of replacing it; Edit and send calls `open(message)`, which asks before
@@ -1190,7 +1199,7 @@ it, which an `IntersectionObserver` on the view's own scroll box tells.
 The layout follows the pane, not the window, with container queries
 (`@container`, `@lg:`, 512 px at the default text size).
 
-It shares the mail list's pieces: names, initials, and the Reply-To check
+It shares the mail list's pieces: names and initials
 (`mail/people.ts`), the sender's avatar (`mail/sender-avatar.tsx`), dates
 and `useToday` (`mail/dates.ts`), and words such as `subjectText` and
 "Unknown sender" (`mail/text.ts`). The mail's `Reader`
@@ -1250,7 +1259,7 @@ pnpm fix
 ```
 
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
-`vite.config.ts`; unused code is a lint error, not a type error.
+`config/lint.ts`; unused code is a lint error, not a type error.
 `pnpm lint`, which `make lint` runs, checks lint rules and types without
 formatting. A lint exception gives its reason on the same line, after
 `--`:
@@ -1268,8 +1277,8 @@ TypeScript 6, install the `TypeScriptTeam.native-preview` extension.
 
 Tests use [Vitest](https://vitest.dev), included in Vite+. Import its
 functions from `vite-plus/test`, not `vitest`; `pnpm check` flags the
-latter. They run in two Vitest projects; `vite.config.ts` says which
-file names each takes:
+latter. They run in two Vitest projects, set in `vite.config.ts`; the
+file names each takes are in `config/test-code.ts`:
 
 - `unit`: runs in Node, for code without a page.
 - `browser`: runs in a real Chromium that
@@ -1574,7 +1583,9 @@ pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). The harness's own tests sit in `src/test`.
+and the root route). The harness's own tests sit in `src/test`. Helpers
+that only one feature's tests use sit in that feature's `test` folder,
+e.g. `features/totp/test/helpers.ts`.
 
 ## Styling and components
 
@@ -1907,8 +1918,8 @@ stops loading, and offers Try again, which replaces the conversations
 collection with an empty one (`restartMail`); the counts stay. The rules
 that keep that cheap are in [DESIGN.md](DESIGN.md#data-for-mail). The
 collections live per query client and end with the member's session
-(`onAccountCacheClear` in `features/auth/session-cache.ts`), as do the
-router's loaded pages. `clearAccountCache` tells the browser's other
+(`onAccountDataClear` in `api/account-data.ts`), as do the
+router's loaded pages. `clearAccountData` tells the browser's other
 amplop tabs over a `BroadcastChannel`, and a signed-in frame that hears
 it loads again, so a tab never shows one member's mail beside another's.
 Mail actions, e.g. the row's star or the picking bar's Archive, go
@@ -1978,7 +1989,7 @@ from scripts. First, what may be kept
   `localStorage` for the browser or `sessionStorage` for one tab.
 - Text the member wrote or received only in `sessionStorage`, and gone
   from every tab when the session ends. A tab's storage outlives the
-  reload that `onAccountEndedElsewhere` makes, and a tab the browser
+  reload that `onAccountDataClearedElsewhere` makes, and a tab the browser
   restores later heard nothing, so such a store, e.g. drafts, clears
   itself in each tab that hears the session end, and shows nothing
   until it knows the signed-in member wrote it.
@@ -2008,7 +2019,7 @@ unless it joins that list. A signed-in page in another tab clears its own
 `sessionStorage` when it hears the session end; a tab that heard nothing
 keeps it until it signs in or closes: harmless for IDs, which match no
 other member's accounts, not for text. A value also held in memory, e.g. a
-collection's rows, empties that copy with `onAccountCacheClear`.
+collection's rows, empties that copy with `onAccountDataClear`.
 
 | Key                         | Holds                                                                                               | Way                         | At sign-out         |
 | --------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------- | ------------------- |

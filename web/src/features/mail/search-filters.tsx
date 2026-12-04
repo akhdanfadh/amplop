@@ -21,7 +21,7 @@ import { isViewPlace, viewPlaces, type Place } from "./places";
 import { mostPlaces, type FilterChange, type SearchFilters } from "./search";
 import { DateChooser } from "./search-dates";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { useOverflow } from "@/hooks/use-overflow";
+import { useOverflow } from "./overflow";
 import {
   accountMenuName,
   allAccountsName,

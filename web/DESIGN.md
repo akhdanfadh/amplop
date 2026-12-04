@@ -241,7 +241,7 @@ text colour of their role.
 | More menus                               | `dropdown-menu`                                                                             |
 | Icon button names, and shortcuts         | `tooltip`, but none on an in-row toggle whose icon and state are its meaning, e.g. the star |
 | Error toasts                             | `toast.tsx` on React Aria's Toast (see below)                                               |
-| An action's Undo                         | the Undo bar, `features/mail/undo.tsx` ("Feedback")                                         |
+| An action's Undo                         | the Undo bar, `UndoBar` ("Feedback")                                                        |
 | Phone editors                            | `sheet`                                                                                     |
 | From picker in compose and reply         | `select` (shows the account mark)                                                           |
 | Recipient chips                          | React Aria's `TagGroup` in the field; `combobox` once contacts suggest addresses            |

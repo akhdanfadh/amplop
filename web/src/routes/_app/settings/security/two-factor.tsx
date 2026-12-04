@@ -6,8 +6,8 @@ import type { ApiError } from "@/api/transport";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
 import { stepEnterClass } from "@/components/step-change";
-import { SettingsPage } from "@/features/settings/page";
-import { pageName } from "@/features/settings/text";
+import { SettingsPage } from "@/components/settings-page";
+import { securityName } from "@/features/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "@/features/totp/manage";
 import { TwoFactorBadge } from "@/features/totp/security-section";
 import { useSetupFlow, type SetupStage } from "@/features/totp/setup";
@@ -61,11 +61,11 @@ function TwoFactor(): ReactElement {
     // Named for where it goes back to: the sidebar has a Security link too.
     <Link
       to="/settings/security"
-      aria-label={`Back to ${pageName.security}`}
+      aria-label={`Back to ${securityName}`}
       className={cn(lineLinkClass, "-mt-3 mb-1 gap-1 text-sm")}
     >
       <ChevronLeftIcon aria-hidden="true" className="size-4" />
-      {pageName.security}
+      {securityName}
     </Link>
   );
 

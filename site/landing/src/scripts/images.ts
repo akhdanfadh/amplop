@@ -2,8 +2,9 @@ import menuPhoto from "../images/menu-photo.jpg?url";
 import { byId, resettle } from "./dom.ts";
 import { holdPanel, naturalHeight } from "./panel.ts";
 
-// Safe to open: Show images, in the app's words
-// (web/src/features/messages/text.ts); its button goes away.
+// Safe to open: Show images, in the app's words (showImages, and
+// imagesHidden and imagesShown for the notice before and after); its
+// button goes away.
 // The panel keeps the height it has with images hidden, and the message
 // takes the height of its notice.
 const button = byId<HTMLButtonElement>("show-images");

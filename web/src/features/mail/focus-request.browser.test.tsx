@@ -1,7 +1,7 @@
 import { testQueryClient } from "@/test/query-client";
 import { expect, it } from "vite-plus/test";
 import { renderHook } from "vitest-browser-react";
-import { clearAccountCache } from "@/features/auth/session-cache";
+import { clearAccountData } from "@/api/account-data";
 import { requestRowFocus, useRowFocusRequest } from "./focus-request";
 
 it("ends an open request with the member's session", async () => {
@@ -9,7 +9,7 @@ it("ends an open request with the member's session", async () => {
   requestRowFocus("inbox ", { id: "b", dateMs: 2, stays: false });
   await expect.poll(() => result.current?.id).toBe("b");
 
-  clearAccountCache(testQueryClient());
+  clearAccountData(testQueryClient());
 
   await expect.poll(() => result.current).toBeUndefined();
 });

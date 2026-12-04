@@ -25,7 +25,7 @@ import { RequestError } from "@/components/request-error";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { codeFormats, codePaste, type CodeKind } from "@/features/auth/code-schema";
-import { SettingsSection } from "@/features/settings/page";
+import { SettingsSection } from "@/components/settings-page";
 import { CodeStep } from "./code-step";
 import { CodesStep, notWaitingType } from "./codes-step";
 import { ReplacementCodeSchema, turnOffSchema } from "./schema";
