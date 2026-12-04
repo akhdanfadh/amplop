@@ -98,8 +98,13 @@ there, run `pnpm install`, then `pnpm exec vp migrate` to move `vite` and
 
 ## Source layout
 
-Keep code for one feature together, including its form schemas and tests.
-Put shared code in the folder for its responsibility:
+Keep code for one feature together, including its form schemas and tests,
+and put shared code in the folder for its responsibility. A feature's
+folder sits in one of the server's two areas, `src/features/identity` or
+`src/features/mail` ([Package layout](../backend/README.md#package-layout)),
+so a new feature is a new folder in its area. Lint holds what may import
+what, and its settings say why (`config/lint.ts`). What each folder
+holds:
 
 - `src/features/identity/setup`: first-admin form, validation, and installation gate.
 - `src/features/identity/auth`: sign-in form, validation, session messages, and the
@@ -201,6 +206,14 @@ Put shared code in the folder for its responsibility:
 - `src/styles.css`: the tokens and base styles. Beside it,
   `react-aria-pressable.css` holds a React Aria rule the
   Content-Security-Policy would otherwise block; the file says why.
+
+What this layout costs:
+
+- `src/features/mail/conversations` stays the largest folder by far, one
+  flat list: its parts import each other too much to come apart.
+- What puts features together lives outside them, in a route or
+  `src/app`: the mail frame is written in its route, and the settings
+  sidebar, which names pages of both areas, in `src/app`.
 
 Keep feature folders flat until they need more structure. File names can omit
 what the folder already says, e.g. `features/identity/setup/form.tsx` exports

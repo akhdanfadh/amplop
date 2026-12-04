@@ -144,7 +144,15 @@ const libraryImports = {
 //   component, and a hook in hooks/ knows no server. An upper layer that
 //   must hear from a lower one registers with it, as onAccountDataClear's
 //   callers do.
-// - features/ holds one folder per feature. Shared code imports none.
+// - features/ holds the server's two areas, identity and mail, and each
+//   area one folder per feature: features/<area>/<feature>/. Inside an
+//   area, features import each other freely. The areas never import each
+//   other, so either can be read and changed without the other: what both
+//   need is shared code, and what puts them together is a route or the
+//   frame. features/ and the two area folders hold folders only, since a
+//   file directly in one would belong to no feature: such a file imports
+//   nothing of the app, and nothing imports it. Shared code imports no
+//   feature.
 // - app/ is the frame around the pages. With routes/, the files in src/,
 //   e.g. the router, and the test kit's start, it is the only code that
 //   puts features together, so only they import it, or a file in src/.
@@ -168,8 +176,10 @@ const libraryImports = {
 // a prop or a feature's name written into shared code; an import whose
 // path is computed, or one import.meta.glob makes; a new folder under
 // src/ as something others import, until it has its line and its place
-// in the layers; and files outside src/, e.g. vite.config.ts, which
-// imports the test kit for the test projects.
+// in the layers; a third area likewise, until each area's line refuses
+// it; a file directly in features/ or an area folder that imports nothing
+// of the app and that nothing imports; and files outside src/, e.g.
+// vite.config.ts, which imports the test kit for the test projects.
 //
 // NOTE: no group here uses a negation ("!..."): Oxlint applies it to
 // every group of the rule, not only its own, so a "!@/lib/**" meant for
@@ -194,6 +204,21 @@ const noFrame: ImportGroup = {
   message:
     "Only src/routes, src/app, the test kit's start (appRouter, the tests' setup) and the files in src/ import src/app or a file in src/, e.g. the router. What a feature gives the frame goes through shared code, e.g. useTopBarSlot (src/components/top-bar-slot.tsx). A page's test opens it in the frame through appRouter (src/test/app-router.ts); a test of how the frame lays out what features put in it sits in src/app.",
 };
+const noArea = (other: string): ImportGroup => ({
+  group: [`@/features/${other}/**`],
+  message:
+    "Identity and mail never import each other. Move what both need to shared code (components, api, hooks or lib), or let what puts the two together, a route or src/app, hand it over as a prop or a callback. A test follows its folder's rules too: a test that needs both areas belongs with what puts them together, e.g. in src/app.",
+});
+const noImportFromLoose: ImportGroup = {
+  group: ["@/**", "./**"],
+  message:
+    "A feature's code lives in its folder inside an area: features/identity/<feature>/ or features/mail/<feature>/. Put this file in one, or in shared code if both areas need it.",
+};
+const noImportOfLoose: ImportGroup = {
+  group: ["**/features/*", "**/features/*/*"],
+  message:
+    "features/ and its two area folders hold folders only, so nothing imports a file directly in one. Move it into a feature's folder, or into shared code if both areas need it.",
+};
 const noKit: ImportGroup = {
   group: ["**/test", "**/test/**", "**/*.test", "**/*.test.*", "**/*.spec", "**/*.spec.*"],
   message:
@@ -211,14 +236,15 @@ const noParent: ImportGroup = {
 };
 
 // importRule returns the no-restricted-imports setting that refuses the
-// libraries above and groups.
+// libraries above, any import of a file directly in features/ or an area
+// folder (noImportOfLoose), and groups.
 //
 // NOTE: an override's options replace the base rule's instead of adding
 // to them, so every override that sets this rule starts from
 // libraryImports, or the library bans would end in its folders.
 const importRule = (...groups: ImportGroup[]): ["error", typeof libraryImports] => [
   "error",
-  { ...libraryImports, patterns: [...libraryImports.patterns, ...groups] },
+  { ...libraryImports, patterns: [...libraryImports.patterns, noImportOfLoose, ...groups] },
 ];
 
 // A type written as import("...") is no import statement, so the import
@@ -408,7 +434,9 @@ export const lint = {
     ...held(["src/hooks/**"], noLayers("api", "components"), noFeature, noFrame, noParent),
     ...held(["src/api/**"], noLayers("components"), noFeature, noFrame, noParent),
     ...held(["src/components/**"], noFeature, noFrame, noParent),
-    ...held(["src/features/**"], noFrame, noParent),
+    ...held(["src/features/*", "src/features/*/*"], noImportFromLoose, noParent),
+    ...held(["src/features/identity/*/**"], noArea("mail"), noFrame, noParent),
+    ...held(["src/features/mail/*/**"], noArea("identity"), noFrame, noParent),
     ...held(["src/test/**"], noFeature, noFrame, noParent),
     ...held(["src/app/**", "src/routes/**", ...testKitStart, "src/*.{ts,tsx}"]),
     // Orval's generated code breaks three rules by design: it casts its
