@@ -1,5 +1,5 @@
 # SQLC turns the SQL in each queries/ folder into typed Go methods: one
-# package for the database code and one for the database kit.
+# package for each area's database code, and one for the database kit.
 # From the repository root: make generate-sqlc
 version: "2"
 sql:
@@ -9,16 +9,19 @@ sql:
     engine: postgresql
     # The schema is the migrations Goose applies; SQLC skips Down parts.
     schema: internal/infra/postgres/migrations
-    queries: internal/repository/postgres/queries
+    queries: internal/identity/identitystore/queries
     gen:
       go: &go
         package: sqlc
-        out: internal/repository/postgres/sqlc
+        out: internal/identity/identitystore/sqlc
         sql_package: pgx/v5
 
         # Keep pgx's own types out of the code that maps rows to domain
         # types: NULL becomes nil, e.g. a NULL tag is a nil *string.
         emit_pointers_for_null_types: true
+        # Only the tables a package's queries return whole get a model,
+        # so one area's package declares no type for the other's tables.
+        omit_unused_structs: true
         overrides:
           - db_type: uuid
             go_type: uuid.UUID
@@ -34,6 +37,12 @@ sql:
             go_type:
               type: time.Time
               pointer: true
+  - <<: *entry
+    queries: internal/mail/mailstore/queries
+    gen:
+      go:
+        <<: *go
+        out: internal/mail/mailstore/sqlc
   - <<: *entry
     queries: internal/infra/postgres/queries
     gen:

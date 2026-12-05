@@ -13,12 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
-	repository "amplop/internal/repository/postgres"
+	"amplop/internal/mail/mailstore"
 )
 
 // expiredRows answers DeleteExpired with batches, one per call, then with
@@ -120,7 +121,7 @@ func TestCleanupLinks(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := repository.New(pool, nil)
+	db := identitystore.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -192,7 +193,7 @@ func TestCleanupConnectStates(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := repository.New(pool, nil)
+	db := mailstore.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })

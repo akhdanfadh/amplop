@@ -12,20 +12,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
-	repository "amplop/internal/repository/postgres"
+	"amplop/internal/mail/mailstore"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
 )
 
 // clientStack returns a migrated database with an administrator,
-// admin@example.com, its storage saving workflows through a [Client], and a
-// connection for checks. All close when the test ends.
-func clientStack(t *testing.T) (*repository.DB, *pgx.Conn, string) {
+// admin@example.com, the identity and mail areas' storage on one pool,
+// each saving workflows through a [Client], and a connection for checks.
+// All close when the test ends.
+func clientStack(t *testing.T) (*identitystore.DB, *mailstore.DB, *pgx.Conn, string) {
 	t.Helper()
 
 	url := postgrestest.Migrated(t)
@@ -41,7 +43,7 @@ func clientStack(t *testing.T) (*repository.DB, *pgx.Conn, string) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	return repository.New(pool, client), conn, url
+	return identitystore.New(pool, client), mailstore.New(pool, client), conn, url
 }
 
 // noticeWorkflows lists the recovery notice workflows saved in DBOS's
@@ -59,7 +61,7 @@ func noticeWorkflows(t *testing.T, conn *pgx.Conn) []string {
 // that administrator and the time of the recovery's audit event.
 func TestClientRecoveryNotice(t *testing.T) {
 	// Given a recovery through storage that saves workflows with a Client.
-	db, conn, url := clientStack(t)
+	db, _, conn, url := clientStack(t)
 
 	// When an administrator is recovered, at a time PostgreSQL keeps
 	// exactly: it stores microseconds, and Go's clock has nanoseconds on
@@ -91,7 +93,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 // saved, so no administrator hears of a recovery that did not happen.
 func TestClientRecoveryRollback(t *testing.T) {
 	// Given a recovery that fails as it commits, after the notice is saved.
-	db, conn, _ := clientStack(t)
+	db, _, conn, _ := clientStack(t)
 	_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'recovery rejected'; END $$`)
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()")
@@ -110,14 +112,14 @@ func TestClientRecoveryRollback(t *testing.T) {
 func TestClientRecoveryCancelled(t *testing.T) {
 	// Given a recovery whose enqueue waits for a lock held elsewhere, on a
 	// pool of its own the test closes.
-	_, conn, url := clientStack(t)
+	_, _, conn, url := clientStack(t)
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := repository.New(pool, client)
+	db := identitystore.New(pool, client)
 	observer, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { observer.Close(context.Background()) })
@@ -172,7 +174,7 @@ func linkWorkflows(t *testing.T, conn *pgx.Conn) []string {
 // email, for an account or not.
 func TestClientPasswordResetLink(t *testing.T) {
 	// Given storage that saves workflows with a Client.
-	db, conn, url := clientStack(t)
+	db, _, conn, url := clientStack(t)
 	requests := passwordreset.NewRequests(db, time.Now)
 
 	// When an account's email, and an email with none, are asked about.
@@ -216,7 +218,7 @@ func TestClientPasswordResetLink(t *testing.T) {
 // no link is sent for a request that was not recorded.
 func TestClientPasswordResetRollback(t *testing.T) {
 	// Given storage whose attempts fail as they commit, after the job is saved.
-	db, conn, _ := clientStack(t)
+	db, _, conn, _ := clientStack(t)
 	_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_request() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'request rejected'; END $$`)
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON password_reset_attempts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_request()")
@@ -246,7 +248,7 @@ func changedNoticeWorkflows(t *testing.T, conn *pgx.Conn) []string {
 func TestClientPasswordChangedNotice(t *testing.T) {
 	// Given a live reset link for the administrator, through storage that
 	// saves workflows with a Client.
-	db, conn, url := clientStack(t)
+	db, _, conn, url := clientStack(t)
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "UPDATE users SET email_verified_at = now() WHERE email = 'admin@example.com' RETURNING id").Scan(&admin))
 	secret, hash := randomsecret.New()
@@ -282,7 +284,7 @@ func TestClientPasswordChangedNotice(t *testing.T) {
 func TestClientPasswordChangedNoticeRollback(t *testing.T) {
 	// Given a live reset link, and audit events that fail as they commit,
 	// after the notice is saved.
-	db, conn, _ := clientStack(t)
+	db, _, conn, _ := clientStack(t)
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))
 	secret, hash := randomsecret.New()
@@ -326,7 +328,7 @@ func syncWorkflows(t *testing.T, conn *pgx.Conn) [][4]string {
 }
 
 // connectAdmin connects a Gmail account for admin@example.com through db.
-func connectAdmin(t *testing.T, db *repository.DB, conn *pgx.Conn) (connectedaccount.Account, error) {
+func connectAdmin(t *testing.T, db *mailstore.DB, conn *pgx.Conn) (connectedaccount.Account, error) {
 	t.Helper()
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
@@ -342,7 +344,7 @@ func connectAdmin(t *testing.T, db *repository.DB, conn *pgx.Conn) (connectedacc
 // usable.
 func TestClientSync(t *testing.T) {
 	// Given storage that saves workflows with a Client.
-	db, conn, url := clientStack(t)
+	_, db, conn, url := clientStack(t)
 
 	// When an account is connected, and its sync enqueued again.
 	account, err := connectAdmin(t, db, conn)
@@ -373,7 +375,7 @@ func TestClientSync(t *testing.T) {
 func TestClientSyncRollback(t *testing.T) {
 	// Given storage whose sync states fail as they commit, after the job is
 	// saved.
-	db, conn, _ := clientStack(t)
+	_, db, conn, _ := clientStack(t)
 	_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_state() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'connect rejected'; END $$`)
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON sync_states DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_state()")

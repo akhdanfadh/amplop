@@ -22,6 +22,7 @@ import (
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
@@ -36,6 +37,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/messagecontent/s3"
@@ -43,7 +45,6 @@ import (
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
-	repository "amplop/internal/repository/postgres"
 )
 
 // Serve connects to the database in cfg and opens a DBOS client for the
@@ -75,10 +76,10 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	defer func() { err = errors.Join(err, jobs.Close()) }()
-	db := repository.New(pool, jobs)
+	identityDB, mailDB := identitystore.New(pool, jobs), mailstore.New(pool, jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
-	setups := setup.NewService(db, cfg.SetupToken.Reveal(), now)
+	setups := setup.NewService(identityDB, cfg.SetupToken.Reveal(), now)
 	if !cfg.SetupToken.IsZero() {
 		status, err := setups.Status(ctx)
 		if err != nil {
@@ -90,57 +91,57 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	}
 
 	// 4. Build the services and the API.
-	throttle := session.NewThrottle(db, now)
-	codeThrottle := totp.NewThrottle(db, now, logger)
-	accounts := account.NewService(db)
-	sessions := session.NewService(db, accounts, throttle, now)
-	mailer := systememail.NewMailer(db, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
-	connectedAccounts := connectedaccount.NewService(db, cfg.Encryption, now)
+	throttle := session.NewThrottle(identityDB, now)
+	codeThrottle := totp.NewThrottle(identityDB, now, logger)
+	accounts := account.NewService(identityDB)
+	sessions := session.NewService(identityDB, accounts, throttle, now)
+	mailer := systememail.NewMailer(identityDB, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
+	connectedAccounts := connectedaccount.NewService(mailDB, cfg.Encryption, now)
 	services := httpapi.Services{
-		EmailVerification:       emailverification.NewService(db, mailer, cfg.PublicURL, now),
-		Members:                 members.NewService(db, now),
-		SystemEmail:             systememail.NewService(db, cfg.Encryption, now),
-		TestMessages:            systememail.NewTestMessages(db, mailer, now),
-		Registration:            registration.NewService(db, now),
-		RegistrationRequests:    registration.NewRequests(db, mailer, cfg.PublicURL, now, logger),
-		RegistrationCompletion:  registration.NewCompletion(db, now),
-		PasswordResetRequests:   passwordreset.NewRequests(db, now),
-		PasswordResetCompletion: passwordreset.NewCompletion(db, now),
-		Disabler:                totp.NewDisabler(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle),
-		Backups:                 totp.NewBackups(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
-		CodeSignIn:              session.NewCodeSignIn(db, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
-		Enrollment:              session.NewEnrollment(db, now),
-		TOTP:                    totp.NewService(db, cfg.Encryption, sessions, totp.NewVerifier(now), codeThrottle, now),
+		EmailVerification:       emailverification.NewService(identityDB, mailer, cfg.PublicURL, now),
+		Members:                 members.NewService(identityDB, now),
+		SystemEmail:             systememail.NewService(identityDB, cfg.Encryption, now),
+		TestMessages:            systememail.NewTestMessages(identityDB, mailer, now),
+		Registration:            registration.NewService(identityDB, now),
+		RegistrationRequests:    registration.NewRequests(identityDB, mailer, cfg.PublicURL, now, logger),
+		RegistrationCompletion:  registration.NewCompletion(identityDB, now),
+		PasswordResetRequests:   passwordreset.NewRequests(identityDB, now),
+		PasswordResetCompletion: passwordreset.NewCompletion(identityDB, now),
+		Disabler:                totp.NewDisabler(identityDB, cfg.Encryption, totp.NewVerifier(now), codeThrottle),
+		Backups:                 totp.NewBackups(identityDB, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
+		CodeSignIn:              session.NewCodeSignIn(identityDB, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
+		Enrollment:              session.NewEnrollment(identityDB, now),
+		TOTP:                    totp.NewService(identityDB, cfg.Encryption, sessions, totp.NewVerifier(now), codeThrottle, now),
 		Account:                 setups,
 		Session:                 sessions,
 		FirstAdminSignIn:        sessions,
 		Throttle:                throttle,
 		ConnectedAccounts:       connectedAccounts,
-		OutgoingMessages:        outgoingmessage.NewService(db, connectedAccounts, now),
-		Syncs:                   mailsync.NewService(db, jobs, now),
-		Conversations:           conversation.NewService(db, google.WebApp{}),
+		OutgoingMessages:        outgoingmessage.NewService(mailDB, connectedAccounts, now),
+		Syncs:                   mailsync.NewService(mailDB, jobs, now),
+		Conversations:           conversation.NewService(mailDB, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.
-		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), db),
+		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), mailDB),
 		Now:            now,
 		RequestTimeout: cfg.RequestTimeout,
 	}
 	// Without the bucket check of the worker's s3.Open: a store that is
 	// down then stops no one signing in, only reading message content.
 	content := s3.New(s3Settings(cfg.S3))
-	services.MessageContent = messagecontent.NewReader(content, db, nil)
+	services.MessageContent = messagecontent.NewReader(content, mailDB, nil)
 	if cfg.Google != nil {
 		// Only when configured, so the interface stays nil and Gmail is not
 		// offered otherwise.
 		client := googleClient(cfg.Google, cfg.PublicURL, now)
-		services.Connections = connectedaccount.NewConnections(db, connectedAccounts, client, now)
+		services.Connections = connectedaccount.NewConnections(mailDB, connectedAccounts, client, now)
 		// Content a member opens before the worker stored it is fetched in
 		// the request, at this process's own Gmail pace.
-		access := connectedaccount.NewAccess(db, cfg.Encryption, client, now)
-		fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, client, access, now, logger)
-		services.MessageContent = messagecontent.NewReader(content, db, fetcher)
-		services.ConversationActions = conversation.NewActionService(db, access, client, logger)
-		services.Labels = label.NewService(db, access, client, logger)
+		access := connectedaccount.NewAccess(mailDB, cfg.Encryption, client, now)
+		fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
+		services.MessageContent = messagecontent.NewReader(content, mailDB, fetcher)
+		services.ConversationActions = conversation.NewActionService(mailDB, access, client, logger)
+		services.Labels = label.NewService(mailDB, access, client, logger)
 	}
 	api := httpapi.New(logger, services)
 	if err := api.SetTrustedProxies(cfg.TrustedProxies); err != nil {

@@ -11,12 +11,13 @@ allow:
   depOnAnyVendor: false
   # Only imports count. The deep scan also flags a constructor argument
   # from a component the receiver may not import, e.g. cmd/amplop handing
-  # postgres's DB to a feature, which is how a feature gets its Storage.
+  # identitystore's DB to a feature, which is how a feature gets its
+  # Storage.
   deepScan: false
 
 # Only the code that ships: a test may import what its package may not,
-# e.g. dbos's tests save through repository/postgres, and google's start
-# the Google emulator.
+# e.g. dbos's tests save through the areas' database packages, and
+# google's start the Google emulator.
 excludeFiles:
   - _test\.go$
 
@@ -101,12 +102,18 @@ components:
   s3:                  { in: internal/mail/messagecontent/s3 }
   smtp:                { in: internal/identity/systememail/smtp }
 
-  # The three packages that hold one layer for every feature, until each
-  # is split by area. sqlc is repository's generated queries.
+  # Each area's database code, and the queries SQLC generates for it. A
+  # generated package has its own entry, so only its own database package
+  # can import it.
+  identitystore:       { in: internal/identity/identitystore }
+  identity-sqlc:       { in: internal/identity/identitystore/sqlc }
+  mailstore:           { in: internal/mail/mailstore }
+  mail-sqlc:           { in: internal/mail/mailstore/sqlc }
+
+  # The two packages that hold one layer for every feature, until each
+  # is split by area.
   dbos:                { in: internal/dbos }
   httpapi:             { in: internal/httpapi }
-  repository:          { in: internal/repository/postgres }
-  sqlc:                { in: internal/repository/postgres/sqlc }
 
   # Machinery that knows no feature: the settings, the loggers, the
   # database kit with its generated queries, and the built web app. Each
@@ -146,9 +153,9 @@ deps:
       - dbos
       - httpapi
       - identity-rules
+      - identitystore
       - logging
       - postgres
-      - repository
       - server
     canUse: [term]
   server:
@@ -158,10 +165,11 @@ deps:
       - google
       - httpapi
       - identity-rules
+      - identitystore
       - mail-rules
+      - mailstore
       - meilisearch
       - postgres
-      - repository
       - s3
       - smtp
       - webapp
@@ -204,10 +212,17 @@ deps:
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
     canUse: [gin, huma, rate]
-  repository:
-    mayDependOn: [identity-rules, mail-rules, postgres, sqlc]
+  # An area's database package imports its own area's rules packages,
+  # its own generated queries and the database kit.
+  identitystore:
+    mayDependOn: [identity-rules, identity-sqlc, postgres]
+    canUse: [pgx]
+  identity-sqlc:
+    canUse: [pgx]
+  mailstore:
+    mayDependOn: [mail-rules, mail-sqlc, postgres]
     canUse: [pgerrcode, pgx]
-  sqlc:
+  mail-sqlc:
     canUse: [pgx]
   postgres:
     mayDependOn: [logging, postgres-sqlc]

@@ -16,9 +16,9 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/repository/postgres"
 	"amplop/internal/util/encryption"
 )
 
@@ -155,7 +155,7 @@ func TestClientAccountContent(t *testing.T) {
 // contentStack is a [clientStack] with a connected account holding one
 // synchronized message whose parts name stored blobs.
 type contentStack struct {
-	db      *postgres.DB
+	db      *mailstore.DB
 	conn    *pgx.Conn
 	url     string
 	update  func(context.Context, mailsync.Change) error
@@ -165,7 +165,7 @@ type contentStack struct {
 
 func newContentStack(t *testing.T) contentStack {
 	t.Helper()
-	db, conn, url := clientStack(t)
+	_, db, conn, url := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")

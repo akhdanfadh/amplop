@@ -41,7 +41,7 @@ step atomically with its action.
   writes: one `UpdateTOTP` loads the factor and its waiting codes and saves
   the `Change` the feature returns. Turn-off checks the role from the locked user row. Every code
   acceptance checks and records the last step in that transaction.
-- `repository/postgres` implements both storage interfaces. Feature code
+- `identitystore` implements both storage interfaces. Feature code
   receives neither a transaction nor SQL queries.
 - `httpapi` routes each operation to its owning service.
   `internal/server` wires services, encryption, storage, and clocks. Both
@@ -361,8 +361,8 @@ next one; turning two-factor off deletes it with the factor.
 ## Turning TOTP off
 
 `Disabler.Disable` takes a checked user's ID and either a fresh authenticator
-code or an unused backup code. The repository locks the user and loads the
-current role with the factor and remaining backup hashes. Only the member
+code or an unused backup code. The database package locks the user and loads
+the current role with the factor and remaining backup hashes. Only the member
 role is allowed; administrators and unknown roles return `ErrDisableForbidden`.
 A missing or pending factor returns `ErrNotOn`.
 
