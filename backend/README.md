@@ -3445,7 +3445,8 @@ serves.
 
 [`.golangci.yml`](.golangci.yml) sets the Go linters, and
 [`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
-which; `make lint` runs both. `make fix-backend` applies the fixes
+which; `make lint` runs both, and the query files' check of
+[Queries](#queries). `make fix-backend` applies the fixes
 [testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
@@ -3714,7 +3715,10 @@ them together with the migrations and generates typed Go methods, e.g.
 `LockSignInChallenge`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
-`InsertSignInChallenge` for `sign_in_challenges`. A query names every column it reads or returns, never
+`InsertSignInChallenge` for `sign_in_challenges`. Which query file may
+write or name which table is checked by `make lint`, with the program in
+`internal/infra/postgres/querylint`, whose `rules.go` lists each table's
+owner. A query names every column it reads or returns, never
 `*`, even when it takes them all: a later migration that adds a column
 then changes no query by surprise, and a reader sees what each query
 reads. SQLC still maps a list of every column to the table's model, e.g.
@@ -3726,8 +3730,9 @@ and commit the result; never edit it by hand:
 make generate-sqlc
 ```
 
-SQLC parses SQL with PostgreSQL's own C code, so it needs a C compiler,
-e.g. gcc. Its first run builds it, which takes about a minute.
+SQLC, and the query files' check, parse SQL with PostgreSQL's own C code,
+so they need a C compiler, e.g. gcc. SQLC's first run builds it, which
+takes about a minute.
 
 ## Package layout
 
@@ -3781,8 +3786,8 @@ in the area they serve. The database code sits in each area,
   backup codes).
 - `infra/` holds the machinery that knows no feature: `config`,
   `logging` (how loggers are built and tagged with the request),
-  `postgres`, the database kit (the connection pool, the migrations, and
-  audit events), and `webapp`.
+  `postgres`, the database kit (the connection pool, the migrations,
+  audit events, and `querylint`, the query files' check), and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain

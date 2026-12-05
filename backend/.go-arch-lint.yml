@@ -44,8 +44,10 @@ vendors:
   otp:             { in: [github.com/pquerna/otp, github.com/pquerna/otp/**] }
   password-hash:   { in: [golang.org/x/crypto/argon2, golang.org/x/sync/semaphore] }
   pgerrcode:       { in: github.com/jackc/pgerrcode }
+  pg-query:        { in: github.com/pganalyze/pg_query_go/v6 }
   pgx:             { in: [github.com/jackc/pgx/v5, github.com/jackc/pgx/v5/**] }
   prometheus:      { in: github.com/prometheus/client_golang/prometheus }
+  protobuf:        { in: google.golang.org/protobuf/** }
   rate:            { in: golang.org/x/time/rate }
   term:            { in: golang.org/x/term }
   testcerts:       { in: github.com/madflojo/testcerts }
@@ -124,6 +126,10 @@ components:
   postgres:            { in: internal/infra/postgres }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
   webapp:              { in: internal/infra/webapp }
+
+  # The lint program make lint-backend runs on the query files, which
+  # reads them with PostgreSQL's parser. Nothing imports it.
+  querylint:           { in: internal/infra/postgres/querylint }
 
   # Helpers that know no feature, a package each. One entry holds every
   # package directly under util, so a new helper needs no entry and may
@@ -229,6 +235,8 @@ deps:
     canUse: [dbos-sdk, goose, pgx]
   postgres-sqlc:
     canUse: [pgx]
+  querylint:
+    canUse: [pg-query, protobuf]
   webapp:
     canUse: [html]
 
