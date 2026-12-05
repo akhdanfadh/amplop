@@ -18,7 +18,8 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/config"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
+	repository "amplop/internal/repository/postgres"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -154,7 +155,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, recovery.NewService(postgres.New(pool, client), time.Now), console)
+		done <- runRecovery(ctx, email, recovery.NewService(repository.New(pool, client), time.Now), console)
 	}()
 	select {
 	case err := <-done:

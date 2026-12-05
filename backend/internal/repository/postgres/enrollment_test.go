@@ -18,7 +18,8 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -263,17 +264,16 @@ func TestTOTPFinishParallel(t *testing.T) {
 
 func TestSessionUserIndexDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	_, err = provider.DownTo(t.Context(), 7)
+	err = postgres.DownTo(t.Context(), url, 7)
 	require.NoError(t, err)
 	var present bool
 	const exists = "SELECT to_regclass('public.sessions_user_idx') IS NOT NULL"
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)

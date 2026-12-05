@@ -8,7 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/clientprefix"
 )
 
@@ -25,7 +26,6 @@ var savedAddrs = []string{"192.0.2.1", "2001:db8:1:2::1", "2001:db8:1:2:ffff::9"
 func TestClientPrefixMigration(t *testing.T) {
 	// Given attempts saved by address before the migration.
 	url := postgrestest.MigratedTo(t, beforeClientPrefixMigration)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -38,7 +38,7 @@ func TestClientPrefixMigration(t *testing.T) {
 	}
 
 	// When the migration runs.
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	// Then each holds its prefix, written as Go writes it.
@@ -55,7 +55,6 @@ func TestClientPrefixMigration(t *testing.T) {
 func TestClientPrefixMigrationDown(t *testing.T) {
 	// Given attempts saved by prefix.
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -65,14 +64,14 @@ func TestClientPrefixMigrationDown(t *testing.T) {
 	}
 
 	// When the migration is undone.
-	_, err = provider.DownTo(t.Context(), beforeClientPrefixMigration)
+	err = postgres.DownTo(t.Context(), url, beforeClientPrefixMigration)
 	require.NoError(t, err)
 
 	// Then each holds an address again.
 	assert.Equal(t, []string{"192.0.2.1", "2001:db8:1:2::"}, queryStrings[string](t, conn, "SELECT client_addr FROM sign_in_attempts ORDER BY id"))
 
 	// And applying the migration again restores the prefixes.
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"192.0.2.1/32", "2001:db8:1:2::/64"}, queryStrings[string](t, conn, "SELECT client_prefix FROM sign_in_attempts ORDER BY id"))
 }

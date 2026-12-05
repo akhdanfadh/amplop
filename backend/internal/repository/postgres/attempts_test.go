@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/session"
+	"amplop/internal/infra/postgres"
 )
 
 func TestAttemptsParallel(t *testing.T) {
@@ -26,7 +27,7 @@ func TestAttemptsParallel(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
-			pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
 			other := New(pool, nil)

@@ -12,7 +12,7 @@ import (
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"

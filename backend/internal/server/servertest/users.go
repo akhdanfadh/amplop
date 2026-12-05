@@ -28,7 +28,7 @@ import (
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/logging"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // The accounts in the "with users" template.

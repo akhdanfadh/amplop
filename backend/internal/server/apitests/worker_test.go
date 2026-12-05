@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	amplopdbos "amplop/internal/dbos"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 

@@ -15,7 +15,7 @@ import (
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/util/encryption"
 )

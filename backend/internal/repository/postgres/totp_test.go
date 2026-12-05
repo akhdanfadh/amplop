@@ -16,7 +16,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 	"amplop/internal/util/encryption"
 )
@@ -222,7 +223,7 @@ func TestTOTPEnrollmentSerializes(t *testing.T) {
 	var id int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alice@example.com', 'unused', 'member', now()) RETURNING id").Scan(&id))
 	require.Positive(t, id)
-	finish := holdInCallback(t, conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.UpdateTOTP(t.Context(), id, func(current totp.Record) (totp.Change, error) {
 			if current.Factor != nil {
 				return totp.Change{}, errors.New("expected no factor")
@@ -257,17 +258,16 @@ func TestTOTPUnknownUser(t *testing.T) {
 
 func TestTOTPMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
-	_, err := provider.DownTo(t.Context(), 4)
+	err := postgres.DownTo(t.Context(), url, 4)
 	require.NoError(t, err)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	// The waiting codes' migration goes down and up again, on an empty
 	// schema: nothing is deployed, so no saved rows need carrying over.
-	_, err = provider.DownTo(t.Context(), 31)
+	err = postgres.DownTo(t.Context(), url, 31)
 	require.NoError(t, err)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 }
 

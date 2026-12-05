@@ -3495,10 +3495,11 @@ A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
 a migration, `Empty` or `MigratedTo` a version. A test that checks that
 one transaction waits for another holds the first open, e.g. paused in a
-storage callback, and starts the second with `postgrestest.Blocked`,
-which returns once a query waits for a lock rather than matching the
-waiting query's text; the test's own checks show what the overlap
-changed, e.g. that the second request saw the first one's result. A test
+storage callback with `postgrestest.HoldInCallback`, and starts the
+second with `postgrestest.Blocked`, which returns once a query waits for
+a lock rather than matching the waiting query's text; the test's own
+checks show what the overlap changed, e.g. that the second request saw
+the first one's result. A test
 that checks that an operation does not wait for a lock the test holds
 runs it with `postgrestest.NotBlocked` instead. The test gives the
 operation `t.Context()`. When the waiter is not the test's own, e.g. a
@@ -3647,7 +3648,7 @@ public write more than 20 times gets 429s.
 ## Migrations
 
 The database schema changes through numbered SQL files, called
-migrations, in `backend/internal/repository/postgres/migrations`. Each
+migrations, in `backend/internal/infra/postgres/migrations`. Each
 file has an `Up` part that applies the change and a `Down` part that
 undoes it. `amplop migrate` applies the files the database has not seen
 yet and records them; `serve` never does. `migrate` then creates or
@@ -3809,7 +3810,9 @@ feature and sit outside the areas: `httpapi`, `repository/postgres`, and
   `tlstest` gives a test program the certificate authority those
   servers' certificates chain to.
 - `postgrestest` gives each test its own PostgreSQL database, copied
-  from a template, and waits for a query blocked on a lock.
+  from a template, waits for a query blocked on a lock, and holds a lock
+  open in a storage callback. It sits under the database kit,
+  `infra/postgres`, whose migrations it applies.
 - `servertest` starts amplop for a test: the server, its workers, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the

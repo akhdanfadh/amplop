@@ -21,7 +21,8 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -327,7 +328,7 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})
@@ -391,7 +392,7 @@ func TestPasswordResetCompleteSerializes(t *testing.T) {
 	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
 
 	// Given a completion that holds the member's lock in its callback.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
 			return passwordreset.CompleteChange{PasswordHash: "first"}, pause()
 		})
@@ -426,7 +427,7 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 	before := resetPasswordHash(t, f.conn, f.member)
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})
@@ -455,7 +456,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
 
 	// Given a completion that holds the member's lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := New(f.db.pool, noticeWorkflows{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
 			return passwordreset.CompleteChange{PasswordHash: "reset"}, pause()
 		})
@@ -536,18 +537,17 @@ func TestPasswordResetDeactivationRace(t *testing.T) {
 
 func TestPasswordResetMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	_, err = provider.DownTo(t.Context(), 20)
+	err = postgres.DownTo(t.Context(), url, 20)
 	require.NoError(t, err)
 	attemptsDown := passwordResetTables(t, conn)
-	_, err = provider.DownTo(t.Context(), 19)
+	err = postgres.DownTo(t.Context(), url, 19)
 	require.NoError(t, err)
 	linksDown := passwordResetTables(t, conn)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{true, false}, attemptsDown)
@@ -701,7 +701,7 @@ func TestPasswordResetRequestSerializes(t *testing.T) {
 	}
 
 	// Given a request from one client that holds its lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		return f.db.RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "member@example.com", since, func([]time.Time) (time.Time, error) {
 			return resetNow, pause()
 		})
@@ -858,7 +858,7 @@ func TestPasswordResetLinkSerializes(t *testing.T) {
 	}
 
 	// Given a link step that holds the member's lock and sends a link.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		return f.db.CreatePasswordResetLink(t.Context(), ids[0], f.member, since, func(passwordreset.LinkState) (passwordreset.LinkChange, error) {
 			return passwordreset.LinkChange{
 				Link: &passwordreset.Link{TokenHash: sha256.Sum256([]byte("first")), CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour)},
@@ -890,7 +890,7 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 	require.NoError(t, err)
 
 	// Given a deactivation that holds the member's lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: time.Now()}, pause()
 		})

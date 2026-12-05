@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -93,7 +94,7 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID int64, update func(
 
 		// 4. Record the event. It names only the actor: no account is
 		// affected, and setting values are not recorded.
-		if err := insertAuditEvent(ctx, queries, change.At, systemEmailSavedAction, &actorID, nil); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, systemEmailSavedAction, &actorID, nil); err != nil {
 			return fmt.Errorf("record system email save: %w", err)
 		}
 		return nil

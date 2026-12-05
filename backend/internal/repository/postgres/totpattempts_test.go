@@ -13,7 +13,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
@@ -37,7 +38,7 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
 			userID := totpAttemptUser(t, conn, "alice@example.com")
-			pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
 			other := New(pool, nil)
@@ -159,17 +160,16 @@ func TestTOTPAttemptsCommitFailure(t *testing.T) {
 
 func TestTOTPAttemptsMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	_, err = provider.DownTo(t.Context(), 5)
+	err = postgres.DownTo(t.Context(), url, 5)
 	require.NoError(t, err)
 	var present bool
 	const exists = "SELECT to_regclass('public.totp_attempts') IS NOT NULL"
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)

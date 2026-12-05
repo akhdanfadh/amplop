@@ -14,9 +14,10 @@ import (
 
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/postgrestest"
-	"amplop/internal/repository/postgres"
+	repository "amplop/internal/repository/postgres"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
 )
@@ -24,7 +25,7 @@ import (
 // clientStack returns a migrated database with an administrator,
 // admin@example.com, its storage saving workflows through a [Client], and a
 // connection for checks. All close when the test ends.
-func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
+func clientStack(t *testing.T) (*repository.DB, *pgx.Conn, string) {
 	t.Helper()
 
 	url := postgrestest.Migrated(t)
@@ -40,7 +41,7 @@ func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	return postgres.New(pool, client), conn, url
+	return repository.New(pool, client), conn, url
 }
 
 // noticeWorkflows lists the recovery notice workflows saved in DBOS's
@@ -116,7 +117,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := postgres.New(pool, client)
+	db := repository.New(pool, client)
 	observer, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { observer.Close(context.Background()) })
@@ -325,7 +326,7 @@ func syncWorkflows(t *testing.T, conn *pgx.Conn) [][4]string {
 }
 
 // connectAdmin connects a Gmail account for admin@example.com through db.
-func connectAdmin(t *testing.T, db *postgres.DB, conn *pgx.Conn) (connectedaccount.Account, error) {
+func connectAdmin(t *testing.T, db *repository.DB, conn *pgx.Conn) (connectedaccount.Account, error) {
 	t.Helper()
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)

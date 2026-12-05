@@ -1,18 +1,22 @@
 package postgres
 
 import (
-	"fmt"
+	"context"
+	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: Migrate, DownTo: DownTo})
+	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: postgres.DownTo})
 }
 
 // hashPassword returns password's Argon2id hash, failing the test on an
@@ -22,45 +26,6 @@ func hashPassword(t *testing.T, password string) string {
 	hash, err := passwordhash.Hash(t.Context(), password)
 	require.NoError(t, err)
 	return hash
-}
-
-// holdInCallback runs run in a goroutine and waits until run calls the
-// pause function it is given, from a callback that holds a lock, e.g. a
-// storage method's. db is any connection to run's database. pause returns
-// nil once finish is called, or the test context's error once the test
-// ends. finish returns run's error, the same on every call. It fails the
-// test if run ends without calling pause, or waits for a lock before it,
-// as [postgrestest.NotBlocked] does.
-func holdInCallback(t *testing.T, db postgrestest.Querier, run func(pause func() error) error) (finish func() error) {
-	t.Helper()
-
-	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	err := postgrestest.NotBlocked(t, db, func() error {
-		go func() {
-			done <- run(func() error {
-				close(ready)
-				select {
-				case <-release:
-					return nil
-				// Or the test's end: a callback still paused holds its
-				// connection, and closing the pool would wait for it forever.
-				case <-t.Context().Done():
-					return t.Context().Err()
-				}
-			})
-		}()
-		select {
-		case <-ready:
-			return nil
-		case err := <-done:
-			return fmt.Errorf("run ended before its callback, returning %v", err)
-		}
-	}, "run waited for a lock before its callback")
-	require.NoError(t, err)
-	return sync.OnceValue(func() error {
-		close(release)
-		return <-done
-	})
 }
 
 // waitFor waits for group, failing the test as a hang, saying msgAndArgs,
@@ -74,4 +39,36 @@ func waitFor(t *testing.T, group *sync.WaitGroup, msgAndArgs ...any) {
 		close(waited)
 	}()
 	postgrestest.Receive(t, waited, msgAndArgs...)
+}
+
+// checkViolation is PostgreSQL's error code for a failed CHECK.
+const checkViolation = "23514"
+
+var discard = slog.New(slog.DiscardHandler)
+
+// migratedConn returns a connection to a new database with every migration
+// applied, closed when the test ends.
+func migratedConn(t *testing.T) *pgx.Conn {
+	t.Helper()
+
+	conn, err := pgx.Connect(t.Context(), postgrestest.Migrated(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	return conn
+}
+
+// auditTimes lists when each audit event with action happened, oldest
+// first, in UTC.
+func auditTimes(t *testing.T, conn *pgx.Conn, action string) []time.Time {
+	t.Helper()
+
+	rows, err := conn.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = $1 ORDER BY id", action)
+	require.NoError(t, err)
+	times, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (time.Time, error) {
+		var at time.Time
+		err := row.Scan(&at)
+		return at.UTC(), err
+	})
+	require.NoError(t, err)
+	return times
 }

@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -76,7 +77,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 4. Record the event; the notice reports its time.
-		if err := insertAuditEvent(ctx, queries, change.At, adminRecoveredAction, nil, &userID); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &userID); err != nil {
 			return fmt.Errorf("record administrator recovery: %w", err)
 		}
 

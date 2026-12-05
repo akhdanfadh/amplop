@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -95,7 +96,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 		}
 
 		// 5. Record the event.
-		if err := insertAuditEvent(ctx, queries, change.At, action, &actorID, &memberID); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actorID, &memberID); err != nil {
 			return fmt.Errorf("record member status: %w", err)
 		}
 		return nil

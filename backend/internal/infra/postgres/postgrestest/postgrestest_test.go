@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 func TestMain(m *testing.M) {
@@ -416,6 +416,79 @@ func TestNotBlockedHangs(t *testing.T) {
 	assert.Contains(t, test.message(), "SELECT pg_sleep(60)")
 	cancel()
 	require.Error(t, <-slept)
+}
+
+// [postgrestest.HoldInCallback] returns while run's callback holds its
+// lock, so another query waits for it, and finish lets run go on and
+// returns run's error, the same on every call.
+func TestHoldInCallback(t *testing.T) {
+	// Given a user's row.
+	url := postgrestest.Migrated(t)
+	conn := connect(t, url)
+	_, err := conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('alex@example.com', 'hash', 'member', now())")
+	require.NoError(t, err)
+	refused := errors.New("refused by the test")
+
+	// When HoldInCallback runs a transaction that locks the row and pauses.
+	finish := postgrestest.HoldInCallback(t, connect(t, url), func(pause func() error) error {
+		return pgx.BeginFunc(t.Context(), conn, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(t.Context(), "SELECT id FROM users FOR UPDATE"); err != nil {
+				return err
+			}
+			if err := pause(); err != nil {
+				return err
+			}
+			return refused
+		})
+	})
+
+	// Then a read of the row waits until finish, which returns run's error.
+	readDone := postgrestest.Blocked(t, connect(t, url), askUserRow(t, connect(t, url), 0), "the read did not wait for the held row")
+	require.ErrorIs(t, finish(), refused)
+	require.ErrorIs(t, finish(), refused)
+	require.NoError(t, postgrestest.Receive(t, readDone, "the read still waits"))
+}
+
+// [postgrestest.HoldInCallback] fails when run ends without calling pause,
+// saying what run returned. One that went on would let the test check an
+// overlap that never happened.
+func TestHoldInCallbackEnded(t *testing.T) {
+	url := postgrestest.Migrated(t)
+	test := &failureRecorder{TB: t}
+
+	postgrestest.HoldInCallback(test, connect(t, url), func(func() error) error {
+		return errors.New("refused by the test")
+	})
+
+	assert.True(t, test.failed, "HoldInCallback passed a run that never paused")
+	assert.Contains(t, test.message(), "run ended before its callback, returning refused by the test")
+}
+
+// [postgrestest.HoldInCallback] fails when run waits for a lock before it
+// calls pause, as [postgrestest.NotBlocked] does: the test's lock, not the
+// one run means to hold, would decide the overlap.
+func TestHoldInCallbackWaits(t *testing.T) {
+	// Given a held row.
+	url := postgrestest.Migrated(t)
+	holder := holdUserRow(t, url)
+	ask := askUserRow(t, connect(t, url), 0)
+	test := &failureRecorder{TB: t}
+
+	// When HoldInCallback runs a read of it before the pause.
+	finish := postgrestest.HoldInCallback(test, connect(t, url), func(pause func() error) error {
+		if err := ask(); err != nil {
+			return err
+		}
+		return pause()
+	})
+
+	// Then it fails, saying run waited; once the row is free, run pauses
+	// and finish lets it end.
+	assert.True(t, test.failed, "HoldInCallback passed a run that waited for a lock")
+	assert.Contains(t, test.message(), "a query waited for a lock while op ran")
+	assert.Contains(t, test.message(), "run waited for a lock before its callback")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, finish())
 }
 
 // [postgrestest.WaitForLockBy] waits only for a session with the name it

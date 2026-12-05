@@ -1,4 +1,3 @@
-// Package postgres stores amplop's data in PostgreSQL.
 package postgres
 
 import (

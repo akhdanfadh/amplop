@@ -15,7 +15,8 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 var verificationNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -162,7 +163,7 @@ func TestEmailVerificationRequestSerializes(t *testing.T) {
 	var seen emailverification.RequestState
 
 	// Given a first request holding the user's lock.
-	finish := holdInCallback(t, conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
 			return emailverification.RequestChange{Link: first, ExpiredBy: verificationNow}, pause()
 		})
@@ -196,17 +197,16 @@ func TestEmailVerificationUserDeleted(t *testing.T) {
 // back.
 func TestEmailVerificationMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	_, err = provider.DownTo(t.Context(), 14)
+	err = postgres.DownTo(t.Context(), url, 14)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{false, false}, emailVerificationSchema(t, conn))
 
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{true, true}, emailVerificationSchema(t, conn))
@@ -338,7 +338,7 @@ func TestEmailVerificationRedeemSerializes(t *testing.T) {
 	insertVerificationLink(t, conn, link)
 
 	// Given a first redeem holding the user's lock.
-	finish := holdInCallback(t, conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.RedeemEmailVerification(t.Context(), link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
 			return emailverification.RedeemChange{VerifiedAt: &verificationNow}, pause()
 		})

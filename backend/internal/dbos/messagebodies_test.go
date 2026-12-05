@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/postgrestest"
 )
 
 // fakeBodies answers [fakeBodies.DueAccounts] with accounts, and each

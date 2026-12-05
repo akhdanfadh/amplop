@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -89,7 +90,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 
 		// 5. Record the event. No session is needed to complete: whoever
 		// holds the link acts, so the event names no actor.
-		if err := insertAuditEvent(ctx, queries, change.ChangedAt, passwordResetAction, nil, &userID); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.ChangedAt, passwordResetAction, nil, &userID); err != nil {
 			return fmt.Errorf("record password reset: %w", err)
 		}
 

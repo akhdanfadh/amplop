@@ -17,7 +17,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/registration"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // registeredEmail is the address a visitor registers in these tests.
@@ -135,7 +135,7 @@ func TestCompletionPassesMemberLock(t *testing.T) {
 	_, hash := saveRegistrationLink(t, f.conn, registeredEmail)
 
 	// Given a deactivation that holds the member's row lock.
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: requestNow}, pause()
 		})

@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
 )
 
@@ -170,7 +171,7 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 	first := systememail.Record{Server: systememail.Server{Host: "first.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
 	var seen *systememail.Record
 
-	finish := holdInCallback(t, conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
 			return systememail.Change{Record: first, At: systemEmailSavedAt}, pause()
 		})
@@ -306,10 +307,9 @@ func TestSystemEmailChecks(t *testing.T) {
 
 func TestSystemEmailMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
-	_, err := provider.DownTo(t.Context(), 12)
+	err := postgres.DownTo(t.Context(), url, 12)
 	require.NoError(t, err)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 }
 

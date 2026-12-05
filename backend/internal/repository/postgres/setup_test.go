@@ -14,7 +14,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/setup"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 const (
@@ -31,7 +32,7 @@ func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
 	conn := migratedConn(t)
-	pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+	pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return New(pool, nil), conn
@@ -109,18 +110,17 @@ func TestUsersMigrationDown(t *testing.T) {
 	const beforeUsersMigration = 1
 	const exists = "SELECT to_regclass('public.users') IS NOT NULL"
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	_, err = provider.DownTo(t.Context(), beforeUsersMigration)
+	err = postgres.DownTo(t.Context(), url, beforeUsersMigration)
 	require.NoError(t, err)
 	var present bool
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
 
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)
@@ -179,7 +179,7 @@ func TestUpdateSetup(t *testing.T) {
 func TestUpdateSetupSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	var first account.User
-	finish := holdInCallback(t, conn, func(pause func() error) (err error) {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) (err error) {
 		first, err = db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
 			return setup.Admin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
 		})

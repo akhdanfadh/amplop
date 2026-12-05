@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/outgoingmessage"
-	"amplop/internal/postgrestest"
 )
 
 // sendWorkflows saves each send job as a row of test_outgoing_message_jobs,
@@ -435,7 +435,7 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
-	finish := holdInCallback(t, o.conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(outgoingmessage.SendState) (outgoingmessage.Transition, error) {
 			return outgoingmessage.Transition{
 				Status:      outgoingmessage.StatusFailed,
@@ -499,7 +499,7 @@ func TestOutgoingLockOrder(t *testing.T) {
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 	state := newConnectState(o.member, insertConnectingSession(t, o.conn, o.member), o.account)
-	finishConnect := holdInCallback(t, o.conn, func(pause func() error) error {
+	finishConnect := postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
 		return o.db.InsertConnectState(t.Context(), o.member, func([]time.Time) (connectedaccount.ConnectState, error) {
 			return state, pause()
 		})
@@ -853,7 +853,7 @@ func TestOutgoingMessageDismiss(t *testing.T) {
 func (o outgoingMessagesTest) holdDismissal(t *testing.T, original uuid.UUID, at time.Time) func() (outgoingmessage.Message, error) {
 	t.Helper()
 	var message outgoingmessage.Message
-	finish := holdInCallback(t, o.db.pool, func(pause func() error) (err error) {
+	finish := postgrestest.HoldInCallback(t, o.db.pool, func(pause func() error) (err error) {
 		message, err = o.db.DismissOutgoingMessage(t.Context(), o.member, original, at, func(outgoingmessage.Message) (bool, error) {
 			return true, pause()
 		})

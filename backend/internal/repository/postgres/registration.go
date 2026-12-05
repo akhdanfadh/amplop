@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -75,7 +76,7 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		if open {
 			action = registrationOpenedAction
 		}
-		if err := insertAuditEvent(ctx, queries, change.At, action, &actorID, nil); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actorID, nil); err != nil {
 			return fmt.Errorf("record registration save: %w", err)
 		}
 		if open {
@@ -272,7 +273,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 
 		// 8. Record the event. No session is needed to complete: whoever
 		// holds the link acts, so the event names no actor.
-		if err := insertAuditEvent(ctx, queries, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
 			return fmt.Errorf("record member registration: %w", err)
 		}
 		user = account.User{ID: inserted.ID, Email: inserted.Email, Role: account.Role(inserted.Role)}

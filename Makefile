@@ -295,7 +295,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
-	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
+	@$(SQLC) diff || { echo "The generated queries are out of date. Update them with: make generate-sqlc" >&2; exit 1; }
 	$(FRESH) $(OPENAPI) $(MAKE) generate-api
 
 # What check-backend and check-backend-race run before the tests.

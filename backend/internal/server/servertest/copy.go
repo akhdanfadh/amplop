@@ -25,7 +25,7 @@ import (
 	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/logging"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server"
 	"amplop/internal/util/sensitive"
 )

@@ -31,6 +31,7 @@ import (
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/webapp"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
@@ -42,7 +43,7 @@ import (
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
-	"amplop/internal/repository/postgres"
+	repository "amplop/internal/repository/postgres"
 )
 
 // Serve connects to the database in cfg and opens a DBOS client for the
@@ -74,7 +75,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	defer func() { err = errors.Join(err, jobs.Close()) }()
-	db := postgres.New(pool, jobs)
+	db := repository.New(pool, jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
 	setups := setup.NewService(db, cfg.SetupToken.Reveal(), now)

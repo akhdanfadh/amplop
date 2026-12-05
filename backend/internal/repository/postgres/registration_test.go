@@ -21,7 +21,7 @@ import (
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -268,7 +268,7 @@ func TestRegistrationRequestSerializes(t *testing.T) {
 	first := registration.Attempt{Email: "a@example.org", ClientPrefix: "192.0.2.1", Outcome: registration.OutcomeLink, CreatedAt: requestNow}
 	var seen []registration.Attempt
 
-	finish := holdInCallback(t, db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
 		return db.RequestRegistration(t.Context(), "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
 			return registration.RequestChange{Attempt: first}, pause()
 		})
@@ -368,7 +368,7 @@ func TestRegistrationCloseWaitsForRequest(t *testing.T) {
 	attempt := registration.Attempt{Email: "a@example.org", ClientPrefix: "192.0.2.1", Outcome: registration.OutcomeLink, CreatedAt: requestNow}
 
 	// Given a request holding the lock, about to save its link.
-	finish := holdInCallback(t, db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
 		return db.RequestRegistration(t.Context(), "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
 			return registration.RequestChange{Attempt: attempt, Link: &link}, pause()
 		})
@@ -515,7 +515,7 @@ func TestRegistrationCompleteRollsBack(t *testing.T) {
 func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) func() error {
 	t.Helper()
 
-	return holdInCallback(t, db.pool, func(pause func() error) error {
+	return postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
 		_, err := db.CompleteRegistration(t.Context(), hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
 			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, pause()
 		})

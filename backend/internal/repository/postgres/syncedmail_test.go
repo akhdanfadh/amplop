@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/postgrestest"
 )
 
 // syncedMailTest is a migrated database with one member who has two

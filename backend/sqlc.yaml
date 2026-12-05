@@ -1,13 +1,17 @@
-# SQLC turns the SQL in queries/ into typed Go methods.
+# SQLC turns the SQL in each queries/ folder into typed Go methods: one
+# package for the database code and one for the database kit.
 # From the repository root: make generate-sqlc
 version: "2"
 sql:
-  - engine: postgresql
+  # The first entry is the pattern: each later one changes only its
+  # queries and its output folder.
+  - &entry
+    engine: postgresql
     # The schema is the migrations Goose applies; SQLC skips Down parts.
-    schema: internal/repository/postgres/migrations
+    schema: internal/infra/postgres/migrations
     queries: internal/repository/postgres/queries
     gen:
-      go:
+      go: &go
         package: sqlc
         out: internal/repository/postgres/sqlc
         sql_package: pgx/v5
@@ -30,3 +34,9 @@ sql:
             go_type:
               type: time.Time
               pointer: true
+  - <<: *entry
+    queries: internal/infra/postgres/queries
+    gen:
+      go:
+        <<: *go
+        out: internal/infra/postgres/sqlc

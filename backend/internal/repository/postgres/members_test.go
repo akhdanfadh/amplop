@@ -10,7 +10,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // [membersNow] has nanoseconds, which saving drops: a deactivation at
@@ -296,17 +297,16 @@ func TestMembersMissingUser(t *testing.T) {
 
 func TestMembersMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	_, err = provider.DownTo(t.Context(), 16)
+	err = postgres.DownTo(t.Context(), url, 16)
 	require.NoError(t, err)
 
 	assert.False(t, deactivationColumn(t, conn))
 
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	assert.True(t, deactivationColumn(t, conn))

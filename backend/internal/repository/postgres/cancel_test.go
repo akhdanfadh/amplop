@@ -15,7 +15,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -132,7 +132,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 
 func TestCancelBeforeConfirmation(t *testing.T) {
 	f := newConfirmation(t)
-	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		return f.db.CancelTOTP(t.Context(), f.state.UserID, func(current *totp.Factor) error {
 			if current == nil || current.ConfirmedAt != nil {
 				return errors.New("expected pending enrollment")

@@ -102,17 +102,20 @@ components:
   smtp:                { in: internal/identity/systememail/smtp }
 
   # The three packages that hold one layer for every feature, until each
-  # is split by area. sqlc is postgres's generated queries.
+  # is split by area. sqlc is repository's generated queries.
   dbos:                { in: internal/dbos }
   httpapi:             { in: internal/httpapi }
-  postgres:            { in: internal/repository/postgres }
+  repository:          { in: internal/repository/postgres }
   sqlc:                { in: internal/repository/postgres/sqlc }
 
-  # Machinery that knows no feature: the settings, the loggers, and the
-  # built web app. Each package has its own entry, because each has its
-  # own importers and libraries. No entry in this group lists a feature.
+  # Machinery that knows no feature: the settings, the loggers, the
+  # database kit with its generated queries, and the built web app. Each
+  # package has its own entry, because each has its own importers and
+  # libraries. No entry in this group lists a feature.
   config:              { in: internal/infra/config }
   logging:             { in: internal/infra/logging }
+  postgres:            { in: internal/infra/postgres }
+  postgres-sqlc:       { in: internal/infra/postgres/sqlc }
   webapp:              { in: internal/infra/webapp }
 
   # Helpers that know no feature, a package each. One entry holds every
@@ -126,7 +129,7 @@ components:
   # tests and know no feature.
   googleemulator:      { in: internal/mail/provider/google/googleemulator }
   messagecontenttest:  { in: internal/mail/messagecontent/messagecontenttest }
-  postgrestest:        { in: internal/postgrestest }
+  postgrestest:        { in: internal/infra/postgres/postgrestest }
   searchtest:          { in: internal/mail/search/searchtest }
   servertest:          { in: internal/server/servertest }
   smtptest:            { in: internal/identity/systememail/smtp/smtptest }
@@ -145,6 +148,7 @@ deps:
       - identity-rules
       - logging
       - postgres
+      - repository
       - server
     canUse: [term]
   server:
@@ -157,6 +161,7 @@ deps:
       - mail-rules
       - meilisearch
       - postgres
+      - repository
       - s3
       - smtp
       - webapp
@@ -199,10 +204,15 @@ deps:
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
     canUse: [gin, huma, rate]
-  postgres:
-    mayDependOn: [identity-rules, logging, mail-rules, sqlc]
-    canUse: [dbos-sdk, goose, pgerrcode, pgx]
+  repository:
+    mayDependOn: [identity-rules, mail-rules, postgres, sqlc]
+    canUse: [pgerrcode, pgx]
   sqlc:
+    canUse: [pgx]
+  postgres:
+    mayDependOn: [logging, postgres-sqlc]
+    canUse: [dbos-sdk, goose, pgx]
+  postgres-sqlc:
     canUse: [pgx]
   webapp:
     canUse: [html]

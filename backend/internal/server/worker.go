@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -25,7 +26,7 @@ import (
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
-	"amplop/internal/repository/postgres"
+	repository "amplop/internal/repository/postgres"
 )
 
 // backgroundSendTimeout bounds one email the worker sends. No request
@@ -92,7 +93,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	db := postgres.New(pool, client)
+	db := repository.New(pool, client)
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.

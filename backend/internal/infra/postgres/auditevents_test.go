@@ -2,14 +2,13 @@ package postgres
 
 import (
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // auditEventUser adds the account audit events refer to in a test.
@@ -21,20 +20,22 @@ func auditEventUser(t *testing.T, conn *pgx.Conn) int64 {
 	return id
 }
 
-// auditTimes lists when each audit event with action happened, oldest
-// first, in UTC.
-func auditTimes(t *testing.T, conn *pgx.Conn, action string) []time.Time {
+// auditEvent is one audit_events row without its time.
+type auditEvent struct {
+	Action string
+	Actor  *int64
+	Target *int64
+}
+
+// auditEvents lists every audit event, oldest first.
+func auditEvents(t *testing.T, conn *pgx.Conn) []auditEvent {
 	t.Helper()
 
-	rows, err := conn.Query(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = $1 ORDER BY id", action)
+	rows, err := conn.Query(t.Context(), "SELECT action, actor_user_id, target_user_id FROM audit_events ORDER BY id")
 	require.NoError(t, err)
-	times, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (time.Time, error) {
-		var at time.Time
-		err := row.Scan(&at)
-		return at.UTC(), err
-	})
+	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[auditEvent])
 	require.NoError(t, err)
-	return times
+	return events
 }
 
 // An event names an actor, a target, or both, never neither.

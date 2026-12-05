@@ -9,7 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // beforeEmailAddressMigration is the version before addresses were lowercased.
@@ -20,7 +21,6 @@ const beforeEmailAddressMigration = 15
 func TestEmailAddressMigration(t *testing.T) {
 	// Given addresses saved in mixed case before the migration.
 	url := postgrestest.MigratedTo(t, beforeEmailAddressMigration)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
@@ -40,7 +40,7 @@ func TestEmailAddressMigration(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the migration runs.
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 
 	// Then each address keeps only its non-ASCII letters' case.
@@ -56,14 +56,13 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 	// Given a user saved after the migration.
 	const uniqueViolation = "23505"
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 	verificationUser(t, conn, "admin@example.com")
 
 	// When the migration is undone.
-	_, err = provider.DownTo(t.Context(), beforeEmailAddressMigration)
+	err = postgres.DownTo(t.Context(), url, beforeEmailAddressMigration)
 	require.NoError(t, err)
 
 	// Then a case variant of that user's email is refused, and a new
@@ -75,7 +74,7 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 	verificationUser(t, conn, "Other@example.com")
 
 	// And applying the migration again lowercases it.
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"admin@example.com", "other@example.com"}, queryStrings[string](t, conn, "SELECT email FROM users ORDER BY id"))
 }

@@ -15,9 +15,10 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/postgrestest"
-	"amplop/internal/repository/postgres"
+	repository "amplop/internal/repository/postgres"
 )
 
 // expiredRows answers DeleteExpired with batches, one per call, then with
@@ -119,7 +120,7 @@ func TestCleanupLinks(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := postgres.New(pool, nil)
+	db := repository.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -191,7 +192,7 @@ func TestCleanupConnectStates(t *testing.T) {
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	db := postgres.New(pool, nil)
+	db := repository.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })

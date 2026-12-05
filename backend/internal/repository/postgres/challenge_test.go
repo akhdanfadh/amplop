@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/session"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/repository/postgres/sqlc"
 )
 
@@ -132,7 +133,7 @@ func TestChallengeParallel(t *testing.T) {
 		return err
 	}
 
-	finish := holdInCallback(t, conn, func(pause func() error) error {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 			if _, err := sqlc.New(tx).LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]}); err != nil {
 				return err
@@ -177,17 +178,16 @@ func TestChallengePruning(t *testing.T) {
 
 func TestChallengeMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	provider := gooseProvider(t, url)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	_, err = provider.DownTo(t.Context(), 8)
+	err = postgres.DownTo(t.Context(), url, 8)
 	require.NoError(t, err)
 	var present bool
 	const exists = "SELECT to_regclass('public.sign_in_challenges') IS NOT NULL"
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
-	_, err = provider.Up(t.Context())
+	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)

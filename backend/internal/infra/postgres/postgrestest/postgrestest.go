@@ -3,7 +3,8 @@
 // TestMain, and a new database for each test, copied from a template:
 // the migrated one, or one [NewTemplate] fills. [Blocked] lets a test
 // check that an operation waits for another's lock, and [NotBlocked] that
-// it does not.
+// it does not; [HoldInCallback] holds a lock open in a storage callback
+// while the test runs the other.
 // Docker must be running; without it the tests fail rather than skip.
 //
 // DESIGN: Before the tests run, [Main] migrates one template database and
@@ -22,6 +23,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,11 +58,11 @@ const lockPoll = 10 * time.Millisecond
 // Options says how [Main] prepares a package's PostgreSQL.
 type Options struct {
 	// Up applies every migration to the database at url, logging to
-	// logger: repository/postgres's Migrate.
+	// logger: the database kit's Migrate.
 	Up func(ctx context.Context, url string, logger *slog.Logger) error
 	// DownTo undoes amplop's own migrations above version at url, for
 	// [MigratedTo], and leaves the workflow tables Up adds:
-	// repository/postgres's DownTo. Nil when no test of the package asks
+	// the database kit's DownTo. Nil when no test of the package asks
 	// for one.
 	DownTo func(ctx context.Context, url string, version int64) error
 	// MaxConnections is PostgreSQL's max_connections, for a package whose
@@ -453,6 +455,45 @@ func NotBlocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) er
 	}
 	require.FailNow(t, fmt.Sprintf("%v; the database's sessions:\n%s", err, sessions(t.Context(), name)), msgAndArgs...)
 	return err
+}
+
+// HoldInCallback runs run in a goroutine and waits until run calls the
+// pause function it is given, from a callback that holds a lock, e.g. a
+// storage method's. db is any connection to run's database. pause returns
+// nil once finish is called, or the test context's error once the test
+// ends. finish returns run's error, the same on every call. It fails the
+// test if run ends without calling pause, or waits for a lock before it,
+// as [NotBlocked] does.
+func HoldInCallback(t testing.TB, db Querier, run func(pause func() error) error) (finish func() error) {
+	t.Helper()
+
+	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	err := NotBlocked(t, db, func() error {
+		go func() {
+			done <- run(func() error {
+				close(ready)
+				select {
+				case <-release:
+					return nil
+				// Or the test's end: a callback still paused holds its
+				// connection, and closing the pool would wait for it forever.
+				case <-t.Context().Done():
+					return t.Context().Err()
+				}
+			})
+		}()
+		select {
+		case <-ready:
+			return nil
+		case err := <-done:
+			return fmt.Errorf("run ended before its callback, returning %v", err)
+		}
+	}, "run waited for a lock before its callback")
+	require.NoError(t, err)
+	return sync.OnceValue(func() error {
+		close(release)
+		return <-done
+	})
 }
 
 // hangMessage says that an operation a test runs neither ended nor waited.
