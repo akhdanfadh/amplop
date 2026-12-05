@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never

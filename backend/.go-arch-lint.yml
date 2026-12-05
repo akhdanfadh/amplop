@@ -11,12 +11,13 @@ allow:
   depOnAnyVendor: false
   # Only imports count. The deep scan also flags a constructor argument
   # from a component the receiver may not import, e.g. cmd/amplop handing
-  # postgres's DB to a feature, which is how a feature gets its Storage.
+  # identitystore's DB to a feature, which is how a feature gets its
+  # Storage.
   deepScan: false
 
 # Only the code that ships: a test may import what its package may not,
-# e.g. dbos's tests save through repository/postgres, and google's start
-# the Google emulator.
+# e.g. dbos's tests save through the areas' database packages, and
+# google's start the Google emulator.
 excludeFiles:
   - _test\.go$
 
@@ -43,8 +44,10 @@ vendors:
   otp:             { in: [github.com/pquerna/otp, github.com/pquerna/otp/**] }
   password-hash:   { in: [golang.org/x/crypto/argon2, golang.org/x/sync/semaphore] }
   pgerrcode:       { in: github.com/jackc/pgerrcode }
+  pg-query:        { in: github.com/pganalyze/pg_query_go/v6 }
   pgx:             { in: [github.com/jackc/pgx/v5, github.com/jackc/pgx/v5/**] }
   prometheus:      { in: github.com/prometheus/client_golang/prometheus }
+  protobuf:        { in: google.golang.org/protobuf/** }
   rate:            { in: golang.org/x/time/rate }
   term:            { in: golang.org/x/term }
   testcerts:       { in: github.com/madflojo/testcerts }
@@ -101,19 +104,32 @@ components:
   s3:                  { in: internal/mail/messagecontent/s3 }
   smtp:                { in: internal/identity/systememail/smtp }
 
-  # The three packages that hold one layer for every feature, until each
-  # is split by area. sqlc is postgres's generated queries.
+  # Each area's database code, and the queries SQLC generates for it. A
+  # generated package has its own entry, so only its own database package
+  # can import it.
+  identitystore:       { in: internal/identity/identitystore }
+  identity-sqlc:       { in: internal/identity/identitystore/sqlc }
+  mailstore:           { in: internal/mail/mailstore }
+  mail-sqlc:           { in: internal/mail/mailstore/sqlc }
+
+  # The two packages that hold one layer for every feature, until each
+  # is split by area.
   dbos:                { in: internal/dbos }
   httpapi:             { in: internal/httpapi }
-  postgres:            { in: internal/repository/postgres }
-  sqlc:                { in: internal/repository/postgres/sqlc }
 
-  # Machinery that knows no feature: the settings, the loggers, and the
-  # built web app. Each package has its own entry, because each has its
-  # own importers and libraries. No entry in this group lists a feature.
+  # Machinery that knows no feature: the settings, the loggers, the
+  # database kit with its generated queries, and the built web app. Each
+  # package has its own entry, because each has its own importers and
+  # libraries. No entry in this group lists a feature.
   config:              { in: internal/infra/config }
   logging:             { in: internal/infra/logging }
+  postgres:            { in: internal/infra/postgres }
+  postgres-sqlc:       { in: internal/infra/postgres/sqlc }
   webapp:              { in: internal/infra/webapp }
+
+  # The lint program make lint-backend runs on the query files, which
+  # reads them with PostgreSQL's parser. Nothing imports it.
+  querylint:           { in: internal/infra/postgres/querylint }
 
   # Helpers that know no feature, a package each. One entry holds every
   # package directly under util, so a new helper needs no entry and may
@@ -126,7 +142,7 @@ components:
   # tests and know no feature.
   googleemulator:      { in: internal/mail/provider/google/googleemulator }
   messagecontenttest:  { in: internal/mail/messagecontent/messagecontenttest }
-  postgrestest:        { in: internal/postgrestest }
+  postgrestest:        { in: internal/infra/postgres/postgrestest }
   searchtest:          { in: internal/mail/search/searchtest }
   servertest:          { in: internal/server/servertest }
   smtptest:            { in: internal/identity/systememail/smtp/smtptest }
@@ -143,6 +159,7 @@ deps:
       - dbos
       - httpapi
       - identity-rules
+      - identitystore
       - logging
       - postgres
       - server
@@ -154,7 +171,9 @@ deps:
       - google
       - httpapi
       - identity-rules
+      - identitystore
       - mail-rules
+      - mailstore
       - meilisearch
       - postgres
       - s3
@@ -199,11 +218,25 @@ deps:
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
     canUse: [gin, huma, rate]
-  postgres:
-    mayDependOn: [identity-rules, logging, mail-rules, sqlc]
-    canUse: [dbos-sdk, goose, pgerrcode, pgx]
-  sqlc:
+  # An area's database package imports its own area's rules packages,
+  # its own generated queries and the database kit.
+  identitystore:
+    mayDependOn: [identity-rules, identity-sqlc, postgres]
     canUse: [pgx]
+  identity-sqlc:
+    canUse: [pgx]
+  mailstore:
+    mayDependOn: [mail-rules, mail-sqlc, postgres]
+    canUse: [pgerrcode, pgx]
+  mail-sqlc:
+    canUse: [pgx]
+  postgres:
+    mayDependOn: [logging, postgres-sqlc]
+    canUse: [dbos-sdk, goose, pgx]
+  postgres-sqlc:
+    canUse: [pgx]
+  querylint:
+    canUse: [pg-query, protobuf]
   webapp:
     canUse: [html]
 

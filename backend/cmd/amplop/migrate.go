@@ -5,7 +5,7 @@ import (
 	"log/slog"
 
 	"amplop/internal/infra/config"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
 )
 
 // migrate applies pending database migrations, then exits. serve never

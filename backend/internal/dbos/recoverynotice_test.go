@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/recovery"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // recoveredAt is when [recoveredID] was recovered in these tests.

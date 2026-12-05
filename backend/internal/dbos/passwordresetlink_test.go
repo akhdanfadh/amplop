@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // fakeLinks answers each Send with the next of results, repeating the last;

@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 var discard = slog.New(slog.DiscardHandler)

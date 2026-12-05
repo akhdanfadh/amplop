@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/postgrestest"
+	"amplop/internal/infra/postgres/postgrestest"
 )
 
 // queueWorker launches a worker on url with no workflows of its own.

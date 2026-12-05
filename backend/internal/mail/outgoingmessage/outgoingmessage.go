@@ -264,7 +264,7 @@ func (m Message) Reply() bool {
 
 // Outstanding reports whether m still needs its member: waiting or being
 // sent, or ended failed or unknown and neither sent again nor dismissed.
-// ListOutgoingMessages in repository/postgres's queries orders by the
+// ListOutgoingMessages in mailstore's queries orders by the
 // same rule, so no client needs its own copy (AGENTS.md, "API contract").
 func (m Message) Outstanding() bool {
 	switch m.Status {

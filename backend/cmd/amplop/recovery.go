@@ -16,9 +16,10 @@ import (
 
 	"amplop/internal/dbos"
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/config"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -122,11 +123,11 @@ func recoverAdmin(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	db, err := postgres.Open(ctx, url.Reveal(), "amplop recover-admin")
+	pool, err := postgres.Open(ctx, url.Reveal(), "amplop recover-admin")
 	if err != nil {
 		return errors.New("cannot connect to database for recovery")
 	}
-	defer db.Close()
+	defer pool.Close()
 
 	// 2. Open a DBOS client, which saves the notice for the worker in the
 	// recovery's transaction. DBOS's progress lines would only clutter the
@@ -154,7 +155,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, recovery.NewService(db.WithWorkflows(client), time.Now), console)
+		done <- runRecovery(ctx, email, recovery.NewService(identitystore.New(pool, client), time.Now), console)
 	}()
 	select {
 	case err := <-done:

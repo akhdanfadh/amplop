@@ -31,8 +31,8 @@ import (
 	tcmeilisearch "github.com/testcontainers/testcontainers-go/modules/meilisearch"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"amplop/internal/postgrestest"
-	"amplop/internal/repository/postgres"
+	"amplop/internal/infra/postgres"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/testkit/deployimage"
 	"amplop/internal/testkit/tlstest"
 )

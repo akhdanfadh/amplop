@@ -57,9 +57,13 @@ the area you change before editing it:
   implementation to the constructor that takes the interface, so the
   build already fails where one stops fitting.
 - A write that spans features is one `Storage` method shaped as an
-  update function, run in one transaction in `repository/postgres`.
-  Feature code receives no transaction, transaction provider, or
-  transaction in `context.Context`.
+  update function, run in one transaction in the area's database
+  package (`identitystore`, `mailstore`). Feature code receives no
+  transaction, transaction provider, or transaction in
+  `context.Context`.
+- A transaction that writes runs at READ COMMITTED and takes its locks in
+  the order the package comment of `internal/infra/postgres` gives, never
+  going back up; a lock that fits no rank is added to that list first.
 - Names: middleware `with<Thing>`, feature registration `register<Feature>`,
   operation registration `register<Operation>`, handlers `handle<Operation>`.
   One noun per concept across file, function, and test: `requestlog.go`,

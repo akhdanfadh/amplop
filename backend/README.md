@@ -2879,7 +2879,7 @@ The rules are one Go function, `conversation.Derive`, which turns a
 thread's messages, each with its mailboxes' roles, into the row and the
 mailboxes, or into no row for a thread of drafts alone; its tests need no
 database. Both tables are written only by `deriveConversations` in
-`repository/postgres`, which `UpdateSyncedMail` runs for the threads its
+`mailstore`, which `UpdateSyncedMail` runs for the threads its
 change touched, after every other write of the change: it reads those
 threads' messages, derives each, deletes the rows of threads left with
 nothing to show, and saves the rest, which keep their `id`. Every write to the mail tables goes
@@ -2926,7 +2926,7 @@ IDs it found, in one read-only snapshot:
   state, labels, whether each is in Spam, Trash, or Sent (`sent`: its
   account sent it, from its own address or an alias), the message it
   answers (`answers`), and whether it has attachments (`attachments`); no
-  body. The repository returns every message with its mailboxes, its
+  body. The database package returns every message with its mailboxes, its
   Message-ID and In-Reply-To, and its stored parts, read in one more
   query; `conversation`'s rules leave out the drafts, mark Spam, Trash,
   and Sent, and link each message to the one its In-Reply-To names last
@@ -3235,10 +3235,10 @@ read re-reads its stored body text too.
   HTML a reader sees, and the words of an HTML message that is only images
   are still found in its plain-text alternative.
 - `search.Indexer` is what the jobs call: `Index` brings a member's
-  messages up to date from `IndexStorage`, which `repository/postgres`
+  messages up to date from `IndexStorage`, which `mailstore`
   implements, and `RemoveAccount` removes a disconnected account.
 - `search.Rebuild` is what a rebuild calls, below: `Owners` lists whom it
-  covers from `RebuildStorage`, which `repository/postgres` implements,
+  covers from `RebuildStorage`, which `mailstore` implements,
   and the index, and `Owner` rebuilds one member through `Indexer`.
 - `searchtest` holds `Fake`, an `Index` in memory for tests of code
   that uses one, and `RunContract`, the tests both `Fake` and
@@ -3254,7 +3254,7 @@ read re-reads its stored body text too.
 
 Search Conversations (`GET /api/v0/conversations/search`) calls
 `search.Searcher`, which reads through `SearchStorage`, which
-`repository/postgres` implements. It searches the places `place` names,
+`mailstore` implements. It searches the places `place` names,
 repeated for up to 20, each a view or a label as List Conversations reads
 it; a conversation in any of them matches, and none searches All mail. A
 place holds the conversations its list shows, found through their
@@ -3445,7 +3445,8 @@ serves.
 
 [`.golangci.yml`](.golangci.yml) sets the Go linters, and
 [`.go-arch-lint.yml`](.go-arch-lint.yml) which package may import
-which; `make lint` runs both. `make fix-backend` applies the fixes
+which; `make lint` runs both, and the query files' check of
+[Queries](#queries). `make fix-backend` applies the fixes
 [testifylint](https://github.com/Antonboom/testifylint) offers.
 
 Database tests start their own throwaway PostgreSQL in Docker
@@ -3495,10 +3496,11 @@ A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
 a migration, `Empty` or `MigratedTo` a version. A test that checks that
 one transaction waits for another holds the first open, e.g. paused in a
-storage callback, and starts the second with `postgrestest.Blocked`,
-which returns once a query waits for a lock rather than matching the
-waiting query's text; the test's own checks show what the overlap
-changed, e.g. that the second request saw the first one's result. A test
+storage callback with `postgrestest.HoldInCallback`, and starts the
+second with `postgrestest.Blocked`, which returns once a query waits for
+a lock rather than matching the waiting query's text; the test's own
+checks show what the overlap changed, e.g. that the second request saw
+the first one's result. A test
 that checks that an operation does not wait for a lock the test holds
 runs it with `postgrestest.NotBlocked` instead. The test gives the
 operation `t.Context()`. When the waiter is not the test's own, e.g. a
@@ -3562,7 +3564,7 @@ where a rule deserves a pure-function test of its own.
    `internal/server/apitests`.
 2. **A storage function on a real PostgreSQL** tests locks and
    transactions that must not interleave, e.g. `TestOutgoingLockOrder`
-   in `internal/repository/postgres`, where a connect holds the member's
+   in `internal/mail/mailstore`, where a connect holds the member's
    lock while a send waits for it.
 3. **A job step, with a failure forced at the edge to an outside
    system,** tests that mail is not lost or sent twice when a step dies,
@@ -3647,7 +3649,7 @@ public write more than 20 times gets 429s.
 ## Migrations
 
 The database schema changes through numbered SQL files, called
-migrations, in `backend/internal/repository/postgres/migrations`. Each
+migrations, in `backend/internal/infra/postgres/migrations`. Each
 file has an `Up` part that applies the change and a `Down` part that
 undoes it. `amplop migrate` applies the files the database has not seen
 yet and records them; `serve` never does. `migrate` then creates or
@@ -3705,13 +3707,18 @@ deployed database has applied; add a new one.
 
 ## Queries
 
-Queries are SQL files in `backend/internal/repository/postgres/queries`.
-[SQLC](https://sqlc.dev) reads them together with the migrations and
-generates typed Go methods, e.g. `LockSignInChallenge`, into
-`backend/internal/repository/postgres/sqlc`; there, `models.go` lists
-every table's columns. Every feature's queries share that one package, so
-a query's name repeats its table's name, e.g. `InsertSignInChallenge` for
-`sign_in_challenges`. A query names every column it reads or returns, never
+Queries are SQL files in the `queries` folder of each area's database
+package, `backend/internal/identity/identitystore/queries` and
+`backend/internal/mail/mailstore/queries`, and of the database kit,
+`backend/internal/infra/postgres/queries`. [SQLC](https://sqlc.dev) reads
+them together with the migrations and generates typed Go methods, e.g.
+`LockSignInChallenge`, into the `sqlc` package beside each folder; there,
+`models.go` lists the tables a query returns whole. An area's features
+share one package, so a query's name repeats its table's name, e.g.
+`InsertSignInChallenge` for `sign_in_challenges`. Which query file may
+write or name which table is checked by `make lint`, with the program in
+`internal/infra/postgres/querylint`, whose `rules.go` lists each table's
+owner. A query names every column it reads or returns, never
 `*`, even when it takes them all: a later migration that adds a column
 then changes no query by surprise, and a reader sees what each query
 reads. SQLC still maps a list of every column to the table's model, e.g.
@@ -3723,8 +3730,9 @@ and commit the result; never edit it by hand:
 make generate-sqlc
 ```
 
-SQLC parses SQL with PostgreSQL's own C code, so it needs a C compiler,
-e.g. gcc. Its first run builds it, which takes about a minute.
+SQLC, and the query files' check, parse SQL with PostgreSQL's own C code,
+so they need a C compiler, e.g. gcc. SQLC's first run builds it, which
+takes about a minute.
 
 ## Package layout
 
@@ -3733,9 +3741,11 @@ rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
-those rules to the outside world. Three of them hold one layer for every
-feature and sit outside the areas: `httpapi`, `repository/postgres`, and
-`dbos`; the others sit in the area they serve.
+those rules to the outside world. Two of them hold one layer for every
+feature and sit outside the areas, `httpapi` and `dbos`; the others sit
+in the area they serve. The database code sits in each area,
+`identity/identitystore` and `mail/mailstore`, on the database kit
+`infra/postgres`.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3746,17 +3756,17 @@ feature and sit outside the areas: `httpapi`, `repository/postgres`, and
   middleware and error handling. For each feature it declares an
   interface for what its operations call, e.g. `systemEmailService`, so its
   tests answer with fixed results instead of running the feature's rules.
-- `repository/postgres` implements every feature's `Storage` on one `DB`.
-  A write that must save several features' data together is one `DB`
-  method running one transaction, as `CompleteSignIn` does for a session
-  and the two-factor code it consumes. `DB` method
-  names must be unique across features; when two clash, qualify the newer
-  one.
-- `smtp`, like `repository/postgres`, is a technology package: it
-  implements the `Sender` interface that `systememail` declares, using the
-  emersion SMTP libraries. A technology package is named for its
-  technology. `meilisearch` implements `search`'s `Index` the same way.
-  A technology package that serves a single feature sits under it:
+- `identitystore` implements each identity feature's `Storage` on its
+  `DB`, and `mailstore` each mail feature's. A write that must save
+  several features' data together is one `DB` method running one
+  transaction, as `CompleteSignIn` does for a session and the two-factor
+  code it consumes. Method names must be unique within an area's `DB`;
+  when two clash, qualify the newer one.
+- `smtp` is a technology package: it implements the `Sender` interface
+  that `systememail` declares, using the emersion SMTP libraries. A
+  technology package is named for its technology. `meilisearch`
+  implements `search`'s `Index` the same way. A technology package that
+  serves a single feature sits under it:
   `systememail/smtp`, `search/meilisearch`, `messagecontent/s3`.
 - `s3` is the technology package for the
   [Message content store](#message-content-store): it implements the
@@ -3775,8 +3785,9 @@ feature and sit outside the areas: `httpapi`, `repository/postgres`, and
   and `identity/util/passwordhash` (Argon2id hashes of passwords and
   backup codes).
 - `infra/` holds the machinery that knows no feature: `config`,
-  `logging` (how loggers are built and tagged with the request), and
-  `webapp`.
+  `logging` (how loggers are built and tagged with the request),
+  `postgres`, the database kit (the connection pool, the migrations,
+  audit events, and `querylint`, the query files' check), and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3809,7 +3820,9 @@ feature and sit outside the areas: `httpapi`, `repository/postgres`, and
   `tlstest` gives a test program the certificate authority those
   servers' certificates chain to.
 - `postgrestest` gives each test its own PostgreSQL database, copied
-  from a template, and waits for a query blocked on a lock.
+  from a template, waits for a query blocked on a lock, and holds a lock
+  open in a storage callback. It sits under the database kit,
+  `infra/postgres`, whose migrations it applies.
 - `servertest` starts amplop for a test: the server, its workers, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the
@@ -3834,9 +3847,9 @@ feature and sit outside the areas: `httpapi`, `repository/postgres`, and
   interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
   with `emailverification.Cleanup`. Its `Client` saves workflows inside
   a storage transaction, from `recover-admin`, `serve`, or a worker's own
-  steps: it implements `repository/postgres`'s `Workflows`, and the two
-  meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's package
-  is also named `dbos`.
+  steps: it implements `identitystore.Jobs` and `mailstore.Jobs`, and
+  they meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's
+  package is also named `dbos`.
 - `server` runs amplop's two processes. `Serve` builds each feature's
   `Service`, hands it to `httpapi` in `httpapi.Services`, loads
   `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
@@ -3889,10 +3902,13 @@ To add a feature, e.g. `account`:
    types, rules, `Service`, and `Storage`. A rule worth a test of its
    own is a pure function, tested alone
    ([Where a test sits](#where-a-test-sits)).
-2. A migration and `queries/account.sql`; regenerate SQLC.
-3. `repository/postgres/account.go`: the `Storage` methods. A lock or
-   transaction that must not interleave gets a test of its own against
-   PostgreSQL; the rest is tested through the operations (step 5).
+2. A migration in `internal/infra/postgres/migrations` and
+   `queries/account.sql` in the area's database package, e.g.
+   `internal/identity/identitystore`; regenerate SQLC.
+3. `internal/identity/identitystore/account.go`: the `Storage` methods.
+   A lock or transaction that must not interleave gets a test of its own
+   against PostgreSQL; the rest is tested through the operations (step
+   5).
 4. `httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
    Declare an `accountService` interface and a `registerAccount` entry point.
    Add an `Account` field to `Services` and call `registerAccount` in
@@ -3941,10 +3957,10 @@ rows of a new table, as password reset's links and attempts were added:
 1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
    batch and returns how many and whether more may remain, as
    `internal/identity/emailverification/cleanup.go` does.
-2. `repository/postgres`: a query deleting up to a batch of expired rows
-   with `FOR UPDATE SKIP LOCKED`, and its `DB` method, tested against
-   PostgreSQL with a row another transaction holds, which it skips
-   without waiting, as `DeleteExpiredEmailVerificationLinks` is.
+2. The area's database package: a query deleting up to a batch of
+   expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
+   tested against PostgreSQL with a row another transaction holds, which
+   it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
 3. `internal/dbos`: a field in `Services`, and its entry at the end of
    `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
@@ -3975,22 +3991,23 @@ For a job that runs once per request, follow the recovery notice
 3. `internal/server/worker.go`: set that field.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
-   `repository/postgres` implementation calls a method of the
-   `Workflows` interface with the transaction, which `dbos.Client`
+   implementation in the area's database package calls a method of that
+   package's `Jobs` interface with the transaction, which `dbos.Client`
    implements with `dbos.Enqueue` and `dbos.WithEnqueueTransaction`, as
    `UpdateRecovery` and `EnqueueRecoveryNotice` do. Wrap the transaction
    in `callerTx`, so cancelling the caller stops the enqueue; DBOS alone
    would not. The feature never sees the transaction or DBOS. A test
    makes the change fail at commit and checks that no workflow was saved.
 
-   The method belongs to the feature's own interface, `<Feature>Workflows`,
-   which `Workflows` embeds, as it embeds `RecoveryWorkflows`; a feature's
-   first job adds that interface. Its test fake embeds a nil `Workflows`
-   and implements only the feature's interface, as `tableWorkflows` does,
-   so another feature's job changes no fake of yours.
-5. The command that makes the change gives storage the client with
-   `DB.WithWorkflows`, as `recover-admin` does; `serve` already has one,
-   for jobs requests save, and so has the worker, for jobs its steps save.
+   A feature's job adds its method to the area's `Jobs`, as
+   `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its test fake
+   embeds a nil `Jobs` and implements only the feature's methods, as
+   `fakeRecoveryJobs` does, so another feature's job changes no fake of
+   yours.
+5. The command that makes the change builds its storage with the
+   client, which `New` requires, as `recover-admin` does; `serve` already
+   does, for jobs requests save, and so does the worker, for jobs its
+   steps save.
 
 ### Calling Gmail
 

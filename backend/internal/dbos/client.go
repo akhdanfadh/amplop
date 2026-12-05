@@ -22,7 +22,7 @@ import (
 // Client saves workflows for a worker to run in a caller's transaction,
 // e.g. from amplop recover-admin, serve, or a worker's own step, whose
 // workflow context DBOS refuses in a caller's transaction. It implements
-// postgres.Workflows.
+// identitystore's and mailstore's Jobs.
 type Client struct {
 	client dbos.Client
 	// url is the database's, for the transactions the client opens itself.

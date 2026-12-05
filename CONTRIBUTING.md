@@ -13,7 +13,7 @@ contract, and docs, for people and coding agents alike.
 - Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
   emulator, and the Go tests that start their own copies of them
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
-  `make check` run
+  `make check` run, and for the query files' check `make lint` runs
 - GNU Make
 - [jq](https://jqlang.org), for a test `make check` runs
 
@@ -109,10 +109,11 @@ that needs no mail in Chromium, failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone, checks that versions which must match do, e.g. Go's in
 the Dockerfile and `backend/go.mod`, compares the API with the last
-release's, checks the GitHub workflows (`make lint-workflows`), and
-checks that every file starting with `#!` is executable
-(`make lint-scripts`); its first run builds golangci-lint,
-go-arch-lint, and jactionlint, and oasdiff once a release exists.
+release's, checks the GitHub workflows (`make lint-workflows`), checks
+which query file may write or name which table, and checks that every
+file starting with `#!` is executable (`make lint-scripts`); its first
+run builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff
+once a release exists.
 `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks

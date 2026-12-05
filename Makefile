@@ -224,9 +224,10 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 lint: lint-scripts lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
-lint-backend: ## Go linters and import rules
+lint-backend: ## Go linters, import rules, and which query file may touch which table
 	$(GOLANGCI_LINT) run ./...
 	$(GO_ARCH_LINT) check
+	go -C backend run ./internal/infra/postgres/querylint
 
 lint-web: ## Web lint rules and types, without formatting
 	cd web && pnpm lint
@@ -295,7 +296,7 @@ WEB_TESTS := cd web && DEBUG=vite:deps timeout -k 10s 5m pnpm test
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
-	$(FRESH) backend/internal/repository/postgres/sqlc $(MAKE) generate-sqlc
+	@$(SQLC) diff || { echo "The generated queries are out of date. Update them with: make generate-sqlc" >&2; exit 1; }
 	$(FRESH) $(OPENAPI) $(MAKE) generate-api
 
 # What check-backend and check-backend-race run before the tests.
