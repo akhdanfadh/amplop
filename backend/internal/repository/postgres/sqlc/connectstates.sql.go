@@ -119,13 +119,13 @@ func (q *Queries) ListConnectStateTimes(ctx context.Context, userID int64) ([]ti
 }
 
 const lockConnectStateUser = `-- name: LockConnectStateUser :one
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT (NOT active)::boolean AS deactivated
+FROM members WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Serializes a member's starts, so the throttle counts every state, and
 // reads whether a deactivation committed first. No key column changes, so
-// rows referencing the user need not wait.
+// rows referencing the member need not wait.
 func (q *Queries) LockConnectStateUser(ctx context.Context, userID int64) (bool, error) {
 	row := q.db.QueryRow(ctx, lockConnectStateUser, userID)
 	var deactivated bool

@@ -12,9 +12,9 @@ RETURNING user_id, session_id, account_id, code_verifier, created_at, expires_at
 -- name: LockConnectStateUser :one
 -- Serializes a member's starts, so the throttle counts every state, and
 -- reads whether a deactivation committed first. No key column changes, so
--- rows referencing the user need not wait.
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = @user_id FOR NO KEY UPDATE;
+-- rows referencing the member need not wait.
+SELECT (NOT active)::boolean AS deactivated
+FROM members WHERE id = @user_id FOR NO KEY UPDATE;
 
 -- name: ListConnectStateTimes :many
 SELECT created_at FROM connect_states WHERE user_id = @user_id;

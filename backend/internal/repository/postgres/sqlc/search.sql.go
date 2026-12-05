@@ -230,7 +230,7 @@ func (q *Queries) ListRoleMailboxes(ctx context.Context, owner int64) ([]ListRol
 }
 
 const listUserIDs = `-- name: ListUserIDs :many
-SELECT id FROM users ORDER BY id
+SELECT id FROM members ORDER BY id
 `
 
 // Every member, with mail or not.
@@ -296,7 +296,7 @@ func (q *Queries) ReadAccountOwner(ctx context.Context, id int64) (int64, error)
 }
 
 const userExists = `-- name: UserExists :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)::boolean
+SELECT EXISTS (SELECT 1 FROM members WHERE id = $1)::boolean
 `
 
 func (q *Queries) UserExists(ctx context.Context, id int64) (bool, error) {

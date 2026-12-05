@@ -13,9 +13,9 @@ FOR KEY SHARE;
 -- Serializes a member's sends, so the limit counts every attempt and a
 -- repeated Idempotency-Key finds the message the first request saved, and
 -- reads whether a deactivation committed first. No key column changes, so
--- rows referencing the user need not wait.
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = @user_id FOR NO KEY UPDATE;
+-- rows referencing the member need not wait.
+SELECT (NOT active)::boolean AS deactivated
+FROM members WHERE id = @user_id FOR NO KEY UPDATE;
 
 -- name: OutgoingMessageKeyExists :one
 SELECT EXISTS (SELECT 1 FROM outgoing_message_keys
@@ -143,12 +143,12 @@ FOR NO KEY UPDATE OF ca;
 -- name: LockOutgoingMessageMember :one
 -- The share lock waits for a deactivation in progress, so the member's flag
 -- is read after it, before provider work.
-SELECT (u.deactivated_at IS NOT NULL)::boolean AS deactivated
+SELECT (NOT m.active)::boolean AS deactivated
 FROM outgoing_messages om
 JOIN connected_accounts ca ON ca.id = om.connected_account_id
-JOIN users u ON u.id = ca.user_id
+JOIN members m ON m.id = ca.user_id
 WHERE om.id = @id
-FOR SHARE OF u;
+FOR SHARE OF m;
 
 -- name: LockMemberOutgoingMessage :one
 -- A message belongs to its account's owner. No key column changes, so

@@ -339,11 +339,11 @@ func (q *Queries) ReadAccountRemoval(ctx context.Context, id int64) (ReadAccount
 const readConnectedAccountAccess = `-- name: ReadConnectedAccountAccess :one
 SELECT ca.user_id, ca.refresh_token_key_id, ca.refresh_token_ciphertext,
     (ca.needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect,
-    (u.deactivated_at IS NOT NULL)::boolean AS deactivated
+    (NOT m.active)::boolean AS deactivated
 FROM connected_accounts ca
-JOIN users u ON u.id = ca.user_id
+JOIN members m ON m.id = ca.user_id
 WHERE ca.id = $1
-FOR SHARE OF u
+FOR SHARE OF m
 `
 
 type ReadConnectedAccountAccessRow struct {

@@ -95,6 +95,11 @@ type Mailbox struct {
 	ProviderParentID   *string
 }
 
+type Member struct {
+	ID     int64
+	Active bool
+}
+
 type Message struct {
 	ID                 uuid.UUID
 	ConnectedAccountID int64

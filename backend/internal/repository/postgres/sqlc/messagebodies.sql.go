@@ -16,10 +16,10 @@ const listAccountsWithDueBodies = `-- name: ListAccountsWithDueBodies :many
 SELECT s.connected_account_id
 FROM sync_states s
 JOIN connected_accounts ca ON ca.id = s.connected_account_id
-JOIN users u ON u.id = ca.user_id
+JOIN members m ON m.id = ca.user_id
 WHERE s.status = 'complete'
     AND ca.needs_reconnect_since IS NULL
-    AND u.deactivated_at IS NULL
+    AND m.active
     AND EXISTS (
         SELECT 1
         FROM messages m

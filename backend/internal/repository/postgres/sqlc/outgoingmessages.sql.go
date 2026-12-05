@@ -333,12 +333,12 @@ func (q *Queries) LockOutgoingMessageAccount(ctx context.Context, id uuid.UUID) 
 }
 
 const lockOutgoingMessageMember = `-- name: LockOutgoingMessageMember :one
-SELECT (u.deactivated_at IS NOT NULL)::boolean AS deactivated
+SELECT (NOT m.active)::boolean AS deactivated
 FROM outgoing_messages om
 JOIN connected_accounts ca ON ca.id = om.connected_account_id
-JOIN users u ON u.id = ca.user_id
+JOIN members m ON m.id = ca.user_id
 WHERE om.id = $1
-FOR SHARE OF u
+FOR SHARE OF m
 `
 
 // The share lock waits for a deactivation in progress, so the member's flag
@@ -389,14 +389,14 @@ func (q *Queries) LockOutgoingMessageSender(ctx context.Context, arg LockOutgoin
 }
 
 const lockSendingMember = `-- name: LockSendingMember :one
-SELECT (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT (NOT active)::boolean AS deactivated
+FROM members WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Serializes a member's sends, so the limit counts every attempt and a
 // repeated Idempotency-Key finds the message the first request saved, and
 // reads whether a deactivation committed first. No key column changes, so
-// rows referencing the user need not wait.
+// rows referencing the member need not wait.
 func (q *Queries) LockSendingMember(ctx context.Context, userID int64) (bool, error) {
 	row := q.db.QueryRow(ctx, lockSendingMember, userID)
 	var deactivated bool

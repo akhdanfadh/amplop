@@ -29,10 +29,10 @@ WHERE a.user_id = @owner
 
 -- name: ListUserIDs :many
 -- Every member, with mail or not.
-SELECT id FROM users ORDER BY id;
+SELECT id FROM members ORDER BY id;
 
 -- name: UserExists :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = @id)::boolean;
+SELECT EXISTS (SELECT 1 FROM members WHERE id = @id)::boolean;
 
 -- name: ListUserMessageIDs :many
 -- Every message of the member's connected accounts.
