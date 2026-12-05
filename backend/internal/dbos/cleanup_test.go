@@ -116,9 +116,10 @@ func TestCleanupLinks(t *testing.T) {
 	// Given links of both kinds that expired an hour or more ago, less than
 	// an hour ago, and not yet.
 	url := postgrestest.Migrated(t)
-	db, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
-	t.Cleanup(db.Close)
+	t.Cleanup(pool.Close)
+	db := postgres.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -187,9 +188,10 @@ func TestCleanupConnectStates(t *testing.T) {
 	// Given states that expired an hour or more ago, less than an hour ago,
 	// and not yet.
 	url := postgrestest.Migrated(t)
-	db, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
-	t.Cleanup(db.Close)
+	t.Cleanup(pool.Close)
+	db := postgres.New(pool, nil)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })

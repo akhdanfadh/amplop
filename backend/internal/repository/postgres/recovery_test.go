@@ -50,7 +50,7 @@ func recoveryNotices(t *testing.T, conn *pgx.Conn) []int64 {
 func newRecovery(t *testing.T) *confirmationFixture {
 	t.Helper()
 	f, _ := newReplacement(t)
-	f.db = f.db.WithWorkflows(tableWorkflows{})
+	f.db = New(f.db.pool, tableWorkflows{})
 	_, err := f.conn.Exec(t.Context(), `
  CREATE TABLE test_recovery_notices (user_id bigint NOT NULL, recovered_at timestamptz NOT NULL);
  INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
@@ -135,19 +135,17 @@ func TestRecoveryTime(t *testing.T) {
 	assert.Equal(t, f.now, reported.UTC())
 }
 
-// A notice that cannot be saved fails the recovery, which changes nothing,
-// and so does recovering without a way to save one.
+// A notice that cannot be saved fails the recovery, which changes nothing.
 func TestRecoveryNoticeNotSaved(t *testing.T) {
 	cases := map[string]Workflows{
 		"enqueue failed": tableWorkflows{err: errors.New("workflow tables missing")},
-		"no workflows":   nil,
 	}
 	for name, workflows := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newRecovery(t)
 			before := recoverySnapshot(t, f.conn, f.state.UserID)
 
-			_, err := recovery.NewService(f.db.WithWorkflows(workflows), f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
+			_, err := recovery.NewService(New(f.db.pool, workflows), f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 			require.Error(t, err)
 			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.state.UserID))

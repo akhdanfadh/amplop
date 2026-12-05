@@ -26,9 +26,10 @@ func TestAttemptsParallel(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
-			other, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 			require.NoError(t, err)
-			t.Cleanup(other.Close)
+			t.Cleanup(pool.Close)
+			other := New(pool, nil)
 			now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
 			clock := func() time.Time { return now }
 			limiters := []*session.Throttle{session.NewThrottle(db, clock), session.NewThrottle(other, clock)}

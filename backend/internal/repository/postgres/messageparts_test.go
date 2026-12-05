@@ -42,7 +42,7 @@ func newMessagePartsTest(t *testing.T) messagePartsTest {
 	s := newSyncedMailTest(t).withMailboxes(t)
 	_, err := s.conn.Exec(t.Context(), "CREATE TABLE test_content_deletions (account_id bigint NOT NULL, blob_id uuid NOT NULL)")
 	require.NoError(t, err)
-	s.db = s.db.WithWorkflows(contentWorkflows{})
+	s.db = New(s.db.pool, contentWorkflows{})
 	return messagePartsTest{syncedMailTest: s}
 }
 
@@ -227,7 +227,7 @@ func TestMessagePartsNoContent(t *testing.T) {
 	unstored := messagecontent.Part{ID: "", MediaType: "application/pdf", Kind: messagecontent.KindAttachment}
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], unstored)
 	require.NoError(t, err)
-	s.db = s.db.WithWorkflows(searchWorkflows{})
+	s.db = New(s.db.pool, searchWorkflows{})
 
 	s.update(t, s.account, mailsync.Change{State: running(1), Deleted: []string{"m1", "m2"}})
 
@@ -242,7 +242,7 @@ func TestMessagePartsJobFails(t *testing.T) {
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], storedTree())
 	require.NoError(t, err)
 	refused := errors.New("queue refused")
-	s.db = s.db.WithWorkflows(contentWorkflows{err: refused})
+	s.db = New(s.db.pool, contentWorkflows{err: refused})
 
 	_, err = s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
 		return mailsync.Change{State: running(1), Deleted: []string{"m1"}}, nil

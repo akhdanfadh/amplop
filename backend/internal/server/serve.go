@@ -59,11 +59,11 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	// 1. Open the database. Its connections show as amplop serve, so an
 	// operator tells them from a worker's; DBOS names its own connections
 	// after its application name, whatever the URL says.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop serve")
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop serve")
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer db.Close()
+	defer pool.Close()
 
 	// 2. Open the DBOS client that saves background jobs with the changes
 	// that need them, e.g. a reset link's with its request; the worker runs
@@ -74,7 +74,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	defer func() { err = errors.Join(err, jobs.Close()) }()
-	db = db.WithWorkflows(jobs)
+	db := postgres.New(pool, jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
 	setups := setup.NewService(db, cfg.SetupToken.Reveal(), now)

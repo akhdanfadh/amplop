@@ -37,10 +37,10 @@ func clientStack(t *testing.T) (*postgres.DB, *pgx.Conn, string) {
 	client, err := NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	db, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
-	t.Cleanup(db.Close)
-	return db.WithWorkflows(client), conn, url
+	t.Cleanup(pool.Close)
+	return postgres.New(pool, client), conn, url
 }
 
 // noticeWorkflows lists the recovery notice workflows saved in DBOS's
@@ -107,8 +107,16 @@ func TestClientRecoveryRollback(t *testing.T) {
 // Cancelling a recovery stops an enqueue waiting on a lock, which DBOS
 // alone would not, so the recovery rolls back and its database closes.
 func TestClientRecoveryCancelled(t *testing.T) {
-	// Given a recovery whose enqueue waits for a lock held elsewhere.
-	db, conn, url := clientStack(t)
+	// Given a recovery whose enqueue waits for a lock held elsewhere, on a
+	// pool of its own the test closes.
+	_, conn, url := clientStack(t)
+	client, err := NewClient(t.Context(), url, discard)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	pool, err := postgres.Open(t.Context(), url, "amplop test")
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	db := postgres.New(pool, client)
 	observer, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { observer.Close(context.Background()) })
@@ -132,7 +140,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	// a recovery that ignored the cancel.
 	require.ErrorIs(t, postgrestest.Receive(t, done, "the recovery still waits for the lock"), context.Canceled)
 	closed := make(chan struct{})
-	go func() { db.Close(); close(closed) }()
+	go func() { pool.Close(); close(closed) }()
 	postgrestest.Receive(t, closed, "closing the database still waits for the enqueue")
 	require.NoError(t, lock.Rollback(t.Context()))
 	var events int

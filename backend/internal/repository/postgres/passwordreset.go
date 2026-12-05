@@ -95,9 +95,6 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 
 		// 6. Save the notice to the owner in this transaction, so it commits
 		// or rolls back with the reset.
-		if db.workflows == nil {
-			return errNoWorkflows
-		}
 		if err := db.workflows.EnqueuePasswordChangedNotice(ctx, tx, userID, change.ChangedAt); err != nil {
 			return fmt.Errorf("save password changed notice: %w", err)
 		}
@@ -183,9 +180,6 @@ func (db *DB) RecordPasswordResetRequest(ctx context.Context, client, email stri
 		userID, err := queries.ReadPasswordResetUserID(ctx, email)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read password reset account: %w", err)
-		}
-		if db.workflows == nil {
-			return errNoWorkflows
 		}
 		if err := db.workflows.EnqueuePasswordResetLink(ctx, tx, attemptID, userID); err != nil {
 			return fmt.Errorf("save password reset link job: %w", err)

@@ -3988,9 +3988,10 @@ For a job that runs once per request, follow the recovery notice
    first job adds that interface. Its test fake embeds a nil `Workflows`
    and implements only the feature's interface, as `tableWorkflows` does,
    so another feature's job changes no fake of yours.
-5. The command that makes the change gives storage the client with
-   `DB.WithWorkflows`, as `recover-admin` does; `serve` already has one,
-   for jobs requests save, and so has the worker, for jobs its steps save.
+5. The command that makes the change builds its storage with the
+   client, which `New` requires, as `recover-admin` does; `serve` already
+   does, for jobs requests save, and so does the worker, for jobs its
+   steps save.
 
 ### Calling Gmail
 

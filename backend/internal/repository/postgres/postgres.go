@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"time"
 	"uuid"
 
@@ -13,7 +12,12 @@ import (
 // DB stores amplop's data in PostgreSQL. Each feature adds its methods.
 type DB struct {
 	pool      *pgxpool.Pool
-	workflows Workflows // nil until [DB.WithWorkflows]
+	workflows Workflows
+}
+
+// New returns a DB on pool that saves background work with workflows.
+func New(pool *pgxpool.Pool, workflows Workflows) *DB {
+	return &DB{pool: pool, workflows: workflows}
 }
 
 // Workflows saves background work in a transaction of [DB]'s, so it commits
@@ -93,16 +97,6 @@ type RecoveryWorkflows interface {
 	EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error
 }
 
-// errNoWorkflows means a change that saves background work ran on a [DB]
-// without [DB.WithWorkflows], and was rolled back.
-var errNoWorkflows = errors.New("this change saves background work, which needs DB.WithWorkflows")
-
-// WithWorkflows returns a DB sharing db's connections that saves background
-// work with workflows. Closing either closes both.
-func (db *DB) WithWorkflows(workflows Workflows) *DB {
-	return &DB{pool: db.pool, workflows: workflows}
-}
-
 // defaultConnectTimeout bounds each new connection unless the URL sets
 // connect_timeout. pgx has no default, so a silent host would hang it.
 const defaultConnectTimeout = 5 * time.Second
@@ -111,7 +105,7 @@ const defaultConnectTimeout = 5 * time.Second
 // URL fails at startup instead of on the first request. Its connections
 // show as name in PostgreSQL's pg_stat_activity, unless url or PGAPPNAME
 // names them already.
-func Open(ctx context.Context, url, name string) (*DB, error) {
+func Open(ctx context.Context, url, name string) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(url, name)
 	if err != nil {
 		return nil, err
@@ -127,12 +121,7 @@ func Open(ctx context.Context, url, name string) (*DB, error) {
 		return nil, err
 	}
 
-	return &DB{pool: pool}, nil
-}
-
-// Close waits for borrowed connections to return, then closes them all.
-func (db *DB) Close() {
-	db.pool.Close()
+	return pool, nil
 }
 
 // poolConfig parses url into the pool's settings, naming its connections

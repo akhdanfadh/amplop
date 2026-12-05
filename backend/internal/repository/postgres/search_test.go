@@ -171,7 +171,7 @@ func TestSyncedMailSearchNoJob(t *testing.T) {
 func TestSyncedMailSearchJobFails(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
 	refused := errors.New("queue refused")
-	s.db = s.db.WithWorkflows(searchWorkflows{err: refused})
+	s.db = New(s.db.pool, searchWorkflows{err: refused})
 
 	_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
 		return mailsync.Change{State: running(1), Saved: []mailsync.Message{syncedMessage("m1")}}, nil
@@ -240,7 +240,7 @@ func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	failed := errors.New("queue refused")
 	workflows := accountWorkflows{searchWorkflows: searchWorkflows{err: failed}}
 
-	_, err := connectedaccount.NewService(c.db.WithWorkflows(workflows), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, err := connectedaccount.NewService(New(c.db.pool, workflows), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
 	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), c.member)
 
 	require.ErrorIs(t, err, failed)

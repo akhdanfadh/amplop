@@ -128,7 +128,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 	db, conn := setupStorage(t)
 	createJobTables(t, conn)
 	createSearchJobTables(t, conn)
-	db = db.WithWorkflows(accountWorkflows{})
+	db = New(db.pool, accountWorkflows{})
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	return connectedAccountsTest{
@@ -236,11 +236,9 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	failed := errors.New("queue unavailable")
 
-	_, err := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{syncErr: failed}), c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, err := connectedaccount.NewService(New(c.db.pool, accountWorkflows{syncErr: failed}), c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 
 	require.ErrorIs(t, err, failed)
-	require.ErrorIs(t, plainErr, errNoWorkflows)
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
 	var states int
 	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT count(*) FROM sync_states").Scan(&states))
@@ -529,13 +527,11 @@ func TestDisconnectRollback(t *testing.T) {
 	require.NoError(t, err)
 	failed := errors.New("enqueue failed")
 
-	_, removalErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{removalErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
-	_, contentErr := connectedaccount.NewService(c.db.WithWorkflows(accountWorkflows{contentErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
-	_, plainErr := connectedaccount.NewService(&DB{pool: c.db.pool}, c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, removalErr := connectedaccount.NewService(New(c.db.pool, accountWorkflows{removalErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, contentErr := connectedaccount.NewService(New(c.db.pool, accountWorkflows{contentErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
 
 	require.ErrorIs(t, removalErr, failed)
 	require.ErrorIs(t, contentErr, failed)
-	require.ErrorIs(t, plainErr, errNoWorkflows)
 	assert.Empty(t, c.removalJobs(t))
 	assert.Empty(t, c.contentJobs(t))
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))

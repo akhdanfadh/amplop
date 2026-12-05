@@ -450,9 +450,6 @@ func (db *DB) Reports(ctx context.Context, accountIDs []int64) ([]mailsync.Repor
 // queued or running, in one transaction. It returns the account's report
 // after, and [mailsync.ErrNotFound] when userID has no account accountID.
 func (db *DB) RequestSync(ctx context.Context, userID, accountID int64, request func(mailsync.SyncRequest) (time.Time, error)) (mailsync.Report, error) {
-	if db.workflows == nil {
-		return mailsync.Report{}, errNoWorkflows
-	}
 	var report mailsync.Report
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)

@@ -284,9 +284,6 @@ func (db *DB) saveOutgoingMessage(ctx context.Context, tx pgx.Tx, attempt outgoi
 
 	// 3. Save the job in this transaction, so it commits or rolls back with
 	// the message.
-	if db.workflows == nil {
-		return outgoingmessage.Message{}, errNoWorkflows
-	}
 	if err := db.workflows.EnqueueOutgoingMessage(ctx, tx, row.ID); err != nil {
 		return outgoingmessage.Message{}, fmt.Errorf("save outgoing message send: %w", err)
 	}

@@ -82,9 +82,6 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 
 		// 5. Save the notice in this transaction, so it commits or rolls back with
 		// the recovery.
-		if db.workflows == nil {
-			return errNoWorkflows
-		}
 		if err := db.workflows.EnqueueRecoveryNotice(ctx, tx, userID, change.At); err != nil {
 			return fmt.Errorf("save recovery notice: %w", err)
 		}

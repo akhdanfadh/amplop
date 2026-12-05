@@ -213,9 +213,6 @@ func (db *DB) deleteBlobsAfter(ctx context.Context, tx pgx.Tx, accountID int64, 
 	if len(blobIDs) == 0 {
 		return nil
 	}
-	if db.workflows == nil {
-		return errNoWorkflows
-	}
 	if err := db.workflows.EnqueueContentDeletion(ctx, tx, accountID, blobIDs); err != nil {
 		return fmt.Errorf("save content deletion: %w", err)
 	}

@@ -64,9 +64,6 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 		if err := queries.InsertSyncState(ctx, id); err != nil {
 			return fmt.Errorf("insert sync state: %w", err)
 		}
-		if db.workflows == nil {
-			return errNoWorkflows
-		}
 		if _, err := db.workflows.EnqueueSync(ctx, tx, id); err != nil {
 			return fmt.Errorf("save sync: %w", err)
 		}
@@ -176,9 +173,6 @@ func (db *DB) DeleteConnectedAccount(ctx context.Context, userID, accountID int6
 		// the account's content from the store, and one removes its
 		// messages from the search index, so none waits on another's
 		// service.
-		if db.workflows == nil {
-			return errNoWorkflows
-		}
 		if err := db.workflows.EnqueueAccountRemoval(ctx, tx, removalID); err != nil {
 			return fmt.Errorf("save account removal: %w", err)
 		}

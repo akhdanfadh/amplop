@@ -127,7 +127,7 @@ func newResetAccounts(t *testing.T) resetAccounts {
 	_, err := conn.Exec(t.Context(), `CREATE TABLE test_reset_link_jobs (attempt_id bigint NOT NULL, user_id bigint NOT NULL);
 		CREATE TABLE test_password_changed_notices (user_id bigint NOT NULL, changed_at timestamptz NOT NULL)`)
 	require.NoError(t, err)
-	f := resetAccounts{db: db.WithWorkflows(resetWorkflows{}), conn: conn}
+	f := resetAccounts{db: New(db.pool, resetWorkflows{}), conn: conn}
 	insert := func(email string) int64 {
 		var id int64
 		require.NoError(t, conn.QueryRow(t.Context(),
@@ -303,8 +303,8 @@ func TestPasswordResetCompleteRollsBack(t *testing.T) {
 	assert.Empty(t, changedNotices(t, f.conn))
 }
 
-// A notice that cannot be saved rolls the reset back with it, and so does a
-// [DB] without workflows: no reset goes unannounced.
+// A notice that cannot be saved rolls the reset back with it: no reset goes
+// unannounced.
 func TestPasswordResetCompleteNoticeRollsBack(t *testing.T) {
 	f := newResetAccounts(t)
 	_, hash := saveResetLink(t, f.conn, f.member, "member@example.com")
@@ -314,11 +314,9 @@ func TestPasswordResetCompleteNoticeRollsBack(t *testing.T) {
 		return passwordreset.CompleteChange{PasswordHash: "new hash", ChangedAt: resetNow}, nil
 	}
 
-	_, failedErr := f.db.WithWorkflows(resetWorkflows{err: failed}).CompletePasswordReset(t.Context(), hash, accept)
-	_, plainErr := (&DB{pool: f.db.pool}).CompletePasswordReset(t.Context(), hash, accept)
+	_, failedErr := New(f.db.pool, resetWorkflows{err: failed}).CompletePasswordReset(t.Context(), hash, accept)
 
 	require.ErrorIs(t, failedErr, failed)
-	require.ErrorIs(t, plainErr, errNoWorkflows)
 	assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
 	assert.Empty(t, changedNotices(t, f.conn))
 }
@@ -437,7 +435,7 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 
 	// When a completion waits for the lock, and the deactivation commits.
 	resetDone := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := resetCompletion(t, f.db.WithWorkflows(noticeWorkflows{}), func() time.Time { return resetNow }).Complete(t.Context(), secret, "member@example.com", resetPassword)
+		_, err := resetCompletion(t, New(f.db.pool, noticeWorkflows{}), func() time.Time { return resetNow }).Complete(t.Context(), secret, "member@example.com", resetPassword)
 		return err
 	}, "the completion did not wait for the deactivation")
 	deactivateErr := finish()
@@ -458,7 +456,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 
 	// Given a completion that holds the member's lock.
 	finish := holdInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.WithWorkflows(noticeWorkflows{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
+		_, err := New(f.db.pool, noticeWorkflows{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
 			return passwordreset.CompleteChange{PasswordHash: "reset"}, pause()
 		})
 		return err
@@ -486,7 +484,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 func TestPasswordResetDeactivationRace(t *testing.T) {
 	const rounds = 15
 	f := newDeactivatedAccounts(t, false)
-	completion := resetCompletion(t, f.db.WithWorkflows(noticeWorkflows{}), time.Now)
+	completion := resetCompletion(t, New(f.db.pool, noticeWorkflows{}), time.Now)
 	outcomes := map[bool]int{} // whether the completion was refused
 	// A completion spends most of its time hashing the password. Every
 	// other round deactivates at once, which commits before the completion
@@ -661,18 +659,15 @@ func TestPasswordResetRequestUnknownEmail(t *testing.T) {
 	assert.Equal(t, []resetLinkJob{{AttemptID: id}}, resetLinkJobs(t, f.conn))
 }
 
-// A job that cannot be saved rolls the attempt back with it, and so does a
-// [DB] without workflows.
+// A job that cannot be saved rolls the attempt back with it.
 func TestPasswordResetRequestJobRollsBack(t *testing.T) {
 	f := newResetAccounts(t)
 	failed := errors.New("queue unavailable")
 	accept := func([]time.Time) (time.Time, error) { return resetNow, nil }
 
-	failedErr := f.db.WithWorkflows(resetWorkflows{err: failed}).RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "member@example.com", resetNow, accept)
-	plainErr := (&DB{pool: f.db.pool}).RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "member@example.com", resetNow, accept)
+	failedErr := New(f.db.pool, resetWorkflows{err: failed}).RecordPasswordResetRequest(t.Context(), "192.0.2.1/32", "member@example.com", resetNow, accept)
 
 	require.ErrorIs(t, failedErr, failed)
-	require.ErrorIs(t, plainErr, errNoWorkflows)
 	assert.Empty(t, resetAttempts(t, f.conn))
 	assert.Empty(t, resetLinkJobs(t, f.conn))
 }

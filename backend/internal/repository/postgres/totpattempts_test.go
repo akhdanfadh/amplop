@@ -37,9 +37,10 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
 			userID := totpAttemptUser(t, conn, "alice@example.com")
-			other, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 			require.NoError(t, err)
-			t.Cleanup(other.Close)
+			t.Cleanup(pool.Close)
+			other := New(pool, nil)
 			now := time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)
 			_, err = conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) SELECT $1, $2 FROM generate_series(1, $3)", userID, now.Add(-time.Hour), c.seeded)
 			require.NoError(t, err)

@@ -37,7 +37,7 @@ func newSyncedMailTest(t *testing.T) syncedMailTest {
 	createSearchJobTables(t, conn)
 	member := insertConnectingMember(t, conn, "member@example.com")
 	return syncedMailTest{
-		db:      db.WithWorkflows(searchWorkflows{}),
+		db:      New(db.pool, searchWorkflows{}),
 		conn:    conn,
 		member:  member,
 		account: insertSyncingAccount(t, conn, member, "sub-alex"),
@@ -953,7 +953,7 @@ func syncRequestTest(t *testing.T) syncedMailTest {
 	t.Helper()
 	s := newSyncedMailTest(t)
 	createJobTables(t, s.conn)
-	s.db = s.db.WithWorkflows(accountWorkflows{})
+	s.db = New(s.db.pool, accountWorkflows{})
 	return s
 }
 

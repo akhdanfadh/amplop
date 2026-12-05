@@ -83,16 +83,16 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	// workflow's own context in a caller's transaction. Not ctx: it ends
 	// at the shutdown signal, while running steps still unwind; step 5
 	// closes the client after them.
-	db, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop worker "+cfg.WorkerID)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop worker "+cfg.WorkerID)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
 	if err != nil {
-		db.Close()
+		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	db = db.WithWorkflows(client)
+	db := postgres.New(pool, client)
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.
@@ -132,7 +132,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	}
 	w, err := dbos.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, services, jobs, logger)
 	if err != nil {
-		db.Close()
+		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
 
@@ -140,7 +140,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	// queued and scheduled ones. Launch shuts DBOS down itself when it
 	// fails.
 	if err := w.Launch(); err != nil {
-		db.Close()
+		pool.Close()
 		return errors.Join(fmt.Errorf("launch DBOS: %w", err), client.Close())
 	}
 
@@ -153,7 +153,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		// wait for it; exiting frees it.
 		if shutdownErr == nil {
 			shutdownErr = client.Close()
-			db.Close()
+			pool.Close()
 		}
 		err = errors.Join(err, shutdownErr)
 	}()

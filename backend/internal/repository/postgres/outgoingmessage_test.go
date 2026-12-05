@@ -49,7 +49,7 @@ func newOutgoingMessagesTest(t *testing.T) outgoingMessagesTest {
 	c := newConnectedAccountsTest(t)
 	_, err := c.conn.Exec(t.Context(), "CREATE TABLE test_outgoing_message_jobs (message_id uuid NOT NULL)")
 	require.NoError(t, err)
-	c.db = c.db.WithWorkflows(sendWorkflows{})
+	c.db = New(c.db.pool, sendWorkflows{})
 	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	other, err := c.service.Connect(t.Context(), c.otherMember, blairIdentity, "refresh-2")
@@ -299,7 +299,7 @@ func TestOutgoingMessageJob(t *testing.T) {
 // without one.
 func TestOutgoingMessageJobFails(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	messages := outgoingmessage.NewService(o.db.WithWorkflows(sendWorkflows{err: errors.New("dbos down")}), o.service, time.Now)
+	messages := outgoingmessage.NewService(New(o.db.pool, sendWorkflows{err: errors.New("dbos down")}), o.service, time.Now)
 
 	_, err := messages.Create(t.Context(), o.member, o.draft())
 

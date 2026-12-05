@@ -73,9 +73,9 @@ func TestConnectTimeout(t *testing.T) {
 		connect func(ctx context.Context) error
 	}{
 		{"Open", func(ctx context.Context) error {
-			db, err := Open(ctx, url, "amplop test")
+			pool, err := Open(ctx, url, "amplop test")
 			if err == nil {
-				db.Close()
+				pool.Close()
 			}
 			return err
 		}},

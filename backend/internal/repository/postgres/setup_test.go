@@ -31,10 +31,10 @@ func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
 	conn := migratedConn(t)
-	db, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
+	pool, err := Open(t.Context(), conn.Config().ConnString(), "amplop test")
 	require.NoError(t, err)
-	t.Cleanup(db.Close)
-	return db, conn
+	t.Cleanup(pool.Close)
+	return New(pool, nil), conn
 }
 
 func countUsers(t *testing.T, conn *pgx.Conn) int64 {

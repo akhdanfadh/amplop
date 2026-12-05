@@ -176,9 +176,6 @@ func (db *DB) indexAfter(ctx context.Context, tx pgx.Tx, accountID int64, ids []
 	if len(ids) == 0 {
 		return nil
 	}
-	if db.workflows == nil {
-		return errNoWorkflows
-	}
 	owner, err := sqlc.New(tx).ReadAccountOwner(ctx, accountID)
 	if err != nil {
 		return fmt.Errorf("read account owner: %w", err)
