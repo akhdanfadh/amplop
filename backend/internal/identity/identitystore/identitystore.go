@@ -1,5 +1,6 @@
 // Package identitystore stores the identity area's data in PostgreSQL: it
-// implements each identity feature's Storage on one [DB].
+// implements each identity feature's Storage on one [DB]. Its
+// transactions take their locks in the order package [postgres] gives.
 package identitystore
 
 import (

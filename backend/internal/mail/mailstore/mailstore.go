@@ -1,5 +1,7 @@
 // Package mailstore stores the mail area's data in PostgreSQL: it
-// implements each mail feature's Storage on one [DB].
+// implements each mail feature's Storage on one [DB]. Its transactions
+// take their locks in the order the database kit gives, in the package
+// comment of internal/infra/postgres.
 package mailstore
 
 import (
