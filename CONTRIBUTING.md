@@ -214,8 +214,10 @@ harm to a member, they catch:
    storage tests on a real PostgreSQL.
 2. A secret leaked: behaviour tested through real requests, lint rules
    on links, the message frame, and browser storage, and GitHub's push
-   protection; a hijacked dependency: Renovate's 7-day wait on ordinary
-   updates, and pnpm's trust policy for npm packages.
+   protection; a hijacked dependency: pnpm's 7-day wait on every
+   `pnpm install` and `pnpm add` in a project with a
+   `pnpm-workspace.yaml`, shortened only by a reviewed exception in that
+   file, and pnpm's trust policy for npm packages.
 3. A wrong answer or a broken contract: every answer of the server
    checked against the API spec, the web app tested against a fake
    server typed from it, and, from `/api/v1` on, the API check.
@@ -281,17 +283,23 @@ come monthly, on the first Sunday.
 
 On other days it opens only what was ticked, a Go patch (below), and a
 fix for a Dependabot alert once it is a day old. Until then the fix is
-listed under Pending Status Checks, where a tick takes it now: pnpm then
-writes an exception for it into the project's `pnpm-workspace.yaml`, and
-the fix's pull request commits that file with the lockfile. An alert on
-`vitest`, `@vitest/browser-playwright`, or the `vite` alias gets no pull
-request, since Vite+ sets those: tick `vite-plus` on the Dashboard. An
-ordinary release waits 7 days. In a group, a release still in its wait
-is left out of the pull request, is not listed on the Dashboard, and
-joins on its group's first Sunday after its wait. An image or a tool
-still in its wait has a branch of its own, listed under Pending Status
-Checks: a tick takes it now. At most 20 of Renovate's pull requests are
-open at once; a security fix ignores that limit.
+listed under Pending Status Checks, where a tick takes it now. pnpm
+installs only versions 7 days old, so Renovate adds the fix's version to
+the project's `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, and
+the fix's pull request commits that file with the lockfile. A package
+the fix pulls in that is as young still fails the pull request's install
+until its exception is added by hand. An alert on `vitest`,
+`@vitest/browser-playwright`, or the `vite` alias gets no pull request,
+since Vite+ sets those: tick `vite-plus` on the Dashboard. A tick on an
+npm release younger than 7 days opens a pull request pnpm refuses until
+its versions are added to the project's `minimumReleaseAgeExclude` by
+hand, under a comment giving the day they turn 7 days old, and dropped
+then. An ordinary release waits 7 days. In a group, a release
+still in its wait is left out of the pull request, is not listed on the
+Dashboard, and joins on its group's first Sunday after its wait. An
+image or a tool still in its wait has a branch of its own, listed under
+Pending Status Checks: a tick takes it now. At most 20 of Renovate's
+pull requests are open at once; a security fix ignores that limit.
 
 A tick on the Dashboard takes what is listed under:
 
@@ -299,7 +307,9 @@ A tick on the Dashboard takes what is listed under:
   waits, and the pull request says how to finish it where Renovate
   cannot.
 - Pending Status Checks: a branch whose every update is still in its
-  wait, e.g. an image or a tool; the tick takes it now.
+  wait, e.g. an image or a tool; the tick takes it now. An npm
+  package's pull request installs only once its versions are added to
+  the project's `minimumReleaseAgeExclude` by hand, as above.
 - Group Size Not Met: Go's pull request until Docker's image of the
   release exists (below). Leave it: it opens whole by itself, and a tick
   there opens the `go` line alone.

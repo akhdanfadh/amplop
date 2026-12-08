@@ -66,27 +66,19 @@
   // fixes ignore the limit (vulnerabilityAlerts' default).
   "prConcurrentLimit": 20,
 
-  // A fix for a Dependabot alert waits 1 day, pnpm's own minimum release
-  // age: the "fix" can itself be the poisoned release. A tick under
-  // Pending Status Checks takes it sooner; pnpm then writes an exception
-  // for it into the project's pnpm-workspace.yaml, but Renovate commits
-  // only pnpm-lock.yaml, and the pull request's install would refuse the
-  // new version. So, for security pull requests only, the same
-  // lockfile-only install runs again in each npm project the fix touches,
-  // and both files are committed. Other managers get an empty command,
-  // which Renovate skips. The renovate workflow allows exactly this
-  // command (allowedCommands).
+  // A fix for a Dependabot alert waits 1 day, not 7: the "fix" can itself
+  // be the poisoned release, but a known hole should not stay open a week.
   "vulnerabilityAlerts": {
-    "minimumReleaseAge": "1 day",
-    "postUpgradeTasks": {
-      "commands": [
-        "{{#if (equals manager 'npm')}}pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile{{/if}}"
-      ],
-      "workingDirTemplate": "{{{packageFileDir}}}",
-      "fileFilters": ["**/pnpm-workspace.yaml", "**/pnpm-lock.yaml"],
-      "executionMode": "update"
-    }
+    "minimumReleaseAge": "1 day"
   },
+
+  // pnpm installs only versions 7 days old, so a security fix is the one
+  // release taken sooner: Renovate adds the fixed version to the
+  // project's minimumReleaseAgeExclude in pnpm-workspace.yaml. A package
+  // the fix pulls in that is as young needs its exception added by hand:
+  // pnpm refuses it.
+  // https://docs.renovatebot.com/configuration-options/#toolsettingspnpmminimumreleaseageexcludesecurityupdates
+  "toolSettings": { "pnpmMinimumReleaseAgeExcludeSecurityUpdates": true },
 
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
