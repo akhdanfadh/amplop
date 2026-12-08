@@ -11,7 +11,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/systememail"
-	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -31,7 +30,7 @@ type systemEmailHandler struct {
 	testMessages testMessageService
 }
 
-func registerSystemEmail(api huma.API, service systemEmailService, testMessages testMessageService) {
+func registerSystemEmail(api *API, service systemEmailService, testMessages testMessageService) {
 	handler := systemEmailHandler{service: service, testMessages: testMessages}
 
 	registerSystemEmailSettings(api, handler)
@@ -58,16 +57,14 @@ type systemEmailSettings struct {
 	TestedAt    *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not."`
 }
 
-func registerSystemEmailSettings(api huma.API, handler systemEmailHandler) {
-	huma.Register(api, huma.Operation{
+func registerSystemEmailSettings(api *API, handler systemEmailHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "getSystemEmail",
 		Method:      http.MethodGet,
 		Path:        systemEmailPath,
 		Summary:     "Get System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "The instance's own sender, separate from members' mailboxes. The password is never returned.",
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetSystemEmail)
 }
 
@@ -111,17 +108,15 @@ type newSystemEmailSettings struct {
 	FromName    string               `json:"fromName" maxLength:"64" pattern:"\\S" patternDescription:"not blank"`
 }
 
-func registerSystemEmailSave(api huma.API, handler systemEmailHandler) {
-	huma.Register(api, huma.Operation{
+func registerSystemEmailSave(api *API, handler systemEmailHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "saveSystemEmail",
 		Method:      http.MethodPut,
 		Path:        systemEmailPath,
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   systemEmailSaveResponses(api),
+		Responses:   systemEmailSaveResponses(api.api),
 	}, handler.handleSaveSystemEmail)
 }
 
@@ -209,17 +204,15 @@ type systemEmailTestMessageResult struct {
 	Reason systememail.Reason `json:"reason,omitempty" enum:"connect,tls,auth,sender,recipient,timeout" doc:"The step that failed. Present only when status is failed."`
 }
 
-func registerSystemEmailTestMessage(api huma.API, handler systemEmailHandler) {
-	huma.Register(api, huma.Operation{
+func registerSystemEmailTestMessage(api *API, handler systemEmailHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "sendSystemEmailTestMessage",
 		Method:      http.MethodPost,
 		Path:        systemEmailPath + "/test-message",
 		Summary:     "Send Test Message",
 		Tags:        []string{tagSystemEmail},
 		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.",
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   testMessageResponses(api),
+		Responses:   testMessageResponses(api.api),
 	}, handler.handleSendTestMessage)
 }
 

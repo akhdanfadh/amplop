@@ -5,12 +5,10 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
-
-	"amplop/internal/util/access"
 )
 
 // registerHealth adds the health operation.
-func registerHealth(api huma.API) {
+func registerHealth(api *API) {
 	registerGetHealth(api)
 }
 
@@ -25,10 +23,9 @@ type healthStatus struct {
 }
 
 // registerGetHealth adds the process-health check.
-func registerGetHealth(api huma.API) {
-	huma.Register(api, huma.Operation{
+func registerGetHealth(api *API) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "getHealth",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodGet,
 		Path:          healthPath,
 		Summary:       "Check Health",

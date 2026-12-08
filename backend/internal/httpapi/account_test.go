@@ -419,7 +419,7 @@ func TestSetupBodyShape(t *testing.T) {
 func TestSetupBodyLimit(t *testing.T) {
 	accounts := &fakeAccounts{}
 	api := New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}})
-	limit := api.api.OpenAPI().Paths[setupPath].Post.MaxBodyBytes
+	limit := api.document().Paths[setupPath].Post.MaxBodyBytes
 	require.Positive(t, limit)
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(strings.Repeat("x", int(limit)+1)))
 	request.Header.Set("Origin", "http://"+request.Host)
@@ -462,7 +462,7 @@ func TestSetupConcurrentValidation(t *testing.T) {
 // ========================
 
 func TestSetupOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	path := doc.Paths["/setup"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Get)

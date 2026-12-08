@@ -175,9 +175,9 @@ func TestRegistrationAccess(t *testing.T) {
 		})
 	}
 
-	public := New(discard, Services{}).api.OpenAPI().Paths["/registration"].Get
+	public := New(discard, Services{}).document().Paths["/registration"].Get
 	require.NotNil(t, public)
-	assert.Equal(t, access.Public, public.Metadata[accessKey])
+	assert.Equal(t, access.Public, operationAccess(public))
 }
 
 // Unexpected failures are a fixed 500 with the cause only in the log.
@@ -422,7 +422,7 @@ func TestCompleteRegistrationPasswordRule(t *testing.T) {
 }
 
 func TestRegistrationSettingsOpenAPI(t *testing.T) {
-	settings := New(discard, Services{}).api.OpenAPI().Components.Schemas.Map()["RegistrationSettings"]
+	settings := New(discard, Services{}).document().Components.Schemas.Map()["RegistrationSettings"]
 	require.NotNil(t, settings)
 
 	assert.Contains(t, settings.Required, "allowedActions")
@@ -431,7 +431,7 @@ func TestRegistrationSettingsOpenAPI(t *testing.T) {
 }
 
 func TestRegistrationLinksOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	for _, c := range []struct {
 		operation *huma.Operation
@@ -443,7 +443,7 @@ func TestRegistrationLinksOpenAPI(t *testing.T) {
 	} {
 		require.NotNil(t, c.operation, c.id)
 		assert.Equal(t, c.id, c.operation.OperationID)
-		assert.Equal(t, access.Public, c.operation.Metadata[accessKey], c.id)
+		assert.Equal(t, access.Public, operationAccess(c.operation), c.id)
 		assert.Empty(t, c.operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(c.operation.Responses)), c.id)
 	}

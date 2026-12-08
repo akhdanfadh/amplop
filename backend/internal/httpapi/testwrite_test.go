@@ -13,8 +13,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"amplop/internal/util/access"
 )
 
 // testWritePath is where [newTestWriteAPI] registers the test-only write.
@@ -47,9 +45,8 @@ func newTestWriteAPI(logger *slog.Logger, writes *testWrites) *API {
 // newTestWriteAPIWith is [newTestWriteAPI] built on services.
 func newTestWriteAPIWith(logger *slog.Logger, writes *testWrites, services Services) *API {
 	a := New(logger, services)
-	huma.Register(a.api, huma.Operation{
+	huma.Register(a.Public(), huma.Operation{
 		OperationID:   "createTestWrite",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          testWritePath,
 		DefaultStatus: http.StatusCreated,

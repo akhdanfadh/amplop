@@ -334,7 +334,7 @@ func TestSignInClientAddress(t *testing.T) {
 }
 
 func TestSessionOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	path := doc.Paths["/sessions"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Post)
@@ -496,13 +496,13 @@ func TestSignOutSourceRequired(t *testing.T) {
 }
 
 func TestSignOutOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	path := doc.Paths["/sessions/current"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Delete)
 	op := path.Delete
 	assert.Equal(t, "deleteCurrentSession", op.OperationID)
-	assert.Equal(t, access.Enrollment, op.Metadata[accessKey])
+	assert.Equal(t, access.Enrollment, operationAccess(op))
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
@@ -723,7 +723,7 @@ func TestSessionListAndEndErrors(t *testing.T) {
 }
 
 func TestSessionListAndEndOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	for _, c := range []struct {
 		op       *huma.Operation
 		id       string
@@ -735,7 +735,7 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 	} {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
-		assert.Equal(t, access.Member, c.op.Metadata[accessKey], c.id)
+		assert.Equal(t, access.Member, operationAccess(c.op), c.id)
 		assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, c.op.Security, c.id)
 		want := []string{"500", "503"}
 		for _, status := range c.statuses {

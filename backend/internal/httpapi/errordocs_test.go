@@ -10,7 +10,7 @@ import (
 )
 
 func TestErrorDocsExample(t *testing.T) {
-	description := New(discard, Services{}).api.OpenAPI().Info.Description
+	description := New(discard, Services{}).document().Info.Description
 	fence := regexp.MustCompile("(?s)(?:`{3,}|~{3,})json\\n(.*?)\\n(?:`{3,}|~{3,})")
 	match := fence.FindStringSubmatch(description)
 

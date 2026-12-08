@@ -13,7 +13,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
-	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -39,7 +38,7 @@ type accountHandler struct {
 	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerAccount(api huma.API, service accountService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
+func registerAccount(api *API, service accountService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
 	handler := accountHandler{service: service, throttle: throttle, signIn: signIn, now: now}
 	registerSetupStatus(api, handler)
 	registerFirstAdmin(api, handler)
@@ -54,10 +53,9 @@ type setupStatus struct {
 }
 
 // registerSetupStatus adds the public setup-state operation.
-func registerSetupStatus(api huma.API, handler accountHandler) {
-	huma.Register(api, huma.Operation{
+func registerSetupStatus(api *API, handler accountHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "getSetupStatus",
-		Metadata:    map[string]any{accessKey: access.Public},
 		Method:      http.MethodGet,
 		Path:        setupPath,
 		Summary:     "Get Setup Status",
@@ -123,17 +121,16 @@ type firstAdmin struct {
 }
 
 // registerFirstAdmin adds the first-administrator operation.
-func registerFirstAdmin(api huma.API, handler accountHandler) {
-	huma.Register(api, huma.Operation{
+func registerFirstAdmin(api *API, handler accountHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createFirstAdmin",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          setupPath,
 		Summary:       "Create First Administrator",
 		Tags:          []string{tagSetup},
 		Description:   "Creates the first administrator with the setup token and signs them in with a 15-minute session that can only set up two-factor authentication. Works once, and only while a setup token is configured.",
 		DefaultStatus: http.StatusCreated,
-		Responses:     firstAdminResponses(api),
+		Responses:     firstAdminResponses(api.api),
 	}, handler.handleCreateFirstAdmin)
 }
 

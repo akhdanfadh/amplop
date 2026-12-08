@@ -96,8 +96,7 @@ func (l *rateLimiter) sweep(now time.Time) {
 // rateLimited reports whether op is one [withRateLimit] limits: a write anyone
 // can send without a session.
 func rateLimited(op *huma.Operation) bool {
-	level, ok := op.Metadata[accessKey].(access.Level)
-	return ok && level == access.Public && op.Method != http.MethodGet
+	return operationAccess(op) == access.Public && op.Method != http.MethodGet
 }
 
 // withRateLimit answers 429 with Retry-After when a request's client has used

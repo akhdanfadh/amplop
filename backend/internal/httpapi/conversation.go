@@ -15,7 +15,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/access"
 )
 
 const (
@@ -46,7 +45,7 @@ type conversationHandler struct {
 	logger  *slog.Logger
 }
 
-func registerConversations(api huma.API, logger *slog.Logger, conversations conversationService, actions conversationActionService) {
+func registerConversations(api *API, logger *slog.Logger, conversations conversationService, actions conversationActionService) {
 	handler := conversationHandler{conversations: conversations, actions: actions, logger: logger}
 
 	registerConversationList(api, handler)
@@ -178,8 +177,8 @@ type conversationPage struct {
 	Conversations []conversationRow `json:"conversations" nullable:"false" doc:"Newest first, then by id descending. Fewer than limit means the place has no more."`
 }
 
-func registerConversationList(api huma.API, handler conversationHandler) {
-	huma.Register(api, huma.Operation{
+func registerConversationList(api *API, handler conversationHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConversations",
 		Method:      http.MethodGet,
 		Path:        conversationsPath,
@@ -188,9 +187,7 @@ func registerConversationList(api huma.API, handler conversationHandler) {
 		Description: "Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. " +
 			"A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. " +
 			"Messages in Spam or Trash count only there, and drafts nowhere.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: placeResponses(api),
+		Responses: placeResponses(api.api),
 	}, handler.handleListConversations)
 }
 
@@ -244,17 +241,15 @@ type newConversationCount struct {
 	Count int `json:"count" minimum:"0" doc:"How many conversations of the place are dated after after: new ones, and ones a new message moved up."`
 }
 
-func registerNewConversationCount(api huma.API, handler conversationHandler) {
-	huma.Register(api, huma.Operation{
+func registerNewConversationCount(api *API, handler conversationHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "countNewConversations",
 		Method:      http.MethodGet,
 		Path:        conversationsPath + "/new-count",
 		Summary:     "Count New Conversations",
 		Tags:        []string{tagConversations},
 		Description: "Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   placeResponses(api),
+		Responses:   placeResponses(api.api),
 	}, handler.handleCountNewConversations)
 }
 
@@ -290,8 +285,8 @@ type places struct {
 	Places []placeCount `json:"places" nullable:"false" doc:"Every place of each connected account, in a stable order: the accounts oldest first, each with its views, inbox, starred, sent, all, spam, and trash, then its labels by their own names. The web app orders them for display. Gmail's own labels, e.g. its inbox categories, are not places."`
 }
 
-func registerPlaceList(api huma.API, handler conversationHandler) {
-	huma.Register(api, huma.Operation{
+func registerPlaceList(api *API, handler conversationHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listPlaces",
 		Method:      http.MethodGet,
 		Path:        placesPath,
@@ -299,8 +294,6 @@ func registerPlaceList(api huma.API, handler conversationHandler) {
 		Tags:        []string{tagConversations},
 		Description: "Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. " +
 			"A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.",
-		Metadata: map[string]any{accessKey: access.Member},
-		Security: []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListPlaces)
 }
 
@@ -376,21 +369,19 @@ type conversationDetail struct {
 	ProviderURL  *string               `json:"providerUrl" nullable:"true" format:"uri" doc:"Where the provider's own web app shows the conversation, signed in as its connected account, e.g. in Gmail; null for a provider without one. Gmail documents no such address, so it may stop working."`
 }
 
-func registerConversationRead(api huma.API, handler conversationHandler) {
-	responses := problemResponses(api, http.StatusNotFound)
+func registerConversationRead(api *API, handler conversationHandler) {
+	responses := problemResponses(api.api, http.StatusNotFound)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no conversation with this id."
 	notFound.Content[problemContentType].Example = conversationReadProblem(conversation.ErrNotFound)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getConversation",
 		Method:      http.MethodGet,
 		Path:        conversationsPath + "/{id}",
 		Summary:     "Get Conversation",
 		Tags:        []string{tagConversations},
 		Description: "Returns one of the signed-in account's conversations with its messages' headers, without their bodies.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   responses,
 	}, handler.handleGetConversation)
 }
@@ -483,13 +474,13 @@ func conversationActionProblem(err error) error {
 	return err
 }
 
-func registerConversationAction(api huma.API, handler conversationHandler) {
-	responses := problemResponses(api, http.StatusConflict)
+func registerConversationAction(api *API, handler conversationHandler) {
+	responses := problemResponses(api.api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
 	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "applyConversationAction",
 		Method:      http.MethodPost,
 		Path:        conversationsPath + "/actions",
@@ -498,8 +489,6 @@ func registerConversationAction(api huma.API, handler conversationHandler) {
 		Description: "Applies one action to the signed-in account's conversations at their provider, then returns them as the provider answered. " +
 			"Nothing changes in amplop that the provider did not accept: each conversation is changed or refused on its own, so one answer can hold both. " +
 			"Opening a conversation does not mark it read; send read.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleApplyConversationAction)
 }
@@ -703,8 +692,8 @@ func conversationChangesProblem(err error) error {
 	return conversationActionProblem(err)
 }
 
-func registerConversationChanges(api huma.API, handler conversationHandler) {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict)
+func registerConversationChanges(api *API, handler conversationHandler) {
+	responses := problemResponses(api.api, http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
 	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)
@@ -712,7 +701,7 @@ func registerConversationChanges(api huma.API, handler conversationHandler) {
 	notFound.Description = "A label is not one of the member's in a conversation's account, e.g. deleted since."
 	notFound.Content[problemContentType].Example = placeProblem(conversation.ErrLabelNotFound)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "changeConversations",
 		Method:      http.MethodPost,
 		Path:        conversationsPath + "/changes",
@@ -721,8 +710,6 @@ func registerConversationChanges(api huma.API, handler conversationHandler) {
 		Description: "Changes the signed-in account's conversations at their provider as asked, by none of the provider's own rules, e.g. an action's undo, then returns them as the provider answered, as Apply Conversation Action does. " +
 			"Each change adds its conversations to places and takes them out of others: the inbox, Spam, Trash, or the member's labels; Sent, All mail, and Starred follow. " +
 			"A provider whose messages sit in one folder each moves them: such a change removes one place and adds one.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleChangeConversations)
 }

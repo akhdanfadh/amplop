@@ -218,7 +218,7 @@ func TestMembersAccess(t *testing.T) {
 }
 
 func TestMembersOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	change := []string{"200", "401", "403", "404", "409", "422", "500", "503"}
 	for _, op := range []struct {
 		operation *huma.Operation
@@ -232,7 +232,7 @@ func TestMembersOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, access.Admin, operation.Metadata[accessKey], op.id)
+		assert.Equal(t, access.Admin, operationAccess(operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)

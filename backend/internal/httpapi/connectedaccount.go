@@ -17,7 +17,6 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/access"
 )
 
 const (
@@ -73,7 +72,7 @@ type connectedAccountHandler struct {
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api huma.API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService, lookup func(context.Context, string) (Caller, bool, error)) {
+func registerConnectedAccounts(api *API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService, lookup func(context.Context, string) (Caller, bool, error)) {
 	handler := connectedAccountHandler{accounts: accounts, connections: connections, providers: providers, syncs: syncs, lookup: lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)
@@ -204,16 +203,14 @@ func listedAccountOf(account connectedaccount.Account, report mailsync.Report, o
 	}
 }
 
-func registerConnectedAccountList(api huma.API, handler connectedAccountHandler) {
-	huma.Register(api, huma.Operation{
+func registerConnectedAccountList(api *API, handler connectedAccountHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConnectedAccounts",
 		Method:      http.MethodGet,
 		Path:        connectedAccountsPath,
 		Summary:     "List Connected Accounts",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListConnectedAccounts)
 }
 
@@ -268,16 +265,14 @@ type accountProviders struct {
 	Offered []connectedaccount.Provider `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
-func registerAccountProviders(api huma.API, handler connectedAccountHandler) {
-	huma.Register(api, huma.Operation{
+func registerAccountProviders(api *API, handler connectedAccountHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listAccountProviders",
 		Method:      http.MethodGet,
 		Path:        connectedAccountsPath + "/providers",
 		Summary:     "List Account Providers",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListAccountProviders)
 }
 
@@ -310,8 +305,8 @@ type authorization struct {
 	URL string `json:"url" format:"uri" doc:"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for 10 minutes, and only for this session."`
 }
 
-func registerGmailConnect(api huma.API, handler connectedAccountHandler) {
-	huma.Register(api, huma.Operation{
+func registerGmailConnect(api *API, handler connectedAccountHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "connectGmail",
 		Method:      http.MethodPost,
 		Path:        connectedAccountsPath + "/google",
@@ -319,9 +314,7 @@ func registerGmailConnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts connecting a Gmail account: returns the address of Google's consent page. " +
 			"At most 5 connections or reconnections may be unfinished at once; each counts for 10 minutes unless finished.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: connectStartResponses(api),
+		Responses: connectStartResponses(api.api),
 	}, handler.handleConnectGmail)
 }
 
@@ -379,12 +372,12 @@ type connectedAccountInput struct {
 	ID int64 `path:"id" minimum:"1" doc:"Connected account ID from the list."`
 }
 
-func registerAccountReconnect(api huma.API, handler connectedAccountHandler) {
-	responses := connectStartResponses(api)
-	maps.Copy(responses, problemResponses(api, http.StatusNotFound))
+func registerAccountReconnect(api *API, handler connectedAccountHandler) {
+	responses := connectStartResponses(api.api)
+	maps.Copy(responses, problemResponses(api.api, http.StatusNotFound))
 	accountNotFoundResponse(responses)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "reconnectConnectedAccount",
 		Method:      http.MethodPost,
 		Path:        connectedAccountsPath + "/{id}/reconnect",
@@ -392,8 +385,6 @@ func registerAccountReconnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. " +
 			"The member must choose the same Google account there. Limits as for connecting.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleReconnectAccount)
 }
@@ -455,8 +446,8 @@ type landing struct {
 	CacheControl string `header:"Cache-Control"`
 }
 
-func registerGoogleCallback(api huma.API, handler connectedAccountHandler) {
-	huma.Register(api, huma.Operation{
+func registerGoogleCallback(api *API, handler connectedAccountHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "finishGoogleConnect",
 		Method:      http.MethodGet,
 		Path:        googleCallbackPath,
@@ -468,7 +459,6 @@ func registerGoogleCallback(api huma.API, handler connectedAccountHandler) {
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
-		Metadata:      map[string]any{accessKey: access.Public},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusSeeOther,
 		// No parameter is refused: a refusal would show the member a
@@ -485,7 +475,7 @@ func registerGoogleCallback(api huma.API, handler connectedAccountHandler) {
 	for i, outcome := range connectOutcomes {
 		enum[i] = string(outcome)
 	}
-	api.OpenAPI().Components.Schemas.Map()[connectOutcomeSchemaName] = &huma.Schema{
+	api.api.OpenAPI().Components.Schemas.Map()[connectOutcomeSchemaName] = &huma.Schema{
 		Type:        huma.TypeString,
 		Description: "How a Gmail connection ended, as the outcome parameter of the web app's /connected-accounts page says.",
 		Enum:        enum,
@@ -585,19 +575,17 @@ type renamedAccount struct {
 	Account connectedAccount `json:"account"`
 }
 
-func registerAccountRename(api huma.API, handler connectedAccountHandler) {
-	responses := problemResponses(api, http.StatusNotFound)
+func registerAccountRename(api *API, handler connectedAccountHandler) {
+	responses := problemResponses(api.api, http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "renameConnectedAccount",
 		Method:      http.MethodPatch,
 		Path:        connectedAccountsPath + "/{id}",
 		Summary:     "Rename Account",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Sets the name the web app shows for a connected account instead of its email, or clears it. Only amplop keeps the name; Google's account is unchanged.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   responses,
 	}, handler.handleRenameAccount)
 }
@@ -637,11 +625,11 @@ type disconnectedAccount struct {
 	Account connectedAccount `json:"account" doc:"The account as it was before disconnecting."`
 }
 
-func registerAccountDisconnect(api huma.API, handler connectedAccountHandler) {
-	responses := problemResponses(api, http.StatusNotFound)
+func registerAccountDisconnect(api *API, handler connectedAccountHandler) {
+	responses := problemResponses(api.api, http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "disconnectConnectedAccount",
 		Method:      http.MethodDelete,
 		Path:        connectedAccountsPath + "/{id}",
@@ -649,8 +637,6 @@ func registerAccountDisconnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Deletes a connected account and everything amplop keeps for it. " +
 			"Afterwards amplop asks Google to end its permission, unless another member connected the same Google account.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleDisconnectAccount)
 }

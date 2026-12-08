@@ -468,7 +468,7 @@ func TestRunningSearches(t *testing.T) {
 // The page and total limits in the contract are the most matches a search
 // counts.
 func TestSearchConversationsBounds(t *testing.T) {
-	doc := searchAPI(&fakeSearches{}).api.OpenAPI()
+	doc := searchAPI(&fakeSearches{}).document()
 	operation := doc.Paths["/conversations/search"].Get
 	var page *huma.Param
 	for _, p := range operation.Parameters {

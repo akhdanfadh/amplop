@@ -154,7 +154,7 @@ func TestSendMessageKeyForms(t *testing.T) {
 // The contract's pattern accepts exactly what the handler parses, so a client
 // that checks the contract sends no key the server refuses.
 func TestIdempotencyKeyPattern(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	var pattern *regexp.Regexp
 	for _, param := range doc.Paths[outgoingMessagesPath].Post.Parameters {
 		if param.Name == "Idempotency-Key" {
@@ -593,7 +593,7 @@ func TestSendRefusedWithoutGoogleClient(t *testing.T) {
 // Every outgoing message operation is member level, and the documented
 // problems carry the types the web compares.
 func TestOutgoingMessagesOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	for _, c := range []struct {
 		operation *huma.Operation
 		id        string
@@ -610,7 +610,7 @@ func TestOutgoingMessagesOpenAPI(t *testing.T) {
 		require.NotNil(t, op, c.id)
 		assert.Equal(t, c.id, op.OperationID)
 		assert.Equal(t, []string{tagOutgoingMessages}, op.Tags)
-		assert.Equal(t, access.Member, op.Metadata[accessKey])
+		assert.Equal(t, access.Member, operationAccess(op))
 		for _, status := range c.statuses {
 			assert.Contains(t, op.Responses, strconv.Itoa(status), c.id)
 		}

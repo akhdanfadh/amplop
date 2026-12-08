@@ -10,12 +10,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // discard silences request logs in tests that do not inspect them.
 var discard = slog.New(slog.DiscardHandler)
+
+// document ends a's registration and returns its OpenAPI document.
+func (a *API) document() *huma.OpenAPI {
+	a.closeOnce()
+	return a.api.OpenAPI()
+}
 
 func TestAPIDocs(t *testing.T) {
 	router := New(discard, Services{}).Handler()

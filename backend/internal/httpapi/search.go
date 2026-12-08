@@ -16,7 +16,6 @@ import (
 
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/search"
-	"amplop/internal/util/access"
 )
 
 // searchService searches members' mail, e.g. [search.Searcher].
@@ -34,7 +33,7 @@ type searchHandler struct {
 
 // registerSearch adds searching, for requests that each get timeout to
 // finish.
-func registerSearch(api huma.API, logger *slog.Logger, searches searchService, timeout time.Duration) {
+func registerSearch(api *API, logger *slog.Logger, searches searchService, timeout time.Duration) {
 	registerConversationSearch(api, searchHandler{
 		searches:   searches,
 		running:    newRunningSearches(maxRunningSearches),
@@ -172,15 +171,15 @@ type conversationSearchPage struct {
 	Total   int                 `json:"total" minimum:"0" maximum:"1000" doc:"How many conversations match, over every page; 1000 means 1000 or more."`
 }
 
-func registerConversationSearch(api huma.API, handler searchHandler) {
-	responses := placeResponses(api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
+func registerConversationSearch(api *API, handler searchHandler) {
+	responses := placeResponses(api.api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
 	tooMany := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	tooMany.Description = "The signed-in account already has as many searches running as it may; Retry-After says when to try again."
 	tooMany.Content[problemContentType].Example = searchesRunningProblem()
 	unavailable := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	unavailable.Description = "The search index is not answering, e.g. while it restarts."
 	unavailable.Content[problemContentType].Example = searchUnavailableProblem()
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "searchConversations",
 		Method:      http.MethodGet,
 		Path:        conversationsPath + "/search",
@@ -194,8 +193,6 @@ func registerConversationSearch(api huma.API, handler searchHandler) {
 			"spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. " +
 			"The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. " +
 			"The signed-in account may have two searches running at once.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleSearchConversations)
 }

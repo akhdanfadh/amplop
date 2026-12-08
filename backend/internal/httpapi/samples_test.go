@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
@@ -97,15 +99,21 @@ func sampleRejected() *problem {
 		inputError{Location: "body.name", Message: "Enter another name."})
 }
 
-// sampleShared returns the shared problems with two sample refusals
-// of an access check: one on administrator operations, one on member and
-// administrator operations.
-func sampleShared() []sharedProblem {
-	a := &API{}
+// addSampleRefusals adds two sample refusals of an access check to a:
+// one on administrator operations, one on member and administrator
+// operations.
+func addSampleRefusals(a *API) {
 	a.AddRefusal(newProblem(http.StatusForbidden, sampleAdminOnlyType, "Sample administrators only", "Only an administrator may."),
 		[]access.Level{access.Admin}, "The sample caller is no administrator.", "Sample administrator operations")
 	a.AddRefusal(newProblem(http.StatusForbidden, sampleEnrollType, "Sample enrollment", "Enroll first."),
 		[]access.Level{access.Member, access.Admin}, "The sample caller has not enrolled.", "Sample member operations")
+}
+
+// sampleShared returns the shared problems with the refusals of
+// [addSampleRefusals].
+func sampleShared() []sharedProblem {
+	a := &API{}
+	addSampleRefusals(a)
 	return sharedProblems(a.refusals)
 }
 
@@ -114,9 +122,7 @@ func sampleShared() []sharedProblem {
 // 403 and 429 (as sign-in has), an enrollment read, a member read and write with a path
 // parameter and their own 404, an administrator write with its own 422,
 // and a redirect that skips parameter checks.
-func registerSamples(api huma.API) {
-	public := map[string]any{accessKey: access.Public}
-	security := []map[string][]string{{sessionSecuritySchemeName: {}}}
+func registerSamples(api *API) {
 	read := func(context.Context, *struct{}) (*output[healthStatus], error) {
 		return respondData(healthStatus{Status: "ok"}), nil
 	}
@@ -133,41 +139,41 @@ func registerSamples(api huma.API) {
 		return respondData(healthStatus{Status: "ok"}), nil
 	}
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "readPublicSample", Method: http.MethodGet, Path: samplePublicReadPath,
-		Tags: []string{sampleTag}, Metadata: public,
+		Tags: []string{sampleTag},
 	}, read)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "writePublicSample", Method: http.MethodPost, Path: samplePublicWritePath,
-		Tags: []string{sampleTag}, Metadata: public, DefaultStatus: http.StatusCreated,
-		Responses: sampleResponses(api, map[int]*problem{
+		Tags: []string{sampleTag}, DefaultStatus: http.StatusCreated,
+		Responses: sampleResponses(api.api, map[int]*problem{
 			http.StatusUnauthorized:    sampleWrong(),
 			http.StatusForbidden:       sampleRefused(),
 			http.StatusTooManyRequests: sampleThrottled(),
 		}),
 	}, write)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "readEnrollmentSample", Method: http.MethodGet, Path: sampleEnrollmentPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Enrollment}, Security: security,
+		Tags: []string{sampleTag},
 	}, read)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "readMemberSample", Method: http.MethodGet, Path: sampleMemberPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Member}, Security: security,
-		Responses: sampleResponses(api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
 	}, item)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "writeMemberSample", Method: http.MethodPatch, Path: sampleMemberPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Member}, Security: security,
-		Responses: sampleResponses(api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
 	}, itemWrite)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "writeAdminSample", Method: http.MethodPut, Path: sampleAdminPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Admin}, Security: security,
-		Responses: sampleResponses(api, map[int]*problem{http.StatusUnprocessableEntity: sampleRejected()}),
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*problem{http.StatusUnprocessableEntity: sampleRejected()}),
 	}, write)
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redirectSample", Method: http.MethodGet, Path: sampleRedirectPath,
-		Tags: []string{tagRedirects}, Metadata: public,
+		Tags:          []string{tagRedirects},
 		DefaultStatus: http.StatusSeeOther, SkipValidateParams: true,
 	}, func(context.Context, *sampleRedirect) (*sampleLanding, error) {
 		return &sampleLanding{Location: "/"}, nil
@@ -175,19 +181,18 @@ func registerSamples(api huma.API) {
 }
 
 // sampleDoc returns the OpenAPI document of an API that holds only the
-// sample operations, documented as [New] documents its operations, with
-// the shared problems of [sampleShared].
+// sample operations, on its groups, with the refusals of
+// [addSampleRefusals], after the closing pass.
 func sampleDoc() *huma.OpenAPI {
 	configureErrors()
 	config := huma.DefaultConfig(schemaTitle, schemaVersion)
 	config.Info.Description = errorDocs
 	config.OpenAPI.Tags = []*huma.Tag{{Name: sampleTag, Description: "Operations of each kind, for tests."}}
-	api := humagin.New(gin.New(), config)
+	a := &API{api: humagin.New(gin.New(), config)}
+	a.closeOnce = sync.OnceFunc(a.close)
+	a.addGroups(newRateLimiter(time.Now))
 
-	registerSamples(api)
-	shared := sampleShared()
-	documentSharedProblems(api, shared)
-	requireRedirectLocations(api.OpenAPI())
-	registerProblemTypes(api, shared)
-	return api.OpenAPI()
+	registerSamples(a)
+	addSampleRefusals(a)
+	return a.document()
 }

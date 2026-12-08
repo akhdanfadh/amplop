@@ -124,7 +124,7 @@ func TestSyncAccountCrossOrigin(t *testing.T) {
 
 // The contract allows a null failure, which every healthy account sends.
 func TestAccountSyncSchema(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	failure := doc.Components.Schemas.Map()["AccountSync"].Properties["failure"]
 
@@ -133,7 +133,7 @@ func TestAccountSyncSchema(t *testing.T) {
 
 // The contract lists every action a listed account can allow.
 func TestListedAccountSchema(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	actions := doc.Components.Schemas.Map()["ListedAccount"].Properties["allowedActions"]
 

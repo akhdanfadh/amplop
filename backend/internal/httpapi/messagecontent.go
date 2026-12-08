@@ -18,7 +18,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/util/access"
 )
 
 const (
@@ -65,7 +64,7 @@ type messageContentHandler struct {
 	contents messageContentService
 }
 
-func registerMessageContent(api huma.API, contents messageContentService) {
+func registerMessageContent(api *API, contents messageContentService) {
 	handler := messageContentHandler{contents: contents}
 	registerMessageContentRead(api, handler)
 	registerMessageBodyRead(api, handler)
@@ -219,8 +218,8 @@ type messageAttachment struct {
 	URL       string `json:"url" doc:"Downloads it."`
 }
 
-func registerMessageContentRead(api huma.API, handler messageContentHandler) {
-	huma.Register(api, huma.Operation{
+func registerMessageContentRead(api *API, handler messageContentHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getMessageContent",
 		Method:      http.MethodGet,
 		Path:        messagesPath + "/{id}/content",
@@ -228,9 +227,7 @@ func registerMessageContentRead(api huma.API, handler messageContentHandler) {
 		Tags:        []string{tagMessages},
 		Description: "Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. " +
 			"Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: messageContentResponses(api, messagecontent.ErrMessageNotFound),
+		Responses: messageContentResponses(api.api, messagecontent.ErrMessageNotFound),
 	}, handler.handleGetMessageContent)
 }
 
@@ -286,13 +283,13 @@ type messageBodyInput struct {
 	Remote string `query:"remote" enum:"blocked,allowed" default:"blocked" doc:"allowed loads the remote images the body refers to, telling their sender the message was read; blocked leaves them out."`
 }
 
-func registerMessageBodyRead(api huma.API, handler messageContentHandler) {
-	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
+func registerMessageBodyRead(api *API, handler messageContentHandler) {
+	responses := messageContentResponses(api.api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else.",
 		Content:     map[string]*huma.MediaType{"text/html": {Schema: &huma.Schema{Type: huma.TypeString}}},
 	}
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getMessageBody",
 		Method:      http.MethodGet,
 		Path:        messagesPath + "/{id}/bodies/{part}",
@@ -301,10 +298,8 @@ func registerMessageBodyRead(api huma.API, handler messageContentHandler) {
 		Description: "Returns an HTML body of one of the signed-in account's messages as a document for a frame on amplop's own pages; its url in the message's content names it. " +
 			"Only a frame loads it.",
 		Metadata: map[string]any{
-			accessKey:    access.Member,
 			fetchDestKey: []string{fetchDestIframe},
 		},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleGetMessageBody)
 }
@@ -329,13 +324,13 @@ func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *mes
 // Message part read
 // ========================
 
-func registerMessagePartRead(api huma.API, handler messageContentHandler) {
-	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
+func registerMessagePartRead(api *API, handler messageContentHandler) {
+	responses := messageContentResponses(api.api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of.",
 		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
 	}
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getMessagePart",
 		Method:      http.MethodGet,
 		Path:        messagesPath + "/{id}/parts/{part}",
@@ -344,13 +339,11 @@ func registerMessagePartRead(api huma.API, handler messageContentHandler) {
 		Description: "Returns one part of one of the signed-in account's messages: an attachment, an image its HTML shows, or a text body whole. " +
 			"A part not stored yet, e.g. an attachment never downloaded, is fetched from the mail provider first.",
 		Metadata: map[string]any{
-			accessKey: access.Member,
 			// An image in a body's frame, a part opened in a tab, and a
 			// download link and the web app's own calls, which both send
 			// empty (measured in Chromium 158).
 			fetchDestKey: []string{fetchDestImage, fetchDestDocument, fetchDestEmpty},
 		},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleGetMessagePart)
 }

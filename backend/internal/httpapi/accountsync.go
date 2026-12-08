@@ -12,7 +12,6 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/access"
 )
 
 // ========================
@@ -60,8 +59,8 @@ func accountSyncOf(report mailsync.Report) accountSync {
 	return sync
 }
 
-func registerAccountSync(api huma.API, handler connectedAccountHandler) {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
+func registerAccountSync(api *API, handler connectedAccountHandler) {
+	responses := problemResponses(api.api, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
 	accountNotFoundResponse(responses)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
@@ -75,7 +74,7 @@ func registerAccountSync(api huma.API, handler connectedAccountHandler) {
 	throttled.Description = "The account's sync was requested in the last 15 seconds."
 	throttled.Content[problemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "syncConnectedAccount",
 		Method:      http.MethodPost,
 		Path:        connectedAccountsPath + "/{id}/sync",
@@ -84,8 +83,6 @@ func registerAccountSync(api huma.API, handler connectedAccountHandler) {
 		Description: "Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. " +
 			"A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. " +
 			"One request per account every 15 seconds. The account's allowedActions in the list says whether it can sync now.",
-		Metadata:      map[string]any{accessKey: access.Member},
-		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusAccepted,
 		Responses:     responses,
 	}, handler.handleSyncAccount)

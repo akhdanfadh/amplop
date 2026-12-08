@@ -13,7 +13,6 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
-	"amplop/internal/util/access"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"
@@ -46,7 +45,7 @@ type outgoingMessageHandler struct {
 	providers offeredProviders
 }
 
-func registerOutgoingMessages(api huma.API, service outgoingMessageService, providers offeredProviders) {
+func registerOutgoingMessages(api *API, service outgoingMessageService, providers offeredProviders) {
 	handler := outgoingMessageHandler{service: service, providers: providers}
 
 	registerOutgoingMessageSend(api, handler)
@@ -265,8 +264,8 @@ type newOutgoingMessage struct {
 	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerOutgoingMessageSend(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerOutgoingMessageSend(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "sendMessage",
 		Method:      http.MethodPost,
 		Path:        outgoingMessagesPath,
@@ -274,10 +273,8 @@ func registerOutgoingMessageSend(api huma.API, handler outgoingMessageHandler) {
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: access.Member},
-		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
-		Responses:     outgoingMessageSendResponses(api),
+		Responses:     outgoingMessageSendResponses(api.api),
 		Extensions:    idempotent(),
 	}, handler.handleSendMessage)
 }
@@ -402,8 +399,8 @@ type newReply struct {
 	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerReplyToMessage(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerReplyToMessage(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "replyToMessage",
 		Method:      http.MethodPost,
 		Path:        messagesPath + "/{id}/replies",
@@ -413,10 +410,8 @@ func registerReplyToMessage(api huma.API, handler outgoingMessageHandler) {
 			"Its subject is the answered message's, cut at 500 characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. " +
 			"Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: access.Member},
-		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
-		Responses:     replyResponses(api),
+		Responses:     replyResponses(api.api),
 		Extensions:    idempotent(),
 	}, handler.handleReplyToMessage)
 }
@@ -482,16 +477,14 @@ type outgoingMessages struct {
 	Messages []outgoingMessageSummary `json:"messages" nullable:"false" doc:"The newest 50, newest first."`
 }
 
-func registerOutgoingMessageList(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerOutgoingMessageList(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listOutgoingMessages",
 		Method:      http.MethodGet,
 		Path:        outgoingMessagesPath,
 		Summary:     "List Outgoing Messages",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListOutgoingMessages)
 }
 
@@ -516,17 +509,15 @@ type outgoingMessageInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"Outgoing message ID."`
 }
 
-func registerOutgoingMessageRead(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerOutgoingMessageRead(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getOutgoingMessage",
 		Method:      http.MethodGet,
 		Path:        outgoingMessagesPath + "/{id}",
 		Summary:     "Get Outgoing Message",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Returns one of the signed-in account's outgoing messages with its body and status.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   outgoingMessageResponses(api),
+		Responses:   outgoingMessageResponses(api.api),
 	}, handler.handleGetOutgoingMessage)
 }
 
@@ -558,8 +549,8 @@ type messageEdits struct {
 	Body    string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerSendAgain(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerSendAgain(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "sendMessageAgain",
 		Method:      http.MethodPost,
 		Path:        outgoingMessagesPath + "/{id}/send-again",
@@ -569,10 +560,8 @@ func registerSendAgain(api huma.API, handler outgoingMessageHandler) {
 			"With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. " +
 			"The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: access.Member},
-		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
-		Responses:     sendAgainResponses(api),
+		Responses:     sendAgainResponses(api.api),
 		Extensions:    idempotent(),
 	}, handler.handleSendMessageAgain)
 }
@@ -638,8 +627,8 @@ func sendAgainProblem(err error) error {
 // Dismiss outgoing message
 // ========================
 
-func registerOutgoingMessageDismissal(api huma.API, handler outgoingMessageHandler) {
-	huma.Register(api, huma.Operation{
+func registerOutgoingMessageDismissal(api *API, handler outgoingMessageHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "dismissOutgoingMessage",
 		Method:      http.MethodPost,
 		Path:        outgoingMessagesPath + "/{id}/dismiss",
@@ -647,9 +636,7 @@ func registerOutgoingMessageDismissal(api huma.API, handler outgoingMessageHandl
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. " +
 			"It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.",
-		Metadata:   map[string]any{accessKey: access.Member},
-		Security:   []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:  dismissResponses(api),
+		Responses:  dismissResponses(api.api),
 		Extensions: idempotent(),
 	}, handler.handleDismissOutgoingMessage)
 }

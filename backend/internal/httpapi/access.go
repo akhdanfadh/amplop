@@ -13,7 +13,7 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// accessKey names the shared operation metadata entry for required access.
+// accessKey names the operation metadata entry its group's level stamp sits in.
 const accessKey = "access"
 
 // Caller is who sent a request to an operation that needs a session.
@@ -42,12 +42,11 @@ type Checker interface {
 	Check(ctx context.Context, secret string, level access.Level) (Caller, context.Context, error)
 }
 
-// withAccess enforces each operation's access level before parsing its inputs.
-// Missing or invalid access metadata requires admin access.
-func withAccess(api huma.API, checker Checker) func(huma.Context, func(huma.Context)) {
+// withAccess enforces level, the access level of its group's operations,
+// before parsing their inputs.
+func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		op := ctx.Operation()
-		if !needsSession(op) {
+		if level == access.Public {
 			next(ctx)
 			return
 		}
@@ -59,7 +58,7 @@ func withAccess(api huma.API, checker Checker) func(huma.Context, func(huma.Cont
 			refuse(ctx, unauthenticatedProblem())
 			return
 		}
-		caller, checked, err := checker.Check(ctx.Context(), cookie.Value, operationAccess(op))
+		caller, checked, err := checker.Check(ctx.Context(), cookie.Value, level)
 		if refusal, ok := errors.AsType[*problem](err); ok {
 			refuse(ctx, refusal)
 			return
@@ -99,14 +98,11 @@ func (a *API) Lookup(ctx context.Context, secret string) (caller Caller, found b
 	return caller, true, nil
 }
 
-// operationAccess returns op's required access level from its metadata.
-// Missing or invalid metadata requires admin access.
+// operationAccess returns the access level op's group gave it, or zero for
+// an operation outside every group.
 func operationAccess(op *huma.Operation) access.Level {
-	level, ok := op.Metadata[accessKey].(access.Level)
-	if !ok || level < access.Public || level > access.Admin {
-		return access.Admin
-	}
-	return level
+	stamp, _ := op.Metadata[accessKey].(levelStamp)
+	return stamp.level
 }
 
 // needsSession reports whether [withAccess] refuses a request to op without

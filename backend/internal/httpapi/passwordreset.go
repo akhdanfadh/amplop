@@ -11,7 +11,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -34,7 +33,7 @@ type passwordResetHandler struct {
 	completion passwordResetCompletionService
 }
 
-func registerPasswordReset(api huma.API, requests passwordResetRequestService, completion passwordResetCompletionService) {
+func registerPasswordReset(api *API, requests passwordResetRequestService, completion passwordResetCompletionService) {
 	handler := passwordResetHandler{requests: requests, completion: completion}
 
 	registerPasswordResetRequest(api, handler)
@@ -74,8 +73,8 @@ type passwordResetRequestResult struct {
 	Status passwordResetRequestStatus `json:"status" enum:"requested" doc:"The same for every accepted request, so it does not tell whether the email has an account."`
 }
 
-func registerPasswordResetRequest(api huma.API, handler passwordResetHandler) {
-	huma.Register(api, huma.Operation{
+func registerPasswordResetRequest(api *API, handler passwordResetHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "requestPasswordResetLink",
 		Method:      http.MethodPost,
 		Path:        passwordResetLinksPath,
@@ -84,10 +83,9 @@ func registerPasswordResetRequest(api huma.API, handler passwordResetHandler) {
 		Description: "Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, " +
 			"unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. " +
 			"Earlier links keep working. One client may ask 10 times in 15 minutes.",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Middlewares:   huma.Middlewares{withNoStore},
 		DefaultStatus: http.StatusAccepted,
-		Responses:     passwordResetRequestResponses(api),
+		Responses:     passwordResetRequestResponses(api.api),
 	}, handler.handleRequestPasswordResetLink)
 }
 
@@ -140,8 +138,8 @@ type passwordResetResult struct {
 	Email string `json:"email" doc:"The account's email, for signing in with the new password."`
 }
 
-func registerPasswordResetComplete(api huma.API, handler passwordResetHandler) {
-	huma.Register(api, huma.Operation{
+func registerPasswordResetComplete(api *API, handler passwordResetHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemPasswordResetLink",
 		Method:      http.MethodPost,
 		Path:        passwordResetRedeemPath,
@@ -150,9 +148,8 @@ func registerPasswordResetComplete(api huma.API, handler passwordResetHandler) {
 		Description: "Sets the password of the account the link was sent to, when the email given is the one the link was sent to; " +
 			"signs that account out everywhere and uses up all of its reset links. " +
 			"TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.",
-		Metadata:    map[string]any{accessKey: access.Public},
 		Middlewares: huma.Middlewares{withNoStore},
-		Responses:   passwordResetCompleteResponses(api),
+		Responses:   passwordResetCompleteResponses(api.api),
 	}, handler.handleRedeemPasswordResetLink)
 }
 

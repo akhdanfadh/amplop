@@ -12,7 +12,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/systememail"
-	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -42,7 +41,7 @@ type registrationHandler struct {
 	completion registrationCompletionService
 }
 
-func registerRegistration(api huma.API, service registrationService, requests registrationRequestService, completion registrationCompletionService) {
+func registerRegistration(api *API, service registrationService, requests registrationRequestService, completion registrationCompletionService) {
 	handler := registrationHandler{service: service, requests: requests, completion: completion}
 
 	registerGetRegistration(api, handler)
@@ -60,15 +59,14 @@ type registrationAvailability struct {
 	Open bool `json:"open" doc:"Whether visitors can register now: an administrator opened registration and the system email settings in use passed a test."`
 }
 
-func registerGetRegistration(api huma.API, handler registrationHandler) {
-	huma.Register(api, huma.Operation{
+func registerGetRegistration(api *API, handler registrationHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "getRegistration",
 		Method:      http.MethodGet,
 		Path:        registrationPath,
 		Summary:     "Get Registration Status",
 		Tags:        []string{tagRegistration},
 		Description: "Whether visitors can register.",
-		Metadata:    map[string]any{accessKey: access.Public},
 	}, handler.handleGetRegistration)
 }
 
@@ -103,15 +101,13 @@ func (registrationSettings) TransformSchema(_ huma.Registry, s *huma.Schema) *hu
 	return s
 }
 
-func registerRegistrationSettings(api huma.API, handler registrationHandler) {
-	huma.Register(api, huma.Operation{
+func registerRegistrationSettings(api *API, handler registrationHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "getRegistrationSettings",
 		Method:      http.MethodGet,
 		Path:        registrationSettingsPath,
 		Summary:     "Get Registration Settings",
 		Tags:        []string{tagRegistration},
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetRegistrationSettings)
 }
 
@@ -148,17 +144,15 @@ type newRegistrationSettings struct {
 	Open bool `json:"open" doc:"True opens registration to anyone who can reach this amplop; false closes it."`
 }
 
-func registerRegistrationSave(api huma.API, handler registrationHandler) {
-	huma.Register(api, huma.Operation{
+func registerRegistrationSave(api *API, handler registrationHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "saveRegistrationSettings",
 		Method:      http.MethodPut,
 		Path:        registrationSettingsPath,
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
 		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.",
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   registrationSaveResponses(api),
+		Responses:   registrationSaveResponses(api.api),
 	}, handler.handleSaveRegistration)
 }
 
@@ -229,8 +223,8 @@ type registrationRequestResult struct {
 	Status registrationRequestStatus `json:"status" enum:"requested" doc:"The same for every accepted request, so it does not tell whether the email has an account."`
 }
 
-func registerRegistrationRequest(api huma.API, handler registrationHandler) {
-	huma.Register(api, huma.Operation{
+func registerRegistrationRequest(api *API, handler registrationHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "requestRegistrationLink",
 		Method:      http.MethodPost,
 		Path:        registrationLinksPath,
@@ -239,9 +233,8 @@ func registerRegistrationRequest(api huma.API, handler registrationHandler) {
 		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
 			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
 			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
-		Metadata:    map[string]any{accessKey: access.Public},
 		Middlewares: huma.Middlewares{withNoStore},
-		Responses:   registrationRequestResponses(api),
+		Responses:   registrationRequestResponses(api.api),
 	}, handler.handleRequestRegistrationLink)
 }
 
@@ -312,8 +305,8 @@ type registeredMember struct {
 	Email string `json:"email" doc:"The email the link was sent to, for signing in."`
 }
 
-func registerRegistrationComplete(api huma.API, handler registrationHandler) {
-	huma.Register(api, huma.Operation{
+func registerRegistrationComplete(api *API, handler registrationHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemRegistrationLink",
 		Method:      http.MethodPost,
 		Path:        registrationRedeemPath,
@@ -321,10 +314,9 @@ func registerRegistrationComplete(api huma.API, handler registrationHandler) {
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
 			"Uses up every link sent to that email. Needs no session and signs no one in.",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Middlewares:   huma.Middlewares{withNoStore},
 		DefaultStatus: http.StatusCreated,
-		Responses:     registrationCompleteResponses(api),
+		Responses:     registrationCompleteResponses(api.api),
 	}, handler.handleRedeemRegistrationLink)
 }
 

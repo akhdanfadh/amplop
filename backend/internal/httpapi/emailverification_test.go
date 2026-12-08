@@ -204,7 +204,7 @@ func TestEmailVerificationUnexpectedFailure(t *testing.T) {
 }
 
 func TestEmailVerificationOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	for _, op := range []struct {
 		operation *huma.Operation
@@ -218,7 +218,7 @@ func TestEmailVerificationOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, op.access, operation.Metadata[accessKey], op.id)
+		assert.Equal(t, op.access, operationAccess(operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)

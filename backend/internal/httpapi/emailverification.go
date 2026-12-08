@@ -11,7 +11,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
-	"amplop/internal/util/access"
 )
 
 type emailVerificationService interface {
@@ -23,7 +22,7 @@ type emailVerificationHandler struct {
 	service emailVerificationService
 }
 
-func registerEmailVerification(api huma.API, service emailVerificationService) {
+func registerEmailVerification(api *API, service emailVerificationService) {
 	handler := emailVerificationHandler{service: service}
 
 	registerEmailVerificationRequest(api, handler)
@@ -44,8 +43,8 @@ type sentEmailVerification struct {
 	Address string `json:"address" doc:"Where the link was sent: the account's email address."`
 }
 
-func registerEmailVerificationRequest(api huma.API, handler emailVerificationHandler) {
-	huma.Register(api, huma.Operation{
+func registerEmailVerificationRequest(api *API, handler emailVerificationHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "requestEmailVerification",
 		Method:      http.MethodPost,
 		Path:        "/account/email-verification",
@@ -53,9 +52,7 @@ func registerEmailVerificationRequest(api huma.API, handler emailVerificationHan
 		Tags:        []string{tagEmailVerification},
 		Description: "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. " +
 			"At most 3 links are sent in 15 minutes and 10 in 24 hours.",
-		Metadata:  map[string]any{accessKey: access.Member},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: emailVerificationRequestResponses(api),
+		Responses: emailVerificationRequestResponses(api.api),
 	}, handler.handleRequestEmailVerification)
 }
 
@@ -132,17 +129,16 @@ type emailVerificationResult struct {
 	Status emailVerificationStatus `json:"status" enum:"verified"`
 }
 
-func registerEmailVerificationRedeem(api huma.API, handler emailVerificationHandler) {
-	huma.Register(api, huma.Operation{
+func registerEmailVerificationRedeem(api *API, handler emailVerificationHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redeemEmailVerification",
 		Method:      http.MethodPost,
 		Path:        "/email-verifications/redeem",
 		Summary:     "Verify Email Address",
 		Tags:        []string{tagEmailVerification},
 		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.",
-		Metadata:    map[string]any{accessKey: access.Public},
 		Middlewares: huma.Middlewares{withNoStore},
-		Responses:   emailVerificationRedeemResponses(api),
+		Responses:   emailVerificationRedeemResponses(api.api),
 	}, handler.handleRedeemEmailVerification)
 }
 

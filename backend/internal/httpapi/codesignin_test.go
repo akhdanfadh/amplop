@@ -142,11 +142,11 @@ func TestCodeSessionRequestGate(t *testing.T) {
 }
 
 func TestCodeSessionOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	path := doc.Paths["/sessions/totp"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Post)
-	assert.Equal(t, access.Public, path.Post.Metadata[accessKey])
+	assert.Equal(t, access.Public, operationAccess(path.Post))
 	assert.Equal(t, []map[string][]string{{challengeSecuritySchemeName: {}}}, path.Post.Security)
 	assert.Empty(t, path.Post.Parameters, "the browser supplies the HttpOnly cookie automatically")
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])

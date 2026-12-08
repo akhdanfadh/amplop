@@ -829,17 +829,18 @@ GET, HEAD, and OPTIONS must not perform user actions, such as changing mail.
 Session checks may refresh activity timestamps or delete expired session rows.
 Cross-site protection always allows these methods; use write methods for actions.
 
-Access checks use Huma middleware because it can read the matched operation's
-`Metadata["access"]`. Declare `access.Public` (`internal/util/access`) for
-public operations, `access.Enrollment` for those an administrator still
-setting up two-factor authentication may use too (reading the session,
-signing out, the setup itself), `access.Member` for any valid session, or
-`access.Admin` for administrators with confirmed TOTP. Missing or
-invalid metadata requires admin access. This metadata is shared endpoint
-configuration. The kit asks identity's checker whether the session may
-call the operation; each request's context then holds the caller, the
-member's and the session's IDs, which `CallerFrom` reads, and identity's
-checked session, which identity's own handlers read.
+Access checks run as Huma group middleware, which runs on every operation
+of its group. Register an operation on the group of its access level:
+`Public()` for public operations, `Enrollment()` for those an administrator
+still setting up two-factor authentication may use too (reading the
+session, signing out, the setup itself), `Member()` for any valid session,
+or `Admin()` for administrators with confirmed TOTP. The group gives the
+operation its level (`access.Public` and the others, in
+`internal/util/access`) and, beyond `Public`, the session cookie's security
+requirement. The kit asks identity's checker whether the session may call
+the operation; each request's context then holds the caller, the member's
+and the session's IDs, which `CallerFrom` reads, and identity's checked
+session, which identity's own handlers read.
 
 Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
 caches do not retain account data or reuse stale authentication responses.
@@ -1740,9 +1741,8 @@ sign-out, and the two-factor enrollment operations accept it, every other
 operation answers 403 `totp-required`, and its session lives 15 minutes.
 Finishing enrollment replaces it with a full session. Members always
 receive member access and `totpRequired: false`, whether or not they enable
-TOTP. Operations declare their level in `accessKey` metadata
-(`access.Enrollment`, `access.Member`, `access.Admin`); missing
-metadata means admin.
+TOTP. Operations take their level from the group they are registered on
+(`access.Enrollment`, `access.Member`, `access.Admin`).
 
 Identity reads the current account and factor through the session row in one
 query. A session revoked by finishing two-factor enrollment cannot gain admin
@@ -3911,7 +3911,9 @@ comment groups related code for readability, as
 
 Keep shared paths, service interfaces, handler dependencies, and the
 `register<Feature>` entry point at the top. That entry point calls a
-`register<Operation>` function for each operation.
+`register<Operation>` function for each operation, which registers it on
+the group of its access level, e.g. `api.Member()`; the group gives it
+its access check and, beyond `Public()`, its `Security`.
 
 Group each operation under a banner (see
 [Files and sections](#files-and-sections)), and keep its constants,

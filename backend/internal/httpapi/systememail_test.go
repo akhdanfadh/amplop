@@ -374,7 +374,7 @@ func TestSystemEmailAccess(t *testing.T) {
 }
 
 func TestSystemEmailOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	for _, op := range []struct {
 		operation *huma.Operation
 		id        string
@@ -387,7 +387,7 @@ func TestSystemEmailOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, access.Admin, operation.Metadata[accessKey], op.id)
+		assert.Equal(t, access.Admin, operationAccess(operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)

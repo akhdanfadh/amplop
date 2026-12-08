@@ -26,7 +26,7 @@ func TestAccessGate(t *testing.T) {
 	admin := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Admin}
 	for _, c := range []struct {
 		name     string
-		level    any
+		level    access.Level
 		identity session.Identity
 		cookie   string
 		err      error
@@ -44,17 +44,13 @@ func TestAccessGate(t *testing.T) {
 		{"pending admin as admin", access.Admin, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
 		{"member cannot claim enrollment", access.Member, session.Identity{User: member.User, Access: access.Enrollment}, "test-secret", nil, http.StatusForbidden, "forbidden"},
 		{"admin", access.Admin, admin, "test-secret", nil, http.StatusOK, ""},
-		{"omitted defaults admin", nil, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"wrong metadata type", "public", adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"unknown level", access.Level(-1), adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"unknown high level", access.Level(99), member, "test-secret", nil, http.StatusForbidden, "forbidden"},
 		{"member cannot gain admin", access.Admin, session.Identity{User: member.User, Access: access.Admin}, "test-secret", nil, http.StatusForbidden, "forbidden"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSessions{identity: c.identity, currentErr: c.err}
 			api := New(discard, Services{Session: service})
 			called := false
-			huma.Register(api.api, huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access", Metadata: map[string]any{accessKey: c.level}}, func(ctx context.Context, _ *struct{}) (*output[healthStatus], error) {
+			huma.Register(api.groups[c.level], huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access"}, func(ctx context.Context, _ *struct{}) (*output[healthStatus], error) {
 				called = true
 				if c.level != access.Public {
 					assert.Equal(t, c.identity, currentFrom(ctx).Identity)
@@ -96,6 +92,33 @@ func TestAccessGate(t *testing.T) {
 	}
 }
 
+// An operation outside every group would run without the access check, so
+// the closing pass refuses it. Registration ends at the first Handler call.
+func TestAccessNoLevel(t *testing.T) {
+	ok := func(context.Context, *struct{}) (*output[healthStatus], error) {
+		return respondData(healthStatus{Status: "ok"}), nil
+	}
+
+	t.Run("outside every group", func(t *testing.T) {
+		api := New(discard, Services{})
+		huma.Register(api.api, huma.Operation{OperationID: "testUngrouped", Method: http.MethodGet, Path: "/test-ungrouped"}, ok)
+		const refusal = "httpapi: no access level, registered outside every group: testUngrouped"
+		assert.PanicsWithValue(t, refusal, func() { api.Handler() })
+		// A caller that recovered gets the same refusal, never a document
+		// the closing pass did not finish.
+		assert.PanicsWithValue(t, refusal, func() { api.Handler() })
+		assert.PanicsWithValue(t, refusal, func() { _, _ = api.OpenAPI() })
+	})
+
+	t.Run("after Handler", func(t *testing.T) {
+		api := New(discard, Services{})
+		api.Handler()
+		assert.PanicsWithValue(t, "httpapi: testLate registered after the API was served or exported", func() {
+			huma.Register(api.Member(), huma.Operation{OperationID: "testLate", Method: http.MethodGet, Path: "/test-late"}, ok)
+		})
+	})
+}
+
 func TestCurrentSessionHTTP(t *testing.T) {
 	service := &fakeSessions{}
 	api := New(discard, Services{Session: service})
@@ -123,7 +146,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 func TestAccessBeforeValidation(t *testing.T) {
 	api := New(discard, Services{})
 	called := false
-	huma.Register(api.api, huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write", Metadata: map[string]any{accessKey: access.Member}}, func(_ context.Context, _ *struct {
+	huma.Register(api.Member(), huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write"}, func(_ context.Context, _ *struct {
 		Body struct {
 			Required string `json:"required"`
 		}
@@ -148,7 +171,7 @@ func TestAccessStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	service := &fakeSessions{currentErr: errors.New("session storage unavailable")}
 	api := New(logger, Services{Session: service})
-	huma.Register(api.api, huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read", Metadata: map[string]any{accessKey: access.Member}}, func(context.Context, *struct{}) (*output[healthStatus], error) {
+	huma.Register(api.Member(), huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read"}, func(context.Context, *struct{}) (*output[healthStatus], error) {
 		return respondData(healthStatus{Status: "ok"}), nil
 	})
 	request := httptest.NewRequest(http.MethodGet, "/api/v0/member-read", nil)
@@ -166,18 +189,18 @@ func TestAccessStorageFailure(t *testing.T) {
 }
 
 func TestAccessDeclarations(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	for _, op := range []*huma.Operation{
 		doc.Paths["/health"].Get,
 		doc.Paths["/setup"].Get, doc.Paths["/setup"].Post,
 		doc.Paths["/sessions"].Post,
 	} {
 		require.NotNil(t, op)
-		assert.Equal(t, access.Public, op.Metadata[accessKey], op.OperationID)
+		assert.Equal(t, access.Public, operationAccess(op), op.OperationID)
 	}
 	current := doc.Paths["/sessions/current"].Get
 	require.NotNil(t, current)
-	assert.Equal(t, access.Enrollment, current.Metadata[accessKey])
+	assert.Equal(t, access.Enrollment, operationAccess(current))
 	assert.Equal(t, "getCurrentSession", current.OperationID)
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, current.Security)
 	assert.NotNil(t, current.Responses[strconv.Itoa(http.StatusOK)])
@@ -198,7 +221,7 @@ func TestAccessDeclarations(t *testing.T) {
 // 403 totp-required that [withAccess] answers an administrator without
 // two-factor authentication, beside its own 403s; the others do not.
 func TestEnrollmentAccessDocumented(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	var enrollment []string
 	for _, op := range operations(doc) {

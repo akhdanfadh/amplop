@@ -13,7 +13,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
-	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -51,15 +50,15 @@ type sessionHandler struct {
 
 // registerSession adds sign-in, current account, sign-out, and the operations
 // that list and end the user's sessions.
-func registerSession(api huma.API, service sessionService, codes codeSignInService, now func() time.Time) {
-	api.OpenAPI().Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+func registerSession(api *API, service sessionService, codes codeSignInService, now func() time.Time) {
+	api.api.OpenAPI().Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		sessionSecuritySchemeName: {
 			Type: "apiKey", In: "cookie", Name: sessionCookieName,
 			Description: "Browser session cookie issued after complete sign-in. Browsers send it automatically on subsequent requests.",
 		},
 	}
 
-	api.OpenAPI().Components.SecuritySchemes[challengeSecuritySchemeName] = &huma.SecurityScheme{
+	api.api.OpenAPI().Components.SecuritySchemes[challengeSecuritySchemeName] = &huma.SecurityScheme{
 		Type: "apiKey", In: "cookie", Name: challengeCookieName,
 		Description: "Temporary password proof. Grants no session access.",
 	}
@@ -136,10 +135,9 @@ type sessionOutput struct {
 }
 
 // registerSignIn adds password sign-in.
-func registerSignIn(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerSignIn(api *API, handler sessionHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createSession",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          sessionsPath,
 		Summary:       "Sign In",
@@ -147,7 +145,7 @@ func registerSignIn(api huma.API, handler sessionHandler) {
 		Description:   "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.",
 		Middlewares:   huma.Middlewares{withNoStore},
 		DefaultStatus: http.StatusCreated,
-		Responses:     signInResponses(api),
+		Responses:     signInResponses(api.api),
 	}, handler.handleCreateSession)
 }
 
@@ -241,8 +239,8 @@ func (in *codeSessionInput) Resolve(ctx huma.Context) []error {
 	return resolveDevice(ctx, &in.device)
 }
 
-func registerCodeSignIn(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerCodeSignIn(api *API, handler sessionHandler) {
+	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createSessionWithCode",
 		Method:        http.MethodPost,
 		Path:          sessionsPath + "/totp",
@@ -250,10 +248,9 @@ func registerCodeSignIn(api huma.API, handler sessionHandler) {
 		Tags:          []string{tagSessions},
 		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
 		DefaultStatus: http.StatusCreated,
-		Metadata:      map[string]any{accessKey: access.Public},
 		Security:      []map[string][]string{{challengeSecuritySchemeName: {}}},
 		Middlewares:   huma.Middlewares{withNoStore},
-		Responses:     codeSignInResponses(api),
+		Responses:     codeSignInResponses(api.api),
 	}, handler.handleCreateSessionWithCode)
 }
 
@@ -339,16 +336,14 @@ type currentSession struct {
 }
 
 // registerCurrentSession adds the signed-in account operation.
-func registerCurrentSession(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerCurrentSession(api *API, handler sessionHandler) {
+	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID: "getCurrentSession",
 		Method:      http.MethodGet,
 		Path:        currentSessionPath,
 		Summary:     "Get Current Session",
 		Tags:        []string{tagSessions},
 		Description: "Returns the signed-in account.",
-		Metadata:    map[string]any{accessKey: access.Enrollment},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetCurrentSession)
 }
 
@@ -371,8 +366,8 @@ type signOutOutput struct {
 }
 
 // registerSignOut adds browser session deletion.
-func registerSignOut(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerSignOut(api *API, handler sessionHandler) {
+	huma.Register(api.Enrollment(), huma.Operation{
 		OperationID:   "deleteCurrentSession",
 		Method:        http.MethodDelete,
 		Path:          currentSessionPath,
@@ -380,8 +375,6 @@ func registerSignOut(api huma.API, handler sessionHandler) {
 		Tags:          []string{tagSessions},
 		Description:   "Ends the current session.",
 		DefaultStatus: http.StatusNoContent,
-		Metadata:      map[string]any{accessKey: access.Enrollment},
-		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleDeleteCurrentSession)
 }
 
@@ -414,16 +407,14 @@ type listedSessions struct {
 	Sessions []listedSession `json:"sessions" nullable:"false" doc:"Live sessions, newest sign-in first."`
 }
 
-func registerSessionList(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerSessionList(api *API, handler sessionHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listSessions",
 		Method:      http.MethodGet,
 		Path:        sessionsPath,
 		Summary:     "List Sessions",
 		Tags:        []string{tagSessions},
 		Description: "Lists the signed-in account's live sessions.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListSessions)
 }
 
@@ -468,17 +459,15 @@ type sessionEndInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"Session ID from the session list."`
 }
 
-func registerSessionEnd(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerSessionEnd(api *API, handler sessionHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteSession",
 		Method:      http.MethodDelete,
 		Path:        sessionsPath + "/{id}",
 		Summary:     "End Session",
 		Tags:        []string{tagSessions},
 		Description: "Ends another session of the signed-in account. To end the current session, sign out instead.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses:   sessionEndResponses(api),
+		Responses:   sessionEndResponses(api.api),
 	}, handler.handleDeleteSession)
 }
 
@@ -522,16 +511,14 @@ func sessionEndProblem(err error) error {
 // Other sessions end
 // ========================
 
-func registerOtherSessionsEnd(api huma.API, handler sessionHandler) {
-	huma.Register(api, huma.Operation{
+func registerOtherSessionsEnd(api *API, handler sessionHandler) {
+	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteOtherSessions",
 		Method:      http.MethodDelete,
 		Path:        otherSessionsPath,
 		Summary:     "End Other Sessions",
 		Tags:        []string{tagSessions},
 		Description: "Ends every session of the signed-in account except the current one. The count excludes sessions that had already expired.",
-		Metadata:    map[string]any{accessKey: access.Member},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleDeleteOtherSessions)
 }
 

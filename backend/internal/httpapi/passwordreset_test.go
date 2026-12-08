@@ -248,7 +248,7 @@ func TestRedeemPasswordResetLinkPasswordRule(t *testing.T) {
 }
 
 func TestPasswordResetOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	for _, c := range []struct {
 		path     string
@@ -263,7 +263,7 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 		operation := item.Post
 		require.NotNil(t, operation, c.id)
 		assert.Equal(t, c.id, operation.OperationID)
-		assert.Equal(t, access.Public, operation.Metadata[accessKey], c.id)
+		assert.Equal(t, access.Public, operationAccess(operation), c.id)
 		assert.Empty(t, operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(operation.Responses)), c.id)
 	}

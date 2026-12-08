@@ -724,7 +724,7 @@ func TestEnrollmentAccess(t *testing.T) {
 }
 
 func TestTOTPOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 	for _, c := range []struct {
 		method, path, id string
 		access           access.Level
@@ -747,7 +747,7 @@ func TestTOTPOpenAPI(t *testing.T) {
 			op := map[string]*huma.Operation{http.MethodGet: path.Get, http.MethodPost: path.Post, http.MethodDelete: path.Delete}[c.method]
 			require.NotNil(t, op)
 			assert.Equal(t, c.id, op.OperationID)
-			assert.Equal(t, c.access, op.Metadata[accessKey])
+			assert.Equal(t, c.access, operationAccess(op))
 			assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
 			for _, status := range c.statuses {
 				require.NotNil(t, op.Responses[strconv.Itoa(status)], "status %d", status)

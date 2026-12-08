@@ -7,12 +7,17 @@ import (
 	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 	"github.com/gin-gonic/gin"
+
+	"amplop/internal/util/access"
 )
 
 const schemaTitle = "amplop"
@@ -26,6 +31,11 @@ type API struct {
 	checker Checker
 	// refusals are the checker's refusals, from [API.AddRefusal].
 	refusals []sharedProblem
+	// groups holds each level's group of operations.
+	groups map[access.Level]huma.API
+	// closeOnce runs [API.close] once; closed is true from its start.
+	closeOnce func()
+	closed    atomic.Bool
 }
 
 // Services holds what each feature's operations call. Fields may be nil
@@ -77,7 +87,8 @@ type Services struct {
 // New registers operations; logger receives one line per request. Build it
 // with [logging.New] so lines logged with a request's context carry its
 // request_id.
-// Create all APIs and register all operations before serving requests.
+// Register all operations before the first [API.Handler] or [API.OpenAPI]
+// call, which ends registration.
 func New(logger *slog.Logger, services Services) *API {
 	timeout := services.RequestTimeout
 	if timeout <= 0 {
@@ -143,37 +154,34 @@ func New(logger *slog.Logger, services Services) *API {
 	if now == nil {
 		now = time.Now
 	}
-	// Floods are refused before the access check and body parsing, and a
-	// request of a kind the operation does not answer, e.g. an image,
-	// before the access check reads its session.
+	// One limiter counts a client's requests across every group.
 	limiter := newRateLimiter(now)
 	checker := sessionChecker{service: services.Session}
-	api.UseMiddleware(withRateLimit(limiter), withFetchDest(), withAccess(api, checker))
 	a := &API{router: router, api: api, checker: checker}
+	// A failed closing pass panics again with the same value on every later
+	// call (sync.OnceFunc), so no caller that recovered gets a document it
+	// did not finish.
+	a.closeOnce = sync.OnceFunc(a.close)
+	a.addGroups(limiter)
 
-	registerHealth(api)
-	registerAccount(api, services.Account, services.Throttle, services.FirstAdminSignIn, now)
-	registerSession(api, services.Session, services.CodeSignIn, now)
+	registerHealth(a)
+	registerAccount(a, services.Account, services.Throttle, services.FirstAdminSignIn, now)
+	registerSession(a, services.Session, services.CodeSignIn, now)
 	addAccessRefusals(a)
-	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
-	registerSystemEmail(api, services.SystemEmail, services.TestMessages)
-	registerEmailVerification(api, services.EmailVerification)
-	registerMembers(api, services.Members)
-	registerRegistration(api, services.Registration, services.RegistrationRequests, services.RegistrationCompletion)
-	registerPasswordReset(api, services.PasswordResetRequests, services.PasswordResetCompletion)
+	registerTOTP(a, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
+	registerSystemEmail(a, services.SystemEmail, services.TestMessages)
+	registerEmailVerification(a, services.EmailVerification)
+	registerMembers(a, services.Members)
+	registerRegistration(a, services.Registration, services.RegistrationRequests, services.RegistrationCompletion)
+	registerPasswordReset(a, services.PasswordResetRequests, services.PasswordResetCompletion)
 	// Gmail's client is set up exactly when Gmail connections are.
 	providers := offeredProviders{gmail: services.Connections != nil}
-	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, a.Lookup)
-	registerOutgoingMessages(api, services.OutgoingMessages, providers)
-	registerMessageContent(api, services.MessageContent)
-	registerConversations(api, logger, services.Conversations, services.ConversationActions)
-	registerSearch(api, logger, services.Search, timeout)
-	registerLabels(api, services.Labels)
-
-	shared := sharedProblems(a.refusals)
-	documentSharedProblems(api, shared)
-	requireRedirectLocations(api.OpenAPI())
-	registerProblemTypes(api, shared)
+	registerConnectedAccounts(a, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, a.Lookup)
+	registerOutgoingMessages(a, services.OutgoingMessages, providers)
+	registerMessageContent(a, services.MessageContent)
+	registerConversations(a, logger, services.Conversations, services.ConversationActions)
+	registerSearch(a, logger, services.Search, timeout)
+	registerLabels(a, services.Labels)
 
 	return a
 }
@@ -184,18 +192,50 @@ func (a *API) SetTrustedProxies(cidrs []string) error {
 	return a.router.SetTrustedProxies(cidrs)
 }
 
-// Handler returns the handler for every registered route.
+// Handler returns the handler for every registered route. The first call
+// ends registration.
 func (a *API) Handler() http.Handler {
+	a.closeOnce()
 	return a.router
 }
 
 // OpenAPI returns the document indented, so committed copies diff well.
+// The first call ends registration.
 func (a *API) OpenAPI() ([]byte, error) {
+	a.closeOnce()
 	doc, err := json.MarshalIndent(a.api.OpenAPI(), "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append(doc, '\n'), nil
+}
+
+// close ends registration and documents what every operation shares. It
+// panics, naming them, when operations were registered outside every
+// group: they would run without the access check.
+func (a *API) close() {
+	a.closed.Store(true)
+
+	doc := a.api.OpenAPI()
+	var unchecked []string
+	for _, op := range operations(doc) {
+		if operationAccess(op) == 0 {
+			unchecked = append(unchecked, op.OperationID)
+		}
+	}
+	if len(unchecked) > 0 {
+		slices.Sort(unchecked)
+		panic("httpapi: no access level, registered outside every group: " + strings.Join(unchecked, ", "))
+	}
+
+	// 1. Document the shared problems, whose examples the problem types
+	// below are read from.
+	shared := sharedProblems(a.refusals)
+	documentSharedProblems(a.api, shared)
+	requireRedirectLocations(doc)
+
+	// 2. Document the problem types and append their table to the overview.
+	registerProblemTypes(a.api, shared)
 }
 
 // handleNoRoute replaces Gin's plain-text 404 with Problem Details.

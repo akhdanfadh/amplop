@@ -11,7 +11,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
-	"amplop/internal/util/access"
 )
 
 const membersPath = "/members"
@@ -31,7 +30,7 @@ type membersHandler struct {
 	service membersService
 }
 
-func registerMembers(api huma.API, service membersService) {
+func registerMembers(api *API, service membersService) {
 	handler := membersHandler{service: service}
 
 	registerMemberList(api, handler)
@@ -134,16 +133,14 @@ type listedMembers struct {
 	Members []member `json:"members" nullable:"false" doc:"Every account, oldest first."`
 }
 
-func registerMemberList(api huma.API, handler membersHandler) {
-	huma.Register(api, huma.Operation{
+func registerMemberList(api *API, handler membersHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "listMembers",
 		Method:      http.MethodGet,
 		Path:        membersPath,
 		Summary:     "List Members",
 		Tags:        []string{tagMembers},
 		Description: "Lists every account, administrators included, oldest first.",
-		Metadata:    map[string]any{accessKey: access.Admin},
-		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListMembers)
 }
 
@@ -163,8 +160,8 @@ func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*ou
 // Member deactivation
 // ========================
 
-func registerMemberDeactivation(api huma.API, handler membersHandler) {
-	huma.Register(api, huma.Operation{
+func registerMemberDeactivation(api *API, handler membersHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "deactivateMember",
 		Method:      http.MethodPost,
 		Path:        membersPath + "/{id}/deactivate",
@@ -173,9 +170,7 @@ func registerMemberDeactivation(api huma.API, handler membersHandler) {
 		Description: "Ends the member's sessions and stops them from signing in until they are reactivated. " +
 			"Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. " +
 			"The change is recorded in the audit log.",
-		Metadata:  map[string]any{accessKey: access.Admin},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: memberChangeResponses(api),
+		Responses: memberChangeResponses(api.api),
 	}, handler.handleDeactivateMember)
 }
 
@@ -193,8 +188,8 @@ func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberCh
 // Member reactivation
 // ========================
 
-func registerMemberReactivation(api huma.API, handler membersHandler) {
-	huma.Register(api, huma.Operation{
+func registerMemberReactivation(api *API, handler membersHandler) {
+	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "reactivateMember",
 		Method:      http.MethodPost,
 		Path:        membersPath + "/{id}/reactivate",
@@ -202,9 +197,7 @@ func registerMemberReactivation(api huma.API, handler membersHandler) {
 		Tags:        []string{tagMembers},
 		Description: "Lets a deactivated member sign in again with their existing password and authenticator. " +
 			"Reactivating an active member changes nothing. The change is recorded in the audit log.",
-		Metadata:  map[string]any{accessKey: access.Admin},
-		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
-		Responses: memberChangeResponses(api),
+		Responses: memberChangeResponses(api.api),
 	}, handler.handleReactivateMember)
 }
 

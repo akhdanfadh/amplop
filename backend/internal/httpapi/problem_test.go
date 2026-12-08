@@ -13,13 +13,13 @@ import (
 func TestProblemSchema(t *testing.T) {
 	a := New(discard, Services{})
 	// Inspect schema members; OpenAPI response examples also use "value".
-	doc, err := json.Marshal(a.api.OpenAPI().Components.Schemas)
+	doc, err := json.Marshal(a.document().Components.Schemas)
 	require.NoError(t, err)
 	for _, private := range []string{`"value"`, `"raw"`, `"mapped"`, `"ErrorModel"`} {
 		assert.NotContains(t, string(doc), private, "contract contains a private member")
 	}
 
-	schema := a.api.OpenAPI().Components.Schemas.Map()["Problem"]
+	schema := a.document().Components.Schemas.Map()["Problem"]
 	require.NotNil(t, schema, "public problem schema missing")
 	assert.ElementsMatch(t, []string{"detail", "status", "title", "type"}, schema.Required)
 
@@ -32,7 +32,7 @@ func TestProblemSchema(t *testing.T) {
 	var body any
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	result := &huma.ValidateResult{}
-	huma.Validate(a.api.OpenAPI().Components.Schemas, schema, huma.NewPathBuffer(nil, 0), huma.ModeReadFromServer, body, result)
+	huma.Validate(a.document().Components.Schemas, schema, huma.NewPathBuffer(nil, 0), huma.ModeReadFromServer, body, result)
 	assert.Empty(t, result.Errors, "HTTP response violates exported schema")
 }
 

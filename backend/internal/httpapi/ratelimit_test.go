@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/util/access"
 	"amplop/internal/util/clientprefix"
 )
 
@@ -112,7 +111,7 @@ func TestRateLimiterCap(t *testing.T) {
 
 // The rule picks exactly the writes anyone can send without a session.
 func TestRateLimitedOperations(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := New(discard, Services{}).document()
 
 	var limited []string
 	for _, op := range operations(doc) {
@@ -146,9 +145,8 @@ const otherWritePath = "/test/other-writes"
 func testAPI() (*API, *testClock) {
 	clock := &testClock{now: time.Now()}
 	api := newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read})
-	huma.Register(api.api, huma.Operation{
+	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createOtherTestWrite",
-		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          otherWritePath,
 		DefaultStatus: http.StatusCreated,
