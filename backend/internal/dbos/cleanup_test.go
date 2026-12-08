@@ -42,72 +42,84 @@ func (e *expiredRows) DeleteExpired(context.Context) (int, bool, error) {
 	return e.batches[e.calls-1], e.calls < len(e.batches) || e.more, nil
 }
 
-// cleanupWorker launches a worker on url calling services, with the
-// cleanup schedule paused so only [triggerCleanup] runs it, shuts it down when
-// the test ends, and returns it.
+// cleanupWorker launches a worker on url calling services, with its
+// schedules paused so only [triggerCleanup] runs a cleanup, shuts it down
+// when the test ends, and returns it.
 func cleanupWorker(t *testing.T, url string, services Services) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", services, DefaultJobs(), discard)
+	// A run firing on its own during a test would race with triggerCleanup.
+	jobs := DefaultJobs()
+	jobs.PauseSchedules = true
+	worker, err := NewWorker(url, "worker", services, jobs, discard)
 	require.NoError(t, err)
-	// A run firing on the hour during a test would race with triggerCleanup.
-	require.NoError(t, dbos.PauseSchedule(worker.ctx, cleanupSchedule))
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	return worker
 }
 
-// triggerCleanup runs the cleanup schedule now and returns what it deleted
-// by name, and its error.
-func triggerCleanup(t *testing.T, worker *Worker) (map[string]int, error) {
+// triggerCleanup runs the schedule of the cleanup name now and returns how
+// many rows it deleted, and its error.
+func triggerCleanup(t *testing.T, worker *Worker, name string) (int, error) {
 	t.Helper()
 
-	handle, err := dbos.TriggerSchedule[map[string]int](worker.ctx, cleanupSchedule)
+	handle, err := dbos.TriggerSchedule[int](worker.ctx, cleanupWorkflow+"."+name)
 	require.NoError(t, err)
 	return handle.GetResult(dbos.WithHandleTimeout(wait))
 }
 
-// The worker schedules the cleanup every hour, on the hour in UTC.
+// A cleanup's schedule is named for it and starts amplop.cleanup, every
+// hour on the hour or every day at 02:00, in UTC.
 func TestCleanupSchedule(t *testing.T) {
-	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{})
-
-	schedule, err := dbos.GetSchedule(worker.ctx, cleanupSchedule)
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+	rows := &expiredRows{}
+	require.NoError(t, worker.AddCleanup("hourly-rows", rows.DeleteExpired, Hourly))
+	require.NoError(t, worker.AddCleanup("daily-rows", rows.DeleteExpired, Daily))
 
-	assert.Equal(t, "0 0 * * * *", schedule.Schedule)
-	assert.Equal(t, "UTC", schedule.CronTimezone)
-	assert.Equal(t, cleanupWorkflow, schedule.WorkflowName)
+	crons := map[string]string{}
+	for _, name := range []string{"amplop.cleanup.hourly-rows", "amplop.cleanup.daily-rows"} {
+		schedule, err := dbos.GetSchedule(worker.ctx, name)
+		require.NoError(t, err)
+		assert.Equal(t, "UTC", schedule.CronTimezone, name)
+		assert.Equal(t, cleanupWorkflow, schedule.WorkflowName, name)
+		crons[name] = schedule.Schedule
+	}
+
+	assert.Equal(t, map[string]string{
+		"amplop.cleanup.hourly-rows": "0 0 * * * *",
+		"amplop.cleanup.daily-rows":  "0 0 2 * * *",
+	}, crons)
 }
 
-// A run deletes batches until one reports no more, for each kind of rows,
-// and stops after [maxCleanupBatches] for rows that never run out.
+// A run deletes batches until one reports no more, and stops after
+// [maxCleanupBatches] for rows that never run out.
 func TestCleanupBatches(t *testing.T) {
 	links := &expiredRows{batches: []int{3, 3, 1}}
 	endless := &expiredRows{batches: []int{1}, more: true}
 	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{EmailVerificationCleanup: links, RegistrationCleanup: endless})
 
-	deleted, err := triggerCleanup(t, worker)
+	deletedLinks, err := triggerCleanup(t, worker, "email-verification-links")
+	require.NoError(t, err)
+	deletedEndless, err := triggerCleanup(t, worker, "registration-links")
 	require.NoError(t, err)
 
-	assert.Equal(t, map[string]int{
-		"email verification links": 7, "registration links": 1,
-		"succeeded workflow runs": 0, "failed workflow runs": 0,
-	}, deleted)
+	assert.Equal(t, 7, deletedLinks)
+	assert.Equal(t, 1, deletedEndless)
 	assert.Equal(t, 3, links.calls)
 	assert.Equal(t, maxCleanupBatches, endless.calls)
 }
 
-// One kind failing does not stop the others; the run then fails, naming it.
+// A cleanup that fails ends its own run in error, naming it.
 func TestCleanupError(t *testing.T) {
-	lost := errors.New("connection lost")
-	broken := &expiredRows{err: lost}
-	links := &expiredRows{batches: []int{2}}
-	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{EmailVerificationCleanup: broken, RegistrationCleanup: links})
+	broken := &expiredRows{err: errors.New("connection lost")}
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{EmailVerificationCleanup: broken})
 
-	_, err := triggerCleanup(t, worker)
+	_, err := triggerCleanup(t, worker, "email-verification-links")
 
-	require.ErrorContains(t, err, "delete expired email verification links")
-	assert.Equal(t, 1, links.calls)
+	require.ErrorContains(t, err, "delete expired email-verification-links")
+	require.ErrorContains(t, err, "connection lost")
 }
 
 // With the features' real cleanups, a run deletes links of every kind that
@@ -157,23 +169,28 @@ func TestCleanupLinks(t *testing.T) {
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, clock),
 	})
 
-	// When the cleanup runs twice.
-	first, err := triggerCleanup(t, worker)
-	require.NoError(t, err)
-	second, err := triggerCleanup(t, worker)
-	require.NoError(t, err)
+	// When each cleanup runs twice.
+	runEach := func() map[string]int {
+		deleted := map[string]int{}
+		for _, name := range []string{"email-verification-links", "registration-links", "password-reset-links", "password-reset-attempts"} {
+			n, err := triggerCleanup(t, worker, name)
+			require.NoError(t, err)
+			deleted[name] = n
+		}
+		return deleted
+	}
+	first := runEach()
+	second := runEach()
 
 	// Then the first deletes the links past the grace and the second
 	// nothing.
 	assert.Equal(t, map[string]int{
-		"email verification links": 2, "registration links": 1,
-		"password reset links": 1, "password reset attempts": 1,
-		"succeeded workflow runs": 0, "failed workflow runs": 0,
+		"email-verification-links": 2, "registration-links": 1,
+		"password-reset-links": 1, "password-reset-attempts": 1,
 	}, first)
 	assert.Equal(t, map[string]int{
-		"email verification links": 0, "registration links": 0,
-		"password reset links": 0, "password reset attempts": 0,
-		"succeeded workflow runs": 0, "failed workflow runs": 0,
+		"email-verification-links": 0, "registration-links": 0,
+		"password-reset-links": 0, "password-reset-attempts": 0,
 	}, second)
 	rows, err := conn.Query(t.Context(), `SELECT encode(token_hash, 'hex') FROM email_verification_links
 		UNION ALL SELECT encode(token_hash, 'hex') FROM registration_links
@@ -216,11 +233,11 @@ func TestCleanupConnectStates(t *testing.T) {
 	worker := cleanupWorker(t, url, Services{ConnectStateCleanup: connectedaccount.NewStateCleanup(db, func() time.Time { return now })})
 
 	// When the cleanup runs.
-	deleted, err := triggerCleanup(t, worker)
+	deleted, err := triggerCleanup(t, worker, "connect-states")
 	require.NoError(t, err)
 
 	// Then only the state past the grace is gone.
-	assert.Equal(t, 1, deleted["connect states"])
+	assert.Equal(t, 1, deleted)
 	rows, err := conn.Query(t.Context(), "SELECT encode(state_hash, 'hex') FROM connect_states ORDER BY 1")
 	require.NoError(t, err)
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
@@ -251,7 +268,7 @@ func TestCleanupWorkflowRuns(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range runs {
-		_, err := triggerCleanup(t, worker)
+		_, err := triggerCleanup(t, worker, "succeeded-workflow-runs")
 		require.NoError(t, err)
 	}
 	conn, err := pgx.Connect(t.Context(), url)
@@ -264,14 +281,16 @@ func TestCleanupWorkflowRuns(t *testing.T) {
 		require.Positive(t, n, "run %d has steps to delete or keep", i)
 	}
 
-	// When the cleanup runs.
-	deleted, err := triggerCleanup(t, worker)
+	// When both cleanups run.
+	succeededDeleted, err := triggerCleanup(t, worker, "succeeded-workflow-runs")
+	require.NoError(t, err)
+	failedDeleted, err := triggerCleanup(t, worker, "failed-workflow-runs")
 	require.NoError(t, err)
 
 	// Then only the runs past their cutoff are gone, with their steps, and
-	// the rest keep theirs; the run that deleted them comes last.
-	assert.Equal(t, 1, deleted["succeeded workflow runs"])
-	assert.Equal(t, 3, deleted["failed workflow runs"])
+	// the rest keep theirs; the runs that deleted them come last.
+	assert.Equal(t, 1, succeededDeleted)
+	assert.Equal(t, 3, failedDeleted)
 	var keptIDs []string
 	for _, i := range kept {
 		keptIDs = append(keptIDs, ids[i])
@@ -293,7 +312,7 @@ func TestCleanupWorkflowRunsCutoff(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range 2 {
-		_, err := triggerCleanup(t, worker)
+		_, err := triggerCleanup(t, worker, "succeeded-workflow-runs")
 		require.NoError(t, err)
 	}
 	conn, err := pgx.Connect(t.Context(), url)
@@ -337,7 +356,7 @@ func TestCleanupWorkflowRunsBatches(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := cleanupWorker(t, url, Services{})
 	for range 3 {
-		_, err := triggerCleanup(t, worker)
+		_, err := triggerCleanup(t, worker, "succeeded-workflow-runs")
 		require.NoError(t, err)
 	}
 	conn, err := pgx.Connect(t.Context(), url)
@@ -396,18 +415,35 @@ func workflowIDs(t *testing.T, conn *pgx.Conn) []string {
 	return ids
 }
 
-// The hourly cleanup sweeps content no part names, after every other kind.
+// The cleanup sweeps content no part names.
 func TestCleanupUnusedContent(t *testing.T) {
 	unused := &expiredRows{batches: []int{2}}
 	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{MessageContentCleanup: unused})
 
-	deleted, err := triggerCleanup(t, worker)
+	deleted, err := triggerCleanup(t, worker, "unused-message-content")
 	require.NoError(t, err)
 
-	assert.Equal(t, 2, deleted["unused message content"])
-	names := make([]string, 0)
-	for _, c := range worker.cleanups(Services{ConnectStateCleanup: unused, MessageContentCleanup: unused}) {
-		names = append(names, c.name)
-	}
-	assert.Equal(t, "unused message content", names[len(names)-1])
+	assert.Equal(t, 2, deleted)
+}
+
+// A run naming a cleanup this worker does not have, e.g. one a newer
+// release added, taken during an upgrade, ends in an error naming it.
+func TestCleanupUnknown(t *testing.T) {
+	// Given a schedule a newer release saved for a cleanup of its own.
+	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{})
+	require.NoError(t, dbos.ApplySchedules(worker.ctx, []dbos.ScheduleSpec{{
+		ScheduleName: "amplop.cleanup.newer-rows",
+		Schedule:     cleanupCrons[Daily],
+		CronTimezone: "UTC",
+		WorkflowName: cleanupWorkflow,
+		Context:      scheduledCleanup{Cleanup: "newer-rows"},
+	}}))
+	require.NoError(t, dbos.PauseSchedule(worker.ctx, "amplop.cleanup.newer-rows"))
+
+	// When this worker runs it.
+	_, err := triggerCleanup(t, worker, "newer-rows")
+
+	// Then the run fails, naming the cleanup.
+	require.ErrorContains(t, err, errUnknownCleanup.Error())
+	require.ErrorContains(t, err, "newer-rows")
 }

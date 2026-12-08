@@ -215,7 +215,7 @@ func TestWorkerKeepsPausedSchedules(t *testing.T) {
 	require.NoError(t, err)
 	saved, err := dbos.ListSchedules(first.ctx)
 	require.NoError(t, err)
-	require.Len(t, saved, 4)
+	require.Len(t, saved, 5)
 	var names []string
 	for _, schedule := range saved {
 		names = append(names, schedule.ScheduleName)

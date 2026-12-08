@@ -23,6 +23,30 @@ import (
 // resetLinkWorkflow names the job a password reset request saves.
 const resetLinkWorkflow = "amplop.password-reset-link"
 
+// Schedules a test fires or leaves out, by the names an operator sees,
+// which stay once released.
+const (
+	syncSchedule          = "amplop.sync.minutely"
+	messageBodiesSchedule = "amplop.message-bodies.minutely"
+	resetAttemptsCleanup  = "amplop.cleanup.password-reset-attempts"
+)
+
+// workerSchedules are the crons of every schedule a worker with Gmail
+// saves, by name: four cleanups hourly, the other four daily at 02:00.
+var workerSchedules = map[string]string{
+	"amplop.cleanup.registration-links":       "0 0 * * * *",
+	resetAttemptsCleanup:                      "0 0 * * * *",
+	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
+	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
+	"amplop.cleanup.email-verification-links": "0 0 2 * * *",
+	"amplop.cleanup.password-reset-links":     "0 0 2 * * *",
+	"amplop.cleanup.connect-states":           "0 0 2 * * *",
+	"amplop.cleanup.unused-message-content":   "0 0 2 * * *",
+	syncSchedule:                              "0 * * * * *",
+	messageBodiesSchedule:                     "0 * * * * *",
+	"amplop.search-rebuild.nightly":           "0 0 3 * * *",
+}
+
 // answer is what a test reads of a server's answer once its body is read
 // and closed.
 type answer struct {

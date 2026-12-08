@@ -4,8 +4,8 @@
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.password-reset:' || @client_prefix::text, 0));
 
 -- name: ListPasswordResetClientAttempts :many
--- The client's requests within the longest window; the hourly cleanup
--- deletes older ones.
+-- The client's requests within the longest window; the cleanup deletes
+-- older ones.
 SELECT created_at FROM password_reset_attempts
 WHERE client_prefix = @client_prefix AND created_at > @since;
 

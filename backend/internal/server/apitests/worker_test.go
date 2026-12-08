@@ -139,8 +139,8 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	assert.Equal(t, deployment.Clock.Now(), date.UTC())
 }
 
-// The worker counts by the test's clock: the hourly cleanup, fired by the
-// test while its schedule stays paused, deletes a reset request's attempt
+// The worker counts by the test's clock: the password reset attempts'
+// cleanup, fired by the test while its schedule stays paused, deletes a reset request's attempt
 // only once the clock has moved past the time attempts are kept.
 func TestWorkerClock(t *testing.T) {
 	t.Parallel()
@@ -150,7 +150,7 @@ func TestWorkerClock(t *testing.T) {
 	askResetLink(t, deployment, api, "kate@example.org")
 	deployment.WaitForJobs(t)
 	cleanup := func() {
-		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), "amplop.cleanup.hourly")
+		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), resetAttemptsCleanup)
 		require.NoError(t, err)
 		deployment.WaitForJobs(t)
 	}
@@ -162,7 +162,7 @@ func TestWorkerClock(t *testing.T) {
 
 	assert.Equal(t, int64(1), kept, "the cleanup deleted a fresh attempt")
 	assert.Equal(t, int64(0), attempts(t, deployment), "the cleanup kept an expired attempt")
-	schedule, err := dbos.GetSchedule(deployment.Jobs(t), "amplop.cleanup.hourly")
+	schedule, err := dbos.GetSchedule(deployment.Jobs(t), resetAttemptsCleanup)
 	require.NoError(t, err)
 	assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status)
 }
@@ -212,12 +212,7 @@ func TestSchedulesPaused(t *testing.T) {
 		crons[schedule.ScheduleName] = schedule.Schedule
 		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, schedule.ScheduleName)
 	}
-	assert.Equal(t, map[string]string{
-		"amplop.cleanup.hourly":          "0 0 * * * *",
-		"amplop.sync.minutely":           "0 * * * * *",
-		"amplop.message-bodies.minutely": "0 * * * * *",
-		"amplop.search-rebuild.nightly":  "0 0 3 * * *",
-	}, crons)
+	assert.Equal(t, workerSchedules, crons)
 }
 
 // A worker that crashes while Gmail takes a message, its reply on the way,
@@ -256,7 +251,7 @@ func TestWorkerCrashDuringSend(t *testing.T) {
 	// holds it once.
 	assert.Equal(t, "sending", statusAfterCrash, "the send saved Gmail's answer after the crash")
 	assert.Equal(t, "sent", messageStatus(t, api, member, message))
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), "amplop.sync.minutely")
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 	assert.Equal(t, []string{"Crash"}, conversationSubjects(t, api, member, "sent"))

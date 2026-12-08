@@ -78,8 +78,8 @@ type ListPasswordResetClientAttemptsParams struct {
 	Since        time.Time
 }
 
-// The client's requests within the longest window; the hourly cleanup
-// deletes older ones.
+// The client's requests within the longest window; the cleanup deletes
+// older ones.
 func (q *Queries) ListPasswordResetClientAttempts(ctx context.Context, arg ListPasswordResetClientAttemptsParams) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, listPasswordResetClientAttempts, arg.ClientPrefix, arg.Since)
 	if err != nil {

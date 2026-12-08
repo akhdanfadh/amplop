@@ -116,7 +116,7 @@ func TestWorker(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	// The worker's hourly cleanup may start a run of its own.
+	// A cleanup of the worker's may start a run of its own.
 	var status string
 	for deadline := time.Now().Add(10 * time.Second); status != "SUCCESS" && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)

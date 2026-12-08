@@ -28,7 +28,12 @@ func TestStartWithoutGmail(t *testing.T) {
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	member := deployment.Member(t)
 	// Every schedule a worker may save, but Gmail's.
-	withoutGmail := []string{"amplop.cleanup.hourly", "amplop.search-rebuild.nightly"}
+	var withoutGmail []string
+	for name := range workerSchedules {
+		if name != syncSchedule && name != messageBodiesSchedule {
+			withoutGmail = append(withoutGmail, name)
+		}
+	}
 
 	// When the member asks for the providers, changes a label, and acts on
 	// a conversation, and the test reads the schedules saved once the worker

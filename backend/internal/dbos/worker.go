@@ -95,6 +95,9 @@ type Worker struct {
 	ctx    dbos.Context
 	jobs   Jobs
 	logger *slog.Logger
+	// cleanups holds each added cleanup's batch by name, for the cleanup
+	// workflow's runs.
+	cleanups map[string]Batch
 }
 
 // NewWorker opens DBOS on the database at url as the executor id, without
@@ -142,8 +145,8 @@ func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger
 	}
 
 	// 4. Register every workflow and queue, which DBOS needs before Launch.
-	w := &Worker{ctx: dbosCtx, jobs: jobs, logger: logger}
-	if err := w.registerCleanup(w.cleanups(services)); err != nil {
+	w := &Worker{ctx: dbosCtx, jobs: jobs, logger: logger, cleanups: map[string]Batch{}}
+	if err := w.registerCleanup(services); err != nil {
 		return nil, errors.Join(fmt.Errorf("schedule cleanup: %w", err), w.Shutdown())
 	}
 	if err := w.registerSyncSchedule(services.SyncSchedule); err != nil {

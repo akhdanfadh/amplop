@@ -159,33 +159,45 @@ runs an older release started, e.g. with
 
 ### Scheduled cleanup
 
-Every hour on the hour (UTC), the workflow `amplop.cleanup`, scheduled as
-`amplop.cleanup.hourly`, deletes rows nobody can use any more: email
-verification, registration, and password reset links that expired at
-least an hour ago, password reset attempts that no limit has counted
-for at least an hour, both of their times being over 25 hours old, and
-[Gmail connect states](#connecting) that expired at least an hour ago. The
-hour covers a worker clock running ahead of the API's, which checks
+Each cleanup deletes one kind of rows nobody can use any more, on a
+schedule of its own named `amplop.cleanup.<name>`, which starts the
+workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
+
+| Schedule | Deletes | Runs |
+|---|---|---|
+| `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
+| `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
+| `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
+| `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
+| `amplop.cleanup.email-verification-links` | email verification links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
+
+Registration links and reset attempts go hourly because their rows hold
+data about someone who may not be a member: an email address, or the
+address prefix of whoever asked. Runs go hourly for their number. The
+other rows hold no one else's data and wait up to a day. The hour of
+grace covers a worker clock running ahead of the API's, which checks
 expiry and limits with its own clock. Registration and password reset
 requests no longer delete these rows themselves; a user's own expired
-verification links still go when they ask for a new one. For each kind
-it deletes up to 1,000 rows per step until a step finds fewer, and stops
-after 100 steps; anything left waits for the next hour. Rows a request is
-using are skipped, not waited for. A run that fails for one kind still
-cleans the others, then ends in error; the next hour tries again. It does
-not make up for hours the worker was down. Deleting is tidying, not
-protection: redeeming refuses an expired link whether or not its row is
-still there. While the worker is down, expired rows, which hold a token
-hash and an email address, simply stay longer. The same run also deletes
-old workflow runs, as [Inspecting workflows](#inspecting-workflows)
-describes, and last sweeps the [message content store](#message-content-store)
-of blobs no message part names that were written over a day ago, up to
-1,000 a step: what a save that failed between storing content and saving
-its rows left behind, and what a [content deletion](#content-deletion)
-that gave up left. Each sweep step lists the store from the start, so
-a large store costs a listing an hour. Each run logs `deleted expired
-rows` with a count when it deleted any, and records the counts as its
-output.
+verification links still go when they ask for a new one. A cleanup
+deletes up to 1,000 rows per step until a step finds fewer, and stops
+after 100 steps; anything left waits for its next run. Rows a request is
+using are skipped, not waited for. A cleanup that fails logs `cleanup
+failed` and ends its own run in error; the others are not affected, and
+its next run tries again. No cleanup makes up for runs missed while the
+worker was down. Deleting is tidying, not protection: redeeming refuses
+an expired link whether or not its row is still there. While the worker
+is down, expired rows, which hold a token hash and an email address,
+simply stay longer.
+
+The content sweep deletes up to 1,000 blobs a step: what a save that
+failed between storing content and saving its rows left behind, and what
+a [content deletion](#content-deletion) that gave up left. Each sweep step
+lists the store from the start, so a large store costs a listing a day.
+Each run logs `deleted expired rows` with its cleanup's name and a count
+when it deleted any, and records the count as its output.
 
 ### Recovery notice
 
@@ -349,7 +361,7 @@ Its one step, `delete content`, deletes them from the
 [message content store](#message-content-store), which takes a blob
 already gone as deleted; it is retried 5 more times, waiting 1, 2, 4, 8,
 then 15 minutes. A run that gives up logs `content deletion failed` and
-fails; the hourly sweep deletes those blobs a day later.
+fails; the daily sweep deletes those blobs one to two days later.
 
 The workflow `amplop.account-content-deletion`, on the same queue, deletes
 a disconnected account's whole key prefix. A [disconnect](#disconnecting)
@@ -358,8 +370,8 @@ saves it, with the account's ID, in the transaction that saves the
 neither waits on the other's service, and so a worker without Google
 settings still runs it. Its one step, `delete account content`, is
 retried the same way; a run that gives up logs `account content deletion
-failed`, and the sweep deletes the blobs a day later, since the account's
-part rows went with it.
+failed`, and the sweep deletes the blobs one to two days later, since
+the account's part rows went with it.
 
 The worker saves these jobs from its own steps, so it opens a DBOS client
 for its storage, as `serve` does: DBOS refuses a workflow's own context in
@@ -685,15 +697,16 @@ deletes the schedule an earlier start saved.
 ### Inspecting workflows
 
 DBOS keeps each run in `dbos.workflow_status` and each finished step's
-result in `dbos.operation_outputs`. The hourly cleanup deletes a run, with
-its steps, 7 days after it succeeded and 30 days after it failed: `ERROR`,
-`CANCELLED`, or `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. Nearly every run
-succeeds and is rarely looked at again, while a failure may be looked into
-days later. Runs that have not finished are never deleted, however old. In
-`psql`, recent cleanup runs:
+result in `dbos.operation_outputs`. Two hourly
+[cleanups](#scheduled-cleanup) delete a run, with its steps, 7 days after
+it succeeded and 30 days after it failed: `ERROR`, `CANCELLED`, or
+`MAX_RECOVERY_ATTEMPTS_EXCEEDED`. Nearly every run succeeds and is rarely
+looked at again, while a failure may be looked into days later. Runs that
+have not finished are never deleted, however old. In `psql`, recent
+cleanup runs, each named by the schedule that started it:
 
 ```sql
-SELECT workflow_uuid, status, executor_id, to_timestamp(created_at / 1000) AS created
+SELECT workflow_uuid, schedule_name, status, executor_id, to_timestamp(created_at / 1000) AS created
 FROM dbos.workflow_status
 WHERE name = 'amplop.cleanup'
 ORDER BY created_at DESC
@@ -1069,23 +1082,23 @@ order, since the store and PostgreSQL share no transaction:
 
 So a row never names content that was never stored. A failure between the
 two, or two saves of one message racing before either commits, leaves
-content no row names, which the [hourly cleanup](#scheduled-cleanup)
-sweeps once it is a day old; a save gives up after an hour, so none in
-progress outlasts that margin. The hour is the client's: in the rare case
-that a commit lands later still, e.g. after a database outage, a row may
-name a blob the sweep deleted, which opening the message repairs as
-below. A retry before the rows commit stores the content
-again under new IDs: a job's step output may hold no mail, so the IDs
-cannot be recorded before the fetch that tells how many parts there are.
-Saving a message whose rows are saved stores its content again under the
-IDs they name. A row naming content the store no longer has, e.g. after a
-lost volume, reads as not stored: fetching the message again and saving
-it puts the content back under the same ID. So a lost volume refills
-message by message as members open mail, not all at once in the
+content no row names, which the [cleanup](#scheduled-cleanup) sweeps at
+its first daily run after the content is a day old; a save gives up after
+an hour, so none in progress outlasts that margin. The hour is the
+client's: in the rare case that a commit lands later still, e.g. after a
+database outage, a row may name a blob the sweep deleted, which opening
+the message repairs as below. A retry before the rows commit stores the
+content again under new IDs: a job's step output may hold no mail, so the
+IDs cannot be recorded before the fetch that tells how many parts there
+are. Saving a message whose rows are saved stores its content again under
+the IDs they name. A row naming content the store no longer has, e.g.
+after a lost volume, reads as not stored: fetching the message again and
+saving it puts the content back under the same ID. So a lost volume
+refills message by message as members open mail, not all at once in the
 background. Deleting goes the other way: rows first, then content.
-[Content deletion](#content-deletion) deletes the blobs deleted
-messages' rows named, after their transaction commits, and a
-disconnected account's whole key prefix after the disconnect commits.
+[Content deletion](#content-deletion) deletes the blobs deleted messages'
+rows named, after their transaction commits, and a disconnected account's
+whole key prefix after the disconnect commits.
 
 Content arrives through `messagecontent.Fetcher`, in three ways:
 
@@ -2090,7 +2103,7 @@ a 256-bit secret cannot be guessed.
 A deactivated account cannot ask for a link: the request answers like a
 signed-out one, HTTP 401. Deactivation deletes its unused links, so a link
 sent before it answers 404. Sending a link deletes the account's expired
-links; a refused request or redeem changes nothing. The worker's hourly
+links; a refused request or redeem changes nothing. The worker's
 [cleanup](#scheduled-cleanup) deletes every account's expired links.
 Deleting an account deletes its links.
 
@@ -2244,7 +2257,7 @@ advisory lock that all registration requests share
 everyone. Under the lock it
 deletes attempts older than 24 hours, checks again that registration is
 open, counts the limits, and saves the attempt and the link. The worker's
-hourly [cleanup](#scheduled-cleanup) deletes expired links.
+[cleanup](#scheduled-cleanup) deletes expired links.
 
 ### Creating the account
 
@@ -2306,7 +2319,7 @@ email and chooses a new one (`passwordreset`).
 `randomsecret` secret, the user, the `email` it was sent to, and when it
 was created and expires, one hour later. Asking again keeps earlier links;
 completing a reset deletes all of the user's links, and so do deactivating
-a member and `amplop recover-admin`. The hourly
+a member and `amplop recover-admin`. The
 [cleanup](#scheduled-cleanup) deletes expired links, and attempts that no
 limit counts any more.
 
@@ -2359,7 +2372,7 @@ secret exists only in memory and the email; the message is `Private`, so a
 failed send's log, and the job's error, leave out the server's reply. A
 failed send keeps its link, and the job retries with a new one. No requested
 email is kept: the attempt holds the client, and the account as `user_id`
-only once it got a link, and the job's input holds IDs. The hourly [cleanup](#scheduled-cleanup) deletes
+only once it got a link, and the job's input holds IDs. The [cleanup](#scheduled-cleanup) deletes
 attempts whose request and link times are both over 24 hours old, an hour
 after that.
 
@@ -3961,8 +3974,9 @@ rows of a new table, as password reset's links and attempts were added:
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. `internal/dbos`: a field in `Services`, and its entry at the end of
-   `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
+3. `internal/dbos`: a field in `Services`, and its entry in
+   `registerCleanup` in `cleanup.go`, with a name that stays fixed and
+   an interval, hourly or daily, with the reason for it.
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
