@@ -5,18 +5,18 @@
 name: renovate
 
 on:
-  # Every evening at 18:17 UTC, the weekly run's time (weekly.yml's
+  # Every day at 02:22 UTC, the weekly run's time (weekly.yml's
   # schedule says why then). Sunday's run opens the week's pull requests;
   # on other days a run opens only a security fix, a Go patch, and what
   # was ticked (renovate.jsonc's schedule).
   schedule:
-    - cron: "17 18 * * *"
+    - cron: "22 2 * * *"
     # A second chance inside Sunday's window: GitHub may drop a scheduled
     # run, and a missed one would hold the week's pull requests a week,
     # the first Sunday's a month. It finds nothing to do when the first ran.
-    - cron: "17 21 * * 0"
+    - cron: "22 8 * * 0"
   # A tick on the Dependency Dashboard is an edit of that issue, and
-  # starts a run within minutes instead of at the evening's.
+  # starts a run within minutes instead of at the next day's.
   issues:
     types: [edited]
   workflow_dispatch:

@@ -6,13 +6,14 @@
 name: weekly
 
 on:
-  # Sunday evening UTC, as Renovate's weekly pull requests
+  # Early on Sunday (UTC), as Renovate's weekly pull requests
   # (.github/renovate.jsonc's schedule): the week's review starts on
   # Monday morning, so the week's updates and this run's results are
-  # waiting then. 18:17, off the hour, since GitHub may delay or drop
-  # scheduled work at the start of an hour, when its load is highest.
+  # waiting then, even when GitHub starts the run many hours late.
+  # 02:22, off the hour, since GitHub may delay or drop scheduled work at
+  # the start of an hour, when its load is highest.
   schedule:
-    - cron: "17 18 * * 0"
+    - cron: "22 2 * * 0"
   workflow_dispatch:
 
 permissions:

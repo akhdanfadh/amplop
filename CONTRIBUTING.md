@@ -164,7 +164,7 @@ the last step, taken only if the goal is still missed. If `check-app`
 is the slowest job, or misses the goal, it moves from pull requests to
 the run on `dev`.
 
-Every Sunday evening (UTC) the weekly run
+Every Sunday (UTC) the weekly run
 (`.github/workflows/weekly.yml`) checks what can break with no change of
 ours. Its `checks` job runs the jobs above again, every Go test
 included; the others are named after the `make` target they run:
@@ -255,7 +255,7 @@ registry or GitHub was down is run again by hand from its page.
 Renovate proposes updates as pull requests and keeps one issue, the
 Dependency Dashboard, which lists every dependency it watches and every
 update it has not opened. The repository's own GitHub App runs it
-(`.github/workflows/renovate.yml`): every evening (UTC), and within
+(`.github/workflows/renovate.yml`): every day (UTC), and within
 minutes of a tick on the Dashboard. `.github/renovate.jsonc` sets what it
 opens when, how long a release waits, the groups, and what waits for a
 tick, with the reason beside each.
@@ -270,7 +270,7 @@ settings, store it as that secret, run the workflow once
 settings. Security fixes need GitHub's Dependabot alerts on, in the
 repository's security settings: Renovate reads that list.
 
-On Sunday evening it opens the week's pull requests. Updates that
+On Sunday (UTC) it opens the week's pull requests. Updates that
 rewrite one lockfile come as one pull request: `actions`
 (`actions.lock`), `Go modules` (`go.sum`), `npm packages` (the pnpm
 lockfiles, and the pnpm their devEngines name), and Go's pair (below).
@@ -303,8 +303,8 @@ A tick on the Dashboard takes what is listed under:
 - Group Size Not Met: Go's pull request until Docker's image of the
   release exists (below). Leave it: it opens whole by itself, and a tick
   there opens the `go` line alone.
-- Awaiting Schedule: an ordinary update outside its Sunday evening's
-  window; the tick opens it now.
+- Awaiting Schedule: an ordinary update outside its Sunday window; the
+  tick opens it now.
 - Rate-Limited: a pull request held back while 20 are open; the tick,
   or "Create all rate-limited PRs at once", opens it within minutes.
 - Open: rebuilds that pull request on the latest `dev`. Never use
@@ -323,12 +323,12 @@ rebuilt on top of it.
 Go moves as a pair: the Dockerfile's `golang` image and `backend/go.mod`'s
 `go` line, in one pull request, with no wait. A patch release is a
 critical or security fix by Go's release policy, so its pull request
-opens on the evening Docker's image of it exists, any day; until then
-the Dashboard lists it under Group Size Not Met. A Go 1.N waits under
+opens with the first daily run after Docker's image of it exists; until
+then the Dashboard lists it under Group Size Not Met. A Go 1.N waits under
 Pending Approval: tick it once its release notes and golangci-lint
 allow. If a newer patch lands while one is open, the pull request can
 carry its line a day before its image: lint is red until the next
-evening's run.
+day's run.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
