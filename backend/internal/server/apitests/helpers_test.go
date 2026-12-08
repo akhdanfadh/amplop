@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/mail/provider/google/googleemulator"
@@ -23,19 +22,6 @@ import (
 
 // resetLinkWorkflow names the job a password reset request saves.
 const resetLinkWorkflow = "amplop.password-reset-link"
-
-// scheduleOf returns the name of the schedule that starts workflow, e.g.
-// the hourly cleanup's for "amplop.cleanup".
-func scheduleOf(t testing.TB, workflow string) string {
-	t.Helper()
-	for _, spec := range amplopdbos.Schedules() {
-		if spec.WorkflowName == workflow {
-			return spec.ScheduleName
-		}
-	}
-	require.FailNow(t, "no schedule starts "+workflow)
-	return ""
-}
 
 // answer is what a test reads of a server's answer once its body is read
 // and closed.

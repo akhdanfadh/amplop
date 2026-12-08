@@ -38,6 +38,10 @@ type Jobs struct {
 	// saves it with the queue: a queue saved before keeps its own, except
 	// the search queue, which each worker's start saves again.
 	QueuePoll time.Duration
+	// PauseSchedules makes a worker pause each schedule it saves, before
+	// it launches, so none fires on its own, e.g. in a test that fires
+	// them itself.
+	PauseSchedules bool
 }
 
 // DefaultJobs returns amplop's waits and retry policies. Like every policy

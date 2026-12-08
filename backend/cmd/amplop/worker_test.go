@@ -18,10 +18,12 @@ import (
 	// that must exist on any machine: this embeds the zone database.
 	_ "time/tzdata"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -84,8 +86,9 @@ func TestWorkerSearchDown(t *testing.T) {
 	require.ErrorContains(t, err, "list search indexes")
 }
 
-// The worker, as the program runs it, answers health checks on its address
-// and runs a job serve saved: the reset link a request asked for.
+// The worker, as the program runs it, answers health checks on its address,
+// runs a job serve saved, the reset link a request asked for, and leaves
+// every schedule it saves active, so each fires on its own.
 func TestWorker(t *testing.T) {
 	// Given serve and the worker running on one migrated database, and a
 	// password reset link asked for through serve, as the web app asks.
@@ -109,7 +112,7 @@ func TestWorker(t *testing.T) {
 	t.Setenv("AMPLOP_HTTP_ADDR", workerAddr)
 	startCommand(t, "worker", workerAddr)
 
-	// Then it runs the link's job to its end.
+	// Then it runs the link's job to its end, and no schedule is paused.
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
@@ -121,6 +124,15 @@ func TestWorker(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, "SUCCESS", status)
+	client, err := dbos.NewClient(t.Context(), dbos.ClientConfig{DatabaseURL: url, AppName: amplopdbos.AppName, Logger: discard})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, dbos.Shutdown(client, time.Second)) })
+	schedules, err := dbos.ListSchedules(client)
+	require.NoError(t, err)
+	require.NotEmpty(t, schedules)
+	for _, schedule := range schedules {
+		assert.Equal(t, dbos.ScheduleStatusActive, schedule.Status, schedule.ScheduleName)
+	}
 }
 
 // searchAndStore starts a stand-in for Meilisearch and the object store

@@ -124,10 +124,10 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // after a run that returned [amplopdbos.ErrShutdownUnfinished]: the work
 // DBOS left running goes on in the test's process.
 //
-// Before a worker starts, every schedule [amplopdbos.Schedules] lists is
-// saved paused, so none fires on its own; a test fires one with
-// [dbos.TriggerSchedule] through [Deployment.Jobs]. A worker waits and
-// retries as amplop does, with every wait shortened to milliseconds.
+// A worker pauses every schedule it saves before it starts, so none fires
+// on its own; a test fires one by name with [dbos.TriggerSchedule] through
+// [Deployment.Jobs]. A worker waits and retries as amplop does, with
+// every wait shortened to milliseconds.
 //
 // DESIGN: every copy reaches PostgreSQL through a relay of its own, so
 // [Copy.Crash] can cut it off as a crashed process is cut off. Two
@@ -144,11 +144,6 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	require.NoError(t, err, "the copy's settings")
 	if options.RequestTimeout != 0 {
 		cfg.RequestTimeout = options.RequestTimeout
-	}
-	if options.Role == Worker {
-		client, err := d.jobs()
-		require.NoError(t, err)
-		require.NoError(t, pauseSchedules(client))
 	}
 
 	// 1. Listen and open the relay, so the copy has its address before a
@@ -533,7 +528,8 @@ func appendCause(err, cause error) error {
 
 // testJobs returns the waits and retries of every worker in a test
 // program: amplop's retry counts, with every wait shortened, so a job that
-// retries or gives up ends within a test.
+// retries or gives up ends within a test. Each worker pauses the schedules
+// it saves.
 //
 // DESIGN: every worker on a database, the "with users" template's
 // included, takes the same values: DBOS saves a queue's poll interval with
@@ -550,21 +546,8 @@ func testJobs() amplopdbos.Jobs {
 		retries.Ceiling = 50 * time.Millisecond
 	}
 	jobs.QueuePoll = 20 * time.Millisecond
+	jobs.PauseSchedules = true
 	return jobs
-}
-
-// pauseSchedules saves every schedule a worker may save, paused, through
-// client: a worker's start keeps a saved schedule's status.
-func pauseSchedules(client dbos.Client) error {
-	if err := dbos.ApplySchedules(client, amplopdbos.Schedules()); err != nil {
-		return err
-	}
-	for _, spec := range amplopdbos.Schedules() {
-		if err := dbos.PauseSchedule(client, spec.ScheduleName); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Jobs returns a DBOS client of the test's jobs, e.g. to fire a schedule

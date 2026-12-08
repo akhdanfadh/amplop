@@ -3969,10 +3969,9 @@ rows of a new table, as password reset's links and attempts were added:
 
 For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
 workflow under a fixed name, called from `NewWorker`, define its
-`ScheduleSpec` beside its name and cron, pass it to `dbos.ApplySchedules`,
-and add it to `Schedules` in `internal/dbos/worker.go`, which lists every
-schedule a worker saves; server tests save them paused before a worker
-starts.
+`ScheduleSpec` beside its name and cron, and pass it to
+`Worker.AddSchedule`, which pauses it in server tests so it fires only
+when a test fires it by name.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`, `internal/dbos/recoverynotice.go`):

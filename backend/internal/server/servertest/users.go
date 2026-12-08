@@ -251,9 +251,6 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	defer dbosShutdown(client)
-	if err := pauseSchedules(client); err != nil {
-		return err
-	}
 	worker, err := startTemplateProcess(Worker, cfg, clock.Now, logger)
 	if err != nil {
 		return err

@@ -139,7 +139,7 @@ func (w *Worker) registerMessageBodiesSchedule(bodies bodyFetches) error {
 		return startDueBodies(ctx, bodies, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(messageBodiesScheduleWorkflow))
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{messageBodiesScheduleSpec})
+	return w.AddSchedule(messageBodiesScheduleSpec)
 }
 
 // startDueBodies starts a body fetch on [googleQueue] for each account

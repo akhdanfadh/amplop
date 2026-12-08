@@ -178,7 +178,7 @@ func (w *Worker) registerSearchRebuild(rebuild searchRebuild) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, scheduled, dbos.WithWorkflowName(searchRebuildScheduleWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{searchRebuildScheduleSpec})
+	return w.AddSchedule(searchRebuildScheduleSpec)
 }
 
 // runSearchRebuild rebuilds every member's index: it lists the owners rebuild

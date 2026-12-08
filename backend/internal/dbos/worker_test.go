@@ -236,23 +236,3 @@ func TestWorkerKeepsPausedSchedules(t *testing.T) {
 		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, name)
 	}
 }
-
-// [Schedules] lists exactly the schedules a worker running every workflow
-// saves, so a test that saves them paused first leaves none to fire.
-func TestSchedules(t *testing.T) {
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", everyScheduleServices(), DefaultJobs(), discard)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-
-	saved, err := dbos.ListSchedules(worker.ctx)
-	require.NoError(t, err)
-
-	var want, got []string
-	for _, spec := range Schedules() {
-		want = append(want, spec.ScheduleName)
-	}
-	for _, schedule := range saved {
-		got = append(got, schedule.ScheduleName)
-	}
-	assert.ElementsMatch(t, want, got)
-}

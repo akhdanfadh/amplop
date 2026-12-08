@@ -97,14 +97,6 @@ type Worker struct {
 	logger *slog.Logger
 }
 
-// Schedules returns every schedule a worker may save, e.g. for a test that
-// saves them paused before a worker starts. A worker saves those whose
-// workflows it runs and deletes the others; a saved schedule keeps its
-// status, so one paused before the start stays paused.
-func Schedules() []dbos.ScheduleSpec {
-	return []dbos.ScheduleSpec{cleanupScheduleSpec, syncScheduleSpec, messageBodiesScheduleSpec, searchRebuildScheduleSpec}
-}
-
 // NewWorker opens DBOS on the database at url as the executor id, without
 // migrating it, registers amplop's workflows calling services, waiting and
 // retrying as jobs says, registers the queues they run on, and saves their
@@ -211,6 +203,23 @@ func listenedQueues(services Services) []string {
 		queues = append(queues, searchRebuildQueue)
 	}
 	return queues
+}
+
+// AddSchedule saves spec, and pauses it when [Jobs.PauseSchedules] is set.
+// A schedule saved before keeps its status, so one an operator paused
+// stays paused. It returns DBOS's error.
+func (w *Worker) AddSchedule(spec dbos.ScheduleSpec) error {
+	// DBOS documents that saving keeps an existing schedule's status.
+	if err := dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{spec}); err != nil {
+		return err
+	}
+	if !w.jobs.PauseSchedules {
+		return nil
+	}
+	// No tick fires between the two calls: this worker has not launched,
+	// and another worker with this setting paused the schedule already,
+	// which saving it again keeps.
+	return dbos.PauseSchedule(w.ctx, spec.ScheduleName)
 }
 
 // Launch resumes this worker's unfinished workflows, then starts running

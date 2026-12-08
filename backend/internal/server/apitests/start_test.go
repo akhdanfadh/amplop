@@ -11,15 +11,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/server/servertest"
 )
 
 // Each role starts without a Google client and leaves Gmail out: serve
 // offers members no provider and refuses a label change and a
 // conversation action with 409 gmail-not-configured, and the worker
-// deletes Gmail's two schedules, so no run asks a Gmail that is not set
-// up. [TestGmail] holds the start with a client.
+// saves none of Gmail's two schedules, so no run asks a Gmail that is not
+// set up. [TestGmail] holds the start with a client.
 func TestStartWithoutGmail(t *testing.T) {
 	t.Parallel()
 
@@ -29,16 +28,11 @@ func TestStartWithoutGmail(t *testing.T) {
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	member := deployment.Member(t)
 	// Every schedule a worker may save, but Gmail's.
-	var withoutGmail []string
-	for _, schedule := range amplopdbos.Schedules() {
-		if schedule.WorkflowName != "amplop.sync-schedule" && schedule.WorkflowName != "amplop.message-bodies-schedule" {
-			withoutGmail = append(withoutGmail, schedule.ScheduleName)
-		}
-	}
+	withoutGmail := []string{"amplop.cleanup.hourly", "amplop.search-rebuild.nightly"}
 
 	// When the member asks for the providers, changes a label, and acts on
-	// a conversation, and the test reads the schedules left once the worker
-	// started; the kit saves every schedule, paused, before it starts one.
+	// a conversation, and the test reads the schedules saved once the worker
+	// started.
 	var providers struct{ Data struct{ Offered []string } }
 	getJSON(t, member, api.URL.JoinPath("/api/v0/connected-accounts/providers").String(), http.StatusOK, &providers)
 	refused := map[string]string{}
@@ -63,7 +57,7 @@ func TestStartWithoutGmail(t *testing.T) {
 		saved = append(saved, schedule.ScheduleName)
 	}
 
-	// Then Gmail is offered nowhere, and only Gmail's schedules are gone.
+	// Then Gmail is offered nowhere, and only Gmail's schedules are missing.
 	assert.Empty(t, providers.Data.Offered)
 	assert.Equal(t, map[string]string{
 		"/api/v0/labels":                "/api/v0/problems/gmail-not-configured",

@@ -117,7 +117,7 @@ func (w *Worker) registerSyncSchedule(due dueSyncs) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(syncScheduleWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{syncScheduleSpec})
+	return w.AddSchedule(syncScheduleSpec)
 }
 
 // startDueSyncs enqueues a sync run for each account due picks, and returns

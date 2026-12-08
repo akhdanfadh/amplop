@@ -86,7 +86,7 @@ func (w *Worker) registerCleanup(cleanups []cleanup) error {
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(cleanupWorkflow))
 
-	return dbos.ApplySchedules(w.ctx, []dbos.ScheduleSpec{cleanupScheduleSpec})
+	return w.AddSchedule(cleanupScheduleSpec)
 }
 
 // runCleanup runs the cleanup once: it deletes each cleanup's expired rows
