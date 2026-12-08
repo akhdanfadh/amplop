@@ -29,7 +29,7 @@ function app(beforeLoad: () => void, Page: () => React.ReactNode, address = "/")
 }
 
 // How long a router holds a pending view once shown, as the app's does
-// after its first load (pendingAtLeastMs in router.tsx).
+// after its first load (the router's pendingAtLeastMs).
 const pendingAtLeastMs = 500;
 
 function Inbox() {

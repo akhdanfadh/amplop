@@ -10,6 +10,7 @@ import { localStore } from "@/lib/local-store";
 export type FoldKey = `account:${number}` | `label:${string}`;
 
 // accountFold and labelFold return the fold key of an account and a label.
+
 export function accountFold(id: number): FoldKey {
   return `account:${id}`;
 }
@@ -19,6 +20,7 @@ export function labelFold(place: string): FoldKey {
 
 // The sessionStorage key of this tab's folds, and the localStorage key of
 // the folds the member last chose in any tab.
+
 const tabKey = "amplop-sidebar-folds";
 const lastKey = "amplop-sidebar-last-folds";
 

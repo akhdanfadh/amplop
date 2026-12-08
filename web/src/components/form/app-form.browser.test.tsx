@@ -122,8 +122,8 @@ const email = () => page.getByRole("textbox", { name: "Email address" });
 const password = () => page.getByLabelText("Password (optional)", { exact: true });
 const submit = () => page.getByRole("button", { name: /Send/ });
 
-// formElement returns the rendered <form>, to submit it as Enter in a field
-// does.
+// formElement returns the rendered `<form>`, to submit it as Enter in a
+// field does.
 function formElement(): HTMLFormElement {
   const element = page.getByRole("form", { name: "Test" }).element();
   if (!(element instanceof HTMLFormElement)) throw new Error("No form rendered.");
@@ -599,6 +599,7 @@ describe("the text, choice, and password kinds", () => {
 });
 
 // The message editor's rows, as compose and reply use them.
+
 const MessageSchema = z.object({
   connectedAccountId: z.int().min(1, { error: "Choose an account." }),
   to: z.array(z.string()).min(1, { error: "Add a recipient." }),

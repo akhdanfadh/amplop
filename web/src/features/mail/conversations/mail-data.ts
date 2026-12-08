@@ -370,10 +370,12 @@ const conversationsKey = ["mail", "conversations"];
 // How often each open list reads its newest page again, and the places
 // their unread counts.
 const newestEveryMs = 30_000;
+
 // How often mail is read again while a Check for new mail runs, and for
 // how long after it starts: a check that finds a few messages ends within
 // seconds, so its mail and counts show (the same as Connected accounts'
 // Check now).
+
 export const checkingEveryMs = 2_000;
 export const checkingForMs = 30_000;
 

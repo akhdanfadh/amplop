@@ -25,6 +25,7 @@ const drawerStyle: React.CSSProperties & Record<"--sheet-width", string> = {
 
 // The shortcut that opens and closes the sidebar: B with Ctrl, or with Cmd
 // on a Mac, as in shadcn's sidebar and Gmail's (isShortcut).
+
 const shortcutLetter = "b";
 const shortcutCode = "KeyB";
 

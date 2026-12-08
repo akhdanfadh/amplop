@@ -35,6 +35,7 @@ const fault = 500;
 const listPath = "/api/v0/connected-accounts";
 
 // What Security, another signed-in page, reads.
+
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const browsers: ListedSessions = { sessions: [] };
 

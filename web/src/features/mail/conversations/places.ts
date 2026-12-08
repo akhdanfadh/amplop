@@ -10,7 +10,7 @@ import type { LinkProps } from "react-aria-components";
 import { onAccountDataClear } from "@/api/account-data";
 
 // The views the sidebar lists, in its order (DESIGN.md "Sidebar"); each
-// is a place in the address, /mail/<place>.
+// is a place in the address, `/mail/<place>`.
 export const viewPlaces = ["inbox", "starred", "sent", "all", "spam", "trash"] as const;
 export type ViewPlace = (typeof viewPlaces)[number];
 

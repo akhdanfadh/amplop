@@ -22,9 +22,9 @@ const maxRetries = 2;
 const baseDelayMs = 1_000;
 const maxDelayMs = 5_000;
 
-// Query owns retries. A generated write gets its own from writeOptions
-// (write-options.ts); these defaults hold any other mutation to the same
-// care: sent once, and never queued until a reconnection.
+// Query owns retries. A generated write gets its own from writeOptions;
+// these defaults hold any other mutation to the same care: sent once, and
+// never queued until a reconnection.
 export const retryOptions = {
   queries: { retry: shouldRetry, retryDelay },
   mutations: { retry: false, networkMode: "always" },

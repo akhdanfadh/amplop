@@ -23,6 +23,7 @@ export const messageGone = "This message isn't in your Outbox. It may have been 
 export const sentAgainLabel = "Tried again";
 
 // The badge of a message the member dismissed, and its button.
+
 export const dismissedLabel = "Dismissed";
 export const dismissLabel = "Dismiss";
 
@@ -413,6 +414,7 @@ const signOutUnconfirmed: LeaveWarningText = {
 // What leaving a message editor's page asks, e.g. the reply's: while it
 // saves; after a try that may have saved the message; or with typed input
 // that was surely not sent.
+
 const leaveSending: LeaveWarningText = {
   title: "Leave while sending?",
   description:
@@ -531,6 +533,7 @@ export function outboxRowName(row: {
 export const rowTo = "To";
 
 // The Outbox's heading, and its list's name for a screen reader.
+
 export const outboxName = "Outbox";
 export const outboxListName = "Messages sent from amplop";
 // What the Outbox's reading pane says with no message open.
@@ -541,14 +544,18 @@ export const outboxSections = { outstanding: "Not sent yet", done: "Done" } as c
 // What ends the Outbox's list: what it holds, and what it doesn't.
 export const outboxEnd =
   "amplop keeps up to 50 messages here, dropping the oldest done ones first. What you send from Gmail itself is in Sent, not here.";
+
 // What an empty Outbox says.
+
 export const outboxEmptyTitle = "Nothing sent from amplop yet";
 export const outboxEmptyText =
   "Messages you send from amplop show here, with whether Gmail took each one. Write one with Compose.";
 // What the Outbox says while its list loads, for a screen reader.
 export const outboxLoading = "Loading messages...";
+
 // What the Outbox says when its list can't be read, before the reason,
 // and when a reread failed, so the list may be out of date.
+
 export const outboxFailed = "Could not load your messages.";
 export const outboxStale = "Could not reload your messages, so the list may be out of date.";
 // The account line of an open outgoing message's details.

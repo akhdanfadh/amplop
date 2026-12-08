@@ -26,6 +26,7 @@ import { systemEmailName } from "@/features/identity/system-email/text";
 
 // The sidebar's own words (DESIGN.md "Settings and signed-out pages"); a
 // page's name is its feature's.
+
 const backToMail = "Back to mail";
 const thisAmplop = "This amplop";
 

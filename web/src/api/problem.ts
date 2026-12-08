@@ -7,6 +7,7 @@ import { clockTime } from "@/lib/datetime";
 // ===============================================
 
 // HTTP statuses (RFC 9110) that change what the user is told.
+
 const unprocessable = 422;
 const tooManyRequests = 429;
 const firstServerError = 500;
@@ -17,6 +18,7 @@ const firstClientError = 400;
 const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // The app's words for a failed request.
+
 const cannotReach = "Can't reach the server. Try again.";
 const timedOut = "The request took too long. Try again.";
 const checkValues = "Check the values and try again.";

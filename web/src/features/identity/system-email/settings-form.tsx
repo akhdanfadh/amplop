@@ -42,6 +42,7 @@ const settingsFields = [
 
 // What a submit does after saving: send a test message, or nothing more.
 // The pressed button says which (its action); Save only's is the default.
+
 export type SaveAction = "test" | "save";
 type SubmitMeta = { action: SaveAction };
 const saveOnly: SubmitMeta = { action: "save" };

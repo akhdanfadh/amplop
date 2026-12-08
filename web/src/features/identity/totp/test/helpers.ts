@@ -174,8 +174,8 @@ export const passwordField = () => page.getByLabelText("Password", { exact: true
 export const codeField = () => page.getByRole("textbox", { name: "Authenticator code" });
 
 // endStepEntrance ends the entrance of the step now on screen, 200 ms of
-// sliding in (stepEnterClass, components/step-change.ts), so the next press
-// does not wait it out: Playwright presses only what has stopped moving.
+// sliding in (stepEnterClass), so the next press does not wait it out:
+// Playwright presses only what has stopped moving.
 function endStepEntrance(): void {
   for (const animation of document.getAnimations()) {
     if (animation instanceof CSSAnimation && animation.animationName === "enter")

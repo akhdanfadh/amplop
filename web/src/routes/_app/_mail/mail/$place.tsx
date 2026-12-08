@@ -30,8 +30,8 @@ import { NotFound } from "@/components/route-states";
 // its page says the label is gone rather than that the address is wrong.
 const labelGone = "label-gone";
 
-// A place's mail, /mail/<place>, a view or a label's ID, of one account
-// with ?account=<id>: its conversation list beside the reading pane, which
+// A place's mail, `/mail/<place>`, a view or a label's ID, of one account
+// with `?account=<id>`: its conversation list beside the reading pane, which
 // holds the open conversation or nothing. A label the member doesn't have,
 // e.g. deleted in Gmail or by an old link, says so (LabelGone). /mail/search is a search's
 // results in place of a list, the search in the address's search

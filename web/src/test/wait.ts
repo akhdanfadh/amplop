@@ -2,7 +2,7 @@ import { vi } from "vite-plus/test";
 import { waitBudgetMs } from "./wait-budget";
 
 // waitFor runs check again until it stops throwing, within the browser
-// tests' wait budget (wait-budget.ts). It resolves once check passes and
+// tests' wait budget (waitBudgetMs). It resolves once check passes and
 // rejects with check's last error when the budget runs out.
 //
 // DESIGN: check is synchronous. An expect.element inside a retried check

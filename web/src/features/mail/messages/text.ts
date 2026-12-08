@@ -15,12 +15,14 @@ export const contentFailed = "Could not load this message.";
 export const bodyFailed = "Could not show this part of the message.";
 
 // The images notice, before and after the member shows the images.
+
 export const imagesHidden =
   "amplop hides images from the web. Showing them tells the sender you opened this message.";
 export const showImages = "Show images";
 export const imagesShown = "Showing images from the web for this message.";
 
 // A plain-text body the server sent only the start of.
+
 export const textClipped = "This message is long, so amplop shows only its start.";
 export const downloadText = "Download the whole text";
 // The name a downloaded text body takes.
@@ -30,6 +32,7 @@ export const textFilename = "message.txt";
 export const noText = "This message has no text.";
 
 // A conversation's words (DESIGN.md "Reading pane").
+
 // How a header's "to" line names a message with no recipients.
 export const noRecipients = "no one";
 export const conversationActions = "Conversation actions";
@@ -40,8 +43,10 @@ export const notSendersDomain = "Not the sender's domain";
 export const answeredDeleted = "The message you're answering was deleted.";
 // A folded message known to have attachments.
 export const hasAttachments = "Has attachments";
+
 // The line under an open message's sender whose Reply-To is at another
 // domain, around the Reply-To addresses.
+
 export const repliesGoTo = "Replies go to";
 export const notTheSender = ", not the sender.";
 // The labels of an open message's details.
@@ -63,6 +68,7 @@ export function foldLabel(sender: string): string {
 // message answers, by its sender and date: "In reply to Ana Lima on 2 Nov
 // 2026, 9:00 am". "on" keeps the date from reading as one more sender
 // after a list of them.
+
 export const answersLead = "In reply to";
 export const answersOn = "on";
 

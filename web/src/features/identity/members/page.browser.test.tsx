@@ -19,7 +19,9 @@ import { waitFor } from "@/test/wait";
 const notFound = 404;
 const fault = 500;
 const membersPath = "/api/v0/members";
+
 // A phone's window, and a desktop's, in CSS pixels.
+
 const phone = { width: 360, height: 640 };
 const desktop = { width: 1280, height: 720 };
 

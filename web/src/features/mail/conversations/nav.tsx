@@ -270,7 +270,7 @@ function ComposeButton({ onPress }: { onPress: () => void }): ReactElement {
   );
 }
 
-// The text colour of each status tone, as its badge's (badge.tsx).
+// The text colour of each status tone, as its badge's (badgeVariants).
 const toneText: Record<Tone, string> = {
   neutral: "text-muted-foreground",
   info: "text-info",

@@ -33,26 +33,28 @@ type Stub = {
 // has loaded, the router (to navigate with and to read the location
 // from), the query client the component reads, and the rendered screen.
 //
-//	// A component with a link.
-//	await stubRouter(<SignInForm onDone={onDone} />);
-//	// A component with a page to leave to.
-//	const { router } = await stubRouter(<ComposeForm />, { pages: ["/elsewhere"] });
-//	await router.navigate({ href: "/elsewhere" });
-//	await expect.element(page.getByRole("heading", { name: "/elsewhere" })).toBeVisible();
-//	// A layout around the pages.
-//	await stubRouter(<Inbox />, {
-//	  pages: ["/sign-in"],
-//	  layout: (page) => <Frame label="Mail" nav={null}>{page}</Frame>,
-//	});
-//	// Something above every page, opened at one of the blank pages.
-//	await stubRouter(null, {
-//	  at: "/settings/security",
-//	  pages: ["/", "/settings/security"],
-//	  layout: (page) => <><SetupReminder />{page}</>,
-//	});
-//	// A component that reads the search, with a client of the test's own.
-//	const { router } = await stubRouter(<Reader />, { at: "/mail/inbox?q=lunch", client });
-//	expect(router.state.location.search).toEqual({ q: "lunch" });
+// ```tsx
+// // A component with a link.
+// await stubRouter(<SignInForm onDone={onDone} />);
+// // A component with a page to leave to.
+// const { router } = await stubRouter(<ComposeForm />, { pages: ["/elsewhere"] });
+// await router.navigate({ href: "/elsewhere" });
+// await expect.element(page.getByRole("heading", { name: "/elsewhere" })).toBeVisible();
+// // A layout around the pages.
+// await stubRouter(<Inbox />, {
+//   pages: ["/sign-in"],
+//   layout: (page) => <Frame label="Mail" nav={null}>{page}</Frame>,
+// });
+// // Something above every page, opened at one of the blank pages.
+// await stubRouter(null, {
+//   at: "/settings/security",
+//   pages: ["/", "/settings/security"],
+//   layout: (page) => <><SetupReminder />{page}</>,
+// });
+// // A component that reads the search, with a client of the test's own.
+// const { router } = await stubRouter(<Reader />, { at: "/mail/inbox?q=lunch", client });
+// expect(router.state.location.search).toEqual({ q: "lunch" });
+// ```
 //
 // A null component leaves the page at the address blank, like the other
 // pages. A page's path may hold parameters, e.g. "/mail/$place". An

@@ -60,8 +60,8 @@ type Test = ReturnType<typeof eq>;
 // view or a label's ID, and of account alone when given.
 //
 // DESIGN: a label is a test on labelIds, which TanStack DB evaluates as
-// "contains" and loadConversations sends as place=<label id>; so rows keep
-// labelIds.
+// "contains" and loadConversations sends as `place=<label id>`; so rows
+// keep labelIds.
 export function placeWhere(c: Ref<Conversation>, place: Place, account: number | undefined): Test {
   const tests: Test[] = isViewPlace(place)
     ? viewFlags[place].map((flag) => eq(c[flag], true))

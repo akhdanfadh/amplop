@@ -43,6 +43,7 @@ const words: Record<MemberAction, Words> = {
 
 // The page's name, in the settings sidebar and as its title, its lead,
 // and its section.
+
 export const membersName = "Members";
 export const membersLead = "Everyone with an account on this amplop.";
 export const accountsTitle = "Accounts";

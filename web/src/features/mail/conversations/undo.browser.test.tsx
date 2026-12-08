@@ -8,8 +8,8 @@ import { fakeClock } from "@/test/clock";
 import { pointAway, pointTo } from "@/test/pointer";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
 
-// How long a closed bar stays drawn for its fade: useLeaving's timer in
-// undo.tsx, line 338, which gives it no name.
+// How long a closed bar stays drawn for its fade: the timer of undo's
+// useLeaving, which gives it no name.
 const leavingMs = 200;
 
 // frame waits for the page's next frame.

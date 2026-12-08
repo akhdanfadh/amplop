@@ -27,6 +27,7 @@ export const placeName: Record<ViewPlace, string> = {
 };
 
 // The sidebar's other names.
+
 export const composeName = "Compose";
 export const outboxName = "Outbox";
 
@@ -182,12 +183,14 @@ export function undone(subject: string): string {
 }
 
 // The picking bar's name as a toolbar, and its words.
+
 export const pickedBarName = "Picked conversations";
 export const stopPicking = "Stop picking";
 
 // pickedNumber returns how many conversations are picked, "All 60" once
 // every one of the place is (DESIGN.md "Message list"); the picking bar
 // says pickedWord after it.
+
 export function pickedNumber(count: number, all: boolean): string {
   return all ? `All ${formatCount(count)}` : formatCount(count);
 }
@@ -195,6 +198,7 @@ export const pickedWord = "picked";
 
 // pickAllName returns the name of the bar's checkbox that picks the count
 // conversations loaded, and pickAllTooltip its shorter tooltip.
+
 export function pickAllName(count: number): string {
   return `Pick all ${formatCount(count)} loaded conversations`;
 }
@@ -207,6 +211,7 @@ export function pickAllTooltip(count: number): string {
 export const unpickAll = "Unpick all";
 
 // What a conversation's toolbar's More menu is called, and its link.
+
 export const moreName = "More actions";
 export const openInGmail = "Open in Gmail";
 export const opensInNewTab = "(opens in a new tab)";
@@ -218,6 +223,7 @@ export const unknownSender = "Unknown sender";
 export const listEnd = "That's everything amplop has copied. Older mail stays in Gmail.";
 
 // Read while a list's first page loads, and while it loads older ones.
+
 export const listLoading = "Loading conversations...";
 export const listLoadingMore = "Loading older conversations...";
 
@@ -231,6 +237,7 @@ export function newConversations(count: number): string {
 }
 
 // The empty list's words (DESIGN.md "States").
+
 export const noAccountsTitle = "Connect your first account";
 export const noAccountsText = "amplop shows the mail of the accounts you connect.";
 export const connectGmail = "Connect Gmail";
@@ -256,6 +263,7 @@ export function stillSyncing(account: string | undefined): string {
 }
 
 // Failures of the list (DESIGN.md "States").
+
 export const listFailed = "Couldn't load these conversations.";
 export const olderFailedText = "Couldn't load older conversations.";
 export const tryAgain = "Try again";
@@ -264,6 +272,7 @@ export function refreshFailed(since: string): string {
 }
 
 // The reading pane's words while its messages load, and when they fail.
+
 export const messagesLoading = "Loading messages...";
 export const messagesFailed = "Couldn't load this conversation's messages.";
 
@@ -341,6 +350,7 @@ export function checkFailures(refused: readonly { name: string; refusal: CheckRe
 }
 
 // The sidebar's accounts: its group, and the item that shows every one.
+
 export const accountsName = "Accounts";
 export const allAccountsName = "All accounts";
 // Said in the sidebar when the accounts could not be read.
@@ -351,6 +361,7 @@ export const unreadLabel = "unread";
 // The name of the chevron that folds an account's labels, and of the one
 // that folds the labels under a label, at path. They differ so an account
 // and a label of one name, e.g. Work, never share a button's name.
+
 export function accountFoldName(account: string): string {
   return `Labels of ${account}`;
 }
@@ -359,11 +370,13 @@ export function labelFoldName(path: string): string {
 }
 
 // The words an account's status shows beside it in the sidebar.
+
 export const syncingWords = "Syncing";
 export const reconnectWords = "Reconnect";
 export const syncFailedWords = "Sync failed";
 
 // Details on hover, beside the words above.
+
 export const syncWaitingDetail = "Getting ready to copy the last 90 days of mail.";
 export const needsReconnectDetail =
   "Google stopped accepting amplop's access. Reconnect it in Connected accounts.";
@@ -381,13 +394,16 @@ export function syncingDetail(messagesSoFar: number): string {
 // The search box's name, and what it says while empty: the places it
 // searches, e.g. "Search Receipts", or mail for every place but Spam and
 // Trash.
+
 export const searchName = "Search mail";
 export function searchPlaceholder(place: string | undefined): string {
   return place === undefined ? searchName : `Search ${place}`;
 }
 export const clearSearch = "Clear search";
+
 // The top bar's button that turns it into the box, and the one that
 // leaves the search again.
+
 export const openSearch = "Search";
 export const closeSearch = "Close search";
 // The results page's heading, which screen readers hear.
@@ -397,6 +413,7 @@ export const resultsName = "Results";
 
 // The filters as one sentence: "Searching all mail in every account, from
 // anyone, any time, with or without attachments."
+
 export const searchingWord = "Searching";
 export const inWord = "in";
 export const fromWord = "from";
@@ -408,6 +425,7 @@ export const anyAttachment = "with or without attachments";
 export const withAttachment = "with an attachment";
 
 // The menus the sentence's words open.
+
 export const placesMenuName = "Search in";
 export const viewsGroupName = "Views";
 export const accountMenuName = "Account";
@@ -440,6 +458,7 @@ export function fromPhrase(from: readonly string[]): string {
 
 // The date choices relative to today, as the date menu lists them and as
 // the sentence says them.
+
 export const datePresetNames = {
   "7d": "Past 7 days",
   "30d": "Past 30 days",
@@ -463,6 +482,7 @@ export function rangePhrase(since: string | undefined, before: string | undefine
 }
 
 // The date chooser's own words.
+
 export const sinceName = "Since";
 export const beforeName = "Before";
 export const rangeHelp = "Before is not included. Leave either empty.";
@@ -482,6 +502,7 @@ export function clearFieldName(field: string): string {
 }
 
 // What Spam and Trash searches leave out, and the way to add them.
+
 export const spamTrashLeftOut = "Spam and Trash are not searched.";
 export const searchThemToo = "Search them too";
 
@@ -520,11 +541,13 @@ export const clearFilters = "Clear filters";
 export const searchSpamTrashToo = "Search Spam and Trash too";
 
 // Why a search failed.
+
 export const searchBusy = "Search isn't answering right now. Try again in a moment.";
 export const searchOffline = "Couldn't search. Check your connection, then try again.";
 export const searchFailed = "Couldn't search your mail.";
 
 // Labels' and Move to's menus (DESIGN.md "Reading pane").
+
 export const moveMenuName = "Move to";
 export const labelsMenuName = "Labels";
 export const filterLabels = "Filter labels";
@@ -574,6 +597,7 @@ export function moreMarks(count: number): string {
 }
 
 // Making labels (DESIGN.md "Sidebar").
+
 export const newLabelName = "New label";
 export const createText = "Create";
 export const createAndMoveText = "Create and move";
@@ -609,6 +633,7 @@ export function newLabelNamed(typed: string): string {
 }
 
 // The page of a label the member doesn't have (LabelGone).
+
 export const labelGoneTitle = "This label doesn't exist";
 export const labelGoneBody =
   "It may have been deleted, in amplop or in Gmail, or its account disconnected.";
@@ -616,6 +641,7 @@ export const openInbox = "Open Inbox";
 
 // Editing and deleting labels (DESIGN.md "Sidebar"). The provider is
 // named, as the change happens there too.
+
 export const editItem = "Edit";
 export const deleteLabelItem = "Delete label";
 export const editLabelName = "Edit label";

@@ -62,6 +62,7 @@ export function outcomeNotice(outcome: ConnectOutcome): PageNotice {
 
 // The page's name, in the settings sidebar and as its title, its lead,
 // its one section, and the Gmail-less instance.
+
 export const connectedAccountsName = "Connected accounts";
 export const pageLead = "The Gmail accounts amplop gets your mail from and sends it with.";
 export const sectionTitle = "Gmail accounts";
@@ -73,10 +74,12 @@ export const reconnectText = "Reconnect";
 export const disconnectText = "Disconnect";
 export const emptyTitle = "Connect your first account";
 export const emptyText = "amplop shows the mail of the accounts you connect.";
+
 // While no Google client is set up, by who can fix it: the empty state's
 // title and next step, and the sentence under the list where Connect Gmail
 // would be. The title says what can't happen, not what is missing, so a
 // member doesn't take it for their own Gmail.
+
 export const notOfferedTitle = "Gmail can't be connected yet";
 export const notOfferedStep = {
   member: "Ask your administrator to set up Gmail on this amplop.",
@@ -170,6 +173,7 @@ export const syncStoppedText = {
 };
 
 // What an account's row says about its sync, and its sync button's labels.
+
 export const syncWaitingText = "Getting ready to copy your mail.";
 export const upToDateText = "Up to date.";
 // The words before the time of the last check.
@@ -246,6 +250,7 @@ export function syncNotice(err: ApiError, name: string): PageNotice {
 
 // The account name: its pencil's tooltip, and its field (DESIGN.md
 // "Sidebar").
+
 export const renameText = "Rename";
 export const nameLabel = "Name";
 // Private, unlike the sender name Gmail's "Send mail as" gives recipients.

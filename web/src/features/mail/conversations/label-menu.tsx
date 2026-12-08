@@ -766,8 +766,8 @@ function LabelsMenu({
   );
 }
 
-// TickBox draws a label's tick as checkbox.tsx draws a box: ticked, a
-// dash for some, or empty.
+// TickBox draws a label's tick as Checkbox draws a box: ticked, a dash
+// for some, or empty.
 function TickBox({ tick }: { tick: Tick }): ReactElement {
   return (
     <span

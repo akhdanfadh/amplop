@@ -1,5 +1,5 @@
 // waitBudgetMs is how long a browser test's retrying wait waits:
-// expect.poll (vite.config.ts) and the waits in wait.ts. An
+// expect.poll (vite.config.ts), waitFor and repeatUntil. An
 // expect.element waits for the test's remaining time instead.
 //
 // DESIGN: the budget only ends a hang, so it is generous: a slow machine

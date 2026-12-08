@@ -6,15 +6,18 @@ type Security = SystemEmailSettings["security"];
 
 // The page's name, in the settings sidebar and as its title, and its
 // lead: what system email is.
+
 export const systemEmailName = "System email";
 export const systemEmailLead =
   "The mail server amplop sends its own messages through, like sign-in codes. Members' mailboxes are separate.";
 
 // The settings' section: its title and what it is for.
+
 export const mailServerTitle = "Mail server";
 export const mailServerAbout = "The SMTP server and sender amplop's own messages go out with.";
 
 // The test's section: its title and what it is for.
+
 export const testTitle = "Test message";
 export const testAbout = "Sends a message with the saved settings, to check that they work.";
 

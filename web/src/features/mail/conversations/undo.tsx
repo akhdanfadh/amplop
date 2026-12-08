@@ -20,6 +20,7 @@ import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from 
 
 // The shortcut that runs the showing Undo: Z with Ctrl, or with Cmd on a
 // Mac, as everywhere else (isShortcut).
+
 const undoLetter = "z";
 const undoCode = "KeyZ";
 
@@ -49,6 +50,7 @@ export type UndoHandle = {
 type Said = { key: number; text: string };
 
 // The Undo showing, if any, what an Undo that ran says, and who listens.
+
 let state: { pending?: PendingUndo; said?: Said } = {};
 let keys = 0;
 const listeners = new Set<() => void>();

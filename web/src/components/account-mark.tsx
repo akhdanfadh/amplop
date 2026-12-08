@@ -7,6 +7,7 @@ export type AccountColor = number;
 
 // Each colour as a background and as an avatar's ring, written out whole
 // so Tailwind finds the class names in the source.
+
 const backgrounds = [
   "bg-account-1",
   "bg-account-2",

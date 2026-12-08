@@ -17,6 +17,7 @@ afterEach(() => {
 
 // Whether open's actions wait to be answered, and the ones waiting, each
 // answered when its function runs.
+
 let gated = false;
 let waiting: (() => void)[] = [];
 

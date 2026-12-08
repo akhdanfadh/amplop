@@ -32,10 +32,11 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 // the first two):
 //
 //   - Only advance moves the clock. A retrying wait (`expect.element`,
-//     `expect.poll`, wait.ts's waits) and an action on an element run on
-//     the real clock and never move this one, so a check that a timer
-//     fired holds only after advance by the app's own constant, and a
-//     check that something has not happened yet needs no margin.
+//     `expect.poll`, waitFor and repeatUntil) and an action on an
+//     element run on the real clock and never move this one, so a check
+//     that a timer fired holds only after advance by the app's own
+//     constant, and a check that something has not happened yet needs no
+//     margin.
 //   - A timer due now still runs while a wait waits. A zero-delay timer
 //     is no timer of this clock: it runs on the real one, as in a
 //     browser, e.g. TanStack Query's `setTimeout(0)`, which hands each
@@ -51,8 +52,8 @@ export type Clock = { advance: (ms: number) => Promise<void> };
 //     move across a short interval is slow: 16 s across a 100 ms poll
 //     took 0.6 s of real time.
 //   - The transport gives up on a request after 15 s of this clock
-//     (transport.ts), so an answer a test holds across a longer advance
-//     fails as a timeout. A fake server's handler that waits with
+//     (requestTimeoutMs), so an answer a test holds across a longer
+//     advance fails as a timeout. A fake server's handler that waits with
 //     setTimeout waits on this clock too.
 export function fakeClock(): Clock {
   if (vi.advanceTimersByTime !== realAdvance) throw new Error("fakeClock() is called once a test.");

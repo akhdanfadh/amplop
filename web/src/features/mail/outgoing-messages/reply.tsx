@@ -70,9 +70,11 @@ type Sent = { id: string; answered: AnsweredMessage };
 // them.
 type Reply = {
   accounts: ListedAccount[] | undefined;
-  // The accounts read's failure, other than a 401, and its retry.
+  // The accounts read's failure, other than a 401.
   readError: ApiError | null;
+  // Whether the accounts read is being tried again.
   retrying: boolean;
+  // Tries the accounts read again.
   retry: () => void;
   editor: Editor | null;
   sent: Sent | null;

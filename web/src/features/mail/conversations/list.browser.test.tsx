@@ -67,8 +67,8 @@ function toLastRowUntil(reached: () => void): Promise<void> {
 // before the call, is over (usePressGuard).
 //
 // NOTE: a wait in real time, as long as the guard itself. The guard reads
-// performance.now(), which fakeClock leaves real (clock.ts), so no test
-// can move a clock past it.
+// performance.now(), which fakeClock leaves real, so no test can move a
+// clock past it.
 async function guardOver(): Promise<void> {
   const from = performance.now();
   await expect.poll(() => performance.now() - from).toBeGreaterThanOrEqual(doubleClickTime);
@@ -439,6 +439,7 @@ function bar(row: Element) {
 }
 
 // The light theme's hover and open row fills (styles.css).
+
 const accent = "rgb(236, 236, 236)";
 const selection = "rgb(229, 234, 246)";
 

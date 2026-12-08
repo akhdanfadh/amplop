@@ -39,9 +39,10 @@ export type From = "one" | "picked";
 // so a slow batch's failure, or its closing of older toasts, never
 // overrides a newer result, while a newer Star leaves an older Mark read's
 // failure to be said. A later action is also the latest for each earlier
-// key its own cover (covers): Delete's "<id> place" takes an older Move
-// to's "<id> place inbox" and "<id> place <label>", whose late failure no
-// longer holds once the conversation moved.
+// key its own cover (covers): Delete's `"<id> place"` takes an older
+// Move to's `"<id> place inbox"` and `"<id> place <label>"`, whose late
+// failure no longer holds once the conversation moved.
+
 let actions = 0;
 const latestAction = new Map<string, number>();
 

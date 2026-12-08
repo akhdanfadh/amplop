@@ -13,9 +13,10 @@ import { searchPlaces } from "@/features/mail/conversations/search";
 
 const notFoundStatus = 404;
 
-// A conversation open in the reading pane, /mail/<place>/<conversation id>;
-// from a search, /mail/search/<conversation id>?message=<message id>, at
-// the message the search matched.
+// A conversation open in the reading pane,
+// `/mail/<place>/<conversation id>`; from a search,
+// `/mail/search/<conversation id>?message=<message id>`, at the message
+// the search matched.
 export const Route = createFileRoute("/_app/_mail/mail/$place/$conversationId")({
   params: {
     parse: ({ conversationId }) => {

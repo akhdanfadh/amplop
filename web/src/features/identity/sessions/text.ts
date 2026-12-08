@@ -48,6 +48,7 @@ export function endedOthersMessage(ended: number): string {
 
 // Security's signed-in browsers section: its heading, what it is for, and
 // what signing out cannot do.
+
 export const sessionsTitle = "Signed-in browsers";
 export const sessionsAbout = "The browsers signed in to your account.";
 export const signOutLimit =

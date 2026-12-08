@@ -15,6 +15,7 @@ import { UndoBar } from "./undo";
 import { labelWords, moveWords } from "./words";
 
 // Labels' ids, as List Places gives them.
+
 const work = "00000000-0000-4000-8000-0000000000a1";
 const travel = "00000000-0000-4000-8000-0000000000a2";
 

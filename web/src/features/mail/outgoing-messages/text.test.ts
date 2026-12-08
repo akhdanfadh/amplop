@@ -47,6 +47,7 @@ function failed(failure: Failure): MessageState {
 }
 
 // The sending account, usable, and another of the member's accounts.
+
 const own: SendingAccount = { id: 1, email: from, status: "usable", allowedActions: ["send"] };
 const other: SendingAccount = { ...own, id: 2, email: "other@example.com" };
 // The sending account once Google stopped accepting its access.

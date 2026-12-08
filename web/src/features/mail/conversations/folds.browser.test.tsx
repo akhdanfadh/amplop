@@ -7,6 +7,7 @@ import type * as Folds from "./folds";
 
 // This tab's folds, in sessionStorage, and the member's last choice in any
 // tab, in localStorage.
+
 const tabKey = "amplop-sidebar-folds";
 const lastKey = "amplop-sidebar-last-folds";
 

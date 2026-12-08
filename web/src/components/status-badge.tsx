@@ -41,7 +41,7 @@ export function StatusBadge({
   );
 }
 
-// The tint of each tone's mark, as its badge's (badge.tsx).
+// The tint of each tone's mark, as its badge's (badgeVariants).
 const markTints: Record<Tone, string> = {
   neutral: "bg-secondary text-secondary-foreground",
   info: "bg-info/8 text-info dark:bg-info/12",

@@ -58,6 +58,7 @@ function nav() {
 
 // labelsOf returns the chevron that folds or unfolds the labels of the
 // account called name, and labelsUnder those under the label at path.
+
 function labelsOf(name: string) {
   return nav().getByRole("button", { name: `Labels of ${name}` });
 }

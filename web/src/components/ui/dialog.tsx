@@ -67,7 +67,7 @@ function DialogOverlay({
 // focus returns to where it was before.
 //
 // DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, radius,
-// padding, easing, and duration are the alert dialog's (alert-dialog.tsx),
+// padding, easing, and duration are the alert dialog's (AlertDialog),
 // so both read as one kind of surface; it centres in a scrolling overlay
 // rather than by a transform, so a tall one scrolls; no close button by
 // default, as its form has Cancel.

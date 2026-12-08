@@ -343,8 +343,9 @@ const RowText = memo(function RowText({
 // is one line, so a chip is cut rather than wrapped, at 6rem, or shorter
 // to fit, down to 3.5rem, a short word: as the line narrows below what
 // that floor needs, it shows two marks, then one, then none, each with
-// how many more; one at most where the list says so (RowLabelsContext). Screen readers hear every label in the row's name
-// (rowName), and the reading pane shows them whole.
+// how many more; one at most where the list says so (RowLabelsContext).
+// Screen readers hear every label in the row's name (rowName), and the
+// reading pane shows them whole.
 //
 // DESIGN: the line's width picks the marks in CSS, so no row measures
 // itself. A step shows where its marks fit 60% of the line at their

@@ -58,7 +58,7 @@ function thread(count: number): ConversationMessage[] {
 }
 
 // content returns the content of message id as Get Message Content
-// answers it: one text body, "Body of <id>", and no attachments.
+// answers it: one text body, `"Body of <id>"`, and no attachments.
 function content(id: string): MessageContent {
   return {
     remote: "none",

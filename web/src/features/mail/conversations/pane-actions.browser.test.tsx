@@ -14,9 +14,10 @@ let api: MailApi;
 // How late a slow place's list answers.
 const lateMs = 400;
 
-// open renders the app wide, or width wide, at /mail/<place>/<id of
-// rows[open]>, over rows, one account's, and returns its router. A list of
-// slowPlace answers its pages lateMs late, as a real server can.
+// open renders the app wide, or width wide, at
+// `/mail/<place>/<id of rows[open]>`, over rows, one account's, and
+// returns its router. A list of slowPlace answers its pages lateMs late,
+// as a real server can.
 async function open(
   rows: ConversationRow[],
   index: number,

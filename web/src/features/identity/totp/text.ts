@@ -41,6 +41,7 @@ export const onBadge = "Two-factor on";
 
 // Security's two-factor row while its status is read, and before the reason
 // a read failed.
+
 export const checkingStatus = "Checking two-factor authentication...";
 export const statusReadFailed = "Could not check two-factor authentication.";
 
@@ -105,6 +106,7 @@ export const replaceLeaveText: LeaveWarningText = {
 };
 
 // A step's buttons: moving on, and what they say while they check.
+
 export const continueLabel = "Continue";
 export const checkingLabel = "Checking...";
 
@@ -113,6 +115,7 @@ export const passwordLabel = "Password";
 
 // The two-factor page while it is off: its lead during the setup, and the
 // password step's form names, before a setup and before waiting codes.
+
 export const setupLead = "Add amplop to an authenticator app, then save your backup codes.";
 export const startForm = "Start setup";
 export const showCodesForm = "Show your backup codes";

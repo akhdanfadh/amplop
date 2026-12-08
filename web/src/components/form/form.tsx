@@ -17,7 +17,7 @@ import { useFormContext } from "./form-context";
 // "test" for "Save and send test"; undefined for a form's only button.
 const SubmitAction = createContext<string | undefined>(undefined);
 
-// Form is the current form's <form> element, named label for screen
+// Form is the current form's `<form>` element, named label for screen
 // readers. It submits through TanStack Form and ignores a submit while one
 // is sending. A submit started from a field moves focus to the submit
 // button; after each submit, focus moves to the first invalid field. A

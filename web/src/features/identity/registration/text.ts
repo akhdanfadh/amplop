@@ -14,11 +14,13 @@ type Words = {
   verb: string;
   // The confirming button while the change is saved.
   working: string;
-  // The dialog's question and what the change means.
+  // The dialog's question.
   title: string;
+  // What the change means, under the question.
   description: string;
-  // Its result, announced once saved, and its past participle.
+  // Its result, announced once saved.
   saved: string;
+  // Its past participle.
   done: string;
 };
 
@@ -59,6 +61,7 @@ const statuses: Record<RegistrationSettings["status"], string> = {
 
 // The page's name, in the settings sidebar and as its title, its lead,
 // its section, and its badge words.
+
 export const registrationName = "Registration";
 export const registrationLead =
   "Whether visitors can create their own member account on this amplop.";
