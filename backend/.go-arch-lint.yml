@@ -16,8 +16,8 @@ allow:
   deepScan: false
 
 # Only the code that ships: a test may import what its package may not,
-# e.g. dbos's tests save through the areas' database packages, and
-# google's start the Google emulator.
+# e.g. a jobs package's tests save through their area's database
+# package, and google's start the Google emulator.
 excludeFiles:
   - _test\.go$
 
@@ -112,16 +112,19 @@ components:
   mailstore:           { in: internal/mail/mailstore }
   mail-sqlc:           { in: internal/mail/mailstore/sqlc }
 
-  # The two packages that hold one layer for every feature, until each
-  # is split by area.
-  dbos:                { in: internal/dbos }
+  # Each area's background jobs, on the job kit.
+  identityjobs:        { in: internal/identity/identityjobs }
+  mailjobs:            { in: internal/mail/mailjobs }
+
+  # The package that holds one layer for every feature.
   httpapi:             { in: internal/httpapi }
 
-  # Machinery that knows no feature: the settings, the loggers, the
-  # database kit with its generated queries, and the built web app. Each
-  # package has its own entry, because each has its own importers and
-  # libraries. No entry in this group lists a feature.
+  # Machinery that knows no feature: the settings, the job kit, the
+  # loggers, the database kit with its generated queries, and the built
+  # web app. Each package has its own entry, because each has its own
+  # importers and libraries. No entry in this group lists a feature.
   config:              { in: internal/infra/config }
+  dbosutil:            { in: internal/infra/dbosutil }
   logging:             { in: internal/infra/logging }
   postgres:            { in: internal/infra/postgres }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
@@ -156,23 +159,27 @@ deps:
   cmd:
     mayDependOn:
       - config
-      - dbos
+      - dbosutil
       - httpapi
       - identity-rules
+      - identityjobs
       - identitystore
       - logging
+      - mailjobs
       - postgres
       - server
     canUse: [term]
   server:
     mayDependOn:
       - config
-      - dbos
+      - dbosutil
       - google
       - httpapi
       - identity-rules
+      - identityjobs
       - identitystore
       - mail-rules
+      - mailjobs
       - mailstore
       - meilisearch
       - postgres
@@ -212,12 +219,18 @@ deps:
 
   # A layer package imports the rules packages it connects, and the
   # library of its layer: HTTP, SQL or jobs.
-  dbos:
-    mayDependOn: [identity-rules, logging, mail-rules]
-    canUse: [dbos-sdk, pgx]
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
     canUse: [gin, huma, rate]
+  # An area's jobs package imports its own area's rules packages and the
+  # job kit. Not its store: the store declares the interface, and server
+  # hands the jobs package's client to it.
+  identityjobs:
+    mayDependOn: [dbosutil, identity-rules]
+    canUse: [dbos-sdk, pgx]
+  mailjobs:
+    mayDependOn: [dbosutil, mail-rules]
+    canUse: [dbos-sdk, pgx]
   # An area's database package imports its own area's rules packages,
   # its own generated queries and the database kit.
   identitystore:
@@ -230,6 +243,9 @@ deps:
     canUse: [pgerrcode, pgx]
   mail-sqlc:
     canUse: [pgx]
+  dbosutil:
+    mayDependOn: [logging]
+    canUse: [dbos-sdk, pgx]
   postgres:
     mayDependOn: [logging, postgres-sqlc]
     canUse: [dbos-sdk, goose, pgx]
@@ -254,7 +270,7 @@ deps:
   servertest:
     mayDependOn:
       - config
-      - dbos
+      - dbosutil
       - googleemulator
       - httpapi
       - identity-rules

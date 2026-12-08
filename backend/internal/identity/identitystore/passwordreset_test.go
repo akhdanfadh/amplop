@@ -621,7 +621,7 @@ func at(age time.Duration) *time.Time {
 }
 
 // A request sees only its client's attempts within the longest window,
-// leaves older ones for the hourly cleanup, records one at the time check
+// leaves older ones for the cleanup, records one at the time check
 // returns, and saves its job for the account with the email.
 func TestPasswordResetRequestRecords(t *testing.T) {
 	f := newResetAccounts(t)
@@ -755,7 +755,7 @@ func TestPasswordResetLinkState(t *testing.T) {
 }
 
 // A link is saved for the locked account and marks its attempt; other
-// links stay, expired ones included, for the hourly cleanup.
+// links stay, expired ones included, for the cleanup.
 func TestPasswordResetLinkSaves(t *testing.T) {
 	f := newResetAccounts(t)
 	_, live := saveResetLink(t, f.conn, f.bystander, "bystander@example.com")

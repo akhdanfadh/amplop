@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/dbos"
 	"amplop/internal/infra/config"
 	"amplop/internal/server"
 )
@@ -43,7 +42,7 @@ func TestListenerClosedOnFailure(t *testing.T) {
 			return server.Serve(t.Context(), testConfig(t), time.Now, discard, listener)
 		},
 		"worker": func(listener net.Listener) error {
-			return server.RunWorker(t.Context(), testConfig(t), dbos.DefaultJobs(), time.Now, discard, listener)
+			return server.RunWorker(t.Context(), testConfig(t), server.DefaultJobs(), time.Now, discard, listener)
 		},
 	}
 	for name, start := range run {

@@ -13,7 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/identity/identityjobs"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -74,10 +75,10 @@ func TestWorkerIDHeldAfterUnfinishedStop(t *testing.T) {
 
 	// Then both fail: DBOS left the send running.
 	assert.True(t, stopped.Failed(), "the stop passed with the send still running")
-	assert.Contains(t, stopped.Messages(), amplopdbos.ErrShutdownUnfinished.Error())
+	assert.Contains(t, stopped.Messages(), dbosutil.ErrShutdownUnfinished.Error())
 	assert.True(t, restarted.Failed(), "a worker took the ID while the send ran on")
 	assert.Contains(t, restarted.Messages(), `worker ID "worker" is held: copy 2 (worker "worker", http://`)
-	assert.Contains(t, restarted.Messages(), amplopdbos.ErrShutdownUnfinished.Error())
+	assert.Contains(t, restarted.Messages(), dbosutil.ErrShutdownUnfinished.Error())
 }
 
 // A worker runs the jobs a request saved, and once stopped, its run having
@@ -139,9 +140,10 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	assert.Equal(t, deployment.Clock.Now(), date.UTC())
 }
 
-// The worker counts by the test's clock: the hourly cleanup, fired by the
-// test while its schedule stays paused, deletes a reset request's attempt
-// only once the clock has moved past the time attempts are kept.
+// The worker counts by the test's clock: the password reset attempts'
+// cleanup, fired by the test while its schedule stays paused, deletes a
+// reset request's attempt only once the clock has moved past the time
+// attempts are kept.
 func TestWorkerClock(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -150,7 +152,7 @@ func TestWorkerClock(t *testing.T) {
 	askResetLink(t, deployment, api, "kate@example.org")
 	deployment.WaitForJobs(t)
 	cleanup := func() {
-		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), scheduleOf(t, "amplop.cleanup"))
+		_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), resetAttemptsCleanup)
 		require.NoError(t, err)
 		deployment.WaitForJobs(t)
 	}
@@ -162,7 +164,7 @@ func TestWorkerClock(t *testing.T) {
 
 	assert.Equal(t, int64(1), kept, "the cleanup deleted a fresh attempt")
 	assert.Equal(t, int64(0), attempts(t, deployment), "the cleanup kept an expired attempt")
-	schedule, err := dbos.GetSchedule(deployment.Jobs(t), scheduleOf(t, "amplop.cleanup"))
+	schedule, err := dbos.GetSchedule(deployment.Jobs(t), resetAttemptsCleanup)
 	require.NoError(t, err)
 	assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status)
 }
@@ -190,12 +192,13 @@ func TestWorkerJobs(t *testing.T) {
 
 	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 	// The kit keeps amplop's number of attempts; DBOS logs each retry.
-	last := amplopdbos.DefaultJobs().LinkRetries.Attempts
+	last := identityjobs.DefaultWaits().LinkRetries.Attempts
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`step_name="send link" retry=%d`, last))
 }
 
-// Every schedule a worker saves stays paused, so none fires during a test
-// on its own, also once a second worker starts on the saved schedules.
+// A worker saves each schedule, by its name and cron, and every one stays
+// paused, so none fires during a test on its own, also once a second
+// worker starts on the saved schedules.
 func TestSchedulesPaused(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
@@ -206,10 +209,12 @@ func TestSchedulesPaused(t *testing.T) {
 	schedules, err := dbos.ListSchedules(deployment.Jobs(t))
 	require.NoError(t, err)
 
-	assert.Len(t, schedules, len(amplopdbos.Schedules()))
+	crons := map[string]string{}
 	for _, schedule := range schedules {
+		crons[schedule.ScheduleName] = schedule.Schedule
 		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, schedule.ScheduleName)
 	}
+	assert.Equal(t, workerSchedules, crons)
 }
 
 // A worker that crashes while Gmail takes a message, its reply on the way,
@@ -248,7 +253,7 @@ func TestWorkerCrashDuringSend(t *testing.T) {
 	// holds it once.
 	assert.Equal(t, "sending", statusAfterCrash, "the send saved Gmail's answer after the crash")
 	assert.Equal(t, "sent", messageStatus(t, api, member, message))
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), scheduleOf(t, "amplop.sync-schedule"))
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 	assert.Equal(t, []string{"Crash"}, conversationSubjects(t, api, member, "sent"))

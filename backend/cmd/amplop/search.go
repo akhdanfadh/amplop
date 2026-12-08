@@ -7,8 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"amplop/internal/dbos"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
+	"amplop/internal/mail/mailjobs"
 )
 
 // searchRebuildTimeout bounds how long amplop search rebuild waits for the
@@ -28,7 +29,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	// DBOS's progress lines would only clutter the command's output.
-	client, err := dbos.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
+	client, err := dbosutil.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
@@ -37,7 +38,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 	if _, err := fmt.Fprintln(out, "Waiting for the worker to rebuild every member's search index."); err != nil {
 		return err
 	}
-	rebuilt, err := client.RebuildSearch(ctx, searchRebuildTimeout)
+	rebuilt, err := mailjobs.NewClient(client).RebuildSearch(ctx, searchRebuildTimeout)
 	if err != nil {
 		return err
 	}

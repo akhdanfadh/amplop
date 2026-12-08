@@ -40,7 +40,7 @@ func TestSyncNotStoppedAfterRun(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
-	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), scheduleOf(t, "amplop.sync-schedule"))
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 

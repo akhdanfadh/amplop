@@ -74,9 +74,10 @@ func NewContents(store Store, storage Storage) *Contents {
 // DESIGN: The store and PostgreSQL share no transaction, so content is stored
 // before the row that names it: a row never names content that was never
 // stored, and a failure leaves at worst content no row names, which [Cleanup]
-// deletes a day later. A retry before the rows commit stores the content
-// again under new IDs: a job's step output may not hold mail, so the IDs
-// could not be recorded before the fetch that tells how many there are.
+// deletes one to two days later. A retry before the rows commit stores
+// the content again under new IDs: a job's step output may not hold mail,
+// so the IDs could not be recorded before the fetch that tells how many
+// there are.
 func (c *Contents) Save(ctx context.Context, accountID int64, messageID uuid.UUID, root Part, texts []Text) error {
 	ctx, cancel := context.WithTimeout(ctx, saveLimit)
 	defer cancel()

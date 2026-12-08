@@ -58,9 +58,9 @@ halfway, runs in a separate process, `amplop worker`, on
 finished **step**, so a stopped workflow resumes where it left off.
 `serve` runs no workflows; it saves one with the change that needs it,
 e.g. a [password reset link](#password-reset-link) with its request,
-through a DBOS client (`dbos.Client`), so it too needs the workflow
-tables `migrate` creates. DBOS keeps its workflow state in PostgreSQL, so
-amplop runs no message broker.
+through its area's jobs client, e.g. `identityjobs.Client`, so it too
+needs the workflow tables `migrate` creates. DBOS keeps its workflow
+state in PostgreSQL, so amplop runs no message broker.
 
 `make dev` runs the worker beside `serve`, restarting it when a Go file
 changes; `make dev-worker` runs only the worker, and `make backend-worker`
@@ -159,33 +159,45 @@ runs an older release started, e.g. with
 
 ### Scheduled cleanup
 
-Every hour on the hour (UTC), the workflow `amplop.cleanup`, scheduled as
-`amplop.cleanup.hourly`, deletes rows nobody can use any more: email
-verification, registration, and password reset links that expired at
-least an hour ago, password reset attempts that no limit has counted
-for at least an hour, both of their times being over 25 hours old, and
-[Gmail connect states](#connecting) that expired at least an hour ago. The
-hour covers a worker clock running ahead of the API's, which checks
+Each cleanup deletes one kind of rows nobody can use any more, on a
+schedule of its own named `amplop.cleanup.<name>`, which starts the
+workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
+
+| Schedule | Deletes | Runs |
+|---|---|---|
+| `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
+| `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
+| `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
+| `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
+| `amplop.cleanup.email-verification-links` | email verification links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
+
+Registration links and reset attempts go hourly because their rows hold
+data about someone who may not be a member: an email address, or the
+address prefix of whoever asked. Runs go hourly for their number. The
+other rows hold no one else's data and wait up to a day. The hour of
+grace covers a worker clock running ahead of the API's, which checks
 expiry and limits with its own clock. Registration and password reset
 requests no longer delete these rows themselves; a user's own expired
-verification links still go when they ask for a new one. For each kind
-it deletes up to 1,000 rows per step until a step finds fewer, and stops
-after 100 steps; anything left waits for the next hour. Rows a request is
-using are skipped, not waited for. A run that fails for one kind still
-cleans the others, then ends in error; the next hour tries again. It does
-not make up for hours the worker was down. Deleting is tidying, not
-protection: redeeming refuses an expired link whether or not its row is
-still there. While the worker is down, expired rows, which hold a token
-hash and an email address, simply stay longer. The same run also deletes
-old workflow runs, as [Inspecting workflows](#inspecting-workflows)
-describes, and last sweeps the [message content store](#message-content-store)
-of blobs no message part names that were written over a day ago, up to
-1,000 a step: what a save that failed between storing content and saving
-its rows left behind, and what a [content deletion](#content-deletion)
-that gave up left. Each sweep step lists the store from the start, so
-a large store costs a listing an hour. Each run logs `deleted expired
-rows` with a count when it deleted any, and records the counts as its
-output.
+verification links still go when they ask for a new one. A cleanup
+deletes up to 1,000 rows per step until a step finds fewer, and stops
+after 100 steps; anything left waits for its next run. Rows a request is
+using are skipped, not waited for. A cleanup that fails logs `cleanup
+failed` and ends its own run in error; the others are not affected, and
+its next run tries again. No cleanup makes up for runs missed while the
+worker was down. Deleting is tidying, not protection: redeeming refuses
+an expired link whether or not its row is still there. While the worker
+is down, expired rows, which hold a token hash and an email address,
+simply stay longer.
+
+The content sweep deletes up to 1,000 blobs a step: what a save that
+failed between storing content and saving its rows left behind, and what
+a [content deletion](#content-deletion) that gave up left. Each sweep step
+lists the store from the start, so a large store costs a listing a day.
+Each run logs `deleted expired rows` with its cleanup's name and a count
+when it deleted any, and records the count as its output.
 
 ### Recovery notice
 
@@ -195,9 +207,10 @@ administrator's password; see [Administrator recovery](#administrator-recovery).
 Someone with the server can run recovery, so the other administrators
 learn of it even if the recovered one's mailbox is no longer theirs.
 `recover-admin` saves it in the recovery's own transaction, through a
-DBOS client (`dbos.Client`) that runs no workflows, so a worker that is
-down sends it once it starts. Its input is the recovered administrator's
-ID and the time of the recovery, which the emails state. Its steps:
+jobs client (`identityjobs.Client`) that runs no workflows, so a worker
+that is down sends it once it starts. Its input is the recovered
+administrator's ID and the time of the recovery, which the emails state.
+Its steps:
 
 1. `list administrators` lists the IDs of the active administrators.
    DBOS records the list, so a resumed run sends to the same people. A
@@ -349,7 +362,7 @@ Its one step, `delete content`, deletes them from the
 [message content store](#message-content-store), which takes a blob
 already gone as deleted; it is retried 5 more times, waiting 1, 2, 4, 8,
 then 15 minutes. A run that gives up logs `content deletion failed` and
-fails; the hourly sweep deletes those blobs a day later.
+fails; the daily sweep deletes those blobs one to two days later.
 
 The workflow `amplop.account-content-deletion`, on the same queue, deletes
 a disconnected account's whole key prefix. A [disconnect](#disconnecting)
@@ -358,8 +371,8 @@ saves it, with the account's ID, in the transaction that saves the
 neither waits on the other's service, and so a worker without Google
 settings still runs it. Its one step, `delete account content`, is
 retried the same way; a run that gives up logs `account content deletion
-failed`, and the sweep deletes the blobs a day later, since the account's
-part rows went with it.
+failed`, and the sweep deletes the blobs one to two days later, since
+the account's part rows went with it.
 
 The worker saves these jobs from its own steps, so it opens a DBOS client
 for its storage, as `serve` does: DBOS refuses a workflow's own context in
@@ -448,7 +461,7 @@ of an account while one is queued or running (its deduplication ID,
 `sync-<account ID>`), so a poll and a full sync of one account never run
 at once. [Connecting](#connecting) an account saves its sync state,
 `waiting`, and its first sync, in the transaction that saves the account.
-The enqueue runs in a savepoint (`dbos.Client.EnqueueSync`): DBOS refuses
+The enqueue runs in a savepoint (`mailjobs.Client.EnqueueSync`): DBOS refuses
 its return-existing policy inside a caller's transaction, and its
 duplicate would abort the whole transaction, so a sync already queued or
 running rolls back only the savepoint and keeps its place.
@@ -685,15 +698,16 @@ deletes the schedule an earlier start saved.
 ### Inspecting workflows
 
 DBOS keeps each run in `dbos.workflow_status` and each finished step's
-result in `dbos.operation_outputs`. The hourly cleanup deletes a run, with
-its steps, 7 days after it succeeded and 30 days after it failed: `ERROR`,
-`CANCELLED`, or `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. Nearly every run
-succeeds and is rarely looked at again, while a failure may be looked into
-days later. Runs that have not finished are never deleted, however old. In
-`psql`, recent cleanup runs:
+result in `dbos.operation_outputs`. Two hourly
+[cleanups](#scheduled-cleanup) delete a run, with its steps, 7 days after
+it succeeded and 30 days after it failed: `ERROR`, `CANCELLED`, or
+`MAX_RECOVERY_ATTEMPTS_EXCEEDED`. Nearly every run succeeds and is rarely
+looked at again, while a failure may be looked into days later. Runs that
+have not finished are never deleted, however old. In `psql`, recent
+cleanup runs, each named by the schedule that started it:
 
 ```sql
-SELECT workflow_uuid, status, executor_id, to_timestamp(created_at / 1000) AS created
+SELECT workflow_uuid, schedule_name, status, executor_id, to_timestamp(created_at / 1000) AS created
 FROM dbos.workflow_status
 WHERE name = 'amplop.cleanup'
 ORDER BY created_at DESC
@@ -1069,23 +1083,23 @@ order, since the store and PostgreSQL share no transaction:
 
 So a row never names content that was never stored. A failure between the
 two, or two saves of one message racing before either commits, leaves
-content no row names, which the [hourly cleanup](#scheduled-cleanup)
-sweeps once it is a day old; a save gives up after an hour, so none in
-progress outlasts that margin. The hour is the client's: in the rare case
-that a commit lands later still, e.g. after a database outage, a row may
-name a blob the sweep deleted, which opening the message repairs as
-below. A retry before the rows commit stores the content
-again under new IDs: a job's step output may hold no mail, so the IDs
-cannot be recorded before the fetch that tells how many parts there are.
-Saving a message whose rows are saved stores its content again under the
-IDs they name. A row naming content the store no longer has, e.g. after a
-lost volume, reads as not stored: fetching the message again and saving
-it puts the content back under the same ID. So a lost volume refills
-message by message as members open mail, not all at once in the
+content no row names, which the [cleanup](#scheduled-cleanup) sweeps at
+its first daily run after the content is a day old; a save gives up after
+an hour, so none in progress outlasts that margin. The hour is the
+client's: in the rare case that a commit lands later still, e.g. after a
+database outage, a row may name a blob the sweep deleted, which opening
+the message repairs as below. A retry before the rows commit stores the
+content again under new IDs: a job's step output may hold no mail, so the
+IDs cannot be recorded before the fetch that tells how many parts there
+are. Saving a message whose rows are saved stores its content again under
+the IDs they name. A row naming content the store no longer has, e.g.
+after a lost volume, reads as not stored: fetching the message again and
+saving it puts the content back under the same ID. So a lost volume
+refills message by message as members open mail, not all at once in the
 background. Deleting goes the other way: rows first, then content.
-[Content deletion](#content-deletion) deletes the blobs deleted
-messages' rows named, after their transaction commits, and a
-disconnected account's whole key prefix after the disconnect commits.
+[Content deletion](#content-deletion) deletes the blobs deleted messages'
+rows named, after their transaction commits, and a disconnected account's
+whole key prefix after the disconnect commits.
 
 Content arrives through `messagecontent.Fetcher`, in three ways:
 
@@ -2090,7 +2104,7 @@ a 256-bit secret cannot be guessed.
 A deactivated account cannot ask for a link: the request answers like a
 signed-out one, HTTP 401. Deactivation deletes its unused links, so a link
 sent before it answers 404. Sending a link deletes the account's expired
-links; a refused request or redeem changes nothing. The worker's hourly
+links; a refused request or redeem changes nothing. The worker's
 [cleanup](#scheduled-cleanup) deletes every account's expired links.
 Deleting an account deletes its links.
 
@@ -2244,7 +2258,7 @@ advisory lock that all registration requests share
 everyone. Under the lock it
 deletes attempts older than 24 hours, checks again that registration is
 open, counts the limits, and saves the attempt and the link. The worker's
-hourly [cleanup](#scheduled-cleanup) deletes expired links.
+[cleanup](#scheduled-cleanup) deletes expired links.
 
 ### Creating the account
 
@@ -2306,7 +2320,7 @@ email and chooses a new one (`passwordreset`).
 `randomsecret` secret, the user, the `email` it was sent to, and when it
 was created and expires, one hour later. Asking again keeps earlier links;
 completing a reset deletes all of the user's links, and so do deactivating
-a member and `amplop recover-admin`. The hourly
+a member and `amplop recover-admin`. The
 [cleanup](#scheduled-cleanup) deletes expired links, and attempts that no
 limit counts any more.
 
@@ -2359,7 +2373,7 @@ secret exists only in memory and the email; the message is `Private`, so a
 failed send's log, and the job's error, leave out the server's reply. A
 failed send keeps its link, and the job retries with a new one. No requested
 email is kept: the attempt holds the client, and the account as `user_id`
-only once it got a link, and the job's input holds IDs. The hourly [cleanup](#scheduled-cleanup) deletes
+only once it got a link, and the job's input holds IDs. The [cleanup](#scheduled-cleanup) deletes
 attempts whose request and link times are both over 24 hours old, an hour
 after that.
 
@@ -2476,7 +2490,7 @@ or `reconnect`. The handler composes
 depends on `connectedaccount`; an account disconnected between the two
 reads is left out. `syncStopped` is true when no run of
 `amplop.sync.minutely` succeeded in the last 5 minutes, which the server
-asks DBOS (`dbos.Client.SyncScheduleSucceeded`): no worker runs, a worker
+asks DBOS (`mailjobs.Client.SyncScheduleSucceeded`): no worker runs, a worker
 runs without the Google settings, or its runs fail. Google's `sub` stays
 on the server. Another member's account is answered as not found
 everywhere, 404 `connected-account-not-found`, like a missing one.
@@ -3741,11 +3755,13 @@ rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
-those rules to the outside world. Two of them hold one layer for every
-feature and sit outside the areas, `httpapi` and `dbos`; the others sit
-in the area they serve. The database code sits in each area,
+those rules to the outside world. One of them holds one layer for every
+feature and sits outside the areas, `httpapi`; the others sit in the
+area they serve. The database code sits in each area,
 `identity/identitystore` and `mail/mailstore`, on the database kit
-`infra/postgres`.
+`infra/postgres`, and so do the background jobs,
+`identity/identityjobs` and `mail/mailjobs`, on the job kit
+`infra/dbosutil`.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3785,9 +3801,12 @@ in the area they serve. The database code sits in each area,
   and `identity/util/passwordhash` (Argon2id hashes of passwords and
   backup codes).
 - `infra/` holds the machinery that knows no feature: `config`,
-  `logging` (how loggers are built and tagged with the request),
-  `postgres`, the database kit (the connection pool, the migrations,
-  audit events, and `querylint`, the query files' check), and `webapp`.
+  `dbosutil`, the job kit (a worker that opens DBOS, saves queues,
+  schedules and cleanups, launches and shuts down, and a client that
+  saves runs in a caller's transaction), `logging` (how loggers are
+  built and tagged with the request), `postgres`, the database kit (the
+  connection pool, the migrations, audit events, and `querylint`, the
+  query files' check), and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3841,21 +3860,23 @@ in the area they serve. The database code sits in each area,
   build's layout, not the web app's code. `httpapi` declares a `webApp`
   interface and sends it the reads outside `/api`, keeping the API's 404
   and 405 for the rest, so its tests use a fake.
-- `dbos` is the technology package for [Background work](#background-work):
-  it opens DBOS for the worker, registers and schedules its workflows,
-  launches it, and shuts it down. Its steps call features through
-  interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
-  with `emailverification.Cleanup`. Its `Client` saves workflows inside
-  a storage transaction, from `recover-admin`, `serve`, or a worker's own
-  steps: it implements `identitystore.Jobs` and `mailstore.Jobs`, and
-  they meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's
-  package is also named `dbos`.
+- `identityjobs` and `mailjobs` are each area's technology package for
+  [Background work](#background-work): `Register` registers the area's
+  workflows, queues and cleanups on the job kit's worker. Their steps
+  call features through interfaces each declares, in its `Services`,
+  which `server` fills, e.g. with `emailverification.Cleanup`. Each
+  `Client` saves workflows inside a storage transaction, from
+  `recover-admin`, `serve`, or a worker's own steps:
+  `identityjobs.Client` implements `identitystore.Jobs`, and
+  `mailjobs.Client` `mailstore.Jobs`. They meet on pgx's `pgx.Tx`, which
+  DBOS's API takes. A jobs package never imports its area's store: the
+  store declares the interface, and `server` hands it the client.
 - `server` runs amplop's two processes. `Serve` builds each feature's
   `Service`, hands it to `httpapi` in `httpapi.Services`, loads
   `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
-  fills `dbos.Services` and runs the worker with the waits and retries
-  it is given, `dbos.DefaultJobs` in production. Each takes its settings,
-  clock, logger, and listener as values.
+  fills each area's `Services` and runs the worker with the kit
+  settings, waits and retries it is given, `DefaultJobs` in production.
+  Each takes its settings, clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
@@ -3933,17 +3954,23 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
-- Steps call plain feature methods. `internal/dbos` declares a small
-  interface for what it calls and a field for it in `dbos.Services`, which
-  `internal/server/worker.go` fills, as `Serve` fills `httpapi.Services`.
-  `dbos.NewWorker` registers every workflow and schedule, as
-  `httpapi.New` registers every operation.
+- Steps call plain feature methods. The area's jobs package, e.g.
+  `internal/mail/mailjobs`, declares a small interface for what it calls
+  and a field for it in its `Services`, which `internal/server/worker.go`
+  fills, as `Serve` fills `httpapi.Services`. Its `Register` registers
+  the area's workflows and schedules, as `httpapi.New` registers every
+  operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
   `dbos.WithWorkflowName`, keep step names, and add steps at the end. A run
   an older release started resumes on the new code, and DBOS fails a step
   whose name differs from the one it recorded at that position.
+- A workflow name DBOS has recorded stays registered when its job is
+  retired, as `dbosutil.Worker.AddCleanup`'s comment explains. A retired
+  schedule is removed by name with `Worker.RemoveSchedule` at every start,
+  never as "every schedule this worker does not know": during an upgrade
+  an older worker would delete a newer one's.
 - Inputs and outputs are saved as JSON in the database and kept with the
   run. Give a workflow IDs, and facts that are not personal data and
   will not change, e.g. when the recovery happened; let its steps read
@@ -3961,43 +3988,50 @@ rows of a new table, as password reset's links and attempts were added:
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. `internal/dbos`: a field in `Services`, and its entry at the end of
-   `Worker.cleanups` in `cleanup.go`, with a name that stays fixed.
+3. The area's jobs package: a field in `Services`, and one `AddCleanup`
+   call in the feature's file, called from `Register`, as
+   `identityjobs/emailverification.go` has, with a name that stays fixed
+   and an interval, hourly or daily, with the reason for it.
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
-For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
-workflow under a fixed name, called from `NewWorker`, define its
-`ScheduleSpec` beside its name and cron, pass it to `dbos.ApplySchedules`,
-and add it to `Schedules` in `internal/dbos/worker.go`, which lists every
-schedule a worker saves; server tests save them paused before a worker
-starts.
+For a new scheduled job, follow the sync schedule in
+`internal/mail/mailjobs/mailsync.go`: register the workflow under a fixed
+name, called from `Register`, define its `ScheduleSpec` beside its name
+and cron, and pass it to `Worker.AddSchedule`, which pauses it in server
+tests so it fires only when a test fires it by name. Without its service
+the job removes its schedule with `Worker.RemoveSchedule`, as the sync
+does without Google settings.
 
 For a job that runs once per request, follow the recovery notice
-(`internal/identity/recovery/notice.go`, `internal/dbos/recoverynotice.go`):
+(`internal/identity/recovery/notice.go`,
+`internal/identity/identityjobs/recovery_notice.go`):
 
 1. The feature: a type whose methods are the steps, each returning a
    value DBOS can save as JSON, e.g. the IDs a later step works through.
    Return an error only for a failure worth retrying; end the job with an
    outcome value for one that is not.
-2. `internal/dbos`: an input struct holding IDs and no personal data,
-   the workflow registered under a fixed name with each step's retry
-   policy, and a field in `Services` for the feature's type. A job that sends amplop's
-   email runs on `amplop.email`, one that calls Google in the background on
-   `amplop.google`, and one a member waits for on Gmail, a send, on
-   `amplop.google-send` (`queue.go`), so it never waits behind long
-   background runs; another kind of job adds its own queue there.
+2. The area's jobs package: an input struct holding IDs and no personal
+   data, the workflow registered under a fixed name with each step's
+   retry policy, then `Worker.Listen` with the queue its runs use, and a
+   field in `Services` for the feature's type. A job that sends amplop's
+   email runs on `amplop.email` (`identityjobs.go`), one that calls Google
+   in the background on `amplop.google`, and one a member waits for on
+   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
+   waits behind long background runs; another kind of job adds its own
+   queue there.
 3. `internal/server/worker.go`: set that field.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
-   package's `Jobs` interface with the transaction, which `dbos.Client`
-   implements with `dbos.Enqueue` and `dbos.WithEnqueueTransaction`, as
-   `UpdateRecovery` and `EnqueueRecoveryNotice` do. Wrap the transaction
-   in `callerTx`, so cancelling the caller stops the enqueue; DBOS alone
-   would not. The feature never sees the transaction or DBOS. A test
-   makes the change fail at commit and checks that no workflow was saved.
+   package's `Jobs` interface with the transaction, which the jobs
+   package's `Client` implements with `dbos.Enqueue` and the options
+   `dbosutil.InTx` returns, as `UpdateRecovery` and
+   `EnqueueRecoveryNotice` do. `InTx` makes cancelling the caller stop
+   the enqueue; DBOS alone would not. The feature never sees the
+   transaction or DBOS. A test makes the change fail at commit and checks
+   that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its test fake
@@ -4056,7 +4090,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 
 Build `Access` in `internal/server/worker.go` only when a Google client is
 configured, as `connectedaccount.Removals` is, so the job's field in
-`dbos.Services` stays nil otherwise: a nil `*Access` stored in it would
+`mailjobs.Services` stays nil otherwise: a nil `*Access` stored in it would
 pass the worker's nil check.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,

@@ -1,0 +1,46 @@
+package mailjobs
+
+import (
+	"testing"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/postgres/postgrestest"
+)
+
+// queueWorker launches a worker on url with the jobs' queues and no
+// workflows.
+func queueWorker(t *testing.T, url string) *dbosutil.Worker {
+	t.Helper()
+
+	worker, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
+	require.NoError(t, err)
+	require.NoError(t, worker.Launch())
+	return worker
+}
+
+// A worker takes runs only from the queues whose workflows it runs: without
+// Google settings, sends stay queued for a worker that has them.
+func TestListenedQueues(t *testing.T) {
+	url := postgrestest.Migrated(t)
+	listened := func(services Services) []string {
+		worker, err := newWorker(url, "worker", services, DefaultWaits(), discard)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+		return dbos.ListenedQueues(worker.Context())
+	}
+
+	// Only the kit's own queue, which keeps the listen set from being empty.
+	assert.Len(t, listened(Services{}), 1)
+	assert.Equal(t, []string{googleQueue, googleSendQueue},
+		listened(Services{AccountRemovals: &fakeRemovals{}, OutgoingMessages: newFakeSends()}))
+	assert.Equal(t, []string{contentQueue}, listened(Services{MessageContent: &fakeContent{}}))
+	assert.Equal(t, []string{googleQueue}, listened(Services{MessageBodies: &fakeBodies{}}))
+	assert.Equal(t, []string{searchQueue}, listened(Services{SearchIndex: &fakeSearch{}}))
+	assert.Equal(t, []string{searchRebuildQueue}, listened(Services{SearchRebuild: &fakeRebuild{}}))
+	assert.Equal(t, []string{searchQueue, searchRebuildQueue},
+		listened(Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}))
+}

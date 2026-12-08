@@ -1,0 +1,142 @@
+// Package mailjobs holds the mail area's background jobs: it registers
+// them on the job kit's worker, and saves them through the kit's client.
+//
+// DESIGN: Feature packages never import DBOS; this package registers their
+// workflows and calls their plain methods as steps.
+package mailjobs
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"amplop/internal/infra/dbosutil"
+)
+
+// Services holds the mail operations the area's jobs call; package server
+// fills it, as it fills httpapi.Services. A nil field leaves its part of a
+// workflow out, e.g. in tests.
+type Services struct {
+	ConnectStateCleanup expired
+	AccountRemovals     accountRemovals
+	OutgoingMessages    outgoingMessages
+	FullSyncs           fullSyncs
+	Polls               polls
+	SyncSchedule        dueSyncs
+	// MessageContent is the store the content deletions delete from.
+	MessageContent        contentStore
+	MessageContentCleanup expired
+	// MessageBodies fetches messages' bodies in the background, for the
+	// accounts the minute's body schedule finds them due.
+	MessageBodies bodyFetches
+	// SearchIndex keeps members' search indexes in step with their mail.
+	SearchIndex searchIndex
+	// SearchRebuild rebuilds members' search indexes, when asked and
+	// nightly. Each member's rebuild runs on the search queue, which a
+	// worker takes runs from only with [Services.SearchIndex] set too.
+	SearchRebuild searchRebuild
+}
+
+// Register adds the mail area's jobs to w: the queues they run on, the
+// workflows calling services, waiting and retrying as waits says and
+// logging to logger, and their cleanups and schedules. It returns an error
+// once w has launched, and DBOS's error saving a queue or a schedule.
+func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.Logger) error {
+	// Every queue is saved whatever is configured: serve saves runs on
+	// them whether or not a worker runs them. A saved one keeps the limits
+	// an operator gave it.
+	for _, queue := range []string{googleQueue, googleSendQueue, contentQueue, searchRebuildQueue} {
+		if err := w.AddQueue(queue, dbos.QueueConflictNeverUpdate); err != nil {
+			return fmt.Errorf("register queue %s: %w", queue, err)
+		}
+	}
+	if err := addSearchQueue(w); err != nil {
+		return fmt.Errorf("register queue %s: %w", searchQueue, err)
+	}
+
+	if err := addConnectStateCleanup(w, services.ConnectStateCleanup); err != nil {
+		return fmt.Errorf("schedule cleanup: %w", err)
+	}
+	if err := addUnusedContentCleanup(w, services.MessageContentCleanup); err != nil {
+		return fmt.Errorf("schedule cleanup: %w", err)
+	}
+	if err := registerSyncSchedule(w, services.SyncSchedule); err != nil {
+		return fmt.Errorf("schedule sync: %w", err)
+	}
+	if err := registerMessageBodiesSchedule(w, services.MessageBodies, logger); err != nil {
+		return fmt.Errorf("schedule message bodies: %w", err)
+	}
+	if err := registerSearchRebuild(w, services.SearchRebuild, waits.SearchRetries, logger); err != nil {
+		return fmt.Errorf("schedule search rebuild: %w", err)
+	}
+
+	if err := registerAccountRemoval(w, services.AccountRemovals, waits.RevokeRetries, logger); err != nil {
+		return err
+	}
+	if err := registerContentDeletion(w, services.MessageContent, waits.ContentRetries, logger); err != nil {
+		return err
+	}
+	if err := registerAccountContentDeletion(w, services.MessageContent, waits.ContentRetries, logger); err != nil {
+		return err
+	}
+	if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
+		return err
+	}
+	if err := registerSync(w, services.FullSyncs, services.Polls, waits.SyncRetries, logger); err != nil {
+		return err
+	}
+	if err := registerMessageBodies(w, services.MessageBodies, logger); err != nil {
+		return err
+	}
+	return registerSearch(w, services.SearchIndex, waits.SearchRetries, logger)
+}
+
+// expired deletes one bounded batch of a feature's expired rows, e.g.
+// [connectedaccount.StateCleanup].
+type expired interface {
+	// DeleteExpired returns how many rows it deleted and whether more may
+	// remain.
+	DeleteExpired(ctx context.Context) (int, bool, error)
+}
+
+// Queues group workflows that share a limit. Enqueuers name them, so they
+// are fixed like the workflows' names.
+const (
+	// googleQueue runs the workflows that call Google for background work,
+	// e.g. revoking a disconnected account's token.
+	googleQueue = "amplop.google"
+
+	// googleSendQueue runs the workflows that send members' messages through
+	// Gmail. A run keeps its place in a queue's limit until it ends, and
+	// priority orders only waiting runs, so a member's send would wait
+	// behind long runs on googleQueue were it there.
+	googleSendQueue = "amplop.google-send"
+
+	// contentQueue runs the workflows that delete message content from
+	// the content store, which call no provider.
+	contentQueue = "amplop.content"
+
+	// searchQueue runs the workflows that write to the search index, one
+	// at a time for each member and side by side for different members.
+	searchQueue = "amplop.search"
+
+	// searchRebuildQueue runs the rebuilds of every member's search index
+	// that amplop search rebuild asks for. Each waits for the members'
+	// rebuilds on searchQueue, so it cannot run in a member's partition.
+	searchRebuildQueue = "amplop.search-rebuild"
+)
+
+// addSearchQueue saves [searchQueue] on w, partitioned by member with one
+// run at a time in each partition, and saves those settings over any
+// saved before. It returns DBOS's error saving it.
+//
+// DESIGN: unlike the other queues' limits, one run at a time per member
+// is what keeps the index correct, not a load setting: a search run reads
+// the messages when it runs, so the last run writes the latest state only
+// while no two of a member's runs overlap. Every start therefore restores
+// it, and a runtime change lasts only until the next start.
+func addSearchQueue(w *dbosutil.Worker) error {
+	return w.AddQueue(searchQueue, dbos.QueueConflictAlwaysUpdate, dbos.WithPartitionConcurrency(1))
+}
