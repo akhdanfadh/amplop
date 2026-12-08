@@ -3,10 +3,13 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"amplop/internal/util/access"
 )
 
 // sharedProblem is a problem an operation answers from outside its own
@@ -30,17 +33,17 @@ type sharedProblem struct {
 }
 
 // sharedProblems returns every shared problem with the rule that lists it
-// on an operation.
-func sharedProblems() []sharedProblem {
-	return []sharedProblem{
+// on an operation: the kit's own, with refusals, the access check's, after
+// its 401.
+func sharedProblems(refusals []sharedProblem) []sharedProblem {
+	shared := []sharedProblem{
 		{requestProblem(http.StatusBadRequest), readsBody,
 			"The body is missing or cannot be read as JSON.", "Operations with a body"},
 		{unauthenticatedProblem(), needsSession,
 			unauthenticatedDescription, "Operations that need a session"},
-		{forbiddenProblem(), adminOnly,
-			"The account is not an administrator.", "Administrator operations"},
-		{totpRequiredProblem(), needsTOTP,
-			"The administrator has not set up two-factor authentication.", "Operations beyond two-factor setup"},
+	}
+	shared = append(shared, refusals...)
+	return append(shared, []sharedProblem{
 		{crossOriginProblem(), func(op *huma.Operation) bool { return crossOriginChecked(op.Method) },
 			"The write comes from another site, or names no source.", "Writes"},
 		{fetchDestProblem(), everyOperation,
@@ -62,7 +65,16 @@ func sharedProblems() []sharedProblem {
 		// Gin answers these for a request no operation takes.
 		{problem: requestProblem(http.StatusNotFound), answeredBy: "Addresses no operation takes"},
 		{problem: requestProblem(http.StatusMethodNotAllowed), answeredBy: "Methods an address does not take"},
-	}
+	}...)
+}
+
+// AddRefusal documents p, a refusal of the [Checker], on every operation
+// at one of the levels listedAt: summary says when it is sent, and
+// answeredBy which operations list it, in the API overview's Problem types
+// table. Call it before serving requests or exporting the document.
+func (a *API) AddRefusal(p *problem, listedAt []access.Level, summary, answeredBy string) {
+	listed := func(op *huma.Operation) bool { return slices.Contains(listedAt, operationAccess(op)) }
+	a.refusals = append(a.refusals, sharedProblem{p, listed, summary, answeredBy})
 }
 
 // mixedDescription describes a response that holds several shared problems
@@ -120,8 +132,9 @@ func upperFirst(word string) string {
 	return strings.ToUpper(word[:1]) + word[1:]
 }
 
-// documentSharedProblems lists on each operation every status a shared
-// problem's rule gives it, and removes the default response Huma adds.
+// documentSharedProblems lists on each operation every status a problem of
+// shared, from [sharedProblems], gives it by its rule, and removes the
+// default response Huma adds.
 // A status only one shared problem answers, and the operation does not
 // answer itself, refers to that problem's response in
 // components/responses. Any other status is written in the operation:
@@ -138,7 +151,7 @@ func upperFirst(word string) string {
 // a check against it know which failures an operation can answer. The
 // references keep the shared problems written once, and leave an
 // operation's own responses as it set them.
-func documentSharedProblems(api huma.API) {
+func documentSharedProblems(api huma.API, shared []sharedProblem) {
 	doc := api.OpenAPI()
 	if doc.Components.Responses == nil {
 		doc.Components.Responses = map[string]*huma.Response{}
@@ -146,7 +159,6 @@ func documentSharedProblems(api huma.API) {
 	if doc.Components.Examples == nil {
 		doc.Components.Examples = map[string]*huma.Example{}
 	}
-	shared := sharedProblems()
 	for _, op := range operations(doc) {
 		// NOTE: Huma 2.39.1 gives an operation registered with one response
 		// or none a default response of its own (defineErrors in huma.go).

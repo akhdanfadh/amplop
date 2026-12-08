@@ -11,7 +11,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
-	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
@@ -165,7 +164,7 @@ func registerRegistrationSave(api huma.API, handler registrationHandler) {
 
 func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*output[registrationSettings], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	actor := currentFrom(ctx).Identity.User
 	state := registration.StateClosed
 	if in.Body.Open {
 		state = registration.StateOpen

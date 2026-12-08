@@ -29,8 +29,8 @@ func TestProblemTypes(t *testing.T) {
 	for _, want := range []string{
 		sampleRefusedType, sampleThrottledType, sampleNotFoundType, sampleRejectedType,
 		requestProblem(http.StatusNotFound).Type, requestProblem(http.StatusInternalServerError).Type,
-		crossOriginProblem().Type, serviceBusyType, unauthenticatedType, forbiddenProblem().Type,
-		totpRequiredProblem().Type, tooManyRequestsType,
+		crossOriginProblem().Type, serviceBusyType, unauthenticatedType, sampleAdminOnlyType,
+		sampleEnrollType, tooManyRequestsType,
 	} {
 		assert.Contains(t, types, want)
 	}

@@ -836,8 +836,10 @@ setting up two-factor authentication may use too (reading the session,
 signing out, the setup itself), `access.Member` for any valid session, or
 `access.Admin` for administrators with confirmed TOTP. Missing or
 invalid metadata requires admin access. This metadata is shared endpoint
-configuration. Each request's context holds the checked session reference
-and user's identity.
+configuration. The kit asks identity's checker whether the session may
+call the operation; each request's context then holds the caller, the
+member's and the session's IDs, which `CallerFrom` reads, and identity's
+checked session, which identity's own handlers read.
 
 Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
 caches do not retain account data or reuse stale authentication responses.

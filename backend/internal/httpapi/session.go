@@ -354,7 +354,7 @@ func registerCurrentSession(api huma.API, handler sessionHandler) {
 
 // handleGetCurrentSession returns the identity checked by access middleware.
 func (h sessionHandler) handleGetCurrentSession(ctx context.Context, _ *struct{}) (*output[currentSession], error) {
-	identity := ctx.Value(sessionKey{}).(session.Authenticated).Identity
+	identity := currentFrom(ctx).Identity
 	return respondData(currentSession{
 		Email: identity.User.Email, Role: identity.User.Role,
 		TOTPRequired: identity.TOTPRequired, EmailVerified: identity.EmailVerified,
@@ -387,7 +387,7 @@ func registerSignOut(api huma.API, handler sessionHandler) {
 
 // handleDeleteCurrentSession deletes the checked session and clears its cookie.
 func (h sessionHandler) handleDeleteCurrentSession(ctx context.Context, _ *struct{}) (*signOutOutput, error) {
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
+	current := currentFrom(ctx)
 	if err := h.service.SignOut(ctx, current.Session); err != nil {
 		return nil, err
 	}
@@ -428,7 +428,7 @@ func registerSessionList(api huma.API, handler sessionHandler) {
 }
 
 func (h sessionHandler) handleListSessions(ctx context.Context, _ *struct{}) (*output[listedSessions], error) {
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
+	current := currentFrom(ctx)
 	sessions, err := h.service.List(ctx, current)
 	if errors.Is(err, session.ErrUnauthenticated) {
 		return nil, unauthenticatedProblem()
@@ -483,7 +483,7 @@ func registerSessionEnd(api huma.API, handler sessionHandler) {
 }
 
 func (h sessionHandler) handleDeleteSession(ctx context.Context, in *sessionEndInput) (*output[endedSessions], error) {
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
+	current := currentFrom(ctx)
 	if err := h.service.End(ctx, current, in.ID); err != nil {
 		return nil, sessionEndProblem(err)
 	}
@@ -536,7 +536,7 @@ func registerOtherSessionsEnd(api huma.API, handler sessionHandler) {
 }
 
 func (h sessionHandler) handleDeleteOtherSessions(ctx context.Context, _ *struct{}) (*output[endedSessions], error) {
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
+	current := currentFrom(ctx)
 	ended, err := h.service.EndOthers(ctx, current)
 	if errors.Is(err, session.ErrUnauthenticated) {
 		return nil, unauthenticatedProblem()

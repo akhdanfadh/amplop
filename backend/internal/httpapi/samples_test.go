@@ -32,6 +32,8 @@ const (
 	sampleThrottledType = problemPrefix + "sample-throttled"
 	sampleNotFoundType  = problemPrefix + "sample-not-found"
 	sampleRejectedType  = problemPrefix + "sample-rejected"
+	sampleAdminOnlyType = problemPrefix + "sample-admin-only"
+	sampleEnrollType    = problemPrefix + "sample-enroll"
 )
 
 // sampleBody is the body of each sample write.
@@ -93,6 +95,18 @@ func sampleNotFound() *problem {
 func sampleRejected() *problem {
 	return newProblem(http.StatusUnprocessableEntity, sampleRejectedType, "Sample rejected", "The sample rejects this name.",
 		inputError{Location: "body.name", Message: "Enter another name."})
+}
+
+// sampleShared returns the shared problems with two sample refusals
+// of an access check: one on administrator operations, one on member and
+// administrator operations.
+func sampleShared() []sharedProblem {
+	a := &API{}
+	a.AddRefusal(newProblem(http.StatusForbidden, sampleAdminOnlyType, "Sample administrators only", "Only an administrator may."),
+		[]access.Level{access.Admin}, "The sample caller is no administrator.", "Sample administrator operations")
+	a.AddRefusal(newProblem(http.StatusForbidden, sampleEnrollType, "Sample enrollment", "Enroll first."),
+		[]access.Level{access.Member, access.Admin}, "The sample caller has not enrolled.", "Sample member operations")
+	return sharedProblems(a.refusals)
 }
 
 // registerSamples adds one operation of each kind the closing pass
@@ -161,7 +175,8 @@ func registerSamples(api huma.API) {
 }
 
 // sampleDoc returns the OpenAPI document of an API that holds only the
-// sample operations, documented as [New] documents its operations.
+// sample operations, documented as [New] documents its operations, with
+// the shared problems of [sampleShared].
 func sampleDoc() *huma.OpenAPI {
 	configureErrors()
 	config := huma.DefaultConfig(schemaTitle, schemaVersion)
@@ -170,8 +185,9 @@ func sampleDoc() *huma.OpenAPI {
 	api := humagin.New(gin.New(), config)
 
 	registerSamples(api)
-	documentSharedProblems(api)
+	shared := sampleShared()
+	documentSharedProblems(api, shared)
 	requireRedirectLocations(api.OpenAPI())
-	registerProblemTypes(api)
+	registerProblemTypes(api, shared)
 	return api.OpenAPI()
 }

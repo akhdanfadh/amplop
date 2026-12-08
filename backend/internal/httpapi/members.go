@@ -11,7 +11,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
-	"amplop/internal/identity/session"
 	"amplop/internal/util/access"
 )
 
@@ -182,7 +181,7 @@ func registerMemberDeactivation(api huma.API, handler membersHandler) {
 
 func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Deactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
@@ -211,7 +210,7 @@ func registerMemberReactivation(api huma.API, handler membersHandler) {
 
 func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Reactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)

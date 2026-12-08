@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
@@ -197,8 +196,8 @@ func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInpu
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	created, err := h.labels.Create(ctx, user.ID, in.Body.AccountID, in.Body.Name, parentOf(in.Body.Parent))
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	created, err := h.labels.Create(ctx, memberID, in.Body.AccountID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
 	}
@@ -244,8 +243,8 @@ func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	edited, err := h.labels.Edit(ctx, user.ID, in.ID, in.Body.Name, parentOf(in.Body.Parent))
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	edited, err := h.labels.Edit(ctx, memberID, in.ID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
 	}
@@ -280,8 +279,8 @@ func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*o
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	deleted, err := h.labels.Delete(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	deleted, err := h.labels.Delete(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, labelProblem(err)
 	}

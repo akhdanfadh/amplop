@@ -15,7 +15,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -236,9 +235,9 @@ func registerMessageContentRead(api huma.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *messageInput) (*output[messageContent], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 	urls := messageURLs{id: in.ID}
-	view, err := h.contents.View(ctx, user.ID, in.ID, urls.part)
+	view, err := h.contents.View(ctx, memberID, in.ID, urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
@@ -311,9 +310,9 @@ func registerMessageBodyRead(api huma.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *messageBodyInput) (*huma.StreamResponse, error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 	urls := messageURLs{id: in.ID}
-	body, err := h.contents.Body(ctx, user.ID, in.ID, parsePartPath(in.Part), urls.part)
+	body, err := h.contents.Body(ctx, memberID, in.ID, parsePartPath(in.Part), urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
@@ -357,8 +356,8 @@ func registerMessagePartRead(api huma.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *messagePartInput) (*huma.StreamResponse, error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	part, content, err := h.contents.Part(ctx, user.ID, in.ID, parsePartPath(in.Part))
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	part, content, err := h.contents.Part(ctx, memberID, in.ID, parsePartPath(in.Part))
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}

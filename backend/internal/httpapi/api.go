@@ -21,8 +21,11 @@ const apiPrefix = "/api/v0"
 
 // API serves amplop's HTTP operations and describes them as OpenAPI.
 type API struct {
-	router *gin.Engine
-	api    huma.API
+	router  *gin.Engine
+	api     huma.API
+	checker Checker
+	// refusals are the checker's refusals, from [API.AddRefusal].
+	refusals []sharedProblem
 }
 
 // Services holds what each feature's operations call. Fields may be nil
@@ -144,11 +147,14 @@ func New(logger *slog.Logger, services Services) *API {
 	// request of a kind the operation does not answer, e.g. an image,
 	// before the access check reads its session.
 	limiter := newRateLimiter(now)
-	api.UseMiddleware(withRateLimit(limiter), withFetchDest(), withAccess(api, services.Session))
+	checker := sessionChecker{service: services.Session}
+	api.UseMiddleware(withRateLimit(limiter), withFetchDest(), withAccess(api, checker))
+	a := &API{router: router, api: api, checker: checker}
 
 	registerHealth(api)
 	registerAccount(api, services.Account, services.Throttle, services.FirstAdminSignIn, now)
 	registerSession(api, services.Session, services.CodeSignIn, now)
+	addAccessRefusals(a)
 	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
 	registerSystemEmail(api, services.SystemEmail, services.TestMessages)
 	registerEmailVerification(api, services.EmailVerification)
@@ -157,18 +163,19 @@ func New(logger *slog.Logger, services Services) *API {
 	registerPasswordReset(api, services.PasswordResetRequests, services.PasswordResetCompletion)
 	// Gmail's client is set up exactly when Gmail connections are.
 	providers := offeredProviders{gmail: services.Connections != nil}
-	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, services.Session)
+	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, a.Lookup)
 	registerOutgoingMessages(api, services.OutgoingMessages, providers)
 	registerMessageContent(api, services.MessageContent)
 	registerConversations(api, logger, services.Conversations, services.ConversationActions)
 	registerSearch(api, logger, services.Search, timeout)
 	registerLabels(api, services.Labels)
 
-	documentSharedProblems(api)
+	shared := sharedProblems(a.refusals)
+	documentSharedProblems(api, shared)
 	requireRedirectLocations(api.OpenAPI())
-	registerProblemTypes(api)
+	registerProblemTypes(api, shared)
 
-	return &API{router: router, api: api}
+	return a
 }
 
 // SetTrustedProxies sets which peers may supply forwarded client addresses.

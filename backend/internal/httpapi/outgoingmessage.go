@@ -11,7 +11,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/access"
@@ -294,8 +293,8 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	}
 
 	// 2. Save the message, which a background job sends.
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	message, err := h.service.Create(ctx, user.ID, outgoingmessage.Draft{
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	message, err := h.service.Create(ctx, memberID, outgoingmessage.Draft{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
 		Content: outgoingmessage.Content{
@@ -433,8 +432,8 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	}
 
 	// 2. Save the reply, which a background job sends.
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	message, err := h.service.Reply(ctx, user.ID, outgoingmessage.Reply{
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	message, err := h.service.Reply(ctx, memberID, outgoingmessage.Reply{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
 		AnsweredMessageID:  in.ID,
@@ -497,8 +496,8 @@ func registerOutgoingMessageList(api huma.API, handler outgoingMessageHandler) {
 }
 
 func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, _ *struct{}) (*output[outgoingMessages], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	messages, err := h.service.List(ctx, user.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	messages, err := h.service.List(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -532,8 +531,8 @@ func registerOutgoingMessageRead(api huma.API, handler outgoingMessageHandler) {
 }
 
 func (h outgoingMessageHandler) handleGetOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*output[outgoingMessage], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	message, err := h.service.Get(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	message, err := h.service.Get(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, outgoingMessageProblem(err)
 	}
@@ -589,8 +588,8 @@ func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *
 	if in.Body != nil {
 		edits = &outgoingmessage.Content{To: in.Body.To, Cc: in.Body.Cc, Bcc: in.Body.Bcc, Subject: in.Body.Subject, Body: in.Body.Body}
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	message, err := h.service.SendAgain(ctx, user.ID, in.ID, edits)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	message, err := h.service.SendAgain(ctx, memberID, in.ID, edits)
 	if err != nil {
 		return nil, sendAgainProblem(err)
 	}
@@ -656,8 +655,8 @@ func registerOutgoingMessageDismissal(api huma.API, handler outgoingMessageHandl
 }
 
 func (h outgoingMessageHandler) handleDismissOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*output[outgoingMessage], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	message, err := h.service.Dismiss(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	message, err := h.service.Dismiss(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, dismissProblem(err)
 	}

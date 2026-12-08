@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
 )
 
 func TestAccessGate(t *testing.T) {
@@ -56,7 +57,8 @@ func TestAccessGate(t *testing.T) {
 			huma.Register(api.api, huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access", Metadata: map[string]any{accessKey: c.level}}, func(ctx context.Context, _ *struct{}) (*output[healthStatus], error) {
 				called = true
 				if c.level != access.Public {
-					assert.Equal(t, c.identity, ctx.Value(sessionKey{}).(session.Authenticated).Identity)
+					assert.Equal(t, c.identity, currentFrom(ctx).Identity)
+					assert.Equal(t, Caller{MemberID: memberid.From(42)}, CallerFrom(ctx))
 				}
 				return respondData(healthStatus{Status: "ok"}), nil
 			})

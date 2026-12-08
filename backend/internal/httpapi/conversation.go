@@ -12,7 +12,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
@@ -196,7 +195,7 @@ func registerConversationList(api huma.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleListConversations(ctx context.Context, in *conversationListInput) (*output[conversationPage], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 	place, err := placeOf(in.Place)
 	if err != nil {
 		return nil, err
@@ -212,7 +211,7 @@ func (h conversationHandler) handleListConversations(ctx context.Context, in *co
 		return nil, cursorProblem("query.before")
 	}
 
-	rows, err := h.conversations.List(ctx, user.ID, query)
+	rows, err := h.conversations.List(ctx, memberID, query)
 	if err != nil {
 		return nil, placeProblem(err)
 	}
@@ -260,12 +259,12 @@ func registerNewConversationCount(api huma.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleCountNewConversations(ctx context.Context, in *newConversationCountInput) (*output[newConversationCount], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 	place, err := placeOf(in.Place)
 	if err != nil {
 		return nil, err
 	}
-	count, err := h.conversations.CountAfter(ctx, user.ID, place, in.Account, in.After)
+	count, err := h.conversations.CountAfter(ctx, memberID, place, in.Account, in.After)
 	if err != nil {
 		return nil, placeProblem(err)
 	}
@@ -306,8 +305,8 @@ func registerPlaceList(api huma.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleListPlaces(ctx context.Context, _ *struct{}) (*output[places], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	counts, err := h.conversations.Places(ctx, user.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	counts, err := h.conversations.Places(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -397,8 +396,8 @@ func registerConversationRead(api huma.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleGetConversation(ctx context.Context, in *conversationInput) (*output[conversationDetail], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	read, err := h.conversations.Get(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	read, err := h.conversations.Get(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, conversationReadProblem(err)
 	}
@@ -509,12 +508,12 @@ func (h conversationHandler) handleApplyConversationAction(ctx context.Context, 
 	if h.actions == nil {
 		return nil, conversationActionProblem(errGmailNotConfigured)
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	applied, err := h.actions.Apply(ctx, user.ID, in.Body.Action, in.Body.IDs)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	applied, err := h.actions.Apply(ctx, memberID, in.Body.Action, in.Body.IDs)
 	if err != nil {
 		return nil, conversationActionProblem(err)
 	}
-	return h.respondApplied(ctx, user.ID, applied), nil
+	return h.respondApplied(ctx, memberID, applied), nil
 }
 
 // respondApplied returns applied as userID's answer, with the unread
@@ -736,10 +735,10 @@ func (h conversationHandler) handleChangeConversations(ctx context.Context, in *
 	if err != nil {
 		return nil, err
 	}
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	applied, err := h.actions.ApplyChanges(ctx, user.ID, changes)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	applied, err := h.actions.ApplyChanges(ctx, memberID, changes)
 	if err != nil {
 		return nil, conversationChangesProblem(err)
 	}
-	return h.respondApplied(ctx, user.ID, applied), nil
+	return h.respondApplied(ctx, memberID, applied), nil
 }

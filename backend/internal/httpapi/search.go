@@ -14,7 +14,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/search"
 	"amplop/internal/util/access"
@@ -208,7 +207,7 @@ type searchOutcome struct {
 }
 
 func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*output[conversationSearchPage], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 
 	// 1. Refuse a range nothing is in before taking a place, so the answer
 	// says what to correct rather than to wait.
@@ -218,7 +217,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 
 	// 2. Take one of the member's places, or refuse before asking the
 	// index anything.
-	if !h.running.take(user.ID) {
+	if !h.running.take(memberID) {
 		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{retryAfterHeader: {retryAfterSeconds(runningSearchRetry)}})
 	}
 
@@ -251,10 +250,10 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 			}
 			// Free the place before answering, so the client's next search
 			// finds it free.
-			h.running.release(user.ID)
+			h.running.release(memberID)
 			done <- outcome
 		}()
-		outcome.page, outcome.err = h.searches.Search(runCtx, user.ID, request)
+		outcome.page, outcome.err = h.searches.Search(runCtx, memberID, request)
 	}()
 
 	var outcome searchOutcome

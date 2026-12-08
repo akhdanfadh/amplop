@@ -55,7 +55,7 @@ func examplesAt(doc *huma.OpenAPI, op *huma.Operation, status int) map[string]*p
 func TestSharedProblems(t *testing.T) {
 	doc := sampleDoc()
 
-	for _, s := range sharedProblems() {
+	for _, s := range sampleShared() {
 		if s.listed == nil {
 			continue
 		}
@@ -202,7 +202,7 @@ func TestListedStatuses(t *testing.T) {
 		{"a member read with a path parameter", doc.Paths[sampleMemberPath].Get, map[string][]string{
 			"200": none,
 			"401": {"unauthenticated"},
-			"403": {"fetchDestinationRefused", "totpRequired"},
+			"403": {"fetchDestinationRefused", "sampleEnroll"},
 			"404": {"sampleNotFound"},
 			"422": {"validationError"},
 			"500": {"internalError"},
@@ -211,7 +211,7 @@ func TestListedStatuses(t *testing.T) {
 		{"a member write with a body", doc.Paths[sampleMemberPath].Patch, withBody(map[string][]string{
 			"200": none,
 			"401": {"unauthenticated"},
-			"403": {"crossOriginRequest", "fetchDestinationRefused", "totpRequired"},
+			"403": {"crossOriginRequest", "fetchDestinationRefused", "sampleEnroll"},
 			"404": {"sampleNotFound"},
 			"422": {"validationError"},
 			"500": {"internalError"},
@@ -220,7 +220,7 @@ func TestListedStatuses(t *testing.T) {
 		{"an administrator write", doc.Paths[sampleAdminPath].Put, withBody(map[string][]string{
 			"200": none,
 			"401": {"unauthenticated"},
-			"403": {"crossOriginRequest", "fetchDestinationRefused", "forbidden", "totpRequired"},
+			"403": {"crossOriginRequest", "fetchDestinationRefused", "sampleAdminOnly", "sampleEnroll"},
 			"422": {"sampleRejected", "validationError"},
 			"500": {"internalError"},
 			"503": {"serviceBusy"},

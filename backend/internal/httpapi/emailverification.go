@@ -10,7 +10,6 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
-	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/access"
 )
@@ -61,7 +60,7 @@ func registerEmailVerificationRequest(api huma.API, handler emailVerificationHan
 }
 
 func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Context, _ *struct{}) (*output[sentEmailVerification], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	address, err := h.service.Request(ctx, user.ID)
 	if err != nil {
 		return nil, emailVerificationRequestProblem(err)

@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
@@ -128,7 +127,7 @@ func registerSystemEmailSave(api huma.API, handler systemEmailHandler) {
 
 func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*output[systemEmail], error) {
 	// The actor is the checked session's account, never a request value.
-	actor := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	actor := currentFrom(ctx).Identity.User
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
 	// a blank username means no sign-in. The service checks the From address.
 	saved, err := h.service.Save(ctx, actor.ID, systememail.Input{

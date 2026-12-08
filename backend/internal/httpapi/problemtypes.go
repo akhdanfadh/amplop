@@ -25,19 +25,19 @@ type problemType struct {
 }
 
 // registerProblemTypes documents every problem type an operation shows in
-// an example and every shared one. It adds the ProblemType schema to the
-// contract, a sorted string enum of those types, links it from
-// Problem.type, and appends a Problem types table to the API overview. Call
-// it once, after every operation is registered.
+// an example and every one of shared, from [sharedProblems]. It adds the
+// ProblemType schema to the contract, a sorted string enum of those types,
+// links it from Problem.type, and appends a Problem types table to the API
+// overview. Call it once, after every operation is registered.
 //
 // DESIGN: Problem.type is open: any URI reference, so a client accepts a
 // type missing from the list, e.g. one a newer server adds. The list
 // documents the known types beside the field rather than on it: a list of
 // values on the field, even as one choice of an anyOf, reads as closed to
 // tools that check compatibility, which then call every new type a break.
-func registerProblemTypes(api huma.API) {
+func registerProblemTypes(api huma.API, shared []sharedProblem) {
 	doc := api.OpenAPI()
-	types := problemTypes(doc)
+	types := problemTypes(doc, shared)
 	names := slices.Sorted(maps.Keys(types))
 
 	enum := make([]any, len(names))
@@ -62,8 +62,8 @@ func registerProblemTypes(api huma.API) {
 }
 
 // problemTypes returns every problem type doc's operations show as an
-// example, and every shared one, by type.
-func problemTypes(doc *huma.OpenAPI) map[string]problemType {
+// example, and every one of shared, by type.
+func problemTypes(doc *huma.OpenAPI, shared []sharedProblem) map[string]problemType {
 	order := make(map[string]int, len(doc.Tags))
 	for i, tag := range doc.Tags {
 		order[tag.Name] = i
@@ -82,7 +82,7 @@ func problemTypes(doc *huma.OpenAPI) map[string]problemType {
 		slices.SortFunc(found.tags, func(a, b string) int { return order[a] - order[b] })
 		types[p.Type] = found
 	}
-	for _, s := range sharedProblems() {
+	for _, s := range shared {
 		types[s.problem.Type] = problemType{status: s.problem.Status, title: s.problem.Title, answeredBy: s.answeredBy}
 	}
 	return types

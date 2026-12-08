@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/access"
@@ -101,8 +100,8 @@ func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *conn
 	}
 
 	// 2. Save the request and start the sync.
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	report, err := h.syncs.Request(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	report, err := h.syncs.Request(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, accountSyncProblem(err)
 	}

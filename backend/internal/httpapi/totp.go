@@ -100,7 +100,7 @@ func registerTOTPStatus(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleGetTOTPStatus(ctx context.Context, _ *struct{}) (*output[totpStatus], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	status, err := h.service.Status(ctx, user.ID)
 	if err != nil {
 		return nil, err
@@ -195,7 +195,7 @@ func registerTOTPEnrollment(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*output[totpEnrollment], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	started, err := h.service.Start(ctx, user, in.Body.Password, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
@@ -261,7 +261,7 @@ func registerTOTPCancellation(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*output[totpStatus], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	if err := h.service.Cancel(ctx, user.ID); err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -307,7 +307,7 @@ func registerTOTPCodeCheck(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *struct{ Body totpEnrollmentCode }) (*output[waitingBackupCodes], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	codes, err := h.service.VerifyCode(ctx, user.ID, in.Body.Code)
 	if err != nil {
 		return nil, totpCodeCheckProblem(err)
@@ -390,7 +390,7 @@ func registerTOTPFinish(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFinishInput) (*totpFinishOutput, error) {
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
+	current := currentFrom(ctx)
 	finished, err := h.enrollment.Finish(ctx, current, in.Body.Token, in.device)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
@@ -435,7 +435,7 @@ func registerWaitingBackupCodes(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*output[waitingBackupCodes], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	codes, err := h.service.ShowWaiting(ctx, user, in.Body.Password, in.addr)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
@@ -479,7 +479,7 @@ func registerBackupReplacement(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struct{ Body totpReplacementCode }) (*output[waitingBackupCodes], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	codes, err := h.backups.Replace(ctx, user.ID, in.Body.Code)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
@@ -548,7 +548,7 @@ func registerBackupReplacementFinish(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, in *struct{ Body backupCodesToken }) (*output[totpStatus], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	active, err := h.backups.Finish(ctx, user.ID, in.Body.Token)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
@@ -597,7 +597,7 @@ func registerTOTPDisable(api huma.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*output[totpStatus], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	user := currentFrom(ctx).Identity.User
 	if err := h.disabler.Disable(ctx, user.ID, in.Body.Code); err != nil {
 		return nil, totpDisableProblem(err)
 	}

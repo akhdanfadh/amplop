@@ -624,7 +624,7 @@ func TestOutgoingMessagesOpenAPI(t *testing.T) {
 		assert.Equal(t, []any{"send-again", "dismiss"}, schema.Properties["allowedActions"].Items.Enum, name)
 	}
 
-	types := problemTypes(doc)
+	types := problemTypes(doc, nil)
 	for _, typ := range []string{outgoingMessageNotFoundType, sendingAccountNeedsReconnectType, gmailNotConfiguredType, notSendableAgainType, notDismissibleType, idempotencyKeyReusedType, sendThrottledType, messageNotFoundType} {
 		assert.Contains(t, types, typ)
 	}

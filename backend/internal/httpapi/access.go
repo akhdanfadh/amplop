@@ -1,66 +1,102 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
-	"amplop/internal/identity/account"
-	"amplop/internal/identity/session"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
 )
 
 // accessKey names the shared operation metadata entry for required access.
 const accessKey = "access"
 
-// sessionKey identifies the checked session and identity in the request context.
-type sessionKey struct{}
+// Caller is who sent a request to an operation that needs a session.
+type Caller struct {
+	MemberID  memberid.ID
+	SessionID uuid.UUID
+}
+
+// callerKey identifies the [Caller] in a request's context.
+type callerKey struct{}
+
+// CallerFrom returns the caller the access check stored in ctx. It panics
+// when ctx has none: the operation is public, or ctx is not a request's.
+func CallerFrom(ctx context.Context) Caller {
+	return ctx.Value(callerKey{}).(Caller)
+}
+
+// Checker decides who may call an operation.
+type Checker interface {
+	// Check returns the caller that secret, a session cookie's value,
+	// identifies, if they may call an operation of level, and the context
+	// that operation's handler runs with: ctx, or one that carries what the
+	// checker's own handlers read. To refuse, it returns a *problem: the
+	// unauthenticated one when no session is left, or one added with
+	// [API.AddRefusal]. Any other error is a failed check.
+	Check(ctx context.Context, secret string, level access.Level) (Caller, context.Context, error)
+}
 
 // withAccess enforces each operation's access level before parsing its inputs.
 // Missing or invalid access metadata requires admin access.
-func withAccess(api huma.API, service sessionService) func(huma.Context, func(huma.Context)) {
+func withAccess(api huma.API, checker Checker) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		op := ctx.Operation()
 		if !needsSession(op) {
 			next(ctx)
 			return
 		}
-		level := operationAccess(op)
 
 		// Keep account-specific responses out of browser and proxy HTTP caches.
 		ctx.SetHeader("Cache-Control", "no-store")
-		cookie, cookieErr := huma.ReadCookie(ctx, sessionCookieName)
-		var current session.Authenticated
-		err := session.ErrUnauthenticated
-		if cookieErr == nil && cookie.Value != "" {
-			current, err = service.Current(ctx.Context(), cookie.Value)
+		cookie, err := huma.ReadCookie(ctx, sessionCookieName)
+		if err != nil || cookie.Value == "" {
+			refuse(ctx, unauthenticatedProblem())
+			return
 		}
-		if errors.Is(err, session.ErrUnauthenticated) {
-			cleared := sessionCookie("", -1)
-			ctx.AppendHeader("Set-Cookie", cleared.String())
-			writeProblem(humagin.Unwrap(ctx), unauthenticatedProblem())
+		caller, checked, err := checker.Check(ctx.Context(), cookie.Value, operationAccess(op))
+		if refusal, ok := errors.AsType[*problem](err); ok {
+			refuse(ctx, refusal)
 			return
 		}
 		if err != nil {
 			huma.WriteErr(api, ctx, http.StatusInternalServerError, "Session check failed.", err) //nolint:errcheck // WriteErr prints a failed write to stderr itself.
 			return
 		}
-
-		identity := current.Identity
-		known := identity.Access >= access.Enrollment && identity.Access <= access.Admin && knownRole(identity)
-		// An administrator without two-factor authentication may only set it up.
-		if known && needsTOTP(op) && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
-			writeProblem(humagin.Unwrap(ctx), totpRequiredProblem())
-			return
-		}
-		if !known || identity.Access < level || (adminOnly(op) && identity.User.Role != account.RoleAdmin) {
-			writeProblem(humagin.Unwrap(ctx), forbiddenProblem())
-			return
-		}
-		next(huma.WithValue(ctx, sessionKey{}, current))
+		next(huma.WithContext(ctx, context.WithValue(checked, callerKey{}, caller)))
 	}
+}
+
+// refuse answers refusal, a problem of the access check. The
+// unauthenticated one also clears the session cookie.
+func refuse(ctx huma.Context, refusal *problem) {
+	if refusal.Type == unauthenticatedType {
+		cleared := sessionCookie("", -1)
+		ctx.AppendHeader("Set-Cookie", cleared.String())
+	}
+	writeProblem(humagin.Unwrap(ctx), refusal)
+}
+
+// Lookup returns who secret, a session cookie's value, identifies, for an
+// operation that answers a refused session itself. found is false when no
+// session is left or it may not call a member's operation.
+func (a *API) Lookup(ctx context.Context, secret string) (caller Caller, found bool, err error) {
+	if secret == "" {
+		return Caller{}, false, nil
+	}
+	caller, _, err = a.checker.Check(ctx, secret, access.Member)
+	if _, refused := errors.AsType[*problem](err); refused {
+		return Caller{}, false, nil
+	}
+	if err != nil {
+		return Caller{}, false, err
+	}
+	return caller, true, nil
 }
 
 // operationAccess returns op's required access level from its metadata.
@@ -79,34 +115,6 @@ func needsSession(op *huma.Operation) bool {
 	return operationAccess(op) > access.Public
 }
 
-// needsTOTP reports whether [withAccess] refuses an administrator without
-// confirmed two-factor authentication on op.
-func needsTOTP(op *huma.Operation) bool {
-	return operationAccess(op) > access.Enrollment
-}
-
-// adminOnly reports whether [withAccess] refuses a member on op with
-// forbidden.
-//
-// DESIGN: no other operation can answer forbidden, because no session
-// [withAccess] gets reaches its other forbidden refusals: an administrator
-// without two-factor authentication has enrollment access and is refused
-// with totp-required first, and a session of an unknown role fails the
-// session check before access is compared.
-func adminOnly(op *huma.Operation) bool {
-	return operationAccess(op) == access.Admin
-}
-
-// memberAllowed reports whether identity may use member operations.
-func memberAllowed(identity session.Identity) bool {
-	return identity.Access >= access.Member && identity.Access <= access.Admin && knownRole(identity)
-}
-
-// knownRole reports whether identity's role is one access checks know.
-func knownRole(identity session.Identity) bool {
-	return identity.User.Role == account.RoleMember || identity.User.Role == account.RoleAdmin
-}
-
 const unauthenticatedType = problemPrefix + "unauthenticated"
 
 // unauthenticatedDescription is the unauthenticated row's summary in
@@ -123,17 +131,4 @@ const unauthenticatedDescription = "No valid session identifies a current accoun
 // cookie behind.
 func unauthenticatedProblem() *problem {
 	return newProblem(http.StatusUnauthorized, unauthenticatedType, "Sign-in required", "Sign in to continue.")
-}
-
-// totpRequiredProblem is the response for an administrator without
-// confirmed TOTP, whose session may only set it up.
-func totpRequiredProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"totp-required",
-		"TOTP required", "Set up two-factor authentication to continue.")
-}
-
-// forbiddenProblem is the response for an account without the required access.
-func forbiddenProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"forbidden",
-		"Access denied", "You do not have access to this operation.")
 }

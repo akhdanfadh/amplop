@@ -15,7 +15,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/access"
@@ -68,12 +67,14 @@ type connectedAccountHandler struct {
 	connections connectionService
 	providers   offeredProviders
 	syncs       syncService
-	sessions    sessionService
-	logger      *slog.Logger
+	// lookup is [API.Lookup], for the callback, which checks its session
+	// itself.
+	lookup func(ctx context.Context, secret string) (Caller, bool, error)
+	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api huma.API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService, sessions sessionService) {
-	handler := connectedAccountHandler{accounts: accounts, connections: connections, providers: providers, syncs: syncs, sessions: sessions, logger: logger}
+func registerConnectedAccounts(api huma.API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService, lookup func(context.Context, string) (Caller, bool, error)) {
+	handler := connectedAccountHandler{accounts: accounts, connections: connections, providers: providers, syncs: syncs, lookup: lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)
 	registerAccountSync(api, handler)
@@ -217,11 +218,11 @@ func registerConnectedAccountList(api huma.API, handler connectedAccountHandler)
 }
 
 func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*output[connectedAccounts], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
+	memberID := CallerFrom(ctx).MemberID.Int64()
 
 	// 1. List the member's accounts, which says whose sync states may be
 	// read.
-	accounts, err := h.accounts.List(ctx, user.ID)
+	accounts, err := h.accounts.List(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -335,8 +336,8 @@ func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*o
 	if !h.providers.offered(connectedaccount.ProviderGmail) {
 		return nil, connectStartProblem(errGmailNotConfigured)
 	}
-	current := ctx.Value(sessionKey{}).(session.Authenticated)
-	consentURL, err := h.connections.Start(ctx, current.Identity.User.ID, current.Session.ID(), accountID)
+	caller := CallerFrom(ctx)
+	consentURL, err := h.connections.Start(ctx, caller.MemberID.Int64(), caller.SessionID, accountID)
 	if err != nil {
 		return nil, connectStartProblem(err)
 	}
@@ -520,11 +521,11 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 	var sessionID uuid.UUID
 	var sessionErr error
 	if in.secret != "" {
-		current, err := h.sessions.Current(ctx, in.secret)
+		caller, found, err := h.lookup(ctx, in.secret)
 		switch {
-		case err == nil && memberAllowed(current.Identity):
-			userID, sessionID = current.Identity.User.ID, current.Session.ID()
-		case err != nil && !errors.Is(err, session.ErrUnauthenticated):
+		case found:
+			userID, sessionID = caller.MemberID.Int64(), caller.SessionID
+		case err != nil:
 			// No session to finish with; the state is still taken below.
 			h.logger.ErrorContext(ctx, "gmail connect failed", "err", err)
 			sessionErr = err
@@ -602,8 +603,8 @@ func registerAccountRename(api huma.API, handler connectedAccountHandler) {
 }
 
 func (h connectedAccountHandler) handleRenameAccount(ctx context.Context, in *accountRenameInput) (*output[renamedAccount], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	account, err := h.accounts.Rename(ctx, user.ID, in.ID, in.Body.Name)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	account, err := h.accounts.Rename(ctx, memberID, in.ID, in.Body.Name)
 	if err != nil {
 		return nil, accountRenameProblem(err)
 	}
@@ -655,8 +656,8 @@ func registerAccountDisconnect(api huma.API, handler connectedAccountHandler) {
 }
 
 func (h connectedAccountHandler) handleDisconnectAccount(ctx context.Context, in *connectedAccountInput) (*output[disconnectedAccount], error) {
-	user := ctx.Value(sessionKey{}).(session.Authenticated).Identity.User
-	account, err := h.accounts.Disconnect(ctx, user.ID, in.ID)
+	memberID := CallerFrom(ctx).MemberID.Int64()
+	account, err := h.accounts.Disconnect(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, connectedAccountProblem(err)
 	}
