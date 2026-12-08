@@ -220,7 +220,7 @@ deps:
   # A layer package imports the rules packages it connects, and the
   # library of its layer: HTTP, SQL or jobs.
   httpapi:
-    mayDependOn: [identity-rules, logging, mail-rules]
+    mayDependOn: [identity-rules, logging, mail-rules, webapp]
     canUse: [gin, huma, rate]
   # An area's jobs package imports its own area's rules packages and the
   # job kit. Not its store: the store declares the interface, and server

@@ -35,7 +35,7 @@ func TestSecurityHeaders(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 
-			newWebAppHandler(t, &fakeWebApp{}).ServeHTTP(response, request)
+			newWebAppHandler(t, testBuild(t)).ServeHTTP(response, request)
 
 			assert.Equal(t, "nosniff", response.Header().Get("X-Content-Type-Options"))
 			assert.Equal(t, "no-referrer", response.Header().Get("Referrer-Policy"))

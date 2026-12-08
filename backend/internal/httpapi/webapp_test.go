@@ -12,26 +12,27 @@ import (
 	"amplop/internal/infra/webapp"
 )
 
-// fakeWebApp serves /security and /assets/index-BrBO-kCw.js, recording each
-// path asked.
-type fakeWebApp struct {
-	asked []string
+// testShell is the shell of [testBuild], which it answers every browser
+// route with.
+const testShell = "<!DOCTYPE html>"
+
+// testBuild returns a web app build of two files: the shell and one
+// asset, /assets/index-BrBO-kCw.js, which reads "page".
+func testBuild(t *testing.T) *webapp.Build {
+	t.Helper()
+	build, err := webapp.Load(fstest.MapFS{
+		"_shell.html":              {Data: []byte(testShell)},
+		"assets/index-BrBO-kCw.js": {Data: []byte("page")},
+	})
+	require.NoError(t, err)
+	return build
 }
 
-func (f *fakeWebApp) Serve(w http.ResponseWriter, request *http.Request) bool {
-	f.asked = append(f.asked, request.URL.Path)
-	if request.URL.Path != "/security" && request.URL.Path != "/assets/index-BrBO-kCw.js" {
-		return false
-	}
-	_, _ = w.Write([]byte("page"))
-	return true
-}
-
-// newWebAppHandler returns the API's handler after serving app.
-func newWebAppHandler(t *testing.T, app webApp) http.Handler {
+// newWebAppHandler returns the API's handler after serving build.
+func newWebAppHandler(t *testing.T, build *webapp.Build) http.Handler {
 	t.Helper()
 	a := New(discard, Services{})
-	a.ServeWebApp(app)
+	a.ServeWebApp(build)
 	return a.Handler()
 }
 
@@ -40,22 +41,23 @@ func TestWebApp(t *testing.T) {
 	cases := []struct {
 		path   string
 		status int
+		body   string
 	}{
-		{"/security", http.StatusOK},
-		{"/assets/index-BrBO-kCw.js", http.StatusOK},
-		{"/missing.png", http.StatusNotFound},
+		{"/security", http.StatusOK, testShell},
+		{"/assets/index-BrBO-kCw.js", http.StatusOK, "page"},
+		{"/missing.png", http.StatusNotFound, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
 
-			newWebAppHandler(t, &fakeWebApp{}).ServeHTTP(response, httptest.NewRequest(http.MethodGet, c.path, nil))
+			newWebAppHandler(t, testBuild(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, c.path, nil))
 
 			require.Equal(t, c.status, response.Code)
 			if c.status == http.StatusNotFound {
 				assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
 			} else {
-				assert.Equal(t, "page", response.Body.String())
+				assert.Equal(t, c.body, response.Body.String())
 			}
 		})
 	}
@@ -65,14 +67,13 @@ func TestWebApp(t *testing.T) {
 func TestWebAppAPIPaths(t *testing.T) {
 	for _, path := range []string{"/api", "/api/", "/api/v0/nope", "/api/v1/health", "//api/v0/health"} {
 		t.Run(path, func(t *testing.T) {
-			app := &fakeWebApp{}
 			response := httptest.NewRecorder()
 
-			newWebAppHandler(t, app).ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+			newWebAppHandler(t, testBuild(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 
+			// The build would answer the path with its shell.
 			require.Equal(t, http.StatusNotFound, response.Code)
 			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
-			assert.Empty(t, app.asked)
 		})
 	}
 }
@@ -80,8 +81,7 @@ func TestWebAppAPIPaths(t *testing.T) {
 // The API's own routes answer as before; paths that only look like the API
 // belong to the web app.
 func TestWebAppAPI(t *testing.T) {
-	app := &fakeWebApp{}
-	handler := newWebAppHandler(t, app)
+	handler := newWebAppHandler(t, testBuild(t))
 	health := httptest.NewRecorder()
 	other := httptest.NewRecorder()
 
@@ -90,7 +90,8 @@ func TestWebAppAPI(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, health.Code)
 	assert.JSONEq(t, `{"data": {"status": "ok"}}`, health.Body.String())
-	assert.Equal(t, []string{"/apiary"}, app.asked)
+	assert.Equal(t, http.StatusOK, other.Code)
+	assert.Equal(t, testShell, other.Body.String())
 }
 
 // The web app's paths only answer reads; the API's paths answer as before.
@@ -109,18 +110,16 @@ func TestWebAppMethods(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
-			app := &fakeWebApp{}
 			request := httptest.NewRequest(c.method, c.path, nil)
 			// Same origin, so the cross-origin check lets the write reach routing.
 			request.Header.Set("Origin", "http://"+request.Host)
 			response := httptest.NewRecorder()
 
-			newWebAppHandler(t, app).ServeHTTP(response, request)
+			newWebAppHandler(t, testBuild(t)).ServeHTTP(response, request)
 
 			require.Equal(t, c.status, response.Code)
 			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
 			assert.Equal(t, c.allow, response.Header().Get("Allow"))
-			assert.Empty(t, app.asked)
 		})
 	}
 }
@@ -130,7 +129,7 @@ func TestWebAppMethods(t *testing.T) {
 func TestWebAppWriteWithoutSource(t *testing.T) {
 	response := httptest.NewRecorder()
 
-	newWebAppHandler(t, &fakeWebApp{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/security", nil))
+	newWebAppHandler(t, testBuild(t)).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/security", nil))
 
 	assert.Equal(t, http.StatusForbidden, response.Code)
 	assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))

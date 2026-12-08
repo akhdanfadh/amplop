@@ -3858,9 +3858,10 @@ area they serve. The database code sits in each area,
   `messagecontent.Store`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
-  build's layout, not the web app's code. `httpapi` declares a `webApp`
-  interface and sends it the reads outside `/api`, keeping the API's 404
-  and 405 for the rest, so its tests use a fake.
+  build's layout, not the web app's code. `httpapi` takes its `Build` and
+  sends it the reads outside `/api`, keeping the API's 404 and 405 for
+  the rest; its tests load a build of two files from an
+  `fstest.MapFS`.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
