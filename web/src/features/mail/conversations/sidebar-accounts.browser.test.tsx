@@ -10,8 +10,10 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 const work = "11111111-1111-4111-8111-111111111111";
 const projects = "22222222-2222-4222-8222-222222222222";
 
-// accounts returns three accounts: Personal, named, up to date; a work
-// address copying its mail; and one Google stopped accepting.
+/**
+ * accounts returns three accounts: Personal, named, up to date; a work
+ * address copying its mail; and one Google stopped accepting.
+ */
 function accounts(): ListedAccount[] {
   const personal = { ...listedAccount(1, "ana@example.com"), name: "Personal" };
   const office = listedAccount(2, "ana@work.example");
@@ -25,8 +27,10 @@ function accounts(): ListedAccount[] {
   return [personal, office, old];
 }
 
-// places returns the accounts' Inbox counts and Personal's labels: Work,
-// and Projects under it.
+/**
+ * places returns the accounts' Inbox counts and Personal's labels: Work,
+ * and Projects under it.
+ */
 function places(): PlaceCount[] {
   return [
     { accountId: 1, place: "inbox", name: null, parent: null, unread: 3 },
@@ -39,8 +43,10 @@ function places(): PlaceCount[] {
 
 let api: MailApi;
 
-// open renders the app at address on a window width wide, with accounts
-// and places; prepare changes the fake API before the app reads it.
+/**
+ * open renders the app at address on a window width wide, with accounts
+ * and places; prepare changes the fake API before the app reads it.
+ */
 async function open(address: string, width = 1440, prepare: (api: MailApi) => void = () => {}) {
   await page.viewport(width, 900);
   api = mailApi([conversation(1)], accounts());
@@ -51,13 +57,16 @@ async function open(address: string, width = 1440, prepare: (api: MailApi) => vo
   return router;
 }
 
-// nav returns the mail sidebar.
+/**
+ * nav returns the mail sidebar.
+ */
 function nav() {
   return page.getByRole("navigation", { name: "Mail" });
 }
 
 // labelsOf returns the chevron that folds or unfolds the labels of the
 // account called name, and labelsUnder those under the label at path.
+
 function labelsOf(name: string) {
   return nav().getByRole("button", { name: `Labels of ${name}` });
 }
@@ -65,7 +74,9 @@ function labelsUnder(path: string) {
   return nav().getByRole("button", { name: `Labels under ${path}` });
 }
 
-// reads returns how many times the app has read path.
+/**
+ * reads returns how many times the app has read path.
+ */
 function reads(path: string): number {
   return api.requests.filter((request) => request === path).length;
 }

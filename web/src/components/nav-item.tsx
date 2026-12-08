@@ -5,15 +5,19 @@ import type { LucideIcon } from "lucide-react";
 import type { LinkProps } from "react-aria-components";
 import { SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
-// A count beside an item's name: value; label, which says what it counts,
-// e.g. "not sent", and is read after it; and unread, whether it counts
-// unread mail, which sets the name in 600 weight (DESIGN.md "Sidebar").
+/**
+ * A count beside an item's name: value; label, which says what it counts,
+ * e.g. "not sent", and is read after it; and unread, whether it counts
+ * unread mail, which sets the name in 600 weight (DESIGN.md "Sidebar").
+ */
 type NavCount = { value: number; label: string; unread?: boolean };
 
-// NavItem is one sidebar link: href, its name, its icon, which alone shows
-// on the rail with the name in a tooltip, and count when above zero.
-// isActive marks it as the current one, its page unless current says
-// otherwise (SidebarMenuButton).
+/**
+ * NavItem is one sidebar link: href, its name, its icon, which alone shows
+ * on the rail with the name in a tooltip, and count when above zero.
+ * isActive marks it as the current one, its page unless current says
+ * otherwise (SidebarMenuButton).
+ */
 export function NavItem({
   href,
   name,
@@ -56,7 +60,9 @@ export function NavItem({
   );
 }
 
-// within reports whether pathname is base or a page under it.
+/**
+ * within reports whether pathname is base or a page under it.
+ */
 export function within(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }

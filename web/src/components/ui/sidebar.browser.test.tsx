@@ -32,10 +32,12 @@ import {
 import { restMs } from "./tooltip";
 import { waitFor } from "@/test/wait";
 
-// Frame is a sidebar named Mail beside some content: a trigger and a text
-// field. The sidebar's header has a wordmark the rail hides. Its owner
-// holds the full layout's open state, as the app's frame does, starting
-// from open.
+/**
+ * Frame is a sidebar named Mail beside some content: a trigger and a text
+ * field. The sidebar's header has a wordmark the rail hides. Its owner
+ * holds the full layout's open state, as the app's frame does, starting
+ * from open.
+ */
 function Frame({ open: initial = true }: { open?: boolean }) {
   const [open, setOpen] = useState(initial);
   return (
@@ -86,21 +88,27 @@ function Frame({ open: initial = true }: { open?: boolean }) {
   );
 }
 
-// TopBar holds a drawer button only where the sidebar is a drawer, as the
-// app's frame does, so the button that opened the drawer can go away.
+/**
+ * TopBar holds a drawer button only where the sidebar is a drawer, as the
+ * app's frame does, so the button that opened the drawer can go away.
+ */
 function TopBar() {
   const { isDrawer } = useSidebar();
   return isDrawer ? <SidebarTrigger /> : null;
 }
 
-// PhoneOnly is a part of the page drawn only on a phone, as one pane of
-// mail's two is.
+/**
+ * PhoneOnly is a part of the page drawn only on a phone, as one pane of
+ * mail's two is.
+ */
 function PhoneOnly() {
   return useLayout() === "phone" ? <Button>Phone only</Button> : null;
 }
 
-// TopBarFrame is a sidebar named Mail whose drawer the top bar opens, beside
-// a button in the page and a part drawn only on a phone.
+/**
+ * TopBarFrame is a sidebar named Mail whose drawer the top bar opens, beside
+ * a button in the page and a part drawn only on a phone.
+ */
 function TopBarFrame() {
   const [open, setOpen] = useState(true);
   return (
@@ -132,67 +140,87 @@ function TopBarFrame() {
   );
 }
 
-// sidebarButton is the open or collapsed sidebar's own trigger, named name.
+/**
+ * sidebarButton is the open or collapsed sidebar's own trigger, named name.
+ */
 function sidebarButton(name: string) {
   return page.getByRole("navigation", { name: "Mail" }).getByRole("button", { name });
 }
 
-// The sidebar's state: "expanded" or "collapsed".
+/**
+ * The sidebar's state: "expanded" or "collapsed".
+ */
 function state(): string | null {
   return document.querySelector("[data-slot=sidebar]")?.getAttribute("data-state") ?? null;
 }
 
-// The width the sidebar's navigation takes on screen.
+/**
+ * The width the sidebar's navigation takes on screen.
+ */
 function navWidth(): number {
   return page.getByRole("navigation", { name: "Mail" }).element().getBoundingClientRect().width;
 }
 
-// hoverSettled waits until the pointer is over element, then ends at once
-// any colour fade the hover began there (150 ms in the app), so the style
-// read next is the one the hover leaves.
+/**
+ * hoverSettled waits until the pointer is over element, then ends at once
+ * any colour fade the hover began there (150 ms in the app), so the style
+ * read next is the one the hover leaves.
+ */
 async function hoverSettled(element: Element): Promise<void> {
   await expect.poll(() => element.matches(":hover")).toBe(true);
   for (const fade of element.getAnimations()) fade.finish();
 }
 
-// frame lets React render what a native event changed.
+/**
+ * frame lets React render what a native event changed.
+ */
 function frame(): Promise<void> {
   return new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
 }
 
-// press sends a keydown as the browser would, without Playwright's
-// keyboard, which always sends B as "b" on the KeyB key.
+/**
+ * press sends a keydown as the browser would, without Playwright's
+ * keyboard, which always sends B as "b" on the KeyB key.
+ */
 function press(init: KeyboardEventInit) {
   document.body.dispatchEvent(
     new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
   );
 }
 
-// sheet is the drawer the sidebar opens in.
+/**
+ * sheet is the drawer the sidebar opens in.
+ */
 function sheet() {
   return page.getByRole("dialog", { name: "Mail" });
 }
 
-// opened waits until drawer is on screen and React Aria has finished
-// showing it, which can take two frames after it mounts.
-// NOTE: closed sooner, the drawer can stay on screen for good, unseen (React
-// Aria 3.53, adobe/react-spectrum#10772); no person closes it that fast.
+/**
+ * opened waits until drawer is on screen and React Aria has finished
+ * showing it, which can take two frames after it mounts.
+ * NOTE: closed sooner, the drawer can stay on screen for good, unseen (React
+ * Aria 3.53, adobe/react-spectrum#10772); no person closes it that fast.
+ */
 async function opened(drawer = sheet()): Promise<void> {
   await expect.element(drawer).toBeVisible();
   await frame();
 }
 
-// expandButton is the sidebar's own trigger while it is collapsed.
+/**
+ * expandButton is the sidebar's own trigger while it is collapsed.
+ */
 function expandButton() {
   return page
     .getByRole("navigation", { name: "Mail" })
     .getByRole("button", { name: "Expand sidebar" });
 }
 
-// LabelsFrame is an open sidebar whose header filters its labels and whose
-// Labels group has an action to add one.
+/**
+ * LabelsFrame is an open sidebar whose header filters its labels and whose
+ * Labels group has an action to add one.
+ */
 function LabelsFrame() {
   const [open, setOpen] = useState(true);
   return (

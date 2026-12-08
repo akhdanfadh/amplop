@@ -15,8 +15,10 @@ export const Route = createFileRoute("/_auth/_signed-out/register/")({
   head: () => ({ meta: [{ title: "Create an account - amplop" }] }),
 });
 
-// What the page shows once registration is open: the form, first or
-// again, or the answer for an address.
+/**
+ * What the page shows once registration is open: the form, first or
+ * again, or the answer for an address.
+ */
 type Shown =
   | { step: "form"; email: string; shown: "first" | "again" }
   | { step: "sent"; email: string };

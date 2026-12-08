@@ -27,21 +27,25 @@ import {
   opensPicker,
 } from "./text";
 
-// LabelAsk is what the member asked to do to a label from its menu: edit
-// it or delete it, by its place.
+/**
+ * LabelAsk is what the member asked to do to a label from its menu: edit
+ * it or delete it, by its place.
+ */
 export type LabelAsk = { kind: "edit" | "delete"; place: string };
 
-// LabelActionsMenu is a sidebar label's ⋮, named for the label at path,
-// opening its menu: Edit… and Delete label…, which run onTask. It sits in
-// the row's count's place, shown on hover, while focus is in the row, and
-// while its menu is open; a touch has no hover, so there it always shows,
-// after the count (DESIGN.md "Sidebar").
-//
-// DESIGN: it covers the count rather than taking a column of its own, so a
-// 240 px sidebar keeps room for a third level's names. The count comes back
-// once the pointer or focus leaves; the label's page shows it too (WCAG
-// 1.4.13 asks only that content shown on hover stay; this hides some, a
-// grey area recorded in DESIGN.md).
+/**
+ * LabelActionsMenu is a sidebar label's ⋮, named for the label at path,
+ * opening its menu: Edit… and Delete label…, which run onTask. It sits in
+ * the row's count's place, shown on hover, while focus is in the row, and
+ * while its menu is open; a touch has no hover, so there it always shows,
+ * after the count (DESIGN.md "Sidebar").
+ *
+ * DESIGN: it covers the count rather than taking a column of its own, so a
+ * 240 px sidebar keeps room for a third level's names. The count comes back
+ * once the pointer or focus leaves; the label's page shows it too (WCAG
+ * 1.4.13 asks only that content shown on hover stay; this hides some, a
+ * grey area recorded in DESIGN.md).
+ */
 export function LabelActionsMenu({
   path,
   place,
@@ -86,19 +90,23 @@ export function LabelActionsMenu({
   );
 }
 
-// How many of the labels inside one being deleted its dialog lists by
-// name; the rest it counts.
+/**
+ * How many of the labels inside one being deleted its dialog lists by
+ * name; the rest it counts.
+ */
 const insideShown = 5;
 
-// DeleteLabelDialog asks, while isOpen, before deleting label, of labels,
-// the member's, and every label inside it (DESIGN.md "Sidebar"), then
-// deletes them, closing with onClose. Their mail stays. Once the open
-// label is gone, it or one it is inside deleted, even by a delete that
-// then failed, its account's Inbox opens in its place, the conversation
-// closed. Screen readers hear that it went. A delete that
-// failed part way says so, the labels left listed, and pressing again
-// finishes it; one already gone counts as done. fallbackFocus is where
-// focus goes once the row that opened it has gone.
+/**
+ * DeleteLabelDialog asks, while isOpen, before deleting label, of labels,
+ * the member's, and every label inside it (DESIGN.md "Sidebar"), then
+ * deletes them, closing with onClose. Their mail stays. Once the open
+ * label is gone, it or one it is inside deleted, even by a delete that
+ * then failed, its account's Inbox opens in its place, the conversation
+ * closed. Screen readers hear that it went. A delete that
+ * failed part way says so, the labels left listed, and pressing again
+ * finishes it; one already gone counts as done. fallbackFocus is where
+ * focus goes once the row that opened it has gone.
+ */
 export function DeleteLabelDialog({
   isOpen,
   label,
@@ -218,10 +226,12 @@ export function DeleteLabelDialog({
   );
 }
 
-// stillListed reports whether List Places still has place, read without
-// the cache, so the screen's labels change only once the page has left a
-// deleted one. A read that fails counts as listed: the page then follows
-// the next read (useFollowLabel).
+/**
+ * stillListed reports whether List Places still has place, read without
+ * the cache, so the screen's labels change only once the page has left a
+ * deleted one. A read that fails counts as listed: the page then follows
+ * the next read (useFollowLabel).
+ */
 async function stillListed(place: string): Promise<boolean> {
   try {
     const { data } = await listPlaces();
@@ -231,10 +241,12 @@ async function stillListed(place: string): Promise<boolean> {
   }
 }
 
-// failureOf returns what a delete's dialog says of err, the delete's
-// failure, if any: nothing once the label is gone; that some labels were
-// deleted when any it asked to delete, of asked, are no longer present;
-// else why it failed.
+/**
+ * failureOf returns what a delete's dialog says of err, the delete's
+ * failure, if any: nothing once the label is gone; that some labels were
+ * deleted when any it asked to delete, of asked, are no longer present;
+ * else why it failed.
+ */
 function failureOf(
   err: ApiError | null,
   gone: boolean,
@@ -247,8 +259,10 @@ function failureOf(
   return { message: userMessage(err), requestId };
 }
 
-// InsideList lists the labels inside parent that its delete takes too, by
-// their paths under it, the first few by name, then how many more.
+/**
+ * InsideList lists the labels inside parent that its delete takes too, by
+ * their paths under it, the first few by name, then how many more.
+ */
 function InsideList({ parent, inside }: { parent: Label; inside: readonly Label[] }): ReactElement {
   const shown = inside.slice(0, insideShown);
   const id = useId();

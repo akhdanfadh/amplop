@@ -26,20 +26,24 @@ import { mailSearch } from "@/features/mail/conversations/search";
 import { placeName, resultsHeading } from "@/features/mail/conversations/text";
 import { NotFound } from "@/components/route-states";
 
-// What a label's address that names no label of the member's throws, so
-// its page says the label is gone rather than that the address is wrong.
+/**
+ * What a label's address that names no label of the member's throws, so
+ * its page says the label is gone rather than that the address is wrong.
+ */
 const labelGone = "label-gone";
 
-// A place's mail, /mail/<place>, a view or a label's ID, of one account
-// with ?account=<id>: its conversation list beside the reading pane, which
-// holds the open conversation or nothing. A label the member doesn't have,
-// e.g. deleted in Gmail or by an old link, says so (LabelGone). /mail/search is a search's
-// results in place of a list, the search in the address's search
-// parameters (mailSearch).
-//
-// DESIGN: a search is this route's place, not a route of its own, so the
-// search box, which the place's page draws, stays the same box as typing
-// moves the address from a place to its results, and keeps focus.
+/**
+ * A place's mail, `/mail/<place>`, a view or a label's ID, of one account
+ * with `?account=<id>`: its conversation list beside the reading pane, which
+ * holds the open conversation or nothing. A label the member doesn't have,
+ * e.g. deleted in Gmail or by an old link, says so (LabelGone). /mail/search is a search's
+ * results in place of a list, the search in the address's search
+ * parameters (mailSearch).
+ *
+ * DESIGN: a search is this route's place, not a route of its own, so the
+ * search box, which the place's page draws, stays the same box as typing
+ * moves the address from a place to its results, and keeps focus.
+ */
 export const Route = createFileRoute("/_app/_mail/mail/$place")({
   params: {
     parse: ({ place }) => {
@@ -139,17 +143,21 @@ function Place(): ReactElement {
   );
 }
 
-// PlaceNotFound is a place's page that names nothing the member has: a
-// label gone, or an address that is no place.
+/**
+ * PlaceNotFound is a place's page that names nothing the member has: a
+ * label gone, or an address that is no place.
+ */
 function PlaceNotFound({ data }: NotFoundRouteProps): ReactElement {
   return data === labelGone ? <LabelGone /> : <NotFound />;
 }
 
-// useFollowLabel keeps the open label's page, place's, named name by its
-// loader, as the member's labels now are: once a rename or move changes
-// its name with its parents', or it leaves them, e.g. deleted in Gmail, the
-// loader runs again, renaming the page, or saying the label is gone. A
-// view's or a search's page has no label to follow.
+/**
+ * useFollowLabel keeps the open label's page, place's, named name by its
+ * loader, as the member's labels now are: once a rename or move changes
+ * its name with its parents', or it leaves them, e.g. deleted in Gmail, the
+ * loader runs again, renaming the page, or saying the label is gone. A
+ * view's or a search's page has no label to follow.
+ */
 function useFollowLabel(place: string, name: string): void {
   const router = useRouter();
   const client = useQueryClient();

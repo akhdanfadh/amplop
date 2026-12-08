@@ -98,9 +98,6 @@ jobs:
           # The settings are in the repository already, so no onboarding
           # pull request.
           RENOVATE_ONBOARDING: "false"
-          # The one command a post-upgrade task may run: the lockfile-only
-          # install renovate.jsonc's vulnerabilityAlerts runs again.
-          RENOVATE_ALLOWED_COMMANDS: '["^pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile$"]'
           # info, unless the run is GitHub's "Re-run jobs" with "Enable
           # debug logging": at debug Renovate prints the Dependabot alerts,
           # which only the owner may see, into the public Actions log.

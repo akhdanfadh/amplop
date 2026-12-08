@@ -15,15 +15,17 @@ import type { AppHref } from "./places";
 import type { PressGuard } from "./press-guard";
 import type { Picks } from "./row";
 
-// Picking is the conversations picked in one list, by ID, and what
-// changes them: pick replaces them, and an empty set stops picking;
-// follow unpicks those no longer among rows, the list's, unless held;
-// hold holds some, e.g. an action's, whose guess took them out of the
-// list until it answers, and returns release, which lets them go: each
-// one out of the list is unpicked, but those kept, e.g. the refused,
-// which the list is drawing again; end stops picking and resolves once
-// its history entry is gone, so a navigation after it, e.g. a new search,
-// starts from the page's own entry.
+/**
+ * Picking is the conversations picked in one list, by ID, and what
+ * changes them: pick replaces them, and an empty set stops picking;
+ * follow unpicks those no longer among rows, the list's, unless held;
+ * hold holds some, e.g. an action's, whose guess took them out of the
+ * list until it answers, and returns release, which lets them go: each
+ * one out of the list is unpicked, but those kept, e.g. the refused,
+ * which the list is drawing again; end stops picking and resolves once
+ * its history entry is gone, so a navigation after it, e.g. a new search,
+ * starts from the page's own entry.
+ */
 export type Picking = {
   ids: ReadonlySet<Key>;
   pick: (ids: ReadonlySet<Key>) => void;
@@ -34,19 +36,23 @@ export type Picking = {
 
 const none: ReadonlySet<Key> = new Set();
 
-// How many history entries picking has added, which numbers each.
+/**
+ * How many history entries picking has added, which numbers each.
+ */
 let entries = 0;
 
-// usePicking returns the picked conversations of the list key, none when
-// the list changes. Starting to pick adds a history entry, so Back, the
-// phone's or the browser's, stops picking before it leaves the page;
-// stopping another way takes that entry back while it is the current one
-// (DESIGN.md "Message list").
-//
-// DESIGN: an entry, not a URL: the address holds where the member is,
-// never picked rows (DESIGN.md "Addresses"). An entry still under a
-// conversation opened since, e.g. by a click while picking, stays when
-// picking stops, and Back passes it on the way: an accepted limit.
+/**
+ * usePicking returns the picked conversations of the list key, none when
+ * the list changes. Starting to pick adds a history entry, so Back, the
+ * phone's or the browser's, stops picking before it leaves the page;
+ * stopping another way takes that entry back while it is the current one
+ * (DESIGN.md "Message list").
+ *
+ * DESIGN: an entry, not a URL: the address holds where the member is,
+ * never picked rows (DESIGN.md "Addresses"). An entry still under a
+ * conversation opened since, e.g. by a click while picking, stays when
+ * picking stops, and Back passes it on the way: an accepted limit.
+ */
 export function usePicking(key: string): Picking {
   const router = useRouter();
   const [picked, setPicked] = useState<{ key: string; ids: ReadonlySet<Key> }>({
@@ -198,8 +204,10 @@ export function usePicking(key: string): Picking {
   return useMemo(() => ({ ids, pick, follow, hold, end }), [ids, pick, follow, hold, end]);
 }
 
-// PickingGrid is what a list that picks spreads on its grid (gridProps),
-// on the box around it (boxProps), and its rows' PickingContext (picks).
+/**
+ * PickingGrid is what a list that picks spreads on its grid (gridProps),
+ * on the box around it (boxProps), and its rows' PickingContext (picks).
+ */
 export type PickingGrid = {
   gridProps: {
     selectionMode: "multiple";
@@ -214,19 +222,21 @@ export type PickingGrid = {
   picks: Picks;
 };
 
-// usePickingGrid returns the PickingGrid of a list whose rows, its loaded
-// ones, picking holds (DESIGN.md "Message list"): a mouse press on a row's
-// text, without Shift, Ctrl, or Cmd, and Enter open the row even while
-// rows are picked, at hrefOf's address, replacing the open conversation's
-// entry while replaces says one is open; a press on the row's box, Space,
-// Shift ranges, and a touch tap while picking pick; Ctrl or Cmd+A picks
-// every row loaded. guard drops the list's presses just after a row's
-// action, before any of this hears them.
-//
-// DESIGN: React Aria picks on any press once a row is picked, so the box
-// notes where each press began, and a press it took as picking opens the
-// row instead. An opened row's entry keeps the picking entry's number, so
-// Back still stops picking (usePicking).
+/**
+ * usePickingGrid returns the PickingGrid of a list whose rows, its loaded
+ * ones, picking holds (DESIGN.md "Message list"): a mouse press on a row's
+ * text, without Shift, Ctrl, or Cmd, and Enter open the row even while
+ * rows are picked, at hrefOf's address, replacing the open conversation's
+ * entry while replaces says one is open; a press on the row's box, Space,
+ * Shift ranges, and a touch tap while picking pick; Ctrl or Cmd+A picks
+ * every row loaded. guard drops the list's presses just after a row's
+ * action, before any of this hears them.
+ *
+ * DESIGN: React Aria picks on any press once a row is picked, so the box
+ * notes where each press began, and a press it took as picking opens the
+ * row instead. An opened row's entry keeps the picking entry's number, so
+ * Back still stops picking (usePicking).
+ */
 export function usePickingGrid({
   picking,
   rows,
@@ -303,20 +313,26 @@ export function usePickingGrid({
   };
 }
 
-// leave goes back from the history entry picking added, entry, while it is
-// the current one.
+/**
+ * leave goes back from the history entry picking added, entry, while it is
+ * the current one.
+ */
 function leave(router: ReturnType<typeof useRouter>, entry: { current: string | undefined }): void {
   if (entry.current === undefined || entryKey(router) !== entry.current) return;
   entry.current = undefined;
   router.history.back();
 }
 
-// entryKey returns the key TanStack's history gives its current entry.
+/**
+ * entryKey returns the key TanStack's history gives its current entry.
+ */
 function entryKey(router: ReturnType<typeof useRouter>): string | undefined {
   return keyOf(router.history.location.state);
 }
 
-// keyOf returns the key TanStack's history gives the entry of state.
+/**
+ * keyOf returns the key TanStack's history gives the entry of state.
+ */
 function keyOf(state: { __TSR_key?: string }): string | undefined {
   // oxlint-disable-next-line no-underscore-dangle -- TanStack's own name for it.
   return state.__TSR_key;

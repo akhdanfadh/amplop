@@ -275,13 +275,17 @@ describe("userMessage", () => {
   });
 });
 
-// A 422 from Go with these errors[] entries.
+/**
+ * A 422 from Go with these errors[] entries.
+ */
 function unprocessable(errors: { location: string; message: string }[]): ApiError {
   return new ApiError("http", { method: "GET", status: 422, problem: { errors } });
 }
 
-// clock words a local time on a day of November 2026 as the app does: in
-// English, on the test locale's 12- or 24-hour clock.
+/**
+ * clock words a local time on a day of November 2026 as the app does: in
+ * English, on the test locale's 12- or 24-hour clock.
+ */
 function clock(day: number, hour: number, minute: number): string {
   const { hourCycle } = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
   return new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hourCycle }).format(
@@ -289,7 +293,9 @@ function clock(day: number, hour: number, minute: number): string {
   );
 }
 
-// weekdayOf words a day of November 2026 as a weekday, in English.
+/**
+ * weekdayOf words a day of November 2026 as a weekday, in English.
+ */
 function weekdayOf(date: number): string {
   return new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(new Date(2026, 10, date));
 }

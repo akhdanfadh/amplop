@@ -20,7 +20,9 @@ import { changeNotice } from "@/features/identity/totp/text";
 
 const unauthorized = 401;
 
-// Security's lead: what the page holds.
+/**
+ * Security's lead: what the page holds.
+ */
 const securityLead = "Your email address, two-factor authentication, and where you're signed in.";
 
 export const Route = createFileRoute("/_app/settings/security/")({
@@ -28,9 +30,11 @@ export const Route = createFileRoute("/_app/settings/security/")({
   head: () => ({ meta: [{ title: "Security - amplop" }] }),
 });
 
-// Security is the account's security settings: the email address and its
-// verification, two-factor authentication, which opens its own page, and
-// the signed-in browsers.
+/**
+ * Security is the account's security settings: the email address and its
+ * verification, two-factor authentication, which opens its own page, and
+ * the signed-in browsers.
+ */
 function Security(): ReactElement {
   const client = useQueryClient();
   const navigate = useNavigate();

@@ -7,29 +7,39 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { actionWords, formatDate, offeredAction, type MemberAction } from "./text";
 
-// MemberTableMeta is what the cells read from the table that renders them.
+/**
+ * MemberTableMeta is what the cells read from the table that renders them.
+ */
 type MemberTableMeta = {
   yourEmail: string;
-  // Asks to confirm action for member.
+  /**
+   * Asks to confirm action for member.
+   */
   onChoose: (action: MemberAction, member: Member) => void;
 };
 
-// The first column stays at the left while the rest scroll sideways under
-// it; a hairline marks its edge only while they do (data-scrolled on the
-// scroll box, the group "table"). Its background follows the row's hover,
-// or scrolled cells would show through.
+/**
+ * The first column stays at the left while the rest scroll sideways under
+ * it; a hairline marks its edge only while they do (data-scrolled on the
+ * scroll box, the group "table"). Its background follows the row's hover,
+ * or scrolled cells would show through.
+ */
 const pinnedClass =
   "sticky left-0 bg-background group-hover/row:bg-muted group-data-scrolled/table:shadow-[inset_-1px_0_0_var(--color-border)]";
 
-// features are the table features the member list uses, with its meta types.
+/**
+ * features are the table features the member list uses, with its meta types.
+ */
 export const features = tableFeatures({
   tableMeta: metaHelper<MemberTableMeta>(),
   columnMeta: metaHelper<{ headClassName?: string; cellClassName?: string; rowHeader?: true }>(),
 });
 const column = createColumnHelper<typeof features, Member>();
 
-// columns are the member list's columns, in display order: who, then the
-// status the page's action changes, then the rest, then the action.
+/**
+ * columns are the member list's columns, in display order: who, then the
+ * status the page's action changes, then the rest, then the action.
+ */
 export const columns = column.columns([
   column.accessor("email", {
     header: "Member",
@@ -73,8 +83,10 @@ export const columns = column.columns([
   }),
 ]);
 
-// MemberCell shows an account's address and, as badges, only what differs
-// from an ordinary member: you, an administrator, an unverified address.
+/**
+ * MemberCell shows an account's address and, as badges, only what differs
+ * from an ordinary member: you, an administrator, an unverified address.
+ */
 function MemberCell({ member, you }: { member: Member; you: boolean }): ReactElement {
   const admin = member.role === "admin";
   return (
@@ -103,8 +115,10 @@ function MemberCell({ member, you }: { member: Member; you: boolean }): ReactEle
   );
 }
 
-// StatusCell shows Active quietly, as most rows are, and a deactivated
-// account as a badge with its date.
+/**
+ * StatusCell shows Active quietly, as most rows are, and a deactivated
+ * account as a badge with its date.
+ */
 function StatusCell({ deactivatedAt }: { deactivatedAt: string | null }): ReactElement {
   if (deactivatedAt === null) return <span className="text-muted-foreground">Active</span>;
   return (
@@ -117,7 +131,9 @@ function StatusCell({ deactivatedAt }: { deactivatedAt: string | null }): ReactE
   );
 }
 
-// DateCell shows the calendar date of iso.
+/**
+ * DateCell shows the calendar date of iso.
+ */
 function DateCell({ iso, className }: { iso: string; className?: string }): ReactElement {
   return (
     <time dateTime={iso} className={className}>
@@ -126,7 +142,9 @@ function DateCell({ iso, className }: { iso: string; className?: string }): Reac
   );
 }
 
-// ActionCell is the button for the action member's row offers, or nothing.
+/**
+ * ActionCell is the button for the action member's row offers, or nothing.
+ */
 function ActionCell({
   member,
   onChoose,

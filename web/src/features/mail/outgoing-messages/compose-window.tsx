@@ -44,30 +44,40 @@ import {
   replaceText,
 } from "./text";
 
-// How long a sent message's status stays before the window closes itself.
+/**
+ * How long a sent message's status stays before the window closes itself.
+ */
 export const closesAfterSentMs = 3_000;
 
-// The window's size while docked, where nothing covers the page.
+/**
+ * The window's size while docked, where nothing covers the page.
+ */
 type Size = "docked" | "minimised" | "full";
 
-// ComposeWindow is the compose window (DESIGN.md "Compose and reply") while
-// the member's compose store holds a message: docked bottom right on a
-// wide screen, a full-screen editor on a phone. Each window starts afresh;
-// a message replacing another, e.g. by Edit and send, keeps the window.
+/**
+ * ComposeWindow is the compose window (DESIGN.md "Compose and reply") while
+ * the member's compose store holds a message: docked bottom right on a
+ * wide screen, a full-screen editor on a phone. Each window starts afresh;
+ * a message replacing another, e.g. by Edit and send, keeps the window.
+ */
 export function ComposeWindow(): ReactElement | null {
   const { state } = useCompose();
   if (!state.message) return null;
   return <OpenWindow key={state.message.window} message={state.message} />;
 }
 
-// How the window's close moves focus: back to what opened the window, or
-// nowhere, e.g. when it closes itself while focus is on the page.
+/**
+ * How the window's close moves focus: back to what opened the window, or
+ * nowhere, e.g. when it closes itself while focus is on the page.
+ */
 type CloseFocus = "focus-opener" | "leave-focus";
 
-// OpenWindow is one window, holding message: its layout, size, history
-// entry on a phone, focus, and the questions before something is lost.
-// What it holds, the editor or the sent message's status, is
-// MessageContent's, which starts afresh for each message.
+/**
+ * OpenWindow is one window, holding message: its layout, size, history
+ * entry on a phone, focus, and the questions before something is lost.
+ * What it holds, the editor or the sent message's status, is
+ * MessageContent's, which starts afresh for each message.
+ */
 function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   const router = useRouter();
   const { store, state } = useCompose();
@@ -322,10 +332,12 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
   );
 }
 
-// The parts of the window's top bar that what it holds decides: title, the
-// window's name; send, the Send button for a full-screen editor's bar;
-// sizes, whether Full screen is offered; mark, the sent message's status,
-// shown while minimised.
+/**
+ * The parts of the window's top bar that what it holds decides: title, the
+ * window's name; send, the Send button for a full-screen editor's bar;
+ * sizes, whether Full screen is offered; mark, the sent message's status,
+ * shown while minimised.
+ */
 type HeaderParts = {
   title: string;
   send: ReactNode;
@@ -333,12 +345,14 @@ type HeaderParts = {
   mark?: ReactNode;
 };
 
-// MessageContent is what the window holds for message: the editor, then
-// the sent message's status, which closes the window 3 s after Gmail
-// takes it unless holding; or, until the accounts load or when none can
-// send, where things stand. look and size are the window's; section is its
-// element; header draws its top bar. onSent runs once the message is
-// saved, onDiscard on Discard, onClose to close the window.
+/**
+ * MessageContent is what the window holds for message: the editor, then
+ * the sent message's status, which closes the window 3 s after Gmail
+ * takes it unless holding; or, until the accounts load or when none can
+ * send, where things stand. look and size are the window's; section is its
+ * element; header draws its top bar. onSent runs once the message is
+ * saved, onDiscard on Discard, onClose to close the window.
+ */
 function MessageContent({
   message,
   look,
@@ -493,8 +507,10 @@ function MessageContent({
   );
 }
 
-// focusInside moves focus to last, the field that had it, when it is
-// still in section, else to the section's first field.
+/**
+ * focusInside moves focus to last, the field that had it, when it is
+ * still in section, else to the section's first field.
+ */
 function focusInside(section: HTMLElement | null, last: HTMLElement | null): void {
   if (last?.isConnected && section?.contains(last)) {
     last.focus();
@@ -505,12 +521,14 @@ function focusInside(section: HTMLElement | null, last: HTMLElement | null): voi
     ?.focus();
 }
 
-// TitleBar is the top of the window: its title, named titleId, and its
-// buttons. look "window" is the docked window's muted strip, whose title
-// minimises and restores it; "full-screen" is the full-screen editor's
-// bar, Close first and send, the Send button, last. size is the window's
-// now; sizes "no-full-screen" leaves out Full screen, e.g. for a sent
-// message's status. mark shows that status while minimised.
+/**
+ * TitleBar is the top of the window: its title, named titleId, and its
+ * buttons. look "window" is the docked window's muted strip, whose title
+ * minimises and restores it; "full-screen" is the full-screen editor's
+ * bar, Close first and send, the Send button, last. size is the window's
+ * now; sizes "no-full-screen" leaves out Full screen, e.g. for a sent
+ * message's status. mark shows that status while minimised.
+ */
 function TitleBar({
   titleId,
   title,
@@ -587,8 +605,10 @@ function TitleBar({
   );
 }
 
-// WindowButton is an icon button of the title bar, named label, which its
-// tooltip shows.
+/**
+ * WindowButton is an icon button of the title bar, named label, which its
+ * tooltip shows.
+ */
 function WindowButton({
   label,
   onPress,
@@ -608,8 +628,10 @@ function WindowButton({
   );
 }
 
-// WindowState is what the window shows instead of the editor: accounts
-// loading, failing to load, or none able to send. onRetry reads them again.
+/**
+ * WindowState is what the window shows instead of the editor: accounts
+ * loading, failing to load, or none able to send. onRetry reads them again.
+ */
 function WindowState({
   accounts,
   error,

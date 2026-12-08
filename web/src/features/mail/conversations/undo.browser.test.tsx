@@ -8,11 +8,15 @@ import { fakeClock } from "@/test/clock";
 import { pointAway, pointTo } from "@/test/pointer";
 import { closeUndo, sayUndone, showUndo, UndoBar } from "./undo";
 
-// How long a closed bar stays drawn for its fade: useLeaving's timer in
-// undo.tsx, line 338, which gives it no name.
+/**
+ * How long a closed bar stays drawn for its fade: the timer of undo's
+ * useLeaving, which gives it no name.
+ */
 const leavingMs = 200;
 
-// frame waits for the page's next frame.
+/**
+ * frame waits for the page's next frame.
+ */
 function frame(): Promise<number> {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
@@ -22,7 +26,9 @@ afterEach(() => {
   document.documentElement.style.fontSize = "";
 });
 
-// Bar is the Undo bar under a heading, its focus to fall back on.
+/**
+ * Bar is the Undo bar under a heading, its focus to fall back on.
+ */
 function Bar(): ReactElement {
   const heading = useRef<HTMLHeadingElement>(null);
   return (
@@ -35,27 +41,35 @@ function Bar(): ReactElement {
   );
 }
 
-// bar returns the visible bar.
+/**
+ * bar returns the visible bar.
+ */
 function bar(): HTMLElement {
   const element = document.querySelector<HTMLElement>("[data-slot=undo-bar]");
   if (!element) throw new Error("No Undo bar.");
   return element;
 }
 
-// countdown returns the bar's draining line.
+/**
+ * countdown returns the bar's draining line.
+ */
 function countdown(): HTMLElement {
   const line = bar().querySelector<HTMLElement>("[data-countdown]");
   if (!line) throw new Error("No countdown.");
   return line;
 }
 
-// space returns --undo-space as the bar sets it.
+/**
+ * space returns --undo-space as the bar sets it.
+ */
 function space(): string {
   return document.documentElement.style.getPropertyValue("--undo-space");
 }
 
-// outside adds a button outside the bar, focused, as a list row would be,
-// and returns it.
+/**
+ * outside adds a button outside the bar, focused, as a list row would be,
+ * and returns it.
+ */
 function outside(): HTMLButtonElement {
   const button = document.createElement("button");
   button.textContent = "Row";
@@ -64,7 +78,9 @@ function outside(): HTMLButtonElement {
   return button;
 }
 
-// undo shows an Undo of an archived conversation, running onUndo.
+/**
+ * undo shows an Undo of an archived conversation, running onUndo.
+ */
 function undo(onUndo = () => {}) {
   return showUndo({
     title: "Archived",

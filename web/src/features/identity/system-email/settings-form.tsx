@@ -29,7 +29,9 @@ import {
   securityOptions,
 } from "./text";
 
-// The inputs this form renders; a refusal of another goes in the summary.
+/**
+ * The inputs this form renders; a refusal of another goes in the summary.
+ */
 const settingsFields = [
   "host",
   "security",
@@ -42,16 +44,19 @@ const settingsFields = [
 
 // What a submit does after saving: send a test message, or nothing more.
 // The pressed button says which (its action); Save only's is the default.
+
 export type SaveAction = "test" | "save";
 type SubmitMeta = { action: SaveAction };
 const saveOnly: SubmitMeta = { action: "save" };
 
-// SettingsForm edits the system email settings. saved is the last read,
-// absent before the first save; focusFirst gives its first field focus when
-// it opens, as Edit settings opens it. onSaved runs after a save the server
-// confirmed, with the pressed button's action: "test" asks for a test too; onWrite after
-// every save that may have replaced the settings, confirmed or not;
-// onCancel, absent before the first save, closes it without saving.
+/**
+ * SettingsForm edits the system email settings. saved is the last read,
+ * absent before the first save; focusFirst gives its first field focus when
+ * it opens, as Edit settings opens it. onSaved runs after a save the server
+ * confirmed, with the pressed button's action: "test" asks for a test too; onWrite after
+ * every save that may have replaced the settings, confirmed or not;
+ * onCancel, absent before the first save, closes it without saving.
+ */
 export function SettingsForm({
   saved,
   focusFirst,
@@ -224,13 +229,17 @@ export function SettingsForm({
   );
 }
 
-// saveMessage words a failed save: a lost answer asks to save again, which
-// is safe since a save replaces every setting.
+/**
+ * saveMessage words a failed save: a lost answer asks to save again, which
+ * is safe since a save replaces every setting.
+ */
 function saveMessage(err: ApiError): string {
   return uncertainOutcome(err) ? uncertainMessage(err, lostSave) : userMessage(err);
 }
 
-// Group is a titled group of the form's fields, e.g. Connection.
+/**
+ * Group is a titled group of the form's fields, e.g. Connection.
+ */
 function Group({
   title,
   about,
@@ -249,7 +258,9 @@ function Group({
   );
 }
 
-// CancelButton closes the form without saving; it waits while a save sends.
+/**
+ * CancelButton closes the form without saving; it waits while a save sends.
+ */
 function CancelButton({ onCancel }: { onCancel: () => void }): ReactElement {
   const form = useFormContext();
   const sending = useSelector(form.store, (state) => state.isSubmitting);

@@ -3,7 +3,9 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { Marked } from "./marks";
 
-// marked returns the marked parts of text, as Marked draws them.
+/**
+ * marked returns the marked parts of text, as Marked draws them.
+ */
 async function marked(text: string, spans: { start: number; length: number }[]) {
   const { container } = await render(
     <p>

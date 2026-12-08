@@ -1,12 +1,19 @@
-# Supply-chain settings, as web/pnpm-workspace.yaml has them: pnpm holds
-# back releases younger than its minimum release age (pnpm's default;
-# nothing here shortens it), and runs no dependency's install script
-# unless it is listed as allowed.
+# Supply-chain settings, as web/pnpm-workspace.yaml has them: pnpm runs
+# no dependency's install script unless it is listed as allowed.
 
 # sharp, an optional dependency of Astro for image work this page doesn't
 # do, ships prebuilt binaries, so its install script stays off.
 allowBuilds:
   sharp: false
+
+# A fresh release is where a poisoned version shows up first, so pnpm
+# installs only versions at least 7 days (10080 minutes) old, a
+# dependency's own dependencies too, whoever adds them. Set here, it is
+# strict: when no version is old enough, the install fails, and at a
+# terminal pnpm first asks; a yes adds the young version to
+# minimumReleaseAgeExclude, so review that list in every pull request.
+# Renovate adds a security fix's version to it too.
+minimumReleaseAge: 10080
 
 # A release with less proof of where it was built than an earlier one of
 # the same package, e.g. no provenance or trusted publisher after

@@ -5,7 +5,9 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { stubRouter } from "./stub-router";
 import { testQueryClient } from "./query-client";
 
-// Leaver is a component with a link and a button that navigates.
+/**
+ * Leaver is a component with a link and a button that navigates.
+ */
 function Leaver() {
   const navigate = useNavigate();
   return (

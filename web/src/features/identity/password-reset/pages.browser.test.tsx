@@ -16,25 +16,31 @@ const requested: PasswordResetRequestResult = { status: "requested" };
 
 const redeemPath = "/api/v0/password-reset/links/redeem";
 
-// open shows the app at address, e.g. "/reset-password#secret=abc" for a
-// link with a secret, over server, a visitor's when left out, and returns
-// the router.
+/**
+ * open shows the app at address, e.g. "/reset-password#secret=abc" for a
+ * link with a secret, over server, a visitor's when left out, and returns
+ * the router.
+ */
 async function open(address: string, server?: Server) {
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
   return router;
 }
 
-// requesting returns a visitor's server that accepts a request for a
-// reset link.
+/**
+ * requesting returns a visitor's server that accepts a request for a
+ * reset link.
+ */
 function requesting(): Server {
   const server = fakeServer();
   server.on("POST", "/api/v0/password-reset/links", () => data(requested, accepted));
   return server;
 }
 
-// linkGone returns a visitor's server that refuses every redeem: its link
-// no longer works.
+/**
+ * linkGone returns a visitor's server that refuses every redeem: its link
+ * no longer works.
+ */
 function linkGone(): Server {
   const server = fakeServer();
   server.on("POST", redeemPath, () =>
@@ -45,7 +51,9 @@ function linkGone(): Server {
   return server;
 }
 
-// resetWith fills the reset form and sends it.
+/**
+ * resetWith fills the reset form and sends it.
+ */
 async function resetWith(password: string) {
   await userEvent.type(page.getByRole("textbox", { name: "Email address" }), "ana@example.com");
   await userEvent.type(page.getByLabelText("New password", { exact: true }), password);

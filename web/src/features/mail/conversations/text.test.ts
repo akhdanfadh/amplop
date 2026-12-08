@@ -11,7 +11,9 @@ import {
 } from "./text";
 import { actionWords } from "./words";
 
-// refused returns an error the API sent with status and type.
+/**
+ * refused returns an error the API sent with status and type.
+ */
 function refused(status: number, type: ProblemType): ApiError {
   return new ApiError("http", {
     method: "POST",

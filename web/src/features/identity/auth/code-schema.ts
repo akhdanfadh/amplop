@@ -19,7 +19,9 @@ export const codeFormats = {
 
 export type CodeKind = keyof typeof codeFormats;
 
-// Reject incomplete entries locally; the server checks whether the proof is valid.
+/**
+ * Reject incomplete entries locally; the server checks whether the proof is valid.
+ */
 export function completeCode(base: ZodString, kind: CodeKind): ZodString {
   const { length, pattern } = codeFormats[kind];
   const message = kind === "backup" ? "Enter all 10 characters." : "Enter all 6 digits.";
@@ -30,7 +32,9 @@ export function codeSchema(kind: CodeKind) {
   return NewCodeSession.extend({ code: completeCode(NewCodeSession.shape.code, kind) });
 }
 
-// A displayed separator has no slot. Match the server's accepted paste formatting.
+/**
+ * A displayed separator has no slot. Match the server's accepted paste formatting.
+ */
 export function codePaste(value: string): string {
   return value.replace(/[\p{White_Space}-]/gu, "");
 }

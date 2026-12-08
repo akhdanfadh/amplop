@@ -14,17 +14,21 @@ const fault = 500;
 
 const verified: EmailVerificationResult = { status: "verified" };
 
-// open shows the app at address, e.g. "/verify-email#secret=abc" for a link
-// with a secret, over server, a visitor's when left out, and returns the
-// router.
+/**
+ * open shows the app at address, e.g. "/verify-email#secret=abc" for a link
+ * with a secret, over server, a visitor's when left out, and returns the
+ * router.
+ */
 async function open(address: string, server?: Server) {
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
   return router;
 }
 
-// brokenSessionRead returns a server whose session read fails with a
-// server fault, so the page cannot tell whether anyone is signed in.
+/**
+ * brokenSessionRead returns a server whose session read fails with a
+ * server fault, so the page cannot tell whether anyone is signed in.
+ */
 function brokenSessionRead(): Server {
   // With a session: without one the server answers the read a 401 itself.
   const server = fakeServer(memberSession);

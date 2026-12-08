@@ -25,10 +25,12 @@ import {
 } from "@/components/ui/input-otp";
 import { useFieldContext, useFormContext } from "./form-context";
 
-// What every shared field takes: its label, a description shown before the
-// control, and whether the field may be left empty, which the label then
-// says. labelAction sits at the end of the label's line, e.g. a "Forgot
-// password?" link, and after the control in Tab order.
+/**
+ * What every shared field takes: its label, a description shown before the
+ * control, and whether the field may be left empty, which the label then
+ * says. labelAction sits at the end of the label's line, e.g. a "Forgot
+ * password?" link, and after the control in Tab order.
+ */
 type FieldProps = {
   label: string;
   description?: string;
@@ -36,15 +38,17 @@ type FieldProps = {
   labelAction?: ReactNode;
 };
 
-// ignoredByManagers holds the props that ask password managers to leave
-// alone a field whose autoComplete is "off", a value that is not the
-// member's own, e.g. a mail server's username and password: a manager
-// could fill in the member's amplop sign-in there, which amplop would then
-// send to that server, or offer to save the field as one. Each manager
-// reads its own attribute (1Password, LastPass, Bitwarden, Dashlane, in
-// that order), but Bitwarden reads its one only where the member turned
-// that on, off by default since bitwarden/clients#22620. Browsers' own
-// managers read none: they may still offer to fill or save what is sent.
+/**
+ * ignoredByManagers holds the props that ask password managers to leave
+ * alone a field whose autoComplete is "off", a value that is not the
+ * member's own, e.g. a mail server's username and password: a manager
+ * could fill in the member's amplop sign-in there, which amplop would then
+ * send to that server, or offer to save the field as one. Each manager
+ * reads its own attribute (1Password, LastPass, Bitwarden, Dashlane, in
+ * that order), but Bitwarden reads its one only where the member turned
+ * that on, off by default since bitwarden/clients#22620. Browsers' own
+ * managers read none: they may still offer to fill or save what is sent.
+ */
 const ignoredByManagers = {
   "data-1p-ignore": true,
   "data-lpignore": "true",
@@ -52,8 +56,10 @@ const ignoredByManagers = {
   "data-form-type": "other",
 };
 
-// The props of the current field's control: they tie it to its label,
-// description, and error, carry its value, and lock it while the form sends.
+/**
+ * The props of the current field's control: they tie it to its label,
+ * description, and error, carry its value, and lock it while the form sends.
+ */
 type ControlProps = {
   id: string;
   name: string;
@@ -64,16 +70,18 @@ type ControlProps = {
   onBlur: () => void;
 };
 
-// TextField is the current field as a one-line text input. autoComplete
-// tells the browser what it holds; "off" is for a value that is not the
-// member's own, e.g. a mail server's host or username, which password
-// managers then leave alone, and other values join with the first field
-// that needs one. text "literal" is typed exactly, e.g. a host name, so a
-// phone neither capitalises nor corrects it. inputMode picks a phone's
-// keyboard, e.g. "numeric" for a number that names something, like a port,
-// which arrow keys must not change as they do in type "number" (GOV.UK
-// Design System, "Asking for numbers"). width "short" fits a few
-// characters.
+/**
+ * TextField is the current field as a one-line text input. autoComplete
+ * tells the browser what it holds; "off" is for a value that is not the
+ * member's own, e.g. a mail server's host or username, which password
+ * managers then leave alone, and other values join with the first field
+ * that needs one. text "literal" is typed exactly, e.g. a host name, so a
+ * phone neither capitalises nor corrects it. inputMode picks a phone's
+ * keyboard, e.g. "numeric" for a number that names something, like a port,
+ * which arrow keys must not change as they do in type "number" (GOV.UK
+ * Design System, "Asking for numbers"). width "short" fits a few
+ * characters.
+ */
 export function TextField({
   autoComplete,
   text = "prose",
@@ -105,11 +113,13 @@ export function TextField({
   );
 }
 
-// EmailField is the current field as an email address input. autoComplete
-// tells the browser which address it holds: "username" for one that signs
-// in to amplop, so a password manager saves it with the password, "email" for
-// another of the member's own, "off" for anyone else's, which password
-// managers then leave alone.
+/**
+ * EmailField is the current field as an email address input. autoComplete
+ * tells the browser which address it holds: "username" for one that signs
+ * in to amplop, so a password manager saves it with the password, "email" for
+ * another of the member's own, "off" for anyone else's, which password
+ * managers then leave alone.
+ */
 export function EmailField({
   autoComplete,
   ...text
@@ -133,14 +143,16 @@ export function EmailField({
   );
 }
 
-// PasswordField is the current field as a password input with a button that
-// shows it. autoComplete is "current-password" to sign in, "new-password" to
-// choose one, "one-time-code" for a code issued elsewhere, e.g. the setup
-// token, which Chrome and Safari then read as a code rather than a
-// password (Firefox may still fill a saved password there), or
-// "off" for a password that is not the member's own, e.g. a mail server's.
-// toggle names the password in the button's label, e.g. "Show new password
-// confirmation"; it defaults to the label in lowercase.
+/**
+ * PasswordField is the current field as a password input with a button that
+ * shows it. autoComplete is "current-password" to sign in, "new-password" to
+ * choose one, "one-time-code" for a code issued elsewhere, e.g. the setup
+ * token, which Chrome and Safari then read as a code rather than a
+ * password (Firefox may still fill a saved password there), or
+ * "off" for a password that is not the member's own, e.g. a mail server's.
+ * toggle names the password in the button's label, e.g. "Show new password
+ * confirmation"; it defaults to the label in lowercase.
+ */
 export function PasswordField({
   autoComplete,
   toggle,
@@ -175,9 +187,11 @@ export function PasswordField({
   );
 }
 
-// ChoiceField is the current field as one choice among options, each a
-// radio with its label and a line about it, under the field's label, which
-// names the group. Its value is the chosen option's value.
+/**
+ * ChoiceField is the current field as one choice among options, each a
+ * radio with its label and a line about it, under the field's label, which
+ * names the group. Its value is the chosen option's value.
+ */
 export function ChoiceField({
   label,
   description,
@@ -242,12 +256,14 @@ export function ChoiceField({
   );
 }
 
-// SelectOption is one choice of a SelectField: the value the field takes,
-// the words it shows in the list, what goes before them, e.g. an account's
-// mark, and how many steps it sits in, e.g. a label under two others.
-// whole, when given, is the words that name it alone, which screen readers
-// hear and the closed field shows, e.g. a label's path where the list
-// shows its own name under its parent's.
+/**
+ * SelectOption is one choice of a SelectField: the value the field takes,
+ * the words it shows in the list, what goes before them, e.g. an account's
+ * mark, and how many steps it sits in, e.g. a label under two others.
+ * whole, when given, is the words that name it alone, which screen readers
+ * hear and the closed field shows, e.g. a label's path where the list
+ * shows its own name under its parent's.
+ */
 export type SelectOption = {
   value: string;
   label: string;
@@ -256,9 +272,11 @@ export type SelectOption = {
   depth?: number;
 };
 
-// SelectField is the current field as one choice from a list that opens
-// under it, e.g. the label a new one nests under. Its value is the chosen
-// option's value.
+/**
+ * SelectField is the current field as one choice from a list that opens
+ * under it, e.g. the label a new one nests under. Its value is the chosen
+ * option's value.
+ */
 export function SelectField({
   label,
   description,
@@ -336,11 +354,13 @@ export function SelectField({
   );
 }
 
-// CodeField is the current field as a one-time code of length characters
-// in two halves, one box per character, e.g. an authenticator's six digits.
-// pattern is the characters it takes, e.g. input-otp's REGEXP_ONLY_DIGITS,
-// inputMode picks a phone's keyboard, e.g. "numeric" for the number pad,
-// and paste turns pasted text into the code, e.g. dropping its spaces.
+/**
+ * CodeField is the current field as a one-time code of length characters
+ * in two halves, one box per character, e.g. an authenticator's six digits.
+ * pattern is the characters it takes, e.g. input-otp's REGEXP_ONLY_DIGITS,
+ * inputMode picks a phone's keyboard, e.g. "numeric" for the number pad,
+ * and paste turns pasted text into the code, e.g. dropping its spaces.
+ */
 export function CodeField({
   length,
   pattern,
@@ -394,39 +414,53 @@ export function CodeField({
   );
 }
 
-// The message editor's rows (DESIGN.md "Compose and reply"): one card with
-// a row each for From, the recipient lists, and the subject, a muted label
-// on the left and the value on the right, divided by hairlines, then the
-// message. The label column is as wide as "Subject", the longest label.
-// Each row is a size container: narrower than 24rem, e.g. on a phone or
-// with text at 200%, the label sits above the value, which then has the
-// row's whole width.
+/**
+ * The message editor's rows (DESIGN.md "Compose and reply"): one card with
+ * a row each for From, the recipient lists, and the subject, a muted label
+ * on the left and the value on the right, divided by hairlines, then the
+ * message. The label column is as wide as "Subject", the longest label.
+ * Each row is a size container: narrower than 24rem, e.g. on a phone or
+ * with text at 200%, the label sits above the value, which then has the
+ * row's whole width.
+ */
 const rowLabelClass =
   "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-[24rem]:h-6 @max-[24rem]:w-auto @max-[24rem]:flex-1";
-// A row's line: the label, the value, and anything after it.
+/**
+ * A row's line: the label, the value, and anything after it.
+ */
 const rowLineClass =
   "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
-// The value of a row whose label sits above it.
+/**
+ * The value of a row whose label sits above it.
+ */
 const narrowValueClass = "@max-[24rem]:order-last @max-[24rem]:basis-full";
-// Lines under a row's value, e.g. its error, start where the value does:
-// the row's padding, the label, and the gap.
+/**
+ * Lines under a row's value, e.g. its error, start where the value does:
+ * the row's padding, the label, and the gap.
+ */
 const underValueClass = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
 
-// An option's words, e.g. an account's address in From or a label in Nest
-// under: cut short in the button, whole in the list, so two long ones alike
-// at the start can be told apart.
+/**
+ * An option's words, e.g. an account's address in From or a label in Nest
+ * under: cut short in the button, whole in the list, so two long ones alike
+ * at the start can be told apart.
+ */
 const optionTextClass =
   "min-w-0 truncate in-data-[slot=select-item]:whitespace-normal in-data-[slot=select-item]:wrap-anywhere";
 
-// What an account option that can't send says after its address.
+/**
+ * What an account option that can't send says after its address.
+ */
 const needsReconnectMark = "(needs reconnecting)";
 
-// FromField is the current field as the message editor's From row: the
-// account a message goes from, by its id, 0 while none is chosen. accounts
-// are the member's connected accounts; one the server doesn't report as
-// usable needs reconnecting and can't be chosen. description says
-// something about the choice under the row, e.g. that the chosen account
-// didn't receive the message answered.
+/**
+ * FromField is the current field as the message editor's From row: the
+ * account a message goes from, by its id, 0 while none is chosen. accounts
+ * are the member's connected accounts; one the server doesn't report as
+ * usable needs reconnecting and can't be chosen. description says
+ * something about the choice under the row, e.g. that the chosen account
+ * didn't receive the message answered.
+ */
 export function FromField({
   label,
   accounts,
@@ -518,10 +552,12 @@ export function FromField({
   );
 }
 
-// FixedRow is a message editor's row whose value can't change, e.g. From
-// while a refused message is sent again with edits: label, then children
-// as text, where a field's value would be, top-aligned with the label as
-// it wraps.
+/**
+ * FixedRow is a message editor's row whose value can't change, e.g. From
+ * while a refused message is sent again with edits: label, then children
+ * as text, where a field's value would be, top-aligned with the label as
+ * it wraps.
+ */
 export function FixedRow({
   label,
   children,
@@ -546,11 +582,13 @@ export function FixedRow({
   );
 }
 
-// RecipientsField is the current field as a message editor's row of
-// recipient chips, e.g. To. isAddress is the contract's rule for one
-// address, which marks a chip that isn't one. after sits at the row's end,
-// e.g. the buttons that add Cc and Bcc. onTyping reports whether the row
-// holds typed text not yet a chip, which a form counts as an edit.
+/**
+ * RecipientsField is the current field as a message editor's row of
+ * recipient chips, e.g. To. isAddress is the contract's rule for one
+ * address, which marks a chip that isn't one. after sits at the row's end,
+ * e.g. the buttons that add Cc and Bcc. onTyping reports whether the row
+ * holds typed text not yet a chip, which a form counts as an edit.
+ */
 export function RecipientsField({
   label,
   isAddress,
@@ -590,8 +628,10 @@ export function RecipientsField({
   );
 }
 
-// SubjectField is the current field as a message editor's one-line text
-// row, e.g. Subject, without a box of its own.
+/**
+ * SubjectField is the current field as a message editor's one-line text
+ * row, e.g. Subject, without a box of its own.
+ */
 export function SubjectField({ label }: { label: string }): ReactElement {
   return (
     <RowFrame<string>>
@@ -616,11 +656,13 @@ export function SubjectField({ label }: { label: string }): ReactElement {
   );
 }
 
-// MessageField is the current field as a message editor's message: a text
-// area without a box of its own, named label for assistive technology.
-// focus "mount" moves focus into it when it appears, e.g. a reply's, whose
-// recipients are already filled in. size "grow" grows it with its text;
-// "fill" fills the height its editor gives it, e.g. the compose window's.
+/**
+ * MessageField is the current field as a message editor's message: a text
+ * area without a box of its own, named label for assistive technology.
+ * focus "mount" moves focus into it when it appears, e.g. a reply's, whose
+ * recipients are already filled in. size "grow" grows it with its text;
+ * "fill" fills the height its editor gives it, e.g. the compose window's.
+ */
 export function MessageField({
   label,
   focus,
@@ -645,10 +687,8 @@ export function MessageField({
           onChange={(event) => change(event.target.value)}
           className={cn(
             "block min-h-44 w-full bg-transparent px-4 py-3 text-message outline-none",
-            size === "grow"
-              ? // It grows with its text up to 60% of the window, then scrolls.
-                "field-sizing-content max-h-[60svh] resize-y"
-              : "flex-1 resize-none",
+            // With size grow, it grows with its text up to 60% of the window, then scrolls.
+            size === "grow" ? "field-sizing-content max-h-[60svh] resize-y" : "flex-1 resize-none",
           )}
         />
       )}
@@ -656,12 +696,14 @@ export function MessageField({
   );
 }
 
-// RowFrame renders the current field as one row of the message editor: the
-// row children returns from the field's control props and a function that
-// sets its value, then description and the field's errors under the value.
-// divider "none" leaves out the hairline under the row, e.g. for the
-// message, which the editor's bar edges. height "fill" makes the row take
-// the height its editor has left, e.g. the message in the compose window.
+/**
+ * RowFrame renders the current field as one row of the message editor: the
+ * row children returns from the field's control props and a function that
+ * sets its value, then description and the field's errors under the value.
+ * divider "none" leaves out the hairline under the row, e.g. for the
+ * message, which the editor's bar edges. height "fill" makes the row take
+ * the height its editor has left, e.g. the message in the compose window.
+ */
 function RowFrame<T>({
   description,
   divider = "below",
@@ -725,14 +767,18 @@ function RowFrame<T>({
   );
 }
 
-// The props of a message editor row's control, as ControlProps with a
-// value of the field's own type.
+/**
+ * The props of a message editor row's control, as ControlProps with a
+ * value of the field's own type.
+ */
 type RowControlProps<T> = Omit<ControlProps, "value"> & { value: T };
 
-// FieldFrame renders the current field's label, description, the control
-// children returns from its props and a function that sets the field's
-// value, and the field's errors under it. Every stacked field kind renders
-// through it; a message editor's rows render through RowFrame.
+/**
+ * FieldFrame renders the current field's label, description, the control
+ * children returns from its props and a function that sets the field's
+ * value, and the field's errors under it. Every stacked field kind renders
+ * through it; a message editor's rows render through RowFrame.
+ */
 function FieldFrame({
   label,
   description,
@@ -801,9 +847,11 @@ function FieldFrame({
   );
 }
 
-// ErrorLine shows a field's errors under its control, with an icon, so the
-// error does not rely on colour alone. id is what the control's
-// aria-describedby names.
+/**
+ * ErrorLine shows a field's errors under its control, with an icon, so the
+ * error does not rely on colour alone. id is what the control's
+ * aria-describedby names.
+ */
 function ErrorLine({ id, errors }: { id: string; errors: { message: string }[] }): ReactElement {
   return (
     <div className="flex gap-1.5 text-destructive">
@@ -813,8 +861,10 @@ function ErrorLine({ id, errors }: { id: string; errors: { message: string }[] }
   );
 }
 
-// messages returns a field's errors as messages: Zod's issues and the
-// server's refusals carry one; a check returning text gives it whole.
+/**
+ * messages returns a field's errors as messages: Zod's issues and the
+ * server's refusals carry one; a check returning text gives it whole.
+ */
 function messages(errors: readonly unknown[]): { message: string }[] {
   return errors.flatMap((error) => {
     if (typeof error === "string") return [{ message: error }];

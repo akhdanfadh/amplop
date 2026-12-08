@@ -27,11 +27,13 @@ import {
 
 const unauthorized = 401;
 
-// RegistrationSection says whether visitors can create accounts and offers
-// the one change that fits: Open, or Close, each confirmed and held in a
-// dialog until the server answers. settings is the last read; the server's
-// allowedActions decides what is offered, and systemEmailTested explains a
-// missing Open with a way to System email.
+/**
+ * RegistrationSection says whether visitors can create accounts and offers
+ * the one change that fits: Open, or Close, each confirmed and held in a
+ * dialog until the server answers. settings is the last read; the server's
+ * allowedActions decides what is offered, and systemEmailTested explains a
+ * missing Open with a way to System email.
+ */
 export function RegistrationSection({
   settings,
 }: {
@@ -144,8 +146,10 @@ export function RegistrationSection({
   );
 }
 
-// RegistrationBadge says whether visitors can register: Open and Closed are
-// the administrator's choice, so neutral; Paused asks for a look.
+/**
+ * RegistrationBadge says whether visitors can register: Open and Closed are
+ * the administrator's choice, so neutral; Paused asks for a look.
+ */
 export function RegistrationBadge({
   status,
 }: {

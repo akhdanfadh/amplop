@@ -2,10 +2,12 @@ import type { ReactElement, ReactNode } from "react";
 import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
-// RequestError shows why a form's request failed, under its button: errors
-// as an alert, then children, e.g. a button to check the outcome, then the
-// request reference when there are errors and requestId is given. It renders
-// nothing when it has neither errors nor children.
+/**
+ * RequestError shows why a form's request failed, under its button: errors
+ * as an alert, then children, e.g. a button to check the outcome, then the
+ * request reference when there are errors and requestId is given. It renders
+ * nothing when it has neither errors nor children.
+ */
 export function RequestError({
   errors,
   requestId,

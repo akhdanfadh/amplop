@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import type { PlaceCount } from "./mail-data";
 import { labelPath, labelTree, unreadIn } from "./place-counts";
 
-// label returns account's label place, named name under parent.
+/**
+ * label returns account's label place, named name under parent.
+ */
 function label(accountId: number, place: string, name: string, parent: string | null = null) {
   return { accountId, place, name, parent, unread: 0 } satisfies PlaceCount;
 }

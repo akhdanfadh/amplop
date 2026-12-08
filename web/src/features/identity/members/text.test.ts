@@ -6,7 +6,9 @@ import { changedMessage, changeErrorMessage, formatDate, offeredAction } from ".
 const httpStatus = { ok: 200, notFound: 404, conflict: 409, internalServerError: 500 };
 const email = "member@example.com";
 
-// member returns an active member the server lets an administrator change.
+/**
+ * member returns an active member the server lets an administrator change.
+ */
 function member(changes: Partial<Member> = {}): Member {
   return {
     id: 7,

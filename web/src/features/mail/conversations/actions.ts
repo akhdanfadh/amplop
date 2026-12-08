@@ -18,30 +18,38 @@ import {
 } from "./mail-data";
 import { countChanges, guess, guessChanges, guessedFields, idsOf, type Request } from "./rules";
 
-// ActionResult is the API's answer to an action or changes: the
-// conversations it changed, as the provider left them, the ones it
-// refused, with why, and the changes that undo it.
+/**
+ * ActionResult is the API's answer to an action or changes: the
+ * conversations it changed, as the provider left them, the ones it
+ * refused, with why, and the changes that undo it.
+ */
 export type ActionResult = ConversationActionResultOutput;
 
-// ActionMail is what an action changes: one member's conversations and
-// place counts, and the query client their reads go through.
+/**
+ * ActionMail is what an action changes: one member's conversations and
+ * place counts, and the query client their reads go through.
+ */
 export type ActionMail = {
   client: QueryClient;
   conversations: Conversations;
   placeCounts: PlaceCounts;
 };
 
-// isCurrent reports whether mail is still its client's mail: false once
-// the member's session ended (clearAccountData), after which the client
-// may hold the next member's mail, or a failed list replaced the
-// conversations (restartMail).
+/**
+ * isCurrent reports whether mail is still its client's mail: false once
+ * the member's session ended (clearAccountData), after which the client
+ * may hold the next member's mail, or a failed list replaced the
+ * conversations (restartMail).
+ */
 export function isCurrent(mail: ActionMail): boolean {
   const now = currentMail(mail.client);
   return now?.conversations === mail.conversations && now.placeCounts === mail.placeCounts;
 }
 
-// MailEnded is the error of a request not sent because its mail ended
-// while it waited (isCurrent).
+/**
+ * MailEnded is the error of a request not sent because its mail ended
+ * while it waited (isCurrent).
+ */
 export class MailEnded extends Error {
   constructor() {
     super("The member's mail ended before the action was sent.");
@@ -49,8 +57,10 @@ export class MailEnded extends Error {
   }
 }
 
-// What one run takes: the request, what it waits for before sending, and
-// where its answer goes.
+/**
+ * What one run takes: the request, what it waits for before sending, and
+ * where its answer goes.
+ */
 type Run = {
   request: Request;
   before: Promise<unknown>;
@@ -59,14 +69,18 @@ type Run = {
 
 type Act = ReturnType<typeof createOptimisticAction<Run>>;
 
-// One optimistic action per collection, for each member's mail.
+/**
+ * One optimistic action per collection, for each member's mail.
+ */
 const actions = new WeakMap<Conversations, Act>();
 
-// actionOn returns the optimistic action over mail: it shows the guess
-// and the unread counts it changes at once, sends the request, and stores
-// the rows and counts the API answers with; a refused row has none, so it
-// returns to its last synced state, and a failed request returns every row
-// and count.
+/**
+ * actionOn returns the optimistic action over mail: it shows the guess
+ * and the unread counts it changes at once, sends the request, and stores
+ * the rows and counts the API answers with; a refused row has none, so it
+ * returns to its last synced state, and a failed request returns every row
+ * and count.
+ */
 function actionOn(mail: ActionMail) {
   const { conversations, placeCounts } = mail;
   let act = actions.get(conversations);
@@ -117,27 +131,31 @@ function actionOn(mail: ActionMail) {
   return act;
 }
 
-// Requests in flight, per member's counts, and whether two have been in
-// flight at once since none was.
+/**
+ * Requests in flight, per member's counts, and whether two have been in
+ * flight at once since none was.
+ */
 const inFlight = new WeakMap<PlaceCounts, { running: number; overlapped: boolean }>();
 
-// send asks the API for request, stores the rows it changed and the
-// unread counts it answered with, and returns its answer. Requests in
-// flight at once keep no answer's counts: the last to settle reads them
-// again. A conversation refused as needs-reconnect reads the accounts
-// again, so one that broke since they were read takes no more actions
-// (its allowedActions lose change-mail) and the sidebar offers Reconnect.
-// It throws MailEnded, sending nothing, once mail has ended, and an answer
-// that comes after that stores nothing.
-//
-// DESIGN: each answer's counts are the whole of List Places as the server
-// had them then, and answers arrive in any order, so an older answer's
-// would overwrite a newer one's.
-//
-// DESIGN: the session can end during any wait, and the query client then
-// holds the next member's reads under the same keys, so it checks that
-// mail is current (isCurrent) before sending and after every wait, before
-// it touches a collection or the query cache.
+/**
+ * send asks the API for request, stores the rows it changed and the
+ * unread counts it answered with, and returns its answer. Requests in
+ * flight at once keep no answer's counts: the last to settle reads them
+ * again. A conversation refused as needs-reconnect reads the accounts
+ * again, so one that broke since they were read takes no more actions
+ * (its allowedActions lose change-mail) and the sidebar offers Reconnect.
+ * It throws MailEnded, sending nothing, once mail has ended, and an answer
+ * that comes after that stores nothing.
+ *
+ * DESIGN: each answer's counts are the whole of List Places as the server
+ * had them then, and answers arrive in any order, so an older answer's
+ * would overwrite a newer one's.
+ *
+ * DESIGN: the session can end during any wait, and the query client then
+ * holds the next member's reads under the same keys, so it checks that
+ * mail is current (isCurrent) before sending and after every wait, before
+ * it touches a collection or the query cache.
+ */
 async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
   const { client, conversations, placeCounts } = mail;
   if (!isCurrent(mail)) throw new MailEnded();
@@ -192,13 +210,17 @@ async function send(mail: ActionMail, request: Request): Promise<ActionResult> {
   return result;
 }
 
-// Counts is what becomes of an answer's counts: stored; dropped, as
-// another request was in flight with it; or read again, by the last of
-// those to settle.
+/**
+ * Counts is what becomes of an answer's counts: stored; dropped, as
+ * another request was in flight with it; or read again, by the last of
+ * those to settle.
+ */
 type Counts = "store" | "drop" | "read";
 
-// settle ends one of flight's requests, and returns what becomes of its
-// answer's counts.
+/**
+ * settle ends one of flight's requests, and returns what becomes of its
+ * answer's counts.
+ */
 function settle(flight: { running: number; overlapped: boolean }): Counts {
   flight.running--;
   if (!flight.overlapped) return "store";
@@ -207,22 +229,26 @@ function settle(flight: { running: number; overlapped: boolean }): Counts {
   return "read";
 }
 
-// Each conversation's last request not yet answered, per collection.
+/**
+ * Each conversation's last request not yet answered, per collection.
+ */
 const pending = new WeakMap<Conversations, Map<string, Promise<unknown>>>();
 
-// runAction applies request, an action or changes, to its conversations in
-// mail: every list and unread count shows it at once, and the API's answer
-// settles it, sent once after, when given, has settled, e.g. the batch
-// before it. It returns the answer, whose refused rows are back as they
-// were, and throws, every row back, when the request fails. Once it
-// settles, an open conversation's messages are read again, for their own
-// flags, while mail is current. A request still waiting when mail ends is
-// never sent: it throws MailEnded.
-//
-// DESIGN: a conversation's requests reach the API one after another, each
-// once the one before is answered, so a quick star and unstar end as the
-// member left them, and an Undo pressed at once waits for the answer it
-// undoes; each guess still shows at once.
+/**
+ * runAction applies request, an action or changes, to its conversations in
+ * mail: every list and unread count shows it at once, and the API's answer
+ * settles it, sent once after, when given, has settled, e.g. the batch
+ * before it. It returns the answer, whose refused rows are back as they
+ * were, and throws, every row back, when the request fails. Once it
+ * settles, an open conversation's messages are read again, for their own
+ * flags, while mail is current. A request still waiting when mail ends is
+ * never sent: it throws MailEnded.
+ *
+ * DESIGN: a conversation's requests reach the API one after another, each
+ * once the one before is answered, so a quick star and unstar end as the
+ * member left them, and an Undo pressed at once waits for the answer it
+ * undoes; each guess still shows at once.
+ */
 export async function runAction(
   mail: ActionMail,
   request: Request,
@@ -253,8 +279,10 @@ export async function runAction(
   }
 }
 
-// runAfter shows request's guess at once, and sends it once before
-// settles.
+/**
+ * runAfter shows request's guess at once, and sends it once before
+ * settles.
+ */
 async function runAfter(
   mail: ActionMail,
   request: Request,

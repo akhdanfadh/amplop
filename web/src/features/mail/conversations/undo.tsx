@@ -20,13 +20,16 @@ import { closeName, findItIn, undoBarName, undone, undoName, undoTooltip } from 
 
 // The shortcut that runs the showing Undo: Z with Ctrl, or with Cmd on a
 // Mac, as everywhere else (isShortcut).
+
 const undoLetter = "z";
 const undoCode = "KeyZ";
 
-// PendingUndo is the last action's Undo: what it did, e.g. "Archived"; the
-// conversation's subject, or how many it changed, e.g. "12
-// conversations"; count, how many that is; where they went, e.g. "Trash",
-// for an action that moves them; and what Undo does.
+/**
+ * PendingUndo is the last action's Undo: what it did, e.g. "Archived"; the
+ * conversation's subject, or how many it changed, e.g. "12
+ * conversations"; count, how many that is; where they went, e.g. "Trash",
+ * for an action that moves them; and what Undo does.
+ */
 type PendingUndo = {
   key: number;
   title: string;
@@ -36,19 +39,24 @@ type PendingUndo = {
   onUndo: () => void;
 };
 
-// UndoHandle is what the caller of showUndo keeps: close closes its Undo,
-// e.g. once its action is refused; change says it now covers count
-// conversations, named by subject, e.g. after some were refused.
+/**
+ * UndoHandle is what the caller of showUndo keeps: close closes its Undo,
+ * e.g. once its action is refused; change says it now covers count
+ * conversations, named by subject, e.g. after some were refused.
+ */
 export type UndoHandle = {
   close: () => void;
   change: (subject: string, count: number) => void;
 };
 
-// Said is what the live region says once an Undo has run, keyed so the
-// same words twice are still a change.
+/**
+ * Said is what the live region says once an Undo has run, keyed so the
+ * same words twice are still a change.
+ */
 type Said = { key: number; text: string };
 
 // The Undo showing, if any, what an Undo that ran says, and who listens.
+
 let state: { pending?: PendingUndo; said?: Said } = {};
 let keys = 0;
 const listeners = new Set<() => void>();
@@ -63,8 +71,10 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-// showUndo shows undo in the Undo bar in place of any other, and returns
-// its handle.
+/**
+ * showUndo shows undo in the Undo bar in place of any other, and returns
+ * its handle.
+ */
 export function showUndo(undo: Omit<PendingUndo, "key">): UndoHandle {
   keys++;
   const key = keys;
@@ -78,8 +88,10 @@ export function showUndo(undo: Omit<PendingUndo, "key">): UndoHandle {
   };
 }
 
-// closeUndo closes the Undo key, or any Undo and what one said when key is
-// not given, e.g. as the member signs out.
+/**
+ * closeUndo closes the Undo key, or any Undo and what one said when key is
+ * not given, e.g. as the member signs out.
+ */
 export function closeUndo(key?: number): void {
   if (key === undefined) {
     if (state.pending || state.said) set({});
@@ -89,16 +101,20 @@ export function closeUndo(key?: number): void {
   set({ said: state.said });
 }
 
-// sayUndone tells screen readers that Undo put the conversation of subject,
-// or the conversations it counts, back, until the next action's Undo
-// shows.
+/**
+ * sayUndone tells screen readers that Undo put the conversation of subject,
+ * or the conversations it counts, back, until the next action's Undo
+ * shows.
+ */
 export function sayUndone(subject: string): void {
   say(undone(subject));
 }
 
-// say tells screen readers text through the Undo bar's live region, e.g.
-// that a label was deleted, which has no Undo, until the next action's
-// Undo shows.
+/**
+ * say tells screen readers text through the Undo bar's live region, e.g.
+ * that a label was deleted, which has no Undo, until the next action's
+ * Undo shows.
+ */
 export function say(text: string): void {
   keys++;
   set({ pending: state.pending, said: { key: keys, text } });
@@ -108,37 +124,43 @@ export function say(text: string): void {
 // The module lives as long as the page, so it never stops listening.
 void onAccountDataClear(() => closeUndo());
 
-// undoSaid returns what screen readers hear as undo shows: what it did,
-// to which conversations, and where they went.
+/**
+ * undoSaid returns what screen readers hear as undo shows: what it did,
+ * to which conversations, and where they went.
+ */
 function undoSaid(undo: PendingUndo): string {
   const said = `${undo.title}: ${undo.subject}.`;
   return undo.where === undefined ? said : `${said} ${findItIn(undo.where, undo.count)}`;
 }
 
-// runUndo closes undo's bar and runs it.
+/**
+ * runUndo closes undo's bar and runs it.
+ */
 function runUndo(undo: PendingUndo): void {
   closeUndo(undo.key);
   undo.onUndo();
 }
 
-// UndoBar is the last action's Undo, docked at the bottom of the list, or
-// of the mail area on a phone (DESIGN.md "Feedback"): what it did and to
-// which conversation, or how many, Undo,
-// and Close. It shows for 10 s, a line draining as they pass, paused while
-// the pointer or focus is on it and while the tab is hidden; the next
-// action's Undo takes its place. It is part of the layout, so it covers
-// nothing, and it follows the panes in the page, so Tab reaches it from
-// the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z runs its Undo
-// from anywhere but a text field or an open menu or dialog. As it closes,
-// by Undo, Close, its countdown, or its action's refusal, focus inside it
-// goes back to where it came from, else to fallbackFocus, e.g. the list's
-// heading. Screen readers hear it as it appears, and where the
-// conversation went, and that an Undo ran. While it shows, its height is
-// --undo-space, which error toasts stand above.
-//
-// DESIGN: the line's animation is the bar's only clock, so what it shows
-// and when the bar closes cannot drift apart; paused, the animation pauses
-// too.
+/**
+ * UndoBar is the last action's Undo, docked at the bottom of the list, or
+ * of the mail area on a phone (DESIGN.md "Feedback"): what it did and to
+ * which conversation, or how many, Undo,
+ * and Close. It shows for 10 s, a line draining as they pass, paused while
+ * the pointer or focus is on it and while the tab is hidden; the next
+ * action's Undo takes its place. It is part of the layout, so it covers
+ * nothing, and it follows the panes in the page, so Tab reaches it from
+ * the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z runs its Undo
+ * from anywhere but a text field or an open menu or dialog. As it closes,
+ * by Undo, Close, its countdown, or its action's refusal, focus inside it
+ * goes back to where it came from, else to fallbackFocus, e.g. the list's
+ * heading. Screen readers hear it as it appears, and where the
+ * conversation went, and that an Undo ran. While it shows, its height is
+ * --undo-space, which error toasts stand above.
+ *
+ * DESIGN: the line's animation is the bar's only clock, so what it shows
+ * and when the bar closes cannot drift apart; paused, the animation pauses
+ * too.
+ */
 export function UndoBar({
   fallbackFocus,
 }: {
@@ -204,9 +226,11 @@ export function UndoBar({
   );
 }
 
-// Bar is undo's bar, leaving as it fades out, its countdown paused while
-// hidden or while the pointer or focus is on it. onFocusFrom gets where
-// focus was before it came in.
+/**
+ * Bar is undo's bar, leaving as it fades out, its countdown paused while
+ * hidden or while the pointer or focus is on it. onFocusFrom gets where
+ * focus was before it came in.
+ */
 function Bar({
   ref,
   undo,
@@ -307,12 +331,16 @@ function Bar({
   );
 }
 
-// The bar's height from the bottom of the window, as a CSS variable,
-// which the error toasts stand above, so none covers Undo (WCAG 2.4.11).
+/**
+ * The bar's height from the bottom of the window, as a CSS variable,
+ * which the error toasts stand above, so none covers Undo (WCAG 2.4.11).
+ */
 const undoSpace = "--undo-space";
 
-// publishSpace keeps --undo-space while bar is in the page, and returns
-// what stops it.
+/**
+ * publishSpace keeps --undo-space while bar is in the page, and returns
+ * what stops it.
+ */
 function publishSpace(bar: HTMLElement | null): (() => void) | undefined {
   if (!bar) return undefined;
   const root = document.documentElement;
@@ -326,8 +354,10 @@ function publishSpace(bar: HTMLElement | null): (() => void) | undefined {
   };
 }
 
-// useLeaving returns the Undo to draw: pending, or the one that just closed,
-// kept 200 ms for its fade, and whether it is leaving.
+/**
+ * useLeaving returns the Undo to draw: pending, or the one that just closed,
+ * kept 200 ms for its fade, and whether it is leaving.
+ */
 function useLeaving(pending: PendingUndo | undefined): [PendingUndo | undefined, boolean] {
   const [last, setLast] = useState(pending);
   // A new Undo is kept as it arrives, while drawing.
@@ -341,7 +371,9 @@ function useLeaving(pending: PendingUndo | undefined): [PendingUndo | undefined,
   return [shown, pending === undefined && shown !== undefined];
 }
 
-// useTabHidden reports whether the page's tab is hidden.
+/**
+ * useTabHidden reports whether the page's tab is hidden.
+ */
 function useTabHidden(): boolean {
   return useSyncExternalStore(
     (changed) => {

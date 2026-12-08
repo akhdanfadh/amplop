@@ -11,7 +11,9 @@ const valid: ReplyValues = {
   body: "Noon works.",
 };
 
-// issues returns each refused field's messages.
+/**
+ * issues returns each refused field's messages.
+ */
 function issues(values: ReplyValues): Record<string, string[]> {
   const result = ReplySchema.safeParse(values);
   if (result.success) return {};

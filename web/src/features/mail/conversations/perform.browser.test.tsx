@@ -15,13 +15,16 @@ import { UndoBar } from "./undo";
 import { labelWords, moveWords } from "./words";
 
 // Labels' ids, as List Places gives them.
+
 const work = "00000000-0000-4000-8000-0000000000a1";
 const travel = "00000000-0000-4000-8000-0000000000a2";
 
-// openInbox serves api, keeping the nth request to Change Conversations
-// (counting from 0) from the server until released, and returns the mail
-// of a client with an open Inbox list, as a mail page has it, beside the
-// app's toasts.
+/**
+ * openInbox serves api, keeping the nth request to Change Conversations
+ * (counting from 0) from the server until released, and returns the mail
+ * of a client with an open Inbox list, as a mail page has it, beside the
+ * app's toasts.
+ */
 async function openInbox(api: MailApi, nth: number) {
   let changes = 0;
   const gate = held();
@@ -47,8 +50,10 @@ async function openInbox(api: MailApi, nth: number) {
   return { mail, release: gate.resolve, sent: () => changes };
 }
 
-// remove runs taking conversations out of labels, named names, as the
-// picking bar's Labels does.
+/**
+ * remove runs taking conversations out of labels, named names, as the
+ * picking bar's Labels does.
+ */
 function remove(
   mail: ActionMail,
   conversations: Conversation[],
@@ -66,9 +71,11 @@ function remove(
   });
 }
 
-// holdLater keeps a request to path, the next one after skip others, from
-// api's server until release lets it go, then gives outcome: the answer,
-// or a failure; reached reports whether that request is held.
+/**
+ * holdLater keeps a request to path, the next one after skip others, from
+ * api's server until release lets it go, then gives outcome: the answer,
+ * or a failure; reached reports whether that request is held.
+ */
 function holdLater(
   api: MailApi,
   path: "/api/v0/conversations/actions" | "/api/v0/conversations/changes",
@@ -89,8 +96,10 @@ function holdLater(
   return { release: gate.resolve, reached: () => reached };
 }
 
-// moveTo returns the move of the conversation id from the Inbox to Work,
-// as Move to sends it.
+/**
+ * moveTo returns the move of the conversation id from the Inbox to Work,
+ * as Move to sends it.
+ */
 function moveTo(id: string) {
   return {
     changes: [{ ids: [id], add: [work], remove: ["inbox" as const] }],

@@ -6,10 +6,12 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/cn";
 import { initials } from "./people";
 
-// SenderAvatar shows sender's initials in a 36 px circle, or a person icon
-// when it has none (DESIGN.md "Message list", "Reading pane"). ring, an
-// account's colour, rings it inside its edge; without one it keeps its
-// hairline edge, which marks the muted disc on the page.
+/**
+ * SenderAvatar shows sender's initials in a 36 px circle, or a person icon
+ * when it has none (DESIGN.md "Message list", "Reading pane"). ring, an
+ * account's colour, rings it inside its edge; without one it keeps its
+ * hairline edge, which marks the muted disc on the page.
+ */
 export function SenderAvatar({
   sender,
   ring,

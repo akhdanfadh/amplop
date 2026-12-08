@@ -1,11 +1,13 @@
 import type { ReactElement } from "react";
 
-// Address shows email, wrapping at its seams: first before the "@", so the
-// local part and the domain each stay whole while they fit, then before a
-// dot. A part too long for its line still breaks anywhere, e.g. a
-// 64-character local part (RFC 5321), rather than spilling under the next
-// column. Screen readers get the address whole. after, e.g. "?" in a
-// question, stays on the address's last line.
+/**
+ * Address shows email, wrapping at its seams: first before the "@", so the
+ * local part and the domain each stay whole while they fit, then before a
+ * dot. A part too long for its line still breaks anywhere, e.g. a
+ * 64-character local part (RFC 5321), rather than spilling under the next
+ * column. Screen readers get the address whole. after, e.g. "?" in a
+ * question, stays on the address's last line.
+ */
 export function Address({ email, after }: { email: string; after?: string }): ReactElement {
   const at = email.lastIndexOf("@");
   const split = at < 0 ? email.length : at;
@@ -31,7 +33,9 @@ export function Address({ email, after }: { email: string; after?: string }): Re
   );
 }
 
-// dotted returns text with a break opportunity before each dot.
+/**
+ * dotted returns text with a break opportunity before each dot.
+ */
 function dotted(text: string): ReactElement[] {
   const parts: ReactElement[] = [];
   let offset = 0;

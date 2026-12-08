@@ -1,26 +1,38 @@
 // Which messages of a conversation show open, folded to one line, or
 // counted in "N more messages" (DESIGN.md "Reading pane").
 
-// The newest messages that always show, open or folded.
+/**
+ * The newest messages that always show, open or folded.
+ */
 const keptNewest = 3;
 
-// The fewest folded messages worth hiding behind "N more messages": one
-// row in place of one row saves nothing.
+/**
+ * The fewest folded messages worth hiding behind "N more messages": one
+ * row in place of one row saves nothing.
+ */
 const minHidden = 2;
 
-// A message as folding needs it.
+/**
+ * A message as folding needs it.
+ */
 type Foldable = { id: string; unread: boolean };
 
-// Whether "N more messages" rows gather the folded messages between the
-// first and the newest, or every message has its own row.
+/**
+ * Whether "N more messages" rows gather the folded messages between the
+ * first and the newest, or every message has its own row.
+ */
 export type Folding = "grouped" | "all";
 
-// A row of the conversation: one message, or the folded messages that
-// "N more messages" stands for.
+/**
+ * A row of the conversation: one message, or the folded messages that
+ * "N more messages" stands for.
+ */
 export type FoldedRow<M> = { kind: "message"; message: M } | { kind: "more"; messages: M[] };
 
-// initiallyOpen returns the IDs of messages, oldest first, that open when
-// the conversation does: the newest, and every unread one.
+/**
+ * initiallyOpen returns the IDs of messages, oldest first, that open when
+ * the conversation does: the newest, and every unread one.
+ */
 export function initiallyOpen(messages: readonly Foldable[]): Set<string> {
   const newest = messages.at(-1);
   return new Set(
@@ -28,11 +40,13 @@ export function initiallyOpen(messages: readonly Foldable[]): Set<string> {
   );
 }
 
-// foldRows returns the rows that show messages, oldest first, given the
-// IDs of those that keep their own row, e.g. open ones. The first message
-// and the newest keptNewest always show; between them, each run of at
-// least minHidden other messages becomes one "N more messages" row while
-// folding is "grouped".
+/**
+ * foldRows returns the rows that show messages, oldest first, given the
+ * IDs of those that keep their own row, e.g. open ones. The first message
+ * and the newest keptNewest always show; between them, each run of at
+ * least minHidden other messages becomes one "N more messages" row while
+ * folding is "grouped".
+ */
 export function foldRows<M extends Foldable>(
   messages: readonly M[],
   shown: ReadonlySet<string>,

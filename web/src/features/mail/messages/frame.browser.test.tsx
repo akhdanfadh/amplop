@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { messagePath, sessionCookie } from "@/test/message-server";
 import { watch, type FrameState } from "./frame";
 
-// The frames a test made, with what stops watching each.
+/**
+ * The frames a test made, with what stops watching each.
+ */
 const mounted: { frame: HTMLIFrameElement; stop: () => void }[] = [];
 
 afterEach(() => {
@@ -12,8 +14,10 @@ afterEach(() => {
   }
 });
 
-// show watches a frame width pixels wide showing the test body name, and
-// returns it with the states it reported.
+/**
+ * show watches a frame width pixels wide showing the test body name, and
+ * returns it with the states it reported.
+ */
 function show(name: string, width = 480) {
   // No sandbox attribute: the body's own Content-Security-Policy header,
   // which the fake server sends as the real one does, sandboxes it.
@@ -28,7 +32,9 @@ function show(name: string, width = 480) {
   return { frame, states };
 }
 
-// shown waits until frame shows its body, and returns the body's root.
+/**
+ * shown waits until frame shows its body, and returns the body's root.
+ */
 async function shown(view: ReturnType<typeof show>): Promise<HTMLElement> {
   await expect.poll(() => view.states).toEqual(["shown"]);
   const root = view.frame.contentDocument?.documentElement;

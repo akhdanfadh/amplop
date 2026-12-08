@@ -17,7 +17,9 @@ let api: MailApi;
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 
-// The signed-in browsers, this one alone.
+/**
+ * The signed-in browsers, this one alone.
+ */
 const browsers: ListedSessions = {
   sessions: [
     {
@@ -32,8 +34,10 @@ const browsers: ListedSessions = {
   ],
 };
 
-// open renders the app at address, width wide, over row and one account,
-// with row's message and its content, and returns its router.
+/**
+ * open renders the app at address, width wide, over row and one account,
+ * with row's message and its content, and returns its router.
+ */
 async function open(address: string, row: ConversationRow, width = 1440) {
   await page.viewport(width, 900);
   api = mailApi([row], [listedAccount(1, "ana@example.com")]);
@@ -44,8 +48,10 @@ async function open(address: string, row: ConversationRow, width = 1440) {
   return router;
 }
 
-// endSession ends the session on the server, and has the page find out
-// from its next read, as the mail list's refresh does.
+/**
+ * endSession ends the session on the server, and has the page find out
+ * from its next read, as the mail list's refresh does.
+ */
 async function endSession(router: Awaited<ReturnType<typeof appRouter>>): Promise<void> {
   api.signedOut = true;
   await refreshNewest(router.options.context.queryClient);

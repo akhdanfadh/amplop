@@ -69,13 +69,15 @@ const conflict = 409;
 const buttonClass = "w-fit whitespace-normal";
 const connectId = "connect-gmail";
 
-// AccountList is the page's one section: the member's connected accounts,
-// oldest first as the server lists them, each with where its sync stands
-// and the actions its allowedActions offer, then Connect Gmail while
-// offered, i.e. the instance has a Google client; admin says whether the
-// member is an administrator, who can set one up. onNotice sets the page's
-// notice, undefined clearing it as an action starts; onSyncStarted runs
-// when the server accepts a Check now, so the page reads the list often.
+/**
+ * AccountList is the page's one section: the member's connected accounts,
+ * oldest first as the server lists them, each with where its sync stands
+ * and the actions its allowedActions offer, then Connect Gmail while
+ * offered, i.e. the instance has a Google client; admin says whether the
+ * member is an administrator, who can set one up. onNotice sets the page's
+ * notice, undefined clearing it as an action starts; onSyncStarted runs
+ * when the server accepts a Check now, so the page reads the list often.
+ */
 export function AccountList({
   accounts,
   offered,
@@ -322,14 +324,16 @@ export function AccountList({
   );
 }
 
-// AccountRow is one account: its name, which the pencil opens a form for in
-// place, and one line on where it stands, then its actions, from its
-// allowedActions: Reconnect when amplop can't use it, else Check now unless
-// a sync is already moving, and Disconnect. locked disables them while the
-// page leaves for Google, reconnecting marking this row's Reconnect as the
-// cause. onAction runs as an action starts, onNotice reports a Check now's
-// refusal, onSyncStarted its acceptance, and onReconnect and onDisconnect
-// start those.
+/**
+ * AccountRow is one account: its name, which the pencil opens a form for in
+ * place, and one line on where it stands, then its actions, from its
+ * allowedActions: Reconnect when amplop can't use it, else Check now unless
+ * a sync is already moving, and Disconnect. locked disables them while the
+ * page leaves for Google, reconnecting marking this row's Reconnect as the
+ * cause. onAction runs as an action starts, onNotice reports a Check now's
+ * refusal, onSyncStarted its acceptance, and onReconnect and onDisconnect
+ * start those.
+ */
 function AccountRow({
   account,
   locked,
@@ -553,9 +557,11 @@ function AccountRow({
   );
 }
 
-// NameLine is account's name, its address until it has one, wrapping,
-// followed by the pencil that renames it while renamable, disabled while
-// locked, then its badge, and its address under a chosen name.
+/**
+ * NameLine is account's name, its address until it has one, wrapping,
+ * followed by the pencil that renames it while renamable, disabled while
+ * locked, then its badge, and its address under a chosen name.
+ */
 function NameLine({
   account,
   renamable,
@@ -620,8 +626,10 @@ function NameLine({
   );
 }
 
-// AccountDot is account's colour dot at the start of a line of text, on
-// its first line's centre however many lines the text takes.
+/**
+ * AccountDot is account's colour dot at the start of a line of text, on
+ * its first line's centre however many lines the text takes.
+ */
 function AccountDot({ account }: { account: ListedAccount }): ReactElement {
   return (
     <span
@@ -631,9 +639,11 @@ function AccountDot({ account }: { account: ListedAccount }): ReactElement {
   );
 }
 
-// AccountNameText is account's name in a sentence, e.g. a dialog's title,
-// followed by after, e.g. "?": its chosen name, else its address, wrapping
-// at its seams with after kept on its last line; never translated.
+/**
+ * AccountNameText is account's name in a sentence, e.g. a dialog's title,
+ * followed by after, e.g. "?": its chosen name, else its address, wrapping
+ * at its seams with after kept on its last line; never translated.
+ */
 function AccountNameText({
   account,
   after,
@@ -651,8 +661,10 @@ function AccountNameText({
   );
 }
 
-// StatusLine says where account stands: why amplop can't use it, with the
-// fix while reconnectable, else where its sync, view, stands.
+/**
+ * StatusLine says where account stands: why amplop can't use it, with the
+ * fix while reconnectable, else where its sync, view, stands.
+ */
 function StatusLine({
   account,
   view,
@@ -703,7 +715,9 @@ function StatusLine({
   );
 }
 
-// Moment shows iso as a time, with its date unless it is today.
+/**
+ * Moment shows iso as a time, with its date unless it is today.
+ */
 function Moment({ iso }: { iso: string }): ReactElement {
   return (
     <time dateTime={iso} className="whitespace-nowrap">
@@ -712,21 +726,25 @@ function Moment({ iso }: { iso: string }): ReactElement {
   );
 }
 
-// openGoogle sends this tab to Google's consent page from result, which
-// returns to this page with the outcome.
-//
-// DESIGN: the same tab, not a popup: a popup must open within the click or a
-// blocker stops it, so it needs this as a fallback anyway; the opener can't
-// rely on window.opener under Google's cross-origin opener policy, nor tell a
-// closed popup; and a phone turns a popup into a tab. The same tab already
-// comes back to this page with the outcome and a fresh list.
+/**
+ * openGoogle sends this tab to Google's consent page from result, which
+ * returns to this page with the outcome.
+ *
+ * DESIGN: the same tab, not a popup: a popup must open within the click or a
+ * blocker stops it, so it needs this as a fallback anyway; the opener can't
+ * rely on window.opener under Google's cross-origin opener policy, nor tell a
+ * closed popup; and a phone turns a popup into a tab. The same tab already
+ * comes back to this page with the outcome and a fresh list.
+ */
 function openGoogle(result: ResponseAuthorization): void {
   // The address comes from amplop's own server, which also serves this app,
   // so it is trusted as the app's code is.
   window.location.assign(result.data.url);
 }
 
-// renameId returns the id of the pencil that renames accountId.
+/**
+ * renameId returns the id of the pencil that renames accountId.
+ */
 function renameId(accountId: number): string {
   return `rename-${accountId}`;
 }

@@ -3,7 +3,7 @@
   "private": true,
   "description": "Renovate, which .github/workflows/renovate.yml and make renovate run; see .github/renovate.jsonc.",
   "devDependencies": {
-    "renovate": "44.263.6"
+    "renovate": "45.6.6"
   },
   "devEngines": {
     "packageManager": {

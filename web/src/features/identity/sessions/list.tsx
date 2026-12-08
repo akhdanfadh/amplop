@@ -36,11 +36,13 @@ import {
 const unauthorized = 401;
 const buttonClass = "whitespace-normal";
 
-// SessionList is Security's signed-in browsers section: each browser with a
-// session, a way to sign each other one out, or all of them, then children,
-// e.g. signing out of this one. locked disables the writes; paused stops
-// reads while another write may replace or end this session's cookie;
-// onWritingChange receives whether a write runs.
+/**
+ * SessionList is Security's signed-in browsers section: each browser with a
+ * session, a way to sign each other one out, or all of them, then children,
+ * e.g. signing out of this one. locked disables the writes; paused stops
+ * reads while another write may replace or end this session's cookie;
+ * onWritingChange receives whether a write runs.
+ */
 export function SessionList({
   locked,
   paused,
@@ -48,7 +50,9 @@ export function SessionList({
   children,
 }: {
   locked: boolean;
-  // Another write may replace or end this session's cookie; a read sent now could see a 401.
+  /**
+   * Another write may replace or end this session's cookie; a read sent now could see a 401.
+   */
   paused: boolean;
   onWritingChange: (pending: boolean) => void;
   children?: ReactNode;

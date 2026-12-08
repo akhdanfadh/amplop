@@ -17,51 +17,74 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isShortcut, shortcutName } from "@/lib/shortcut";
 
-// The drawer's width. The open sidebar (240 px) and the rail (56 px; 68 px
-// for a coarse pointer, so its 44 px rows fit) are set on the wrapper.
+/**
+ * The drawer's width. The open sidebar (240 px) and the rail (56 px; 68 px
+ * for a coarse pointer, so its 44 px rows fit) are set on the wrapper.
+ */
 const drawerStyle: React.CSSProperties & Record<"--sheet-width", string> = {
   "--sheet-width": "18rem",
 };
 
 // The shortcut that opens and closes the sidebar: B with Ctrl, or with Cmd
 // on a Mac, as in shadcn's sidebar and Gmail's (isShortcut).
+
 const shortcutLetter = "b";
 const shortcutCode = "KeyB";
 
 const triggerSelector = "[data-slot=sidebar-trigger]";
 const drawerSelector = "[data-sidebar=drawer]";
 
-// The sidebar's state as its parts and the app read it.
+/**
+ * The sidebar's state as its parts and the app read it.
+ */
 type SidebarState = {
-  // "collapsed" where this part shows as a rail, "expanded" where it is
-  // open: beside the content, or in the drawer.
+  /**
+   * "collapsed" where this part shows as a rail, "expanded" where it is
+   * open: beside the content, or in the drawer.
+   */
   state: "expanded" | "collapsed";
-  // The window has no room for a sidebar or a rail: only the drawer shows
-  // it.
+  /**
+   * The window has no room for a sidebar or a rail: only the drawer shows
+   * it.
+   */
   isDrawer: boolean;
   drawerOpen: boolean;
-  // Shown as a rail here, its items as icons alone.
+  /**
+   * Shown as a rail here, its items as icons alone.
+   */
   rail: boolean;
   toggleSidebar: () => void;
-  // dismiss closes the drawer, e.g. after the member picks a place in it;
-  // the full layout's sidebar stays as the member left it.
+  /**
+   * dismiss closes the drawer, e.g. after the member picks a place in it;
+   * the full layout's sidebar stays as the member left it.
+   */
   dismiss: () => void;
 };
 
 type SidebarContextProps = SidebarState & {
-  // The full layout's sidebar is open beside the content.
+  /**
+   * The full layout's sidebar is open beside the content.
+   */
   open: boolean;
-  // The rail layout: a rail that expands into the drawer.
+  /**
+   * The rail layout: a rail that expands into the drawer.
+   */
   railLayout: boolean;
-  // This part of the sidebar is inside the drawer.
+  /**
+   * This part of the sidebar is inside the drawer.
+   */
   inDrawer: boolean;
   setDrawerOpen: (open: boolean) => void;
-  // The sidebar beside the content, open or as a rail.
+  /**
+   * The sidebar beside the content, open or as a rail.
+   */
   containerRef: React.RefObject<HTMLElement | null>;
 };
 
-// An item opens a page, as a link that can be the current page, or acts,
-// as a button.
+/**
+ * An item opens a page, as a link that can be the current page, or acts,
+ * as a button.
+ */
 type SidebarButtonProps =
   | (Omit<LinkProps, "className" | "ref"> & {
       href: NonNullable<LinkProps["href"]>;
@@ -71,8 +94,10 @@ type SidebarButtonProps =
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 
-// useSidebarContext returns the nearest SidebarProvider's state, the
-// drawer's own inside the drawer, and throws outside a provider.
+/**
+ * useSidebarContext returns the nearest SidebarProvider's state, the
+ * drawer's own inside the drawer, and throws outside a provider.
+ */
 function useSidebarContext(): SidebarContextProps {
   const context = React.useContext(SidebarContext);
   if (!context) {
@@ -82,36 +107,40 @@ function useSidebarContext(): SidebarContextProps {
   return context;
 }
 
-// useSidebar returns the sidebar's state for the app's own parts of it,
-// e.g. a menu that closes the drawer after a choice.
+/**
+ * useSidebar returns the sidebar's state for the app's own parts of it,
+ * e.g. a menu that closes the drawer after a choice.
+ */
 function useSidebar(): SidebarState {
   return useSidebarContext();
 }
 
-// SidebarProvider holds the sidebar's state. open is the member's choice
-// for the full layout, which the owner stores through onOpenChange. The
-// drawer, which the rail layout expands into and the narrower layouts
-// show alone, starts closed and closes again when the window leaves those
-// layouts. Ctrl/Cmd+B toggles the one in use.
-//
-// DESIGN: amplop's copy differs from shadcn's in all of these. One left
-// sidebar that collapses to a rail: no offcanvas, floating, inset, or
-// right-hand variant, and no SidebarRail: a strip on the sidebar's edge that
-// only a mouse reaches. The window's layout (useLayout) picks sidebar, rail,
-// or drawer, not a 768 px breakpoint, so CSS never hides what React chose. In
-// the rail layout the rail expands into the drawer, over the content, as a
-// Material 3 navigation rail expands into a modal drawer; React Aria's modal
-// then closes it on Escape or a press beside it and keeps focus in it. Its
-// owner stores the open state, so nothing goes to a cookie. Sidebar is a nav
-// landmark with a name, its menus are lists, and SidebarInset is a div, since
-// the page holds its own main. It changes size at once, since DESIGN.md
-// animates only colour, opacity, and transform. It is 240 px open and 56 px
-// as a rail (68 px coarse), with 12 px padding; icons keep one column, open
-// or as a rail, and a group's label becomes a hairline there. The open item,
-// only ever a link, has the selection token, a 2 px bar, and aria-current.
-// SidebarMenuBadge follows the name inside the item rather than lying over
-// its end, so a long name gives way to it, and no variant, sm or lg size, or
-// show-on-hover action. Focus rings follow React Aria's data-focus-visible.
+/**
+ * SidebarProvider holds the sidebar's state. open is the member's choice
+ * for the full layout, which the owner stores through onOpenChange. The
+ * drawer, which the rail layout expands into and the narrower layouts
+ * show alone, starts closed and closes again when the window leaves those
+ * layouts. Ctrl/Cmd+B toggles the one in use.
+ *
+ * DESIGN: amplop's copy differs from shadcn's in all of these. One left
+ * sidebar that collapses to a rail: no offcanvas, floating, inset, or
+ * right-hand variant, and no SidebarRail: a strip on the sidebar's edge that
+ * only a mouse reaches. The window's layout (useLayout) picks sidebar, rail,
+ * or drawer, not a 768 px breakpoint, so CSS never hides what React chose. In
+ * the rail layout the rail expands into the drawer, over the content, as a
+ * Material 3 navigation rail expands into a modal drawer; React Aria's modal
+ * then closes it on Escape or a press beside it and keeps focus in it. Its
+ * owner stores the open state, so nothing goes to a cookie. Sidebar is a nav
+ * landmark with a name, its menus are lists, and SidebarInset is a div, since
+ * the page holds its own main. It changes size at once, since DESIGN.md
+ * animates only colour, opacity, and transform. It is 240 px open and 56 px
+ * as a rail (68 px coarse), with 12 px padding; icons keep one column, open
+ * or as a rail, and a group's label becomes a hairline there. The open item,
+ * only ever a link, has the selection token, a 2 px bar, and aria-current.
+ * SidebarMenuBadge follows the name inside the item rather than lying over
+ * its end, so a long name gives way to it, and no variant, sm or lg size, or
+ * show-on-hover action. Focus rings follow React Aria's data-focus-visible.
+ */
 function SidebarProvider({
   open: fullOpen,
   onOpenChange,
@@ -255,10 +284,12 @@ function SidebarProvider({
   );
 }
 
-// Sidebar is the sidebar itself, a navigation landmark named label: beside
-// the content, open or as a rail, and in the drawer, a sheet with the same
-// name, which the rail layout expands into and the narrower layouts show
-// alone.
+/**
+ * Sidebar is the sidebar itself, a navigation landmark named label: beside
+ * the content, open or as a rail, and in the drawer, a sheet with the same
+ * name, which the rail layout expands into and the narrower layouts show
+ * alone.
+ */
 function Sidebar({
   label,
   className,
@@ -332,8 +363,10 @@ function Sidebar({
   );
 }
 
-// SidebarTrigger opens and closes the sidebar, or the drawer; its name says
-// which it does now, and its tooltip adds the shortcut.
+/**
+ * SidebarTrigger opens and closes the sidebar, or the drawer; its name says
+ * which it does now, and its tooltip adds the shortcut.
+ */
 function SidebarTrigger({ className, onPress, ...props }: React.ComponentProps<typeof Button>) {
   const { toggleSidebar, isDrawer, railLayout, inDrawer, open, drawerOpen } = useSidebarContext();
   let name = open ? "Collapse sidebar" : "Expand sidebar";
@@ -365,7 +398,9 @@ function SidebarTrigger({ className, onPress, ...props }: React.ComponentProps<t
   );
 }
 
-// SidebarInset is the content beside the sidebar.
+/**
+ * SidebarInset is the content beside the sidebar.
+ */
 function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -396,8 +431,10 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-// SidebarInput is a text field in the sidebar, e.g. a filter in its
-// header, as tall as the rows beside it; its caller names it.
+/**
+ * SidebarInput is a text field in the sidebar, e.g. a filter in its
+ * header, as tall as the rows beside it; its caller names it.
+ */
 function SidebarInput({ className, ...props }: React.ComponentProps<typeof Input>) {
   return (
     <Input
@@ -418,8 +455,10 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
   );
 }
 
-// SidebarContent is the sidebar's scrolling middle, between header and
-// footer.
+/**
+ * SidebarContent is the sidebar's scrolling middle, between header and
+ * footer.
+ */
 function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
   // Scrolling past its end stops there, so in the drawer the page behind
   // never moves: the part of React Aria's iOS scroll lock the
@@ -447,10 +486,12 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-// SidebarGroupLabel names a group of items, e.g. "This amplop". On the rail
-// its words give way to a hairline of the same height, so the items below
-// keep their place; screen readers still read the words. Forced colours
-// would show the clear words, so there they take the background colour.
+/**
+ * SidebarGroupLabel names a group of items, e.g. "This amplop". On the rail
+ * its words give way to a hairline of the same height, so the items below
+ * keep their place; screen readers still read the words. Forced colours
+ * would show the clear words, so there they take the background colour.
+ */
 function SidebarGroupLabel({
   className,
   elementType: Element = "div",
@@ -468,9 +509,11 @@ function SidebarGroupLabel({
   );
 }
 
-// SidebarGroupAction is a small button at the end of a group's label, e.g.
-// "Add label", named by aria-label. It hides on the rail with the label's
-// words; a coarse pointer gets a larger hit area around it.
+/**
+ * SidebarGroupAction is a small button at the end of a group's label, e.g.
+ * "Add label", named by aria-label. It hides on the rail with the label's
+ * words; a coarse pointer gets a larger hit area around it.
+ */
 function SidebarGroupAction({
   className,
   ...props
@@ -495,7 +538,9 @@ function SidebarGroupContent({ className, ...props }: React.ComponentProps<"div"
   );
 }
 
-// SidebarMenu lists items 2 px apart (DESIGN.md "Spacing").
+/**
+ * SidebarMenu lists items 2 px apart (DESIGN.md "Spacing").
+ */
 function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
   return (
     <ul
@@ -516,29 +561,35 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
   );
 }
 
-// The open item's bar: 2 px in the text colour at its left edge, so it
-// stands out from a hovered row without bold, which means unread. Forced
-// colours, which blank fills and so the tint, keep it in the text colour.
+/**
+ * The open item's bar: 2 px in the text colour at its left edge, so it
+ * stands out from a hovered row without bold, which means unread. Forced
+ * colours, which blank fills and so the tint, keep it in the text colour.
+ */
 const activeBarClass =
   "data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-foreground forced-colors:data-active:before:bg-[CanvasText] forced-colors:data-active:before:forced-color-adjust-none";
 
-// Rows are 32 px for a fine pointer, 44 px for a coarse one (DESIGN.md
-// "Control height"), on the rail too, where only their icons show. The
-// icon keeps its place open or as a rail: 8 px in (14 px coarse), the
-// rail's centre. The open item keeps its tint while hovered; the current
-// one of a set that is not a page, e.g. the account filtering it, has the
-// bar alone, so the page stands out from its scope (DESIGN.md "Sidebar").
-// The name
-// gives way, cut short with an ellipsis, to what follows it in the row (a
-// SidebarMenuBadge) and to a SidebarMenuAction pinned at the end.
+/**
+ * Rows are 32 px for a fine pointer, 44 px for a coarse one (DESIGN.md
+ * "Control height"), on the rail too, where only their icons show. The
+ * icon keeps its place open or as a rail: 8 px in (14 px coarse), the
+ * rail's centre. The open item keeps its tint while hovered; the current
+ * one of a set that is not a page, e.g. the account filtering it, has the
+ * bar alone, so the page stands out from its scope (DESIGN.md "Sidebar").
+ * The name
+ * gives way, cut short with an ellipsis, to what follows it in the row (a
+ * SidebarMenuBadge) and to a SidebarMenuAction pinned at the end.
+ */
 const sidebarMenuButtonClasses = `group/menu-button relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm font-medium transition-colors outline-none group-has-data-[slot=sidebar-menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-focus-visible:focus-ring pointer-coarse:px-3.5 pointer-coarse:group-data-[collapsible=icon]:size-11! pointer-coarse:group-data-[collapsible=icon]:p-3.5! data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:h-11 data-active:bg-selection data-active:hover:bg-selection data-active:aria-[current=true]:bg-transparent data-active:aria-[current=true]:hover:bg-sidebar-accent ${activeBarClass} data-active:text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:not([data-slot])]:truncate`;
 
-// SidebarMenuButton is one item: a link when it has an href, else a
-// button. isActive marks a link as the current one: its page, or with
-// current "true", the current one of a set that is not a page, e.g. an
-// account filtering the page. On the rail, tooltip names it; open,
-// detail, when given, says more about it on hover or focus, e.g. how far
-// an account's sync has come.
+/**
+ * SidebarMenuButton is one item: a link when it has an href, else a
+ * button. isActive marks a link as the current one: its page, or with
+ * current "true", the current one of a set that is not a page, e.g. an
+ * account filtering the page. On the rail, tooltip names it; open,
+ * detail, when given, says more about it on hover or focus, e.g. how far
+ * an account's sync has come.
+ */
 function SidebarMenuButton({
   isActive = false,
   current = "page",
@@ -580,9 +631,11 @@ function SidebarMenuButton({
   );
 }
 
-// SidebarMenuAction is a small button at the end of an item, e.g. More,
-// 24 px (DESIGN.md "Control height"), centred in the row; a coarse
-// pointer gets a larger hit area around it.
+/**
+ * SidebarMenuAction is a small button at the end of an item, e.g. More,
+ * 24 px (DESIGN.md "Control height"), centred in the row; a coarse
+ * pointer gets a larger hit area around it.
+ */
 function SidebarMenuAction({
   className,
   ...props
@@ -601,12 +654,14 @@ function SidebarMenuAction({
   );
 }
 
-// SidebarMenuBadge is what follows an item's name inside its
-// SidebarMenuButton, e.g. its unread count, in the weight that means
-// unread. It takes the width it needs and the name gives way, so nothing
-// overlaps; status words, e.g. "Sync failed", follow the name the same
-// way. It is part of the item's name for a screen reader, so a bare count
-// needs words beside it, e.g. a sr-only "unread".
+/**
+ * SidebarMenuBadge is what follows an item's name inside its
+ * SidebarMenuButton, e.g. its unread count, in the weight that means
+ * unread. It takes the width it needs and the name gives way, so nothing
+ * overlaps; status words, e.g. "Sync failed", follow the name the same
+ * way. It is part of the item's name for a screen reader, so a bare count
+ * needs words beside it, e.g. a sr-only "unread".
+ */
 function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
@@ -656,10 +711,12 @@ function SidebarMenuSubItem({ className, ...props }: React.ComponentProps<"li">)
   );
 }
 
-// SidebarMenuSubButton is one item under another, e.g. a label under its
-// account: a link when it has an href, else a button. isActive marks a
-// link's page as the current one; detail, when given, says more about it
-// on hover or focus, e.g. a name cut short in full.
+/**
+ * SidebarMenuSubButton is one item under another, e.g. a label under its
+ * account: a link when it has an href, else a button. isActive marks a
+ * link's page as the current one; detail, when given, says more about it
+ * on hover or focus, e.g. a name cut short in full.
+ */
 function SidebarMenuSubButton({
   isActive = false,
   detail,

@@ -49,23 +49,29 @@ import {
   withAttachment,
 } from "./text";
 
-// placeLabel returns the name of place, a view or one of labels: a label's
-// own name, as the top bar names one, its path being in the menu.
+/**
+ * placeLabel returns the name of place, a view or one of labels: a label's
+ * own name, as the top bar names one, its path being in the menu.
+ */
 function placeLabel(place: Place, labels: readonly Label[]): string {
   if (isViewPlace(place)) return placeName[place];
   return labels.find((label) => label.place === place)?.name ?? place;
 }
 
-// The sentence's words that open its menus: underlined dots, solid on
-// hover, in the text colour, so they read as the parts to change. Each
-// keeps to one line, cut short with an ellipsis: a long address or label
-// would otherwise stand as a block of its own and break the sentence.
+/**
+ * The sentence's words that open its menus: underlined dots, solid on
+ * hover, in the text colour, so they read as the parts to change. Each
+ * keeps to one line, cut short with an ellipsis: a long address or label
+ * would otherwise stand as a block of its own and break the sentence.
+ */
 const phraseClass =
   "inline-block max-w-full truncate align-bottom cursor-default rounded-sm font-medium text-foreground underline decoration-muted-foreground decoration-dotted underline-offset-4 transition-colors outline-none data-focus-visible:focus-ring data-hovered:decoration-foreground data-hovered:decoration-solid data-pressed:decoration-solid pointer-coarse:py-2.5";
 
-// Phrase is one of the sentence's menu words, text; cut short, it shows
-// whole in a tooltip on hover and focus (DESIGN.md "Sidebar" does the same
-// for names).
+/**
+ * Phrase is one of the sentence's menu words, text; cut short, it shows
+ * whole in a tooltip on hover and focus (DESIGN.md "Sidebar" does the same
+ * for names).
+ */
 function Phrase({ children: text }: { children: string }): ReactElement {
   const [ref, cut] = useOverflow(text);
   return (
@@ -78,9 +84,11 @@ function Phrase({ children: text }: { children: string }): ReactElement {
   );
 }
 
-// SearchSentence is a search's filters as one sentence, each part a menu
-// that changes it, through onChange: "Searching all mail in every
-// account, from anyone, any time, with or without attachments."
+/**
+ * SearchSentence is a search's filters as one sentence, each part a menu
+ * that changes it, through onChange: "Searching all mail in every
+ * account, from anyone, any time, with or without attachments."
+ */
 export function SearchSentence({
   filters,
   account,
@@ -194,8 +202,10 @@ export function SearchSentence({
   );
 }
 
-// PlacesMenu picks any number of places, views then each account's
-// labels; none searches all mail. It stays open while the member picks.
+/**
+ * PlacesMenu picks any number of places, views then each account's
+ * labels; none searches all mail. It stays open while the member picks.
+ */
 function PlacesMenu({
   places,
   labels,
@@ -264,8 +274,10 @@ function PlacesMenu({
   );
 }
 
-// FromEditor takes senders' addresses as chips, as compose takes
-// recipients; any of them matches.
+/**
+ * FromEditor takes senders' addresses as chips, as compose takes
+ * recipients; any of them matches.
+ */
 function FromEditor({
   from,
   onChange,
@@ -315,18 +327,24 @@ function FromEditor({
   );
 }
 
-// keys returns a menu's picked keys as text.
+/**
+ * keys returns a menu's picked keys as text.
+ */
 function keys(selection: Selection): string[] {
   return selection === "all" ? [] : [...selection].map(String);
 }
 
-// capitalized returns words as a menu item starts them.
+/**
+ * capitalized returns words as a menu item starts them.
+ */
 function capitalized(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-// dayWords returns day, a YYYY-MM-DD date, as amplop writes a day, e.g.
-// "14 Nov 2026".
+/**
+ * dayWords returns day, a YYYY-MM-DD date, as amplop writes a day, e.g.
+ * "14 Nov 2026".
+ */
 export function dayWords(day: string | undefined): string | undefined {
   if (!day) return undefined;
   const [year, month, date] = day.split("-").map(Number);

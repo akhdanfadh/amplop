@@ -4,13 +4,15 @@ import { CrashScreen } from "@/components/route-states";
 import { SetupGate } from "@/features/identity/setup/gate";
 import { watchTheme } from "@/lib/theme";
 
-// AppShell renders children, the matched route, behind the installation
-// gate and amplop's crash screen, and follows the theme while it is mounted.
-//
-// DESIGN: the root route's document shell places this in its <body>.
-// Whole-app browser tests use this alone as the shell: they mount the app
-// in a <div>, where React's own <html> and <body> would hang the page
-// (src/test/app-router.ts says why).
+/**
+ * AppShell renders children, the matched route, behind the installation
+ * gate and amplop's crash screen, and follows the theme while it is mounted.
+ *
+ * DESIGN: the root route's document shell places this in its `<body>`.
+ * Whole-app browser tests use this alone as the shell: they mount the app
+ * in a `<div>`, where React's own `<html>` and `<body>` would hang the
+ * page (the NOTE in src/test/app-router.ts says why).
+ */
 export function AppShell({ children }: { children: ReactNode }) {
   // Follow the system theme and other tabs' choices for as long as the app runs.
   useEffect(() => watchTheme(), []);

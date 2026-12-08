@@ -14,7 +14,9 @@ import { stubRouter } from "@/test/stub-router";
 import { waitFor } from "@/test/wait";
 
 const account: ConversationAccount = { id: 7, name: "Work", email: "me@example.com", color: 3 };
-// The account as the accounts read lists it, for the reply editor.
+/**
+ * The account as the accounts read lists it, for the reply editor.
+ */
 const listed: ListedAccount = {
   ...listedAccount(account.id, account.email, account.color),
   name: account.name,
@@ -22,9 +24,11 @@ const listed: ListedAccount = {
 const me: MailAddress = { name: "Me", address: "me@example.com" };
 const ana: MailAddress = { name: "Ana Lima", address: "ana@example.com" };
 
-// message returns message number n of a thread, from ana to the account,
-// read, a day after the one before, answering none; extra sets its other
-// fields.
+/**
+ * message returns message number n of a thread, from ana to the account,
+ * read, a day after the one before, answering none; extra sets its other
+ * fields.
+ */
 function message(n: number, extra: Partial<ConversationMessage> = {}): ConversationMessage {
   return {
     id: messageId(n),
@@ -47,18 +51,24 @@ function message(n: number, extra: Partial<ConversationMessage> = {}): Conversat
   };
 }
 
-// messageId returns the ID of message number n.
+/**
+ * messageId returns the ID of message number n.
+ */
 function messageId(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 }
 
-// thread returns count messages, the first oldest.
+/**
+ * thread returns count messages, the first oldest.
+ */
 function thread(count: number): ConversationMessage[] {
   return Array.from({ length: count }, (_, i) => message(i + 1));
 }
 
-// content returns the content of message id as Get Message Content
-// answers it: one text body, "Body of <id>", and no attachments.
+/**
+ * content returns the content of message id as Get Message Content
+ * answers it: one text body, `"Body of <id>"`, and no attachments.
+ */
 function content(id: string): MessageContent {
   return {
     remote: "none",
@@ -76,16 +86,20 @@ function content(id: string): MessageContent {
   };
 }
 
-// read returns the message IDs whose content the view asked server for.
+/**
+ * read returns the message IDs whose content the view asked server for.
+ */
 function read(server: Server): string[] {
   return server.requests
     .filter((asked) => asked.url.pathname.endsWith("/content"))
     .map((asked) => asked.params.id);
 }
 
-// Harness holds the view in a box width pixels wide and 600 high, the
-// pane, with a button that removes the first message, as a sync would,
-// and one that starts the view at nextStart, as a new address would.
+/**
+ * Harness holds the view in a box width pixels wide and 600 high, the
+ * pane, with a button that removes the first message, as a sync would,
+ * and one that starts the view at nextStart, as a new address would.
+ */
 function Harness({
   messages: initial,
   width,
@@ -120,10 +134,12 @@ function Harness({
   );
 }
 
-// show draws the view of messages in Harness, inside a router, as a page
-// places it, with what else is given, over a signed-in member's server
-// that lists the account and answers each message's content. It returns
-// the server.
+/**
+ * show draws the view of messages in Harness, inside a router, as a page
+ * places it, with what else is given, over a signed-in member's server
+ * that lists the account and answers each message's content. It returns
+ * the server.
+ */
 async function show(
   messages: ConversationMessage[],
   width = 700,
@@ -140,13 +156,17 @@ async function show(
   return server;
 }
 
-// middle returns how far down the window element's middle is.
+/**
+ * middle returns how far down the window element's middle is.
+ */
 function middle(element: Element): number {
   const box = element.getBoundingClientRect();
   return box.top + box.height / 2;
 }
 
-// firstAnaRow returns the row of the first open message from Ana.
+/**
+ * firstAnaRow returns the row of the first open message from Ana.
+ */
 function firstAnaRow(): Element | null {
   return page
     .getByRole("article", { name: /^Ana Lima, / })

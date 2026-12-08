@@ -9,14 +9,18 @@ import { RecipientInput } from "./recipient-input";
 const none: string[] = [];
 const address = emailAddress(z.string());
 
-// isAddress is the contract's rule for one address, as a form passes it.
+/**
+ * isAddress is the contract's rule for one address, as a form passes it.
+ */
 function isAddress(value: string): boolean {
   return address.safeParse(value).success;
 }
 function ignore(): void {}
 
-// Field renders a To field that starts with initial and reports each list
-// it is given to onChange.
+/**
+ * Field renders a To field that starts with initial and reports each list
+ * it is given to onChange.
+ */
 function Field({
   initial = none,
   onChange = ignore,

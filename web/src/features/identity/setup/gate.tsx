@@ -6,7 +6,9 @@ import type { ApiError } from "@/api/transport";
 import type { ResponseSetupStatus } from "@/api/generated/model";
 import { FailedRead, RoutePending } from "@/components/route-states";
 
-// SetupState is the shared installation status and setup actions.
+/**
+ * SetupState is the shared installation status and setup actions.
+ */
 type SetupState = {
   status: UseQueryResult<ResponseSetupStatus, ApiError>;
   attempt: () => void;
@@ -15,14 +17,18 @@ type SetupState = {
 };
 const SetupContext = createContext<SetupState | null>(null);
 
-// useSetup reads installation state owned by the application gate.
+/**
+ * useSetup reads installation state owned by the application gate.
+ */
 export function useSetup(): SetupState {
   const state = useContext(SetupContext);
   if (!state) throw new Error("SetupGate is missing.");
   return state;
 }
 
-// SetupGate restricts all pages to setup until the backend reports completion.
+/**
+ * SetupGate restricts all pages to setup until the backend reports completion.
+ */
 export function SetupGate({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const router = useRouter();

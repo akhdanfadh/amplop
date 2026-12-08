@@ -31,20 +31,22 @@ import {
 
 const notFoundStatus = 404;
 
-// Reader is the reading pane's conversation, shown by the conversation
-// view (ConversationView). It draws the subject and account from the
-// conversation's row at once, keeps them when a read fails, and names the
-// tab after the subject. Opening an unread conversation marks it read. Its
-// toolbar's actions follow its state in list, the list it was opened from
-// (ConversationToolbar); startAt, a message of it, e.g. the one a search
-// matched, starts open, scrolled to.
-//
-// list.back is that list, which a phone, showing one pane at a time,
-// returns to with Back in the view's toolbar, as does an action that takes
-// the conversation out of the list. A conversation that does not exist,
-// e.g. deleted since the list drew it, is Page not found unless it is
-// already shown, so a reply being typed stays; an ended session opens
-// sign-in.
+/**
+ * Reader is the reading pane's conversation, shown by the conversation
+ * view (ConversationView). It draws the subject and account from the
+ * conversation's row at once, keeps them when a read fails, and names the
+ * tab after the subject. Opening an unread conversation marks it read. Its
+ * toolbar's actions follow its state in list, the list it was opened from
+ * (ConversationToolbar); startAt, a message of it, e.g. the one a search
+ * matched, starts open, scrolled to.
+ *
+ * list.back is that list, which a phone, showing one pane at a time,
+ * returns to with Back in the view's toolbar, as does an action that takes
+ * the conversation out of the list. A conversation that does not exist,
+ * e.g. deleted since the list drew it, is Page not found unless it is
+ * already shown, so a reply being typed stays; an ended session opens
+ * sign-in.
+ */
 export function Reader({
   conversationId,
   list,
@@ -201,11 +203,13 @@ export function Reader({
   );
 }
 
-// useReadOnOpen marks conversation read in mail as it opens, once: when
-// ready and the tab shows, only while it is unread then. ready says its
-// messages are read, which decided the ones that start open, and its
-// account takes actions (changersOf). A refused or failed read puts the row back unsaid
-// and is not tried again.
+/**
+ * useReadOnOpen marks conversation read in mail as it opens, once: when
+ * ready and the tab shows, only while it is unread then. ready says its
+ * messages are read, which decided the ones that start open, and its
+ * account takes actions (changersOf). A refused or failed read puts the row back unsaid
+ * and is not tried again.
+ */
 function useReadOnOpen(
   mail: ActionMail | undefined,
   conversation: { id: string; unread: boolean } | undefined,
@@ -225,7 +229,9 @@ function useReadOnOpen(
   }, [mail, conversation, ready, visible]);
 }
 
-// useTabVisible reports whether the page's tab shows.
+/**
+ * useTabVisible reports whether the page's tab shows.
+ */
 function useTabVisible(): boolean {
   return useSyncExternalStore(
     (changed) => {
@@ -236,8 +242,10 @@ function useTabVisible(): boolean {
   );
 }
 
-// Loading says the messages are on their way, its text in line with the
-// title's.
+/**
+ * Loading says the messages are on their way, its text in line with the
+ * title's.
+ */
 function Loading(): ReactElement {
   return (
     <output className="flex items-center gap-2 py-2 text-sm text-muted-foreground">

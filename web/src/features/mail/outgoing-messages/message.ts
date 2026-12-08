@@ -3,9 +3,11 @@ import type { OpenMessageHead } from "@/features/mail/messages/open-message";
 import type { MessageContent } from "@/features/mail/messages/view";
 import type { MailAddress } from "./reply-defaults";
 
-// messageHead returns the header of message as an open message shows it:
-// from its account's address, sent, and dated when Gmail accepted it, or
-// else when it was saved.
+/**
+ * messageHead returns the header of message as an open message shows it:
+ * from its account's address, sent, and dated when Gmail accepted it, or
+ * else when it was saved.
+ */
 export function messageHead(message: OutgoingMessage): OpenMessageHead {
   return {
     from: addresses([message.from]),
@@ -18,8 +20,10 @@ export function messageHead(message: OutgoingMessage): OpenMessageHead {
   };
 }
 
-// messageContent returns message's plain-text body as the message view
-// shows it, already loaded.
+/**
+ * messageContent returns message's plain-text body as the message view
+ * shows it, already loaded.
+ */
 export function messageContent(message: OutgoingMessage): MessageContent {
   return {
     status: "success",
@@ -29,7 +33,9 @@ export function messageContent(message: OutgoingMessage): MessageContent {
   };
 }
 
-// addresses returns emails as header addresses, which have no display names.
+/**
+ * addresses returns emails as header addresses, which have no display names.
+ */
 function addresses(emails: readonly string[]): MailAddress[] {
   return emails.map((address) => ({ name: "", address }));
 }

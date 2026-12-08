@@ -3,7 +3,9 @@ import type { ListedAccount } from "@/api/generated/model";
 import { listedAccount } from "@/test/mail-api";
 import { accountDetail, accountStatus } from "./account-status";
 
-// account returns an account amplop can use whose sync is sync.
+/**
+ * account returns an account amplop can use whose sync is sync.
+ */
 function account(sync: Partial<ListedAccount["sync"]>): ListedAccount {
   const base = listedAccount(1, "ana@example.com");
   return { ...base, sync: { ...base.sync, ...sync } };

@@ -1,9 +1,11 @@
-// isShortcut reports whether event is Ctrl or Cmd with letter alone, e.g.
-// Ctrl+B or Cmd+B for "b" and "KeyB": no Shift or Alt, not a held key's
-// repeat, not a key another handler took, not typed into a text field, and
-// not in a dialog or menu, but one inside ownDialog, a selector for the
-// overlay the shortcut itself opens and closes, e.g. the sidebar's drawer.
-// code is the physical key where QWERTY has letter.
+/**
+ * isShortcut reports whether event is Ctrl or Cmd with letter alone, e.g.
+ * Ctrl+B or Cmd+B for "b" and "KeyB": no Shift or Alt, not a held key's
+ * repeat, not a key another handler took, not typed into a text field, and
+ * not in a dialog or menu, but one inside ownDialog, a selector for the
+ * overlay the shortcut itself opens and closes, e.g. the sidebar's drawer.
+ * code is the physical key where QWERTY has letter.
+ */
 export function isShortcut(
   event: KeyboardEvent,
   letter: string,
@@ -28,20 +30,26 @@ export function isShortcut(
   return !overlay || (ownDialog !== undefined && overlay.closest(ownDialog) !== null);
 }
 
-// The key a shortcut holds down with a letter or Enter, as the platform's
-// keyboard writes it.
+/**
+ * The key a shortcut holds down with a letter or Enter, as the platform's
+ * keyboard writes it.
+ */
 export type ShortcutModifier = "Cmd" | "Ctrl";
 
-// shortcutModifier returns the modifier key that shortcuts name on the
-// platform userAgent describes, the browser's own by default: Cmd on Apple
-// keyboards, Ctrl on the rest. Words, not the Command symbol, which no
-// keyboard types (DESIGN.md "Wording").
+/**
+ * shortcutModifier returns the modifier key that shortcuts name on the
+ * platform userAgent describes, the browser's own by default: Cmd on Apple
+ * keyboards, Ctrl on the rest. Words, not the Command symbol, which no
+ * keyboard types (DESIGN.md "Wording").
+ */
 export function shortcutModifier(userAgent: string = navigator.userAgent): ShortcutModifier {
   return /Mac|iPhone|iPad/.test(userAgent) ? "Cmd" : "Ctrl";
 }
 
-// shortcutName returns the words for the platform's modifier with letter,
-// e.g. "Ctrl+B", or "Cmd+B" on an Apple keyboard.
+/**
+ * shortcutName returns the words for the platform's modifier with letter,
+ * e.g. "Ctrl+B", or "Cmd+B" on an Apple keyboard.
+ */
 export function shortcutName(letter: string): string {
   return `${shortcutModifier()}+${letter.toUpperCase()}`;
 }

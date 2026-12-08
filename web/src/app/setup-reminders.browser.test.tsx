@@ -8,7 +8,9 @@ import { memberSession } from "@/test/server";
 import { reminderText, remindersLabel } from "@/features/identity/setup-reminder/text";
 import { waitFor } from "@/test/wait";
 
-// A phone's window width, where the frame has a top bar.
+/**
+ * A phone's window width, where the frame has a top bar.
+ */
 const phoneWidth = 390;
 
 describe("the setup reminders in the app", () => {

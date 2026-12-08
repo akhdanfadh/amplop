@@ -7,10 +7,12 @@ import { perform, type Performed } from "./perform";
 import type { AppHref, Place } from "./places";
 import { inList, leavesList, staysInList } from "./rules";
 
-// ReaderList is the list a conversation was opened from: one place's, or
-// a search's, which keeps a conversation in any of its places, of account
-// alone when given; key names it for its focus requests (listKey), and
-// back is its address.
+/**
+ * ReaderList is the list a conversation was opened from: one place's, or
+ * a search's, which keeps a conversation in any of its places, of account
+ * alone when given; key names it for its focus requests (listKey), and
+ * back is its address.
+ */
 export type ReaderList = {
   places: readonly Place[];
   account: number | undefined;
@@ -18,25 +20,29 @@ export type ReaderList = {
   back: AppHref;
 };
 
-// offeredIn returns the list whose actions a conversation of a list of
-// places offers (actionsFor): its one place, e.g. Spam's, or, for a search
-// of several, "all", which follows the conversation's own places.
+/**
+ * offeredIn returns the list whose actions a conversation of a list of
+ * places offers (actionsFor): its one place, e.g. Spam's, or, for a search
+ * of several, "all", which follows the conversation's own places.
+ */
 export function offeredIn(places: readonly Place[]): Place {
   return places.length === 1 ? places[0] : "all";
 }
 
-// useAct returns act, which runs an action on a conversation of list, in
-// mail, from the reading pane or from the conversation's row, and goBack,
-// which takes the reading pane back to list. openId is the conversation
-// the reading pane shows.
-//
-// On the open conversation, from the pane or its row, an action that takes
-// it out of list, as the guess shows it, goes back to the list at once,
-// where the row that took its place takes focus, or the row itself after
-// Mark unread; a refusal then says why on the list. One the provider no
-// longer has goes back too, its row gone, while the address is still the
-// one it was run at. On another row, an action that takes it out of list
-// gives focus to the row that takes its place, the pane staying as it is.
+/**
+ * useAct returns act, which runs an action on a conversation of list, in
+ * mail, from the reading pane or from the conversation's row, and goBack,
+ * which takes the reading pane back to list. openId is the conversation
+ * the reading pane shows.
+ *
+ * On the open conversation, from the pane or its row, an action that takes
+ * it out of list, as the guess shows it, goes back to the list at once,
+ * where the row that took its place takes focus, or the row itself after
+ * Mark unread; a refusal then says why on the list. One the provider no
+ * longer has goes back too, its row gone, while the address is still the
+ * one it was run at. On another row, an action that takes it out of list
+ * gives focus to the row that takes its place, the pane staying as it is.
+ */
 export function useAct(
   mail: ActionMail | undefined,
   list: ReaderList,

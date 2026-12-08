@@ -28,8 +28,10 @@ const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
 
-// Lets a held answer go. The transport holds every later request behind
-// a held finish, in this test and the next, until it settles.
+/**
+ * Lets a held answer go. The transport holds every later request behind
+ * a held finish, in this test and the next, until it settles.
+ */
 let release: (() => void) | undefined;
 
 afterEach(() => {
@@ -37,8 +39,10 @@ afterEach(() => {
   release = undefined;
 });
 
-// open renders the app at start, the two-factor page when left out, for
-// api's member, and returns the router.
+/**
+ * open renders the app at start, the two-factor page when left out, for
+ * api's member, and returns the router.
+ */
 async function open(api: TotpApi, start = "/settings/security/two-factor") {
   const router = await appRouter(start, api.server);
   await render(<RouterProvider router={router} />);

@@ -5,7 +5,9 @@ import { NotFound } from "@/components/route-states";
 import { stubRouter } from "@/test/stub-router";
 import { MailPanes } from "./panes";
 
-// listWidth sets the window width wide and returns the list's width.
+/**
+ * listWidth sets the window width wide and returns the list's width.
+ */
 async function listWidth(width: number): Promise<number> {
   await page.viewport(width, 900);
   const list = page.getByText("The list").element().parentElement;
@@ -13,8 +15,10 @@ async function listWidth(width: number): Promise<number> {
   return list?.getBoundingClientRect().width ?? 0;
 }
 
-// showNotFound renders the panes: a list holding the page's main, and Page
-// not found in the reading pane, which needs a router around it.
+/**
+ * showNotFound renders the panes: a list holding the page's main, and Page
+ * not found in the reading pane, which needs a router around it.
+ */
 async function showNotFound() {
   await stubRouter(
     <MailPanes
@@ -29,7 +33,9 @@ async function showNotFound() {
   );
 }
 
-// shown counts the elements matching selector that are on screen.
+/**
+ * shown counts the elements matching selector that are on screen.
+ */
 function shown(selector: string): number {
   return [...document.querySelectorAll(selector)].filter((element) => element.checkVisibility())
     .length;

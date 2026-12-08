@@ -1,31 +1,43 @@
 // The HTML body's frame: how it shows its body.
 
-// What a frame is doing with its body.
+/**
+ * What a frame is doing with its body.
+ */
 export type FrameState = "loading" | "shown" | "failed";
 
 const htmlType = "text/html";
-// The frame's first document, before the body's replaces it.
+/**
+ * The frame's first document, before the body's replaces it.
+ */
 const initialURL = "about:blank";
-// How often to look whether the body's document has been read, amplop's
-// choice: within a tenth of a second a change reads as instant (Nielsen,
-// "Response Times: The 3 Important Limits"), and a look reads one
-// property. No event tells this page that the frame's document is read;
-// the load event waits for every image, so a slow remote image would hold
-// back the whole message.
+/**
+ * How often to look whether the body's document has been read, amplop's
+ * choice: within a tenth of a second a change reads as instant (Nielsen,
+ * "Response Times: The 3 Important Limits"), and a look reads one
+ * property. No event tells this page that the frame's document is read;
+ * the load event waits for every image, so a slow remote image would hold
+ * back the whole message.
+ */
 const pollMs = 100;
-// How long a body may take to be read before the view gives up, e.g. on a
-// stream cut off midway, which leaves the document unfinished. amplop's
-// choice: the body comes from amplop's own store, normally in well under a
-// second, so this leaves room for a slow network.
+/**
+ * How long a body may take to be read before the view gives up, e.g. on a
+ * stream cut off midway, which leaves the document unfinished. amplop's
+ * choice: the body comes from amplop's own store, normally in well under a
+ * second, so this leaves room for a slow network.
+ */
 const timeoutMs = 15_000;
-// The smallest scale wide mail is shown at, after which it scrolls
-// sideways: smaller, its text gets hard to read.
+/**
+ * The smallest scale wide mail is shown at, after which it scrolls
+ * sideways: smaller, its text gets hard to read.
+ */
 const minScale = 0.6;
 
-// watch shows the body in frame once its document has been read, without
-// waiting for its images, and from then on keeps the frame as tall as the
-// body and the body scaled to the frame's width. It reports each state to
-// report and returns a function that stops watching.
+/**
+ * watch shows the body in frame once its document has been read, without
+ * waiting for its images, and from then on keeps the frame as tall as the
+ * body and the body scaled to the frame's width. It reports each state to
+ * report and returns a function that stops watching.
+ */
 export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => void): () => void {
   const deadline = Date.now() + timeoutMs;
   // The body's document, once shown.
@@ -100,9 +112,11 @@ export function watch(frame: HTMLIFrameElement, report: (state: FrameState) => v
   return stop;
 }
 
-// autoHeight lets doc's root and body be as tall as their content. A body
-// set to height:100% of the frame, plus its padding, would otherwise
-// always be taller than the frame fitted to it.
+/**
+ * autoHeight lets doc's root and body be as tall as their content. A body
+ * set to height:100% of the frame, plus its padding, would otherwise
+ * always be taller than the frame fitted to it.
+ */
 function autoHeight(doc: Document): void {
   for (const element of [doc.documentElement, doc.body]) {
     element?.style.setProperty("height", "auto", "important");
@@ -110,14 +124,16 @@ function autoHeight(doc: Document): void {
   }
 }
 
-// fit scales doc, the body frame shows, to the frame's width, down to
-// minScale, and sets the frame's height to the body's, so the page
-// scrolls the message rather than the frame.
-//
-// DESIGN: CSS zoom rather than a transform, so the scaled body takes the
-// space it shows in, and its root's sizes come back scaled. Each step
-// measures and sets in one go, without yielding, so the ResizeObserver
-// that calls fit sees only the result and is not called again by it.
+/**
+ * fit scales doc, the body frame shows, to the frame's width, down to
+ * minScale, and sets the frame's height to the body's, so the page
+ * scrolls the message rather than the frame.
+ *
+ * DESIGN: CSS zoom rather than a transform, so the scaled body takes the
+ * space it shows in, and its root's sizes come back scaled. Each step
+ * measures and sets in one go, without yielding, so the ResizeObserver
+ * that calls fit sees only the result and is not called again by it.
+ */
 function fit(frame: HTMLIFrameElement, doc: Document): void {
   const root = doc.documentElement;
   const view = doc.defaultView;

@@ -2,8 +2,10 @@ import { find } from "linkifyjs";
 import { describe, expect, it } from "vite-plus/test";
 import { linkOptions } from "./links";
 
-// links returns the hrefs a plain-text body's links get, as linkify-react
-// finds them with the same options.
+/**
+ * links returns the hrefs a plain-text body's links get, as linkify-react
+ * finds them with the same options.
+ */
 function links(text: string): string[] {
   return find(text, linkOptions).map((link) => link.href);
 }

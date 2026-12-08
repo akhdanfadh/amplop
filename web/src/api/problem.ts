@@ -7,6 +7,7 @@ import { clockTime } from "@/lib/datetime";
 // ===============================================
 
 // HTTP statuses (RFC 9110) that change what the user is told.
+
 const unprocessable = 422;
 const tooManyRequests = 429;
 const firstServerError = 500;
@@ -17,6 +18,7 @@ const firstClientError = 400;
 const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // The app's words for a failed request.
+
 const cannotReach = "Can't reach the server. Try again.";
 const timedOut = "The request took too long. Try again.";
 const checkValues = "Check the values and try again.";
@@ -29,15 +31,21 @@ const tooMany = "Too many attempts.";
 const tryLater = "Try again later.";
 
 const millisecondsPerMinute = 60_000;
-// A weekday names one day only within the next six.
+/**
+ * A weekday names one day only within the next six.
+ */
 const longestNamedWait = 6 * 24 * 60 * millisecondsPerMinute;
-// English, as all of amplop's words; the time is the shared clock's.
+/**
+ * English, as all of amplop's words; the time is the shared clock's.
+ */
 const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" });
 
-// uncertainOutcome reports whether err leaves it unknown whether its write
-// took effect: a write that got no status, a 5xx, or a success whose result
-// could not be read. Reads and received rejections are never uncertain; an
-// error without a method counts as a write.
+/**
+ * uncertainOutcome reports whether err leaves it unknown whether its write
+ * took effect: a write that got no status, a 5xx, or a success whose result
+ * could not be read. Reads and received rejections are never uncertain; an
+ * error without a method counts as a write.
+ */
 export function uncertainOutcome(err: ApiError): boolean {
   // An unknown method might be a write, so it counts as one.
   if (err.method !== undefined && !writeMethods.has(err.method)) return false;
@@ -51,25 +59,33 @@ export function uncertainOutcome(err: ApiError): boolean {
   );
 }
 
-// problemExplanation returns the received problem's detail, else its title,
-// trimmed, or undefined when neither has text.
+/**
+ * problemExplanation returns the received problem's detail, else its title,
+ * trimmed, or undefined when neither has text.
+ */
 export function problemExplanation(err: ApiError): string | undefined {
   return err.problem?.detail?.trim() || err.problem?.title?.trim() || undefined;
 }
 
-// uncertainMessage returns the received problem's explanation, if any,
-// followed by advice on what to check before trying again.
+/**
+ * uncertainMessage returns the received problem's explanation, if any,
+ * followed by advice on what to check before trying again.
+ */
 export function uncertainMessage(err: ApiError, advice: string): string {
   return [problemExplanation(err), advice].filter(Boolean).join(" ");
 }
 
-// reportedSuccess reports whether status is a 2xx.
+/**
+ * reportedSuccess reports whether status is a 2xx.
+ */
 function reportedSuccess(status: number | undefined): boolean {
   return status !== undefined && status >= firstSuccess && status <= lastSuccess;
 }
 
-// userMessage returns safe text for err, warning when repeating a write could
-// duplicate its effect. A 429 also says when to try again.
+/**
+ * userMessage returns safe text for err, warning when repeating a write could
+ * duplicate its effect. A 429 also says when to try again.
+ */
 export function userMessage(err: ApiError): string {
   const { status } = err;
 
@@ -97,16 +113,18 @@ export function userMessage(err: ApiError): string {
   return failed;
 }
 
-// retryAdvice says when err's request can be tried again, from its
-// Retry-After header, as a local clock time rounded up to the minute: with
-// the weekday when that is not the day the response arrived. A time already
-// past counts from when the response arrived. Without a usable header, or
-// for a wait over six days, it says "later".
-//
-// DESIGN: a clock time stays true while the message stays on screen, which a
-// duration such as "in 3 minutes" does not; the weekday, unlike "tomorrow",
-// stays true past midnight. It is worked out from when the response arrived,
-// so every render shows the same text.
+/**
+ * retryAdvice says when err's request can be tried again, from its
+ * Retry-After header, as a local clock time rounded up to the minute: with
+ * the weekday when that is not the day the response arrived. A time already
+ * past counts from when the response arrived. Without a usable header, or
+ * for a wait over six days, it says "later".
+ *
+ * DESIGN: a clock time stays true while the message stays on screen, which a
+ * duration such as "in 3 minutes" does not; the weekday, unlike "tomorrow",
+ * stays true past midnight. It is worked out from when the response arrived,
+ * so every render shows the same text.
+ */
 function retryAdvice(err: ApiError): string {
   if (err.receivedAt === undefined) return tryLater;
   const time = retryAfterTime(err.retryAfter, err.receivedAt);
@@ -123,7 +141,9 @@ function retryAdvice(err: ApiError): string {
   return `Try again after ${clock} on ${weekday.format(at)}.`;
 }
 
-// sameDay reports whether a and b fall on the same local calendar day.
+/**
+ * sameDay reports whether a and b fall on the same local calendar day.
+ */
 function sameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&
@@ -132,8 +152,10 @@ function sameDay(a: Date, b: Date): boolean {
   );
 }
 
-// sentence returns text ending in a full stop, adding one when it has no
-// final punctuation, e.g. after a problem title; undefined stays undefined.
+/**
+ * sentence returns text ending in a full stop, adding one when it has no
+ * final punctuation, e.g. after a problem title; undefined stays undefined.
+ */
 export function sentence(text: string): string;
 export function sentence(text: string | undefined): string | undefined;
 export function sentence(text: string | undefined): string | undefined {
@@ -154,9 +176,11 @@ export type FormErrors = {
   unmatched: InputMessage[];
 };
 
-// Match only rendered fields; errors for other inputs stay visible in the summary.
-// An item of a list a form renders as one field, e.g. body.to[3] for a
-// field "to", marks that field.
+/**
+ * Match only rendered fields; errors for other inputs stay visible in the summary.
+ * An item of a list a form renders as one field, e.g. body.to[3] for a
+ * field "to", marks that field.
+ */
 export function formErrors(err: ApiError, fieldNames: readonly string[]): FormErrors {
   const fields = new Map<string, InputMessage[]>();
   const unmatched: InputMessage[] = [];
@@ -178,18 +202,22 @@ export function formErrors(err: ApiError, fieldNames: readonly string[]): FormEr
   return { fields: Object.fromEntries(fields), unmatched };
 }
 
-// renderedField returns the field in fieldNames that path names: path
-// itself, or the list holding the item at path. It returns undefined when
-// no rendered field holds path.
+/**
+ * renderedField returns the field in fieldNames that path names: path
+ * itself, or the list holding the item at path. It returns undefined when
+ * no rendered field holds path.
+ */
 function renderedField(path: string, fieldNames: readonly string[]): string | undefined {
   if (fieldNames.includes(path)) return path;
   return fieldNames.find((name) => path.startsWith(`${name}[`));
 }
 
-// formSummary returns the messages for the summary under a form's button
-// after a failed request: message, the request's own text, then the input
-// errors in errors that match no rendered field. It returns none when every
-// input error matched a field.
+/**
+ * formSummary returns the messages for the summary under a form's button
+ * after a failed request: message, the request's own text, then the input
+ * errors in errors that match no rendered field. It returns none when every
+ * input error matched a field.
+ */
 export function formSummary(message: string, errors: FormErrors): InputMessage[] {
   // The fields then hold the whole refusal and focus moves to the first; a
   // request reference is for reporting a fault, which a refused value is not.

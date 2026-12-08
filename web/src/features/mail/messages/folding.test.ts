@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { foldRows, initiallyOpen, type FoldedRow } from "./folding";
 
-// thread returns count read messages, m1 oldest, with those in unread
-// unread.
+/**
+ * thread returns count read messages, m1 oldest, with those in unread
+ * unread.
+ */
 function thread(count: number, unread: string[] = []) {
   return Array.from({ length: count }, (_, i) => ({
     id: `m${i + 1}`,
@@ -10,7 +12,9 @@ function thread(count: number, unread: string[] = []) {
   }));
 }
 
-// shape returns rows as message IDs, and "more:N" for a fold of N.
+/**
+ * shape returns rows as message IDs, and "more:N" for a fold of N.
+ */
 function shape(rows: FoldedRow<{ id: string }>[]): string[] {
   return rows.map((row) =>
     row.kind === "message" ? row.message.id : `more:${row.messages.length}`,

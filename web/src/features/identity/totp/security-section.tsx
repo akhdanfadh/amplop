@@ -21,7 +21,9 @@ import {
   twoFactorTitle,
 } from "./text";
 
-// TwoFactorBadge is the status badge for two-factor authentication on.
+/**
+ * TwoFactorBadge is the status badge for two-factor authentication on.
+ */
 export function TwoFactorBadge(): ReactElement {
   return (
     <StatusBadge tone="success" icon={ShieldCheckIcon}>
@@ -30,10 +32,12 @@ export function TwoFactorBadge(): ReactElement {
   );
 }
 
-// TwoFactorSection is Security's two-factor row: on, with the backup codes
-// left and a way to manage it, or off, with a way to set it up. An
-// unfinished setup counts as off: setting up continues it. The setup and
-// the changes happen on the two-factor page.
+/**
+ * TwoFactorSection is Security's two-factor row: on, with the backup codes
+ * left and a way to manage it, or off, with a way to set it up. An
+ * unfinished setup counts as off: setting up continues it. The setup and
+ * the changes happen on the two-factor page.
+ */
 export function TwoFactorSection(): ReactElement {
   const status = useGetTOTPStatus({ query: { networkMode: "always" } });
   const current = status.data?.data;

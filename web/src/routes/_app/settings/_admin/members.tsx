@@ -16,7 +16,9 @@ import { SettingsPage, SettingsSection } from "@/components/settings-page";
 
 const unauthorized = 401;
 
-// membersLoader reads what the page shows before it draws.
+/**
+ * membersLoader reads what the page shows before it draws.
+ */
 export const membersLoader = cachedLoader(getListMembersQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/members")({
@@ -25,8 +27,10 @@ export const Route = createFileRoute("/_app/settings/_admin/members")({
   head: () => ({ meta: [{ title: "Members - amplop" }] }),
 });
 
-// Members lists every account on this amplop and deactivates or reactivates
-// members. The page fills the window and the list scrolls inside it.
+/**
+ * Members lists every account on this amplop and deactivates or reactivates
+ * members. The page fills the window and the list scrolls inside it.
+ */
 function Members(): ReactElement {
   const { session } = Route.useRouteContext();
   const loaded = Route.useLoaderData();

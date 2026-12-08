@@ -35,16 +35,22 @@ import {
 import { repliesElsewhere } from "./reply-to";
 import { MessageContentView, type MessageContent } from "./view";
 
-// How many addresses a details field lists before "Show all".
+/**
+ * How many addresses a details field lists before "Show all".
+ */
 const shownAddresses = 10;
 
-// MessageAccount is the connected account an open message is shown in:
-// its name as the app shows it, its address, and its colour.
+/**
+ * MessageAccount is the connected account an open message is shown in:
+ * its name as the app shows it, its address, and its colour.
+ */
 export type MessageAccount = { name: string; email: string; color: AccountColor };
 
-// OpenMessageHead is what an open message shows of its header: its
-// senders, Reply-To, recipients, when it was received or sent, and
-// whether its account sent it.
+/**
+ * OpenMessageHead is what an open message shows of its header: its
+ * senders, Reply-To, recipients, when it was received or sent, and
+ * whether its account sent it.
+ */
 export type OpenMessageHead = {
   from: readonly MailAddress[];
   replyTo: readonly MailAddress[];
@@ -55,14 +61,16 @@ export type OpenMessageHead = {
   sent: boolean;
 };
 
-// OpenMessage is a message shown whole (DESIGN.md "Reading pane"): head,
-// the header of a message in account, then content. accountLabel names
-// the account in the details ("Received by" by default), which leave it
-// out when account is undefined, e.g. one disconnected since. id names the
-// article, e.g. for a link to it; today is the day its narrow date is
-// shown at. fold, when given, folds it from its avatar, a button named
-// fold.id, and from a click on its header's empty space. answers, when
-// given, names the message it answers; actions end the sender's line.
+/**
+ * OpenMessage is a message shown whole (DESIGN.md "Reading pane"): head,
+ * the header of a message in account, then content. accountLabel names
+ * the account in the details ("Received by" by default), which leave it
+ * out when account is undefined, e.g. one disconnected since. id names the
+ * article, e.g. for a link to it; today is the day its narrow date is
+ * shown at. fold, when given, folds it from its avatar, a button named
+ * fold.id, and from a click on its header's empty space. answers, when
+ * given, names the message it answers; actions end the sender's line.
+ */
 export function OpenMessage({
   head,
   account,
@@ -260,9 +268,11 @@ export function OpenMessage({
   );
 }
 
-// Details lists a message's header in full: From, Reply-To, To, Cc, the
-// date, and the account that received it. Labels sit beside their values
-// from 512 px of pane, above them below.
+/**
+ * Details lists a message's header in full: From, Reply-To, To, Cc, the
+ * date, and the account that received it. Labels sit beside their values
+ * from 512 px of pane, above them below.
+ */
 function Details({
   message,
   account,
@@ -296,9 +306,11 @@ function Details({
   );
 }
 
-// AddressField is one field of addresses in the details, left out when it
-// has none. It lists the first shownAddresses, then a link to show all;
-// strong marks a Reply-To at another domain.
+/**
+ * AddressField is one field of addresses in the details, left out when it
+ * has none. It lists the first shownAddresses, then a link to show all;
+ * strong marks a Reply-To at another domain.
+ */
 function AddressField({
   label,
   entries,
@@ -358,10 +370,12 @@ function AddressField({
   );
 }
 
-// AddressText shows entry by its name and address: the address alone when
-// it has no name or the name is the address; the name alone when it has
-// no address, e.g. "Undisclosed recipients". suffix, e.g. a list's comma,
-// stays on the line of the address it follows.
+/**
+ * AddressText shows entry by its name and address: the address alone when
+ * it has no name or the name is the address; the name alone when it has
+ * no address, e.g. "Undisclosed recipients". suffix, e.g. a list's comma,
+ * stays on the line of the address it follows.
+ */
 function AddressText({
   entry,
   nameClass,

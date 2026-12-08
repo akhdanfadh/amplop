@@ -17,11 +17,14 @@ afterEach(() => {
 
 // Whether open's actions wait to be answered, and the ones waiting, each
 // answered when its function runs.
+
 let gated = false;
 let waiting: (() => void)[] = [];
 
-// open renders the app width wide at address over rows, one account's, or
-// accounts', and returns its router once the list shows.
+/**
+ * open renders the app width wide at address over rows, one account's, or
+ * accounts', and returns its router once the list shows.
+ */
 async function open(
   rows: ConversationRow[],
   { address = "/mail/inbox", width = 1440, accounts = [listedAccount(1, "ana@example.com")] } = {},
@@ -38,43 +41,57 @@ async function open(
   return router;
 }
 
-// settled waits until router has loaded the page it is going to. A test
-// waits for it before it ends: a navigation left loading reads its
-// conversation after the test's fake server is gone.
+/**
+ * settled waits until router has loaded the page it is going to. A test
+ * waits for it before it ends: a navigation left loading reads its
+ * conversation after the test's fake server is gone.
+ */
 async function settled(router: { state: { status: string } }): Promise<void> {
   await expect.poll(() => router.state.status).toBe("idle");
 }
 
-// list returns the conversation list.
+/**
+ * list returns the conversation list.
+ */
 function list() {
   return page.getByRole("grid", { name: "Conversations" });
 }
 
-// row returns the row of the conversation subject names.
+/**
+ * row returns the row of the conversation subject names.
+ */
 function row(subject: string) {
   return list().getByRole("row", { name: new RegExp(`${subject},`) });
 }
 
-// box returns the box at the start of subject's row, which picks it.
+/**
+ * box returns the box at the start of subject's row, which picks it.
+ */
 function box(subject: string): HTMLElement {
   const element = row(subject).element().querySelector<HTMLElement>("[data-slot=pick-box]");
   if (!element) throw new Error(`No box on ${subject}'s row.`);
   return element;
 }
 
-// pickBox presses the box of subject's row, with Shift when shift is set.
+/**
+ * pickBox presses the box of subject's row, with Shift when shift is set.
+ */
 async function pickBox(subject: string, { shift = false } = {}): Promise<void> {
   // Playwright's own click option, which the provider passes on.
   await userEvent.click(box(subject), (shift ? { modifiers: ["Shift"] } : {}) as object);
 }
 
-// count returns the bar's count of n picked, "All n" when all is set.
+/**
+ * count returns the bar's count of n picked, "All n" when all is set.
+ */
 function count(n: number, all = false) {
   return bar().getByText(`${all ? "All " : ""}${n}`, { exact: true });
 }
 
-// pickAll returns the box of the bar's checkbox named name: its input is
-// hidden, under the box a pointer presses.
+/**
+ * pickAll returns the box of the bar's checkbox named name: its input is
+ * hidden, under the box a pointer presses.
+ */
 function pickAll(name: string): HTMLElement {
   const input = bar().getByRole("checkbox", { name }).element();
   const shown = input
@@ -84,7 +101,9 @@ function pickAll(name: string): HTMLElement {
   return shown;
 }
 
-// bar returns the picking bar.
+/**
+ * bar returns the picking bar.
+ */
 function bar() {
   return page.getByRole("toolbar", { name: "Picked conversations" });
 }

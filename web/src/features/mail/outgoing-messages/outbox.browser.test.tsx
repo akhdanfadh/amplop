@@ -14,26 +14,36 @@ import { sendPollMs } from "./poll";
 const internalError = 500;
 const serviceUnavailable = 503;
 
-// A message saved and waiting to be sent.
+/**
+ * A message saved and waiting to be sent.
+ */
 const waiting = outgoingMessage();
 const sending: OutgoingMessage = { ...waiting, status: "sending" };
 const sent: OutgoingMessage = { ...waiting, status: "sent", sentAt: "2026-11-16T08:00:05Z" };
-// Another message, e.g. the copy a Send again saved.
+/**
+ * Another message, e.g. the copy a Send again saved.
+ */
 const copy: OutgoingMessage = { ...sent, id: "019a0000-0000-7000-8000-0000000000bb" };
 
-// The reads serve counts.
+/**
+ * The reads serve counts.
+ */
 type Reads = { outbox: number; message: number };
 
-// summary returns message as the Outbox lists it, without its body.
+/**
+ * summary returns message as the Outbox lists it, without its body.
+ */
 function summary({ body: _body, ...rest }: OutgoingMessage): OutgoingMessageSummary {
   return rest;
 }
 
-// serve installs a fake server: each read of the Outbox lists the next of outbox,
-// the last one repeating, and each read of the message answers with the
-// next of message, the first after firstMessageMs of the test's fake
-// clock; an entry that is a number answers with that status. It returns
-// the reads made so far.
+/**
+ * serve installs a fake server: each read of the Outbox lists the next of outbox,
+ * the last one repeating, and each read of the message answers with the
+ * next of message, the first after firstMessageMs of the test's fake
+ * clock; an entry that is a number answers with that status. It returns
+ * the reads made so far.
+ */
 function serve({
   outbox,
   message,
@@ -58,13 +68,17 @@ function serve({
   return reads;
 }
 
-// busy answers a read with status, as a busy server does.
+/**
+ * busy answers a read with status, as a busy server does.
+ */
 function busy(status: number): Response {
   return problem(status, "/api/v0/problems/service-busy", { title: "", detail: "" });
 }
 
-// read renders useOutgoingMessage for the message. It returns the hook's
-// result and the query client.
+/**
+ * read renders useOutgoingMessage for the message. It returns the hook's
+ * result and the query client.
+ */
 async function read() {
   const client = testQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (

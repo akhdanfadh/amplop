@@ -17,8 +17,10 @@ import { FieldGroup } from "@/components/ui/field";
 const unauthorized = 401;
 const signInFields = ["email", "password"] as const;
 
-// SignInForm submits credentials and reports the completed sign-in step.
-// email fills in the email field, e.g. for an account just created.
+/**
+ * SignInForm submits credentials and reports the completed sign-in step.
+ * email fills in the email field, e.g. for an account just created.
+ */
 export function SignInForm({
   email = "",
   onDone,

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
 
-// useMounted returns a function that reports whether the component is still
-// on the page, for work that resumes after an await, e.g. a navigation once a
-// request answers.
+/**
+ * useMounted returns a function that reports whether the component is still
+ * on the page, for work that resumes after an await, e.g. a navigation once a
+ * request answers.
+ */
 export function useMounted(): () => boolean {
   const mounted = useRef(false);
 

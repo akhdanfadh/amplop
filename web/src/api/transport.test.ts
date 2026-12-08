@@ -18,7 +18,9 @@ const httpStatus = {
   unavailable: 503,
 };
 
-// Makes the next fetch answer with this body, status, and content type.
+/**
+ * Makes the next fetch answer with this body, status, and content type.
+ */
 function answer(body: BodyInit | null, status: number, type: string, statusText = ""): void {
   vi.stubGlobal(
     "fetch",
@@ -26,12 +28,16 @@ function answer(body: BodyInit | null, status: number, type: string, statusText 
   );
 }
 
-// Silences and records the transport's report of a contract mismatch.
+/**
+ * Silences and records the transport's report of a contract mismatch.
+ */
 function watchLog(): MockInstance<typeof console.error> {
   return vi.spyOn(console, "error").mockImplementation(() => {});
 }
 
-// Sends the request and returns what it threw.
+/**
+ * Sends the request and returns what it threw.
+ */
 async function failure(): Promise<ApiError> {
   const err: unknown = await transport(url, init).catch((e: unknown) => e);
   if (!(err instanceof ApiError)) throw new Error(`not an ApiError: ${String(err)}`);

@@ -10,7 +10,9 @@ import { forgetMailHref, mailHref, mailPage } from "./places";
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 
-// The member's one signed-in browser, this one.
+/**
+ * The member's one signed-in browser, this one.
+ */
 const browsers: ListedSessions = {
   sessions: [
     {
@@ -25,7 +27,9 @@ const browsers: ListedSessions = {
   ],
 };
 
-// pageOf returns what mailPage makes of the page router shows.
+/**
+ * pageOf returns what mailPage makes of the page router shows.
+ */
 function pageOf(router: Awaited<ReturnType<typeof appRouter>>) {
   return mailPage(router, router.state.matches, router.state.location.pathname);
 }

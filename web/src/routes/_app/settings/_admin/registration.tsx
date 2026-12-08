@@ -17,7 +17,9 @@ import { SettingsPage } from "@/components/settings-page";
 
 const unauthorized = 401;
 
-// registrationLoader reads what the page shows before it draws.
+/**
+ * registrationLoader reads what the page shows before it draws.
+ */
 export const registrationLoader = cachedLoader(getGetRegistrationSettingsQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/registration")({
@@ -26,7 +28,9 @@ export const Route = createFileRoute("/_app/settings/_admin/registration")({
   head: () => ({ meta: [{ title: "Registration - amplop" }] }),
 });
 
-// Registration is whether visitors can create their own accounts.
+/**
+ * Registration is whether visitors can create their own accounts.
+ */
 function Registration(): ReactElement {
   const loaded = Route.useLoaderData();
   const read = useGetRegistrationSettings({ query: { staleTime: loadedFreshMs } });

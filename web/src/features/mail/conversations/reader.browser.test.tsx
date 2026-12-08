@@ -15,10 +15,12 @@ import { placeWhere } from "./rules";
 
 let current: QueryClient | undefined;
 
-// quiet moves clock on by 100 ms in two moves, the page drawing after
-// each, for a check that nothing more happens: what a read's answer
-// begins takes the page's turn and then the clock's (TanStack Query's
-// setTimeout(0)), so each move lets one more round of it run.
+/**
+ * quiet moves clock on by 100 ms in two moves, the page drawing after
+ * each, for a check that nothing more happens: what a read's answer
+ * begins takes the page's turn and then the clock's (TanStack Query's
+ * setTimeout(0)), so each move lets one more round of it run.
+ */
 async function quiet(clock: Clock): Promise<void> {
   await clock.advance(50);
   await clock.advance(50);
@@ -29,8 +31,10 @@ afterEach(() => {
   Reflect.deleteProperty(document, "visibilityState");
 });
 
-// app renders the reading pane for id on api, opened from an open Inbox
-// list holding its row or from a link.
+/**
+ * app renders the reading pane for id on api, opened from an open Inbox
+ * list holding its row or from a link.
+ */
 async function app(api: MailApi, id: string, opened: "from-list" | "from-link" = "from-link") {
   api.server.install();
   const client = testQueryClient();
@@ -65,8 +69,10 @@ async function app(api: MailApi, id: string, opened: "from-list" | "from-link" =
   );
 }
 
-// answer makes api answer the read of conversation id by detail, a
-// function of the read's number from 1, and everything else as before.
+/**
+ * answer makes api answer the read of conversation id by detail, a
+ * function of the read's number from 1, and everything else as before.
+ */
 function answer(api: MailApi, id: string, detail: (read: number) => Response) {
   let reads = 0;
   api.server.on("GET", "/api/v0/conversations/{id}", ({ params }, earlier) =>
@@ -74,14 +80,18 @@ function answer(api: MailApi, id: string, detail: (read: number) => Response) {
   );
 }
 
-// onlyMessage returns the one message of row, unread as row is, as
-// Get Conversation reads it.
+/**
+ * onlyMessage returns the one message of row, unread as row is, as
+ * Get Conversation reads it.
+ */
 function onlyMessage(row: ConversationRow): ConversationMessage {
   return message(row, { unread: row.unread });
 }
 
-// withMessage makes api answer the read of row with its message, and
-// returns how many times it was read so far.
+/**
+ * withMessage makes api answer the read of row with its message, and
+ * returns how many times it was read so far.
+ */
 function withMessage(api: MailApi, row: ConversationRow): () => number {
   let reads = 0;
   answer(api, row.id, (read) => {
@@ -91,8 +101,10 @@ function withMessage(api: MailApi, row: ConversationRow): () => number {
   return () => reads;
 }
 
-// withProviderUrl makes api answer the read of row with its message and
-// providerUrl, its address in Gmail.
+/**
+ * withProviderUrl makes api answer the read of row with its message and
+ * providerUrl, its address in Gmail.
+ */
 function withProviderUrl(api: MailApi, row: ConversationRow, providerUrl: string): void {
   answer(api, row.id, () => data({ conversation: row, messages: [onlyMessage(row)], providerUrl }));
 }

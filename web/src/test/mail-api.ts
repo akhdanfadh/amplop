@@ -19,7 +19,9 @@ const notFound = 404;
 const invalid = 422;
 const busy = 503;
 
-// A connected account as the API lists it, fully synced.
+/**
+ * A connected account as the API lists it, fully synced.
+ */
 export function listedAccount(id: number, email: string, color = id): ListedAccount {
   return {
     id,
@@ -41,9 +43,11 @@ export function listedAccount(id: number, email: string, color = id): ListedAcco
   };
 }
 
-// conversation returns an Inbox conversation of account 1, numbered n,
-// dated n minutes after 08:00 on 13 November 2026; changes override any
-// field.
+/**
+ * conversation returns an Inbox conversation of account 1, numbered n,
+ * dated n minutes after 08:00 on 13 November 2026; changes override any
+ * field.
+ */
 export function conversation(n: number, changes: Partial<ConversationRow> = {}): ConversationRow {
   return {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
@@ -66,9 +70,11 @@ export function conversation(n: number, changes: Partial<ConversationRow> = {}):
   };
 }
 
-// message returns the one message of row, read, from Bo Tan to
-// ana@example.com, with row's date and subject, as Get Conversation lists
-// it; changes override any field.
+/**
+ * message returns the one message of row, read, from Bo Tan to
+ * ana@example.com, with row's date and subject, as Get Conversation lists
+ * it; changes override any field.
+ */
 export function message(
   row: ConversationRow,
   changes: Partial<ConversationMessage> = {},
@@ -94,13 +100,17 @@ export function message(
   };
 }
 
-// A message's content with nothing to show, as Get Message Content
-// answers it.
+/**
+ * A message's content with nothing to show, as Get Message Content
+ * answers it.
+ */
 export const noContent: MessageContent = { remote: "none", attachments: [], bodies: [] };
 
-// outgoingMessage returns a message the server saved, waiting to be sent:
-// "Lunch", from studio@example.com, account 7, to ana@example.com, saved
-// at 08:00 on 16 November 2026; changes override any field.
+/**
+ * outgoingMessage returns a message the server saved, waiting to be sent:
+ * "Lunch", from studio@example.com, account 7, to ana@example.com, saved
+ * at 08:00 on 16 November 2026; changes override any field.
+ */
 export function outgoingMessage(changes: Partial<OutgoingMessage> = {}): OutgoingMessage {
   return {
     id: "019a0000-0000-7000-8000-0000000000aa",
@@ -124,37 +134,39 @@ export function outgoingMessage(changes: Partial<OutgoingMessage> = {}): Outgoin
   };
 }
 
-// MailApi is a fake amplop API for mail pages, its routes on server, where
-// a test adds its own: it pages conversations as
-// List Conversations does, counts new ones, lists accounts and places, and
-// answers a signed-in session; it applies actions and changes as the
-// server's rows show them, answers each with the changes that undo it, and
-// with placesAfter as the places, when set, and as List Places then.
-// failNext
-// makes the next conversation list request answer status, failOlder every
-// request for an older page until it is cleared, failAction the
-// next action, and refuse refuses an action on a conversation, by ID, with
-// a reason; signedOut ends server's session, so everything answers 401.
-// It starts an account's sync, recording the account in syncs, unless
-// refuseSync names a status and problem type for that account;
-// failAccounts makes every accounts read answer that status; it renames
-// an account as Rename Account does, offers Gmail, lists an empty Outbox,
-// and says setup is done.
-// It searches conversations by their subjects, each word anywhere in it,
-// as Search Conversations answers, a page at a time, each page after the
-// first starting searchShift results early, as a ranking a sync shifted
-// between pages would, and each page in searchDropped empty, as when
-// PostgreSQL no longer holds its hits, or answers failSearch's status,
-// with Retry-After when it is 429 or 503. requests records every path and
-// search it was asked; actions every action body, and changes every
-// change body's changes. Label writes change places as Gmail would, and
-// labelWrites records each, method and path; refuseLabel, while set,
-// refuses the next as a 422 at body.name, or with a status alone, and
-// deleteOnly, while set, deletes that many labels of a delete before it
-// fails, as a delete Gmail stopped part way does. It answers a
-// conversation's read with the messages listed for its ID in messages,
-// none unless a test lists them, and every message's content as one with
-// nothing to show.
+/**
+ * MailApi is a fake amplop API for mail pages, its routes on server, where
+ * a test adds its own: it pages conversations as
+ * List Conversations does, counts new ones, lists accounts and places, and
+ * answers a signed-in session; it applies actions and changes as the
+ * server's rows show them, answers each with the changes that undo it, and
+ * with placesAfter as the places, when set, and as List Places then.
+ * failNext
+ * makes the next conversation list request answer status, failOlder every
+ * request for an older page until it is cleared, failAction the
+ * next action, and refuse refuses an action on a conversation, by ID, with
+ * a reason; signedOut ends server's session, so everything answers 401.
+ * It starts an account's sync, recording the account in syncs, unless
+ * refuseSync names a status and problem type for that account;
+ * failAccounts makes every accounts read answer that status; it renames
+ * an account as Rename Account does, offers Gmail, lists an empty Outbox,
+ * and says setup is done.
+ * It searches conversations by their subjects, each word anywhere in it,
+ * as Search Conversations answers, a page at a time, each page after the
+ * first starting searchShift results early, as a ranking a sync shifted
+ * between pages would, and each page in searchDropped empty, as when
+ * PostgreSQL no longer holds its hits, or answers failSearch's status,
+ * with Retry-After when it is 429 or 503. requests records every path and
+ * search it was asked; actions every action body, and changes every
+ * change body's changes. Label writes change places as Gmail would, and
+ * labelWrites records each, method and path; refuseLabel, while set,
+ * refuses the next as a 422 at body.name, or with a status alone, and
+ * deleteOnly, while set, deletes that many labels of a delete before it
+ * fails, as a delete Gmail stopped part way does. It answers a
+ * conversation's read with the messages listed for its ID in messages,
+ * none unless a test lists them, and every message's content as one with
+ * nothing to show.
+ */
 export type MailApi = {
   conversations: ConversationRow[];
   messages: Record<string, ConversationMessage[]>;
@@ -181,7 +193,9 @@ export type MailApi = {
   server: Server;
 };
 
-// mailApi returns a MailApi holding conversations and accounts.
+/**
+ * mailApi returns a MailApi holding conversations and accounts.
+ */
 export function mailApi(conversations: ConversationRow[], accounts: ListedAccount[]): MailApi {
   const server = fakeServer(memberSession);
   const api: MailApi = {
@@ -304,8 +318,10 @@ export function mailApi(conversations: ConversationRow[], accounts: ListedAccoun
   return api;
 }
 
-// answerLabel answers a label write, asked, on api's places and
-// conversations, as the server and Gmail would.
+/**
+ * answerLabel answers a label write, asked, on api's places and
+ * conversations, as the server and Gmail would.
+ */
 function answerLabel(api: MailApi, { method, url, params, body }: Asked): Response {
   api.labelWrites.push(`${method} ${url.pathname}`);
   const refusal = api.refuseLabel;
@@ -354,19 +370,25 @@ function answerLabel(api: MailApi, { method, url, params, body }: Asked): Respon
   return data({ deleted });
 }
 
-// What a label write may send, as the contract has it.
+/**
+ * What a label write may send, as the contract has it.
+ */
 const LabelWrite = z.object({
   accountId: z.number().optional(),
   name: z.string().optional(),
   parent: z.string().nullable().optional(),
 });
 
-// labelResource returns place as the API answers a label.
+/**
+ * labelResource returns place as the API answers a label.
+ */
 function labelResource(place: PlaceCount) {
   return { id: place.place, accountId: place.accountId, name: place.name, parent: place.parent };
 }
 
-// The flags each action leaves on a row, as the server's rows show them.
+/**
+ * The flags each action leaves on a row, as the server's rows show them.
+ */
 const actionRows: Record<ConversationActionBody["action"], Partial<ConversationRow>> = {
   read: { unread: false },
   unread: { unread: true },
@@ -380,7 +402,9 @@ const actionRows: Record<ConversationActionBody["action"], Partial<ConversationR
   unspam: { spam: false, inbox: true, allMail: true },
 };
 
-// applyChange applies change to row as it is.
+/**
+ * applyChange applies change to row as it is.
+ */
 function applyChange(row: ConversationRow, change: ConversationChange): void {
   const add = change.add ?? [];
   const remove = change.remove ?? [];
@@ -395,13 +419,17 @@ function applyChange(row: ConversationRow, change: ConversationChange): void {
   if (change.unread !== undefined) row.unread = change.unread;
 }
 
-// placesOf returns the places of row a change reaches.
+/**
+ * placesOf returns the places of row a change reaches.
+ */
 function placesOf(row: ConversationRow): string[] {
   return [...(["inbox", "spam", "trash"] as const).filter((view) => row[view]), ...row.labelIds];
 }
 
-// undoOf returns the change that takes after back to before, if they
-// differ, as the server computes it.
+/**
+ * undoOf returns the change that takes after back to before, if they
+ * differ, as the server computes it.
+ */
 function undoOf(before: ConversationRow, after: ConversationRow): ConversationChange | undefined {
   const was = placesOf(before);
   const is = placesOf(after);
@@ -415,8 +443,10 @@ function undoOf(before: ConversationRow, after: ConversationRow): ConversationCh
   return Object.keys(change).length > 1 ? change : undefined;
 }
 
-// answerChanges applies apply to api's conversations of ids, but those
-// api refuses, and answers as the API does.
+/**
+ * answerChanges applies apply to api's conversations of ids, but those
+ * api refuses, and answers as the API does.
+ */
 function answerChanges(
   api: MailApi,
   ids: string[],
@@ -440,8 +470,10 @@ function answerChanges(
   });
 }
 
-// viewsOf returns the places row is in, as the lists filter: its views,
-// then its labels.
+/**
+ * viewsOf returns the places row is in, as the lists filter: its views,
+ * then its labels.
+ */
 function viewsOf(row: ConversationRow): string[] {
   const views: [string, boolean][] = [
     ["inbox", row.inbox],
@@ -454,10 +486,12 @@ function viewsOf(row: ConversationRow): string[] {
   return [...views.filter(([, inIt]) => inIt).map(([view]) => view), ...row.labelIds];
 }
 
-// searched answers a search as Search Conversations does, of conversations
-// whose subject holds every word of search's q, anywhere, ignoring case,
-// in the places it names (none: All mail): each with its subject as the
-// match, the words marked where they first appear, newest first.
+/**
+ * searched answers a search as Search Conversations does, of conversations
+ * whose subject holds every word of search's q, anywhere, ignoring case,
+ * in the places it names (none: All mail): each with its subject as the
+ * match, the words marked where they first appear, newest first.
+ */
 function searched(
   conversations: ConversationRow[],
   search: URLSearchParams,
@@ -495,7 +529,9 @@ function searched(
   return { results: found, total: results.length };
 }
 
-// inPlace returns the conversations in search's place and account.
+/**
+ * inPlace returns the conversations in search's place and account.
+ */
 function inPlace(conversations: ConversationRow[], search: URLSearchParams): ConversationRow[] {
   const place = search.get("place");
   const account = search.get("account");
@@ -514,8 +550,10 @@ function inPlace(conversations: ConversationRow[], search: URLSearchParams): Con
   );
 }
 
-// list returns one page as List Conversations does: newest first, then by
-// ID descending, after before and beforeId, at most limit.
+/**
+ * list returns one page as List Conversations does: newest first, then by
+ * ID descending, after before and beforeId, at most limit.
+ */
 function list(conversations: ConversationRow[], search: URLSearchParams): ConversationRow[] {
   const before = search.get("before");
   const beforeId = search.get("beforeId") ?? "";

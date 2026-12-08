@@ -25,14 +25,18 @@ import {
 const unauthorized = 401;
 const fault = 500;
 
-// A session read earlier, which still says two-factor must be set up.
+/**
+ * A session read earlier, which still says two-factor must be set up.
+ */
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
 const signIn = () => page.getByRole("heading", { name: "Sign in to amplop" });
 
-// openCard renders the app at the setup card for api's member, an
-// administrator, and returns the router. stale puts a session read
-// earlier in the cache, one that still says two-factor must be set up.
+/**
+ * openCard renders the app at the setup card for api's member, an
+ * administrator, and returns the router. stale puts a session read
+ * earlier in the cache, one that still says two-factor must be set up.
+ */
 async function openCard(api: TotpApi, stale: "stale-session" | "no-cache" = "no-cache") {
   const router = await appRouter("/two-factor-setup", api.server, (queryClient) => {
     if (stale === "stale-session")

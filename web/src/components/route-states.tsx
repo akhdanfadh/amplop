@@ -25,14 +25,18 @@ import { textLinkClass } from "@/components/link-style";
 import { isSessionEnded } from "@/api/session";
 import { SignInAgain } from "./session-ended-banner";
 
-// StateRegion says where a route state shows: "page" in place of a whole
-// page, or "pane" in a pane of a page that holds its own main and h1, e.g.
-// the mail reading pane beside the list.
+/**
+ * StateRegion says where a route state shows: "page" in place of a whole
+ * page, or "pane" in a pane of a page that holds its own main and h1, e.g.
+ * the mail reading pane beside the list.
+ */
 export const StateRegion = createContext<"page" | "pane">("page");
 
-// StatePage is the body of a state that replaces a page, or a pane in one:
-// title as the tab's title and as a heading that takes focus, then
-// children, e.g. a feature's own not found, such as a label gone.
+/**
+ * StatePage is the body of a state that replaces a page, or a pane in one:
+ * title as the tab's title and as a heading that takes focus, then
+ * children, e.g. a feature's own not found, such as a label gone.
+ */
 export function StatePage({
   title,
   children,
@@ -76,15 +80,19 @@ export function StatePage({
   );
 }
 
-// pendingAfterMs is how long a page's checks run before its pending view
-// shows (DESIGN.md "States").
+/**
+ * pendingAfterMs is how long a page's checks run before its pending view
+ * shows (DESIGN.md "States").
+ */
 export const pendingAfterMs = 300;
 
-// RoutePending is shown while a page waits for what it needs before it
-// can draw, e.g. the session check. The router shows it after 300 ms, or
-// at once after Try again. moment says which load it is part of: the
-// app's "first-load", the setup check's included, or a "later" one; the
-// router's own says by default.
+/**
+ * RoutePending is shown while a page waits for what it needs before it
+ * can draw, e.g. the session check. The router shows it after 300 ms, or
+ * at once after Try again. moment says which load it is part of: the
+ * app's "first-load", the setup check's included, or a "later" one; the
+ * router's own says by default.
+ */
 export function RoutePending({ moment }: { moment?: "first-load" | "later" }): ReactElement {
   const routerFirstLoad = useRouterState({
     select: (state) => state.resolvedLocation === undefined,
@@ -132,10 +140,12 @@ export function RoutePending({ moment }: { moment?: "first-load" | "later" }): R
   );
 }
 
-// FailedRead replaces a page whose read failed: what failed and that
-// nothing saved is lost, error's request reference, and Try again, which
-// runs onRetry. The caller swaps it for its pending view at once, so there
-// is no second press to block.
+/**
+ * FailedRead replaces a page whose read failed: what failed and that
+ * nothing saved is lost, error's request reference, and Try again, which
+ * runs onRetry. The caller swaps it for its pending view at once, so there
+ * is no second press to block.
+ */
 export function FailedRead({
   error,
   onRetry,
@@ -156,13 +166,15 @@ export function FailedRead({
   );
 }
 
-// RouteError replaces a page that failed: a read it needs (an ApiError),
-// with Try again, which runs the page's checks again, or Sign in when the
-// read found the session ended (a 401); an address whose search
-// parameters its route refuses, as Page not found; or its own code, with
-// Reload. A route that refuses a name in its path throws notFound()
-// from its beforeLoad or loader, which shows Page not found; thrown while
-// the page draws, it is a crash.
+/**
+ * RouteError replaces a page that failed: a read it needs (an ApiError),
+ * with Try again, which runs the page's checks again, or Sign in when the
+ * read found the session ended (a 401); an address whose search
+ * parameters its route refuses, as Page not found; or its own code, with
+ * Reload. A route that refuses a name in its path throws notFound()
+ * from its beforeLoad or loader, which shows Page not found; thrown while
+ * the page draws, it is a crash.
+ */
 export function RouteError({ error }: ErrorComponentProps): ReactElement {
   const router = useRouter();
 
@@ -180,9 +192,11 @@ export function RouteError({ error }: ErrorComponentProps): ReactElement {
   return <CrashScreen />;
 }
 
-// CrashScreen replaces a page, or the whole app when the code around the
-// pages failed: reloading starts it afresh, and the start page is the way
-// out when the same page fails every time.
+/**
+ * CrashScreen replaces a page, or the whole app when the code around the
+ * pages failed: reloading starts it afresh, and the start page is the way
+ * out when the same page fails every time.
+ */
 export function CrashScreen(): ReactElement {
   return (
     <StatePage title="This page stopped working">
@@ -196,8 +210,12 @@ export function CrashScreen(): ReactElement {
         Reload
       </Button>
       <p>
-        If it happens again, {/* A page load, not the router, for a fresh start after a crash. */}
-        <a href="/" className={textLinkClass}>
+        If it happens again,{" "}
+        <a
+          // A page load, not the router, for a fresh start after a crash.
+          href="/"
+          className={textLinkClass}
+        >
           open amplop&apos;s start page
         </a>
         .
@@ -206,10 +224,12 @@ export function CrashScreen(): ReactElement {
   );
 }
 
-// SignedOut replaces a page that could not load because the session ended
-// while another part of the app, e.g. the compose window, kept work to
-// copy: Try again would fail the same way, so it offers sign-in, which
-// returns here.
+/**
+ * SignedOut replaces a page that could not load because the session ended
+ * while another part of the app, e.g. the compose window, kept work to
+ * copy: Try again would fail the same way, so it offers sign-in, which
+ * returns here.
+ */
 function SignedOut(): ReactElement {
   return (
     <StatePage title="You're signed out">
@@ -221,8 +241,10 @@ function SignedOut(): ReactElement {
   );
 }
 
-// NotFound is shown for an address amplop has no page for, e.g. a mistyped
-// one or a link to something removed.
+/**
+ * NotFound is shown for an address amplop has no page for, e.g. a mistyped
+ * one or a link to something removed.
+ */
 export function NotFound(): ReactElement {
   return (
     <StatePage title="Page not found">

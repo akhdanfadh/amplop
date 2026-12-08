@@ -9,22 +9,28 @@ import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 
 const label = "11111111-1111-4111-8111-111111111111";
-// How late the Back of "searches the latest words..." lands.
+/**
+ * How late the Back of "searches the latest words..." lands.
+ */
 const backAfterMs = 300;
 
 let api: MailApi;
 
-// rows are the mail the tests search: two invoices, one in a label, and
-// a lunch.
+/**
+ * rows are the mail the tests search: two invoices, one in a label, and
+ * a lunch.
+ */
 const rows: ConversationRow[] = [
   conversation(1, { subject: "Invoice from Shop" }),
   conversation(2, { subject: "Lunch on Friday" }),
   conversation(3, { subject: "Your invoice", labelIds: [label], inbox: false }),
 ];
 
-// open renders the app width wide at address over rows, one account's,
-// with a label, Receipts, and more labels when given, and returns its
-// router.
+/**
+ * open renders the app width wide at address over rows, one account's,
+ * with a label, Receipts, and more labels when given, and returns its
+ * router.
+ */
 async function open(address: string, width = 1440, more: PlaceCount[] = []) {
   await page.viewport(width, 900);
   api = mailApi(
@@ -37,9 +43,11 @@ async function open(address: string, width = 1440, more: PlaceCount[] = []) {
   return router;
 }
 
-// openOver renders the app at address over conversations, of accounts
-// (one when left out), with each later search page starting shift results
-// early.
+/**
+ * openOver renders the app at address over conversations, of accounts
+ * (one when left out), with each later search page starting shift results
+ * early.
+ */
 async function openOver(
   address: string,
   conversations: ConversationRow[],
@@ -53,8 +61,10 @@ async function openOver(
   return router;
 }
 
-// openWithManyPlaces renders a search of twenty places, the API's limit:
-// four views and sixteen of seventeen labels, neither Spam nor Trash.
+/**
+ * openWithManyPlaces renders a search of twenty places, the API's limit:
+ * four views and sixteen of seventeen labels, neither Spam nor Trash.
+ */
 async function openWithManyPlaces() {
   const many = Array.from(
     { length: 17 },
@@ -74,16 +84,20 @@ async function openWithManyPlaces() {
   );
 }
 
-// toEnd scrolls grid to its end and returns how many second pages the
-// search has asked for, for a poll that scrolls until the list loads more.
+/**
+ * toEnd scrolls grid to its end and returns how many second pages the
+ * search has asked for, for a poll that scrolls until the list loads more.
+ */
 function toEnd(grid: Element): number {
   grid.scrollTop = grid.scrollHeight;
   return searches().filter((request) => request.includes("page=2")).length;
 }
 
-// rowsAtEnd scrolls grid to its end and returns how many rows it says the
-// list holds, for a poll that scrolls until every page is in: each page
-// that arrives moves the end further down.
+/**
+ * rowsAtEnd scrolls grid to its end and returns how many rows it says the
+ * list holds, for a poll that scrolls until every page is in: each page
+ * that arrives moves the end further down.
+ */
 function rowsAtEnd(grid: Element): string | null {
   grid.scrollTop = grid.scrollHeight;
   return grid.getAttribute("aria-rowcount");
@@ -97,12 +111,16 @@ function results() {
   return page.getByRole("grid", { name: "Results" });
 }
 
-// pickedBar returns the picking bar.
+/**
+ * pickedBar returns the picking bar.
+ */
 function pickedBar() {
   return page.getByRole("toolbar", { name: "Picked conversations" });
 }
 
-// pickResult picks the result named like name by its box.
+/**
+ * pickResult picks the result named like name by its box.
+ */
 async function pickResult(name: RegExp): Promise<void> {
   const row = results().getByRole("row", { name });
   await userEvent.hover(row);
@@ -111,34 +129,42 @@ async function pickResult(name: RegExp): Promise<void> {
   await userEvent.click(pick);
 }
 
-// searches returns the searches api was asked, as path and search.
+/**
+ * searches returns the searches api was asked, as path and search.
+ */
 function searches(): string[] {
   return api.requests.filter((request) => request.startsWith("/api/v0/conversations/search"));
 }
 
-// rounds moves clock on by 100 ms, times over, the page drawing after
-// each. A check that nothing more happens uses it: what a timer began
-// takes the page's turn and then the clock's (TanStack Query's
-// setTimeout(0)), so each move lets one more round of it run.
+/**
+ * rounds moves clock on by 100 ms, times over, the page drawing after
+ * each. A check that nothing more happens uses it: what a timer began
+ * takes the page's turn and then the clock's (TanStack Query's
+ * setTimeout(0)), so each move lets one more round of it run.
+ */
 async function rounds(clock: Clock, times: number): Promise<void> {
   if (times === 0) return;
   await clock.advance(100);
   await rounds(clock, times - 1);
 }
 
-// rested moves clock past the wait the box gives typing before it
-// searches, and two rounds on, so a search the wait began has moved the
-// page and reached the server.
+/**
+ * rested moves clock past the wait the box gives typing before it
+ * searches, and two rounds on, so a search the wait began has moved the
+ * page and reached the server.
+ */
 async function rested(clock: Clock): Promise<void> {
   await clock.advance(searchAfterMs);
   await rounds(clock, 2);
 }
 
-// drawn waits until the label's page names its account, under its
-// heading. A test with a fake clock waits for it before it types: the
-// page learns its account from a read that answers a moment after it
-// opens, on the clock's next move, and the box then drops what was typed
-// (useSearchBox: typing for the page before).
+/**
+ * drawn waits until the label's page names its account, under its
+ * heading. A test with a fake clock waits for it before it types: the
+ * page learns its account from a read that answers a moment after it
+ * opens, on the clock's next move, and the box then drops what was typed
+ * (useSearchBox: typing for the page before).
+ */
 async function drawn(): Promise<void> {
   await expect.element(page.getByRole("main").getByText("ana@example.com")).toBeVisible();
 }

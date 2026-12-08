@@ -5,11 +5,15 @@ import { browserTests, testCode } from "./test-code";
 // the bans that keep data in and out, what may import what, and the
 // rules picked beyond the bug-finding categories, each with its reason.
 
-// Written by the router plugin; it asks to be left unformatted and unlinted.
+/**
+ * Written by the router plugin; it asks to be left unformatted and unlinted.
+ */
 export const generated = ["src/routeTree.gen.ts"];
 
-// Browser storage, reached only through its helpers, which survive a
-// browser refusing it. A new way to keep a value joins this list.
+/**
+ * Browser storage, reached only through its helpers, which survive a
+ * browser refusing it. A new way to keep a value joins this list.
+ */
 const storageHelpers = [
   "src/lib/theme.ts",
   "src/lib/local-store.ts",
@@ -17,22 +21,25 @@ const storageHelpers = [
 ];
 const storageMessage =
   "Reach browser storage only in the files storageHelpers names (web/config/lint.ts).";
+
 // Every browser API that keeps data, as a global and on any object, e.g.
 // window.localStorage or one taken apart from window. storage, a name too
 // common to ban on any object, only on navigator. Not seen: a library
 // that stores by itself, which joins only through review of
 // package.json. Refused too: any object's own property named cookie,
 // caches or indexedDB.
+
 const storageApis = ["localStorage", "sessionStorage", "indexedDB", "caches", "cookieStore"];
 const storageProperties = [
   ...[...storageApis, "cookie"].map((property) => ({ property, message: storageMessage })),
   { object: "navigator", property: "storage", message: storageMessage },
 ];
 
-// Every way a script makes a request. Requests go through the transport
-// (src/api/transport.ts), which ends the session on a 401, times out,
-// and reads problems. Not seen: a library that requests by itself.
+// Every way a script makes a request. Requests go through transport,
+// which ends the session on a 401, times out, and reads problems. Not
+// seen: a library that requests by itself.
 // Refused too: any object's own method named fetch, e.g. server.fetch().
+
 const requestMessage =
   "Request through the generated client, which goes through src/api/transport.ts.";
 const requestApis = ["fetch", "XMLHttpRequest", "EventSource", "WebSocket"];
@@ -41,15 +48,19 @@ const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
   message: requestMessage,
 }));
 
-// HTML set through the DOM would show a message body under the app's
-// policy, as srcDoc would.
+/**
+ * HTML set through the DOM would show a message body under the app's
+ * policy, as srcDoc would.
+ */
 const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"].map(
   (property) => ({ property, message: "Load a message body from its own address, in its frame." }),
 );
 
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
-// Zod's email() refuses addresses the server takes.
+/**
+ * Zod's email() refuses addresses the server takes.
+ */
 const zodEmail = {
   object: "z",
   property: "email",
@@ -58,7 +69,9 @@ const zodEmail = {
 
 const formMessage = "Build a form with the form kit, src/components/form.";
 
-// The libraries and names no file imports, each with its reason.
+/**
+ * The libraries and names no file imports, each with its reason.
+ */
 const libraryImports = {
   paths: [
     // shadcn add writes this import. The package's cn knows only
@@ -145,7 +158,7 @@ const libraryImports = {
 //   must hear from a lower one registers with it, as onAccountDataClear's
 //   callers do.
 // - features/ holds the server's two areas, identity and mail, and each
-//   area one folder per feature: features/<area>/<feature>/. Inside an
+//   area one folder per feature: `features/<area>/<feature>/`. Inside an
 //   area, features import each other freely. The areas never import each
 //   other, so either can be read and changed without the other: what both
 //   need is shared code, and what puts them together is a route or the
@@ -184,6 +197,7 @@ const libraryImports = {
 // NOTE: no group here uses a negation ("!..."): Oxlint applies it to
 // every group of the rule, not only its own, so a "!@/lib/**" meant for
 // one group would let "@/lib/../features/x" past noParent too.
+
 type ImportGroup = { group: string[]; message: string };
 const noLayers = (...folders: string[]): ImportGroup => ({
   group: folders.map((folder) => `@/${folder}/**`),
@@ -195,10 +209,12 @@ const noFeature: ImportGroup = {
   message:
     "Shared code, and the test kit's helpers, import no feature. Take what it needs as a prop or a callback, or let the feature register with it, as onAccountDataClear's callers do. A test follows its folder's rules too: a test that needs a feature belongs in that feature.",
 };
-// NOTE: "@/*" matches a file directly in src/, e.g. @/router, and not
-// @/lib/cn: Oxlint's * stops at a /. Under ESLint's matching it would
-// match everything under @/lib too, and every import of shared code
-// would be refused at once.
+/**
+ * NOTE: "@/*" matches a file directly in src/, e.g. @/router, and not
+ * @/lib/cn: Oxlint's * stops at a /. Under ESLint's matching it would
+ * match everything under @/lib too, and every import of shared code
+ * would be refused at once.
+ */
 const noFrame: ImportGroup = {
   group: ["@/app/**", "@/*"],
   message:
@@ -235,39 +251,47 @@ const noParent: ImportGroup = {
     'Write an import that leaves its folder from "@/", e.g. "@/lib/cn": the import rules read that text.',
 };
 
-// importRule returns the no-restricted-imports setting that refuses the
-// libraries above, any import of a file directly in features/ or an area
-// folder (noImportOfLoose), and groups.
-//
-// NOTE: an override's options replace the base rule's instead of adding
-// to them, so every override that sets this rule starts from
-// libraryImports, or the library bans would end in its folders.
+/**
+ * importRule returns the no-restricted-imports setting that refuses the
+ * libraries above, any import of a file directly in features/ or an area
+ * folder (noImportOfLoose), and groups.
+ *
+ * NOTE: an override's options replace the base rule's instead of adding
+ * to them, so every override that sets this rule starts from
+ * libraryImports, or the library bans would end in its folders.
+ */
 const importRule = (...groups: ImportGroup[]): ["error", typeof libraryImports] => [
   "error",
   { ...libraryImports, patterns: [...libraryImports.patterns, noImportOfLoose, ...groups] },
 ];
 
-// A type written as import("...") is no import statement, so the import
-// rules would not see it; in the folders they hold, import type is the
-// one way.
+/**
+ * A type written as import("...") is no import statement, so the import
+ * rules would not see it; in the folders they hold, import type is the
+ * one way.
+ */
 const typeImports: ["error", { disallowTypeAnnotations: boolean }] = [
   "error",
   { disallowTypeAnnotations: true },
 ];
 
-// The test kit's start, on the top line: appRouter builds the app's
-// router with its frame; setup.ts loads the app's Zod settings
-// (src/zod-config.ts), a file in src/, into every test; and
-// browser-setup.ts loads the stylesheet into every browser test, as the
-// root route does, by a ../ path.
+/**
+ * The test kit's start, on the top line: appRouter builds the app's
+ * router with its frame; setup.ts loads the app's Zod settings
+ * (src/zod-config.ts), a file in src/, into every test; and
+ * browser-setup.ts loads the stylesheet into every browser test, as the
+ * root route does, by a ../ path.
+ */
 const testKitStart = ["src/test/app-router.ts", "src/test/setup.ts", "src/test/browser-setup.ts"];
 
-// held returns the overrides that, in files, refuse the imports in groups,
-// and in the app's code also any import of test code.
-//
-// NOTE: the second override replaces the first's no-restricted-imports in
-// the app's code (importRule's NOTE), so it repeats groups; test code,
-// which it leaves out, keeps the first.
+/**
+ * held returns the overrides that, in files, refuse the imports in groups,
+ * and in the app's code also any import of test code.
+ *
+ * NOTE: the second override replaces the first's no-restricted-imports in
+ * the app's code (importRule's NOTE), so it repeats groups; test code,
+ * which it leaves out, keeps the first.
+ */
 const held = (files: string[], ...groups: ImportGroup[]) => [
   {
     files,
@@ -292,6 +316,10 @@ export const lint = {
     { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
     // Reads class names against the theme in src/styles.css.
     { name: "better-tailwindcss", specifier: "eslint-plugin-better-tailwindcss" },
+    // Oxlint reserves the name jsdoc for its own plugin. Pinned exactly in
+    // package.json: the rule's docs call it experimental, so a release may
+    // change what it reports or what its fix writes.
+    { name: "jsdoc-js", specifier: "eslint-plugin-jsdoc" },
   ],
   settings: {
     "better-tailwindcss": {
@@ -421,6 +449,76 @@ export const lint = {
     // Tailwind builds only the class names written out whole, so one
     // pieced together, e.g. `text-${size}`, builds nothing.
     "better-tailwindcss/no-concatenated-classes": "error",
+    // TypeScript's tools show on hover only a /** */ comment, so a //
+    // above a declaration tells nothing to whoever meets the name
+    // elsewhere. Held where a name is declared: at a module's top level
+    // or in a declared module, and for a member of a type, interface,
+    // class or enum; `pnpm fix` rewrites the comment. A comment about
+    // several declarations stands a blank line above them and is left
+    // alone. Not held, since their comments are reasons: a value in an
+    // object, a statement or declaration inside a function, and a call
+    // such as test(...). Nor a re-export, whose comment TypeScript shows
+    // nowhere. Not seen: a comment above a directive or marker that
+    // allowedPrefixes names, above a declaration; and what the comment
+    // says. A // written under a doc comment is reported too, and the fix
+    // makes it a second doc comment, which hides the first on hover: merge
+    // the two by hand.
+    //
+    // NOTE: Oxlint (1.93.0) can end a --fix run that adds comment lines
+    // with an exit 1 and findings at stale positions, so run `pnpm lint`
+    // again before trusting them.
+    "jsdoc-js/convert-to-jsdoc-comments": [
+      "error",
+      {
+        // The default, named as enforceJsdocLineStyle is: a plain /* */
+        // shows on hover no more than a //.
+        lineOrBlockStyle: "both",
+        // Exact markers, since a prefix such as "oxlint-" would also pass a
+        // comment that starts with a name, e.g. oxlint-tsgolint. A
+        // triple-slash directive (its text starts "/ <reference" or
+        // "/<reference"), the formatter's ignore comments and an editor's
+        // region markers work only as //. A list given replaces the
+        // plugin's own, which also passed @license, istanbul, c8 and v8
+        // comments; none is used here.
+        allowedPrefixes: [
+          "@ts-",
+          "/ <reference",
+          "/<reference",
+          "oxlint-disable",
+          "oxlint-enable",
+          "eslint-disable",
+          "eslint-enable",
+          "prettier-ignore",
+          "oxfmt-ignore",
+          "#region",
+          "#endregion",
+        ],
+        contexts: [
+          ":matches(Program, TSModuleBlock) > :matches(FunctionDeclaration, TSDeclareFunction, VariableDeclaration, ClassDeclaration, TSInterfaceDeclaration, TSTypeAliasDeclaration, TSEnumDeclaration, TSModuleDeclaration)",
+          ":matches(Program, TSModuleBlock) > ExportNamedDeclaration > :matches(FunctionDeclaration, TSDeclareFunction, VariableDeclaration, ClassDeclaration, TSInterfaceDeclaration, TSTypeAliasDeclaration, TSEnumDeclaration, TSModuleDeclaration)",
+          ":matches(Program, TSModuleBlock) > ExportDefaultDeclaration",
+          "TSInterfaceBody > *",
+          "TSTypeLiteral > *",
+          "ClassBody > :not(StaticBlock)",
+          "TSEnumMember",
+        ],
+        // Its default checks a variable, a type member and a class property
+        // also for a comment after it on the same line, so a comment that
+        // ends a line, in a function too, would be reported. Its check
+        // before them only repeats contexts.
+        contextsBeforeAndAfter: [],
+        // The default, named so the fix keeps writing /** and */ on lines
+        // of their own if the default changes.
+        enforceJsdocLineStyle: "multi",
+      },
+    ],
+    // Every comment sits on the line above what it explains, where the doc
+    // comment rule looks. The formatter puts a comment written above a
+    // ternary's branch on that branch's line: put it above the whole
+    // expression, or write the branches as if statements. Move a comment it
+    // refuses before running `pnpm fix`: the doc comment fix takes a comment
+    // that ends the line above a declaration into that declaration's doc.
+    "no-inline-comments": "error",
   },
   overrides: [
     // What may import what (the comment above ImportGroup says why). A
@@ -443,8 +541,10 @@ export const lint = {
     // own types, reverses in place the arrays its header helper builds
     // itself, and turns each value of a repeated query parameter, e.g.
     // Search Conversations' from, into a string with String() whatever
-    // its type. Only these rules are off there, and the import bans,
-    // since it is the client they point to; every other rule and the
+    // its type. Only these rules are off there, the import bans, since it
+    // is the client they point to, and the two comment rules, since Orval
+    // writes those comments: they find nothing there today, and the
+    // settings guard Orval's output as it changes. Every other rule and the
     // type check still apply.
     {
       files: ["src/api/generated/**"],
@@ -453,13 +553,20 @@ export const lint = {
         "unicorn/no-array-reverse": "off",
         "typescript/no-unnecessary-type-conversion": "off",
         "no-restricted-imports": "off",
+        "jsdoc-js/convert-to-jsdoc-comments": "off",
+        "no-inline-comments": "off",
       },
     },
-    // cn build's tables cast typed arrays it already typed; only that
-    // rule is off there.
+    // cn build's tables cast typed arrays it already typed, and it writes
+    // its comments, as //; only that rule and the two comment rules are off
+    // there.
     {
       files: ["src/lib/generated/**"],
-      rules: { "typescript/no-unnecessary-type-assertion": "off" },
+      rules: {
+        "typescript/no-unnecessary-type-assertion": "off",
+        "jsdoc-js/convert-to-jsdoc-comments": "off",
+        "no-inline-comments": "off",
+      },
     },
     // The storage helpers keep the other bans.
     {

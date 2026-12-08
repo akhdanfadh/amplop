@@ -12,19 +12,23 @@ import { noRecipients } from "@/features/mail/messages/text";
 import { MessageStatusWord, messageLook } from "./status-badge";
 import { outboxRowName, rowReason, rowTo } from "./text";
 
-// RowAccount is what a row shows of its message's sending account.
+/**
+ * RowAccount is what a row shows of its message's sending account.
+ */
 export type RowAccount = { color: AccountColor; email: string; name: string | null };
 
-// OutboxRow is one message in the Outbox's list (DESIGN.md "Outbox"): To
-// and its recipients, by mail's rules for names, and the date it was
-// saved; its subject; its status as an icon and word, then a short reason.
-// It is led by its first recipient's initials, ringed in account's colour
-// unless the list shows one account (ringed false). It opens the message
-// in the reading pane, as a conversation's row does; openStore says which
-// message the pane shows; now is the day its date is shown at.
-//
-// DESIGN: no unread weight and no checkbox: the member wrote each message,
-// and the Outbox has no action on several at once.
+/**
+ * OutboxRow is one message in the Outbox's list (DESIGN.md "Outbox"): To
+ * and its recipients, by mail's rules for names, and the date it was
+ * saved; its subject; its status as an icon and word, then a short reason.
+ * It is led by its first recipient's initials, ringed in account's colour
+ * unless the list shows one account (ringed false). It opens the message
+ * in the reading pane, as a conversation's row does; openStore says which
+ * message the pane shows; now is the day its date is shown at.
+ *
+ * DESIGN: no unread weight and no checkbox: the member wrote each message,
+ * and the Outbox has no action on several at once.
+ */
 export function OutboxRow({
   message,
   account,
@@ -84,9 +88,11 @@ export function OutboxRow({
   );
 }
 
-// RowText is a row's three lines: To and date; subject; status and reason.
-// Memoized: React Aria draws a row again at each focus or press change,
-// while its text stays.
+/**
+ * RowText is a row's three lines: To and date; subject; status and reason.
+ * Memoized: React Aria draws a row again at each focus or press change,
+ * while its text stays.
+ */
 const RowText = memo(function RowText({
   message,
   shownDate,
@@ -141,9 +147,11 @@ const RowText = memo(function RowText({
   );
 });
 
-// recipientNames returns how a row names message's recipients, To, Cc,
-// then Bcc, by mail's rules for names: one by its address, several by
-// their addresses' names.
+/**
+ * recipientNames returns how a row names message's recipients, To, Cc,
+ * then Bcc, by mail's rules for names: one by its address, several by
+ * their addresses' names.
+ */
 function recipientNames(message: OutgoingMessageSummary): string[] {
   const recipients = [...message.to, ...message.cc, ...message.bcc];
   return senders(

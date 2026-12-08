@@ -31,24 +31,30 @@ import { SearchBox, useSearchBox } from "./search-box";
 import { SearchResults } from "./search-results";
 import { closeSearch, openSearch, placeName, searchPlaceholder } from "./text";
 
-// How many frames a closing menu is waited for, about half a second, as
-// the list waits for a row to appear.
+/**
+ * How many frames a closing menu is waited for, about half a second, as
+ * the list waits for a row to appear.
+ */
 const maxWatchFrames = 30;
 
-// PlaceAccount is the account a place's list is filtered to.
+/**
+ * PlaceAccount is the account a place's list is filtered to.
+ */
 export type PlaceAccount = { id: number; color: number; email: string; name: string | null };
 
-// PlacePage is a place's mail: its conversation list beside reader, the
-// reading pane, with the search box above the list. name is the place's
-// name, its heading, and ownName its own name, a label's without its
-// parents (name by default); account, when given, the one account the
-// list shows; openId the conversation reader holds. pane says what was
-// opened: the list, with nothing in the reading pane, or the reader, e.g.
-// a conversation or Page not found. search, on /mail/search, is the
-// search whose results take the list's place.
-//
-// DESIGN: one page for a place and its search, so the box, typed in on a
-// place, is still the same box, focused, once its words open the results.
+/**
+ * PlacePage is a place's mail: its conversation list beside reader, the
+ * reading pane, with the search box above the list. name is the place's
+ * name, its heading, and ownName its own name, a label's without its
+ * parents (name by default); account, when given, the one account the
+ * list shows; openId the conversation reader holds. pane says what was
+ * opened: the list, with nothing in the reading pane, or the reader, e.g.
+ * a conversation or Page not found. search, on /mail/search, is the
+ * search whose results take the list's place.
+ *
+ * DESIGN: one page for a place and its search, so the box, typed in on a
+ * place, is still the same box, focused, once its words open the results.
+ */
 export function PlacePage({
   place,
   name,
@@ -370,8 +376,10 @@ export function PlacePage({
   );
 }
 
-// BarSearch is the top bar turned into the search box: a way back, then
-// box, which takes focus as it opens, unless something else has it.
+/**
+ * BarSearch is the top bar turned into the search box: a way back, then
+ * box, which takes focus as it opens, unless something else has it.
+ */
 function BarSearch({
   box,
   boxRef,
@@ -401,10 +409,12 @@ function BarSearch({
   );
 }
 
-// PlaceHeader is a place's heading, name, with the account the list is
-// filtered to and Check for new mail. inTopBar puts it in the top bar
-// (DESIGN.md "Phones"), with ownName, a label's own name, in place of its
-// path, and searchButton after Check for new mail; else it heads the list.
+/**
+ * PlaceHeader is a place's heading, name, with the account the list is
+ * filtered to and Check for new mail. inTopBar puts it in the top bar
+ * (DESIGN.md "Phones"), with ownName, a label's own name, in place of its
+ * path, and searchButton after Check for new mail; else it heads the list.
+ */
 function PlaceHeader({
   name,
   ownName,

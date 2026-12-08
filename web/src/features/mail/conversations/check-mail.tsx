@@ -20,16 +20,20 @@ import {
   offlineCheck,
 } from "./text";
 
-// One turn of the icon, Tailwind's animate-spin: the icon turns whole
-// turns, so it never snaps back part way.
+/**
+ * One turn of the icon, Tailwind's animate-spin: the icon turns whole
+ * turns, so it never snaps back part way.
+ */
 const turnMs = 1000;
 
-// CheckMail is Check for new mail (DESIGN.md "Message list"): it asks the
-// server to check each account the list shows, accountId's or every one,
-// for new mail now instead of at the next minute, skipping an account
-// whose allowedActions lack sync, then reads the mail pages often while
-// those checks run. A refusal shows in an error toast; the list stays as
-// it is. An ended session is the session-end rule's (watchSessionEnd).
+/**
+ * CheckMail is Check for new mail (DESIGN.md "Message list"): it asks the
+ * server to check each account the list shows, accountId's or every one,
+ * for new mail now instead of at the next minute, skipping an account
+ * whose allowedActions lack sync, then reads the mail pages often while
+ * those checks run. A refusal shows in an error toast; the list stays as
+ * it is. An ended session is the session-end rule's (watchSessionEnd).
+ */
 export function CheckMail({ accountId }: { accountId: number | undefined }): ReactElement {
   const client = useQueryClient();
   const accounts = useListConnectedAccounts();
@@ -118,8 +122,10 @@ export function CheckMail({ accountId }: { accountId: number | undefined }): Rea
   );
 }
 
-// asApiError returns reason as the API client's error; anything else, e.g.
-// a fault in the app, counts as a request whose outcome is unknown.
+/**
+ * asApiError returns reason as the API client's error; anything else, e.g.
+ * a fault in the app, counts as a request whose outcome is unknown.
+ */
 function asApiError(reason: unknown): ApiError {
   return reason instanceof ApiError ? reason : new ApiError("network", { method: "POST" });
 }

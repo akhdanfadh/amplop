@@ -17,10 +17,12 @@ import { completeErrorMessage, endOf, linkInvalid, type EarlierTries, type Ended
 
 const resetFields = ["email", "password", "confirmPassword"] as const;
 
-// ResetForm sets a new password from secret, from a reset link, the email
-// the visitor types, which must be the one the link was sent to, and the
-// password they choose. onDone receives the account's email, for signing in;
-// onEnded receives the page's end once the link no longer works.
+/**
+ * ResetForm sets a new password from secret, from a reset link, the email
+ * the visitor types, which must be the one the link was sent to, and the
+ * password they choose. onDone receives the account's email, for signing in;
+ * onEnded receives the page's end once the link no longer works.
+ */
 export function ResetForm({
   secret,
   onDone,

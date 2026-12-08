@@ -1,11 +1,15 @@
 import type { Step } from "./reminder";
 
-// The landmark that holds the setup reminders, so a screen reader can find
-// them.
+/**
+ * The landmark that holds the setup reminders, so a screen reader can find
+ * them.
+ */
 export const remindersLabel = "Setup reminders";
 
-// The setup reminder's words for each step: what is not done and what that
-// stops, then the link to where it is done.
+/**
+ * The setup reminder's words for each step: what is not done and what that
+ * stops, then the link to where it is done.
+ */
 export const reminderText = {
   setUpSystemEmail: {
     notice:

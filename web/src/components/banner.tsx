@@ -2,10 +2,12 @@ import type { ReactElement, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-// Banner is one line across the top of the content for a condition that
-// lasts (DESIGN.md "Feedback"): icon, then children, a sentence and, where
-// something fixes it, a link to it, tinted by tone, "warning" for what stops
-// working now or "info" for what the member still owes.
+/**
+ * Banner is one line across the top of the content for a condition that
+ * lasts (DESIGN.md "Feedback"): icon, then children, a sentence and, where
+ * something fixes it, a link to it, tinted by tone, "warning" for what stops
+ * working now or "info" for what the member still owes.
+ */
 export function Banner({
   tone,
   icon: Icon,

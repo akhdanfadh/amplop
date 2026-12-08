@@ -16,8 +16,10 @@ import { testQueryClient } from "@/test/query-client";
 import { fakeServer, held, lose } from "@/test/server";
 import { SetupGate } from "./gate";
 
-// app returns the gate around a home page, as the root route has it;
-// homeCheck is the home page's own beforeLoad, client the query cache.
+/**
+ * app returns the gate around a home page, as the root route has it;
+ * homeCheck is the home page's own beforeLoad, client the query cache.
+ */
 function app(
   homeCheck: () => void = () => {},
   client = testQueryClient(),

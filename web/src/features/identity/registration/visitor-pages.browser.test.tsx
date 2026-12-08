@@ -13,16 +13,20 @@ const notFound = 404;
 
 const redeemPath = "/api/v0/registration/links/redeem";
 
-// open shows the app at address, e.g. "/register/complete#secret=abc" for a
-// link with a secret, over server, and returns the router.
+/**
+ * open shows the app at address, e.g. "/register/complete#secret=abc" for a
+ * link with a secret, over server, and returns the router.
+ */
 async function open(address: string, server: Server) {
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
   return router;
 }
 
-// registration returns a visitor's server that says whether registration
-// is open as availability does.
+/**
+ * registration returns a visitor's server that says whether registration
+ * is open as availability does.
+ */
 function registration(availability: RegistrationAvailability): Server {
   const server = fakeServer();
   server.on("GET", "/api/v0/registration", () => data(availability));

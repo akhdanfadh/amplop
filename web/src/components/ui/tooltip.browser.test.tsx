@@ -6,8 +6,10 @@ import { fakeClock } from "@/test/clock";
 import { pointAway, pointTo } from "@/test/pointer";
 import { Tooltip, TooltipTrigger } from "./tooltip";
 
-// Rail is a line of words, "Away", over two icon buttons named by tooltips,
-// as the rail's are; buttons says whether they are drawn yet.
+/**
+ * Rail is a line of words, "Away", over two icon buttons named by tooltips,
+ * as the rail's are; buttons says whether they are drawn yet.
+ */
 function Rail({ buttons }: { buttons: "drawn" | "not yet" }) {
   return (
     <>
@@ -28,7 +30,9 @@ function Rail({ buttons }: { buttons: "drawn" | "not yet" }) {
   );
 }
 
-// tooltip returns the words of the tooltip shown, not one still closing.
+/**
+ * tooltip returns the words of the tooltip shown, not one still closing.
+ */
 function tooltip(): string | null {
   // React Aria marks a closing tooltip `data-exiting` while it fades out.
   const shown = page

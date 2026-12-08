@@ -4,9 +4,11 @@ import { mailApi } from "@/test/mail-api";
 import { fakeServer } from "@/test/server";
 import type { FileRouteTypes } from "./routeTree.gen";
 
-// The addresses the server writes into emails and redirects (AGENTS.md
-// "API contract"): each stays a page however the app's pages move, and
-// TypeScript fails here when one is no longer a route.
+/**
+ * The addresses the server writes into emails and redirects (AGENTS.md
+ * "API contract"): each stays a page however the app's pages move, and
+ * TypeScript fails here when one is no longer a route.
+ */
 const entryPaths = [
   "/sign-in",
   "/verify-email",
@@ -16,8 +18,10 @@ const entryPaths = [
   "/connected-accounts",
 ] as const satisfies readonly FileRouteTypes["fullPaths"][];
 
-// signedIn returns a member's server that answers Connected accounts'
-// loader: no account yet, Gmail offered.
+/**
+ * signedIn returns a member's server that answers Connected accounts'
+ * loader: no account yet, Gmail offered.
+ */
 function signedIn() {
   return mailApi([], []).server;
 }

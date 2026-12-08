@@ -42,20 +42,26 @@ const conflict = 409;
 const forbidden = 403;
 const codeFields = ["code"] as const;
 
-// Which of the page's sections is open; one at a time is.
+/**
+ * Which of the page's sections is open; one at a time is.
+ */
 export type OpenSection = "none" | "backup" | "turnOff";
 
-// What the backup codes section shows: the count, the form for a fresh
-// code, or the new codes.
+/**
+ * What the backup codes section shows: the count, the form for a fresh
+ * code, or the new codes.
+ */
 type Replacing = "idle" | "code" | "codes";
 
-// BackupCodesSection shows how many backup codes are left and replaces
-// them: a fresh authenticator code makes a new set, which waits, while the
-// old one still works, until "I've saved these codes". The new codes show
-// only in that answer; leaving them unsaved means making another set.
-// status is the read status, and onStale asks for it again; open says
-// which section is open, onOpen opens or closes this one; onError receives
-// every request's failure; onReplaced reports the new set active.
+/**
+ * BackupCodesSection shows how many backup codes are left and replaces
+ * them: a fresh authenticator code makes a new set, which waits, while the
+ * old one still works, until "I've saved these codes". The new codes show
+ * only in that answer; leaving them unsaved means making another set.
+ * status is the read status, and onStale asks for it again; open says
+ * which section is open, onOpen opens or closes this one; onError receives
+ * every request's failure; onReplaced reports the new set active.
+ */
 export function BackupCodesSection({
   status,
   open,
@@ -181,11 +187,13 @@ export function BackupCodesSection({
   );
 }
 
-// TurnOffSection turns two-factor authentication off with a code, which
-// confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
-// status the answer holds takes the page back to Security. Administrators
-// must keep it on, so they see why instead. open and onOpen are as for
-// [BackupCodesSection]; onError receives the request's failure.
+/**
+ * TurnOffSection turns two-factor authentication off with a code, which
+ * confirms it: no dialog asks again (DESIGN.md "Feedback"). Once off, the
+ * status the answer holds takes the page back to Security. Administrators
+ * must keep it on, so they see why instead. open and onOpen are as for
+ * [BackupCodesSection]; onError receives the request's failure.
+ */
 export function TurnOffSection({
   role,
   open,
@@ -263,9 +271,11 @@ export function TurnOffSection({
   );
 }
 
-// TurnOffForm asks for an authenticator code, or a backup code, and turns
-// two-factor authentication off with it, putting the answer's status in the
-// cache. onError receives every failure, onRefused one the form shows.
+/**
+ * TurnOffForm asks for an authenticator code, or a backup code, and turns
+ * two-factor authentication off with it, putting the answer's status in the
+ * cache. onError receives every failure, onRefused one the form shows.
+ */
 function TurnOffForm({
   onClose,
   onError,

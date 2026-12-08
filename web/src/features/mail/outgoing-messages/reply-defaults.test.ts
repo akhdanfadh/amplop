@@ -9,16 +9,21 @@ import {
 } from "./reply-defaults";
 
 // The member's accounts: Studio received the answered messages.
+
 const studio: ListedAccount = listedAccount(7, "studio@example.com", 1);
 const personal: ListedAccount = { ...studio, id: 8, email: "me@example.org" };
 const accounts = [studio, personal];
 
-// address returns a mail address with a display name, as sync stores it.
+/**
+ * address returns a mail address with a display name, as sync stores it.
+ */
 function address(addr: string, name = "") {
   return { name, address: addr };
 }
 
-// A message Ana sent to Studio and Ben, copying Cy.
+/**
+ * A message Ana sent to Studio and Ben, copying Cy.
+ */
 const received: AnsweredMessage = {
   id: "019a0000-0000-7000-8000-000000000001",
   accountId: studio.id,

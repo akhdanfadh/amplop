@@ -5,28 +5,38 @@ const problemType = "application/problem+json";
 const requestIdHeader = "X-Request-ID";
 const retryAfterHeader = "Retry-After";
 const noContentStatus = 204;
-// Leave room for delivery around the backend's ten-second work limit.
+/**
+ * Leave room for delivery around the backend's ten-second work limit.
+ */
 const requestTimeoutMs = 15_000;
 
-// The addresses of requests that replace this browser's session cookie:
-// finishing two-factor setup ends every session and issues a new one.
-// transport.test.ts holds each to the contract's address.
+/**
+ * The addresses of requests that replace this browser's session cookie:
+ * finishing two-factor setup ends every session and issues a new one.
+ * transport.test.ts holds each to the contract's address.
+ */
 export const cookieReplacingPaths: readonly string[] = ["/api/v0/totp/enrollment/finish"];
 
-// The settling of the cookie-replacing request now running, if any.
+/**
+ * The settling of the cookie-replacing request now running, if any.
+ */
 let replacing: Promise<void> | undefined;
 
 const unauthorized = 401;
 
-// Who hears of every 401 (onUnauthorized).
+/**
+ * Who hears of every 401 (onUnauthorized).
+ */
 const unauthorizedListeners = new Set<() => void>();
 
-// onUnauthorized has heard run whenever a request gets a 401, before its
-// caller sees the failure, and returns the function that stops it.
-//
-// DESIGN: a signed-in operation answers 401 only when no session is left
-// (AGENTS.md "API contract"), so this is where the app learns that a
-// session ended, for every request alike.
+/**
+ * onUnauthorized has heard run whenever a request gets a 401, before its
+ * caller sees the failure, and returns the function that stops it.
+ *
+ * DESIGN: a signed-in operation answers 401 only when no session is left
+ * (AGENTS.md "API contract"), so this is where the app learns that a
+ * session ended, for every request alike.
+ */
 export function onUnauthorized(heard: () => void): () => void {
   unauthorizedListeners.add(heard);
   return () => unauthorizedListeners.delete(heard);
@@ -46,8 +56,10 @@ export type ApiErrorKind =
   // A complete successful reply did not match its expected body.
   | "response";
 
-// The method identifies writes even without a response. An unreadable body
-// can still provide a status and request ID, even when no problem could be read.
+/**
+ * The method identifies writes even without a response. An unreadable body
+ * can still provide a status and request ID, even when no problem could be read.
+ */
 type ErrorFacts = {
   method?: string;
   status?: number;
@@ -57,8 +69,10 @@ type ErrorFacts = {
   receivedAt?: number;
 };
 
-// Keep the actual status separate from the problem's advisory status.
-// A proxy may send HTML, leaving us with a status but no problem.
+/**
+ * Keep the actual status separate from the problem's advisory status.
+ * A proxy may send HTML, leaving us with a status but no problem.
+ */
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly method?: string;
@@ -66,7 +80,9 @@ export class ApiError extends Error {
   readonly problem?: ReceivedProblem;
   readonly requestId?: string;
   readonly retryAfter?: string;
-  // When the response headers arrived, in milliseconds since the epoch.
+  /**
+   * When the response headers arrived, in milliseconds since the epoch.
+   */
   readonly receivedAt?: number;
 
   constructor(kind: ApiErrorKind, facts: ErrorFacts = {}) {
@@ -82,16 +98,22 @@ export class ApiError extends Error {
   }
 }
 
-// Orval supplies a generated body type, but request failures use ApiError.
+/**
+ * Orval supplies a generated body type, but request failures use ApiError.
+ */
 export type ErrorType<_Body> = ApiError;
 
 // ===============================================
 // HTTP transport
 // ===============================================
 
-// transport checks JSON responses against their generated success schema.
+/**
+ * transport checks JSON responses against their generated success schema.
+ */
 export function transport<T>(url: string, init: RequestInit & { schema: ZodType<T> }): Promise<T>;
-// transport accepts a schema-less 204 response for bodyless operations.
+/**
+ * transport accepts a schema-less 204 response for bodyless operations.
+ */
 export function transport<T extends void>(
   url: string,
   init: RequestInit & { schema?: undefined },
@@ -121,7 +143,9 @@ export async function transport(
   return sent;
 }
 
-// send makes one request and checks its answer, as transport describes.
+/**
+ * send makes one request and checks its answer, as transport describes.
+ */
 async function send(url: string, init: RequestInit & { schema?: ZodType }): Promise<unknown> {
   // schema is our validation setting, not a fetch option.
   const { schema, ...rest } = init;
@@ -195,7 +219,9 @@ async function send(url: string, init: RequestInit & { schema?: ZodType }): Prom
   throw new ApiError("response", facts);
 }
 
-// Recognize a deadline from either our timer or the caller's signal.
+/**
+ * Recognize a deadline from either our timer or the caller's signal.
+ */
 function isTimeout(signal: AbortSignal): boolean {
   const reason: unknown = signal.reason;
   return (
@@ -207,7 +233,9 @@ function isTimeout(signal: AbortSignal): boolean {
   );
 }
 
-// Contract mismatches belong in developer diagnostics; screens choose user text.
+/**
+ * Contract mismatches belong in developer diagnostics; screens choose user text.
+ */
 function logMismatch(url: string, err: ZodError | string): void {
   console.error(`${url}: response does not match the API contract`, err);
 }

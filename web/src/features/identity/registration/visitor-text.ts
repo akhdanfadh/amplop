@@ -8,26 +8,34 @@ const closedType: ProblemType = "/api/v0/problems/registration-closed";
 const linkInvalidType: ProblemType = "/api/v0/problems/registration-link-invalid";
 const accountExistsType: ProblemType = "/api/v0/problems/registration-account-exists";
 
-// CompleteEnd is a refused completion that no retry with the same link can
-// change: "link-invalid" or "account-exists".
+/**
+ * CompleteEnd is a refused completion that no retry with the same link can
+ * change: "link-invalid" or "account-exists".
+ */
 export type CompleteEnd = "link-invalid" | "account-exists";
 
-// requested answers every accepted request for a sign-up link: a lead under
-// "Check your email" and the address, and what to expect. The API answers
-// the same whether the address has an account, got a notice, or got nothing
-// because it asked too often, so this says no more.
+/**
+ * requested answers every accepted request for a sign-up link: a lead under
+ * "Check your email" and the address, and what to expect. The API answers
+ * the same whether the address has an account, got a notice, or got nothing
+ * because it asked too often, so this says no more.
+ */
 export const requested = {
   lead: "Look for a message at this address.",
   body: "A sign-up link expires in 24 hours. If nothing arrives in a few minutes, check your spam folder.",
 };
 
-// registrationClosed reports whether err refused a request because
-// registration is not open, which includes paused.
+/**
+ * registrationClosed reports whether err refused a request because
+ * registration is not open, which includes paused.
+ */
 export function registrationClosed(err: ApiError): boolean {
   return err.status === conflict && err.problem?.type === closedType;
 }
 
-// requestErrorMessage words a failed request for a sign-up link.
+/**
+ * requestErrorMessage words a failed request for a sign-up link.
+ */
 export function requestErrorMessage(err: ApiError): string {
   if (!uncertainOutcome(err)) return userMessage(err);
   // Go saves a link before sending it, so even a reported failure may deliver
@@ -38,8 +46,10 @@ export function requestErrorMessage(err: ApiError): string {
   return "We couldn't confirm whether the email was sent. If nothing arrives in a few minutes, try again.";
 }
 
-// completeEnd returns why err ends the page, or undefined when another try
-// may work, e.g. after registration reopens.
+/**
+ * completeEnd returns why err ends the page, or undefined when another try
+ * may work, e.g. after registration reopens.
+ */
 export function completeEnd(err: ApiError): CompleteEnd | undefined {
   const type = err.problem?.type;
   if (err.status === notFound && type === linkInvalidType) return "link-invalid";
@@ -47,8 +57,10 @@ export function completeEnd(err: ApiError): CompleteEnd | undefined {
   return undefined;
 }
 
-// completeErrorMessage words a failed attempt to create an account from a
-// sign-up link.
+/**
+ * completeErrorMessage words a failed attempt to create an account from a
+ * sign-up link.
+ */
 export function completeErrorMessage(err: ApiError): string {
   if (!uncertainOutcome(err)) return userMessage(err);
   // A created account deletes its link, so the next try reads "not valid".
@@ -58,19 +70,27 @@ export function completeErrorMessage(err: ApiError): string {
   );
 }
 
-// EarlierTries is what earlier tries on a page showed: all "refused", or at
-// least one "unknown" outcome, which may have created the account.
+/**
+ * EarlierTries is what earlier tries on a page showed: all "refused", or at
+ * least one "unknown" outcome, which may have created the account.
+ */
 export type EarlierTries = "refused" | "unknown";
 
-// EndLink is where the end of the page leads: a new link, or sign-in.
+/**
+ * EndLink is where the end of the page leads: a new link, or sign-in.
+ */
 export type EndLink = "new-link" | "sign-in";
 
-// Ended is what the page shows once no retry with its link can work: a
-// title, a message, then links, most useful first.
+/**
+ * Ended is what the page shows once no retry with its link can work: a
+ * title, a message, then links, most useful first.
+ */
 export type Ended = { title: string; message: string; links: readonly EndLink[] };
 
-// endOf returns the page's end for end, the refusal err carries, after
-// earlier tries.
+/**
+ * endOf returns the page's end for end, the refusal err carries, after
+ * earlier tries.
+ */
 export function endOf(err: ApiError, end: CompleteEnd, earlier: EarlierTries): Ended {
   if (end === "account-exists")
     return {

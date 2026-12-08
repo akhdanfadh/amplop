@@ -10,17 +10,21 @@ import { codesText, downloadingMessage, replaceLeaveText, setupLeaveText } from 
 
 const fileName = "amplop-backup-codes.txt";
 
-// notWaitingType answers "I've saved these codes" when the codes no longer
-// wait under that token, e.g. another tab showed them again, or made new ones.
+/**
+ * notWaitingType answers "I've saved these codes" when the codes no longer
+ * wait under that token, e.g. another tab showed them again, or made new ones.
+ */
 export const notWaitingType: ProblemType = "/api/v0/problems/backup-codes-not-waiting";
 
-// CodesStep shows ten backup codes that wait until the member says they
-// saved them: in a setup, saying so turns two-factor authentication on; in
-// a replacement, it swaps the new codes in for the old. headingLevel keeps
-// the step's heading one below the heading it sits under. saving says the
-// request runs; error is its failure; isDisabled holds the saved button,
-// e.g. while the setup is being canceled. Leaving asks first while
-// leaveWarning holds. children follow the saved button, e.g. Cancel setup.
+/**
+ * CodesStep shows ten backup codes that wait until the member says they
+ * saved them: in a setup, saying so turns two-factor authentication on; in
+ * a replacement, it swaps the new codes in for the old. headingLevel keeps
+ * the step's heading one below the heading it sits under. saving says the
+ * request runs; error is its failure; isDisabled holds the saved button,
+ * e.g. while the setup is being canceled. Leaving asks first while
+ * leaveWarning holds. children follow the saved button, e.g. Cancel setup.
+ */
 export function CodesStep({
   codes,
   kind,

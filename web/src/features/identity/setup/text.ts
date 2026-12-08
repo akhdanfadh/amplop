@@ -1,5 +1,7 @@
-// What the first page after setup tells the operator: the result, then
-// the step left, around the name of the setting to remove.
+/**
+ * What the first page after setup tells the operator: the result, then
+ * the step left, around the name of the setting to remove.
+ */
 export const setupDone = {
   result: "amplop is set up.",
   before: "Remove",

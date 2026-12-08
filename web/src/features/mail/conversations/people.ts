@@ -5,10 +5,12 @@
 import type { MailAddressOutput as Address } from "@/api/generated/model";
 import { me } from "./text";
 
-// senders returns how a row names participants, the senders of its
-// messages in date order: one sender by their whole name, several by first
-// name; own, the account's address, as "me". An entry with no name goes by
-// its address.
+/**
+ * senders returns how a row names participants, the senders of its
+ * messages in date order: one sender by their whole name, several by first
+ * name; own, the account's address, as "me". An entry with no name goes by
+ * its address.
+ */
 export function senders(participants: readonly Address[], own: string | undefined): string[] {
   return participants.map((participant) =>
     isOwn(participant, own)
@@ -19,16 +21,20 @@ export function senders(participants: readonly Address[], own: string | undefine
   );
 }
 
-// fullNames returns how a message's header names addresses: each by its
-// whole name, or its address without one; own, the account's address, as
-// "me".
+/**
+ * fullNames returns how a message's header names addresses: each by its
+ * whole name, or its address without one; own, the account's address, as
+ * "me".
+ */
 export function fullNames(addresses: readonly Address[], own: string | undefined): string {
   return addresses.map((entry) => (isOwn(entry, own) ? me : whole(entry))).join(", ");
 }
 
-// initials returns up to two letters for sender: the first letters of the
-// first and last words of its name that start with a letter, or of its
-// address; empty when it has none, e.g. a name of emoji alone.
+/**
+ * initials returns up to two letters for sender: the first letters of the
+ * first and last words of its name that start with a letter, or of its
+ * address; empty when it has none, e.g. a name of emoji alone.
+ */
 export function initials(sender: Address | undefined): string {
   if (!sender) return "";
   const words = [sender.name, sender.address]
@@ -39,23 +45,31 @@ export function initials(sender: Address | undefined): string {
   return picked.join("").toUpperCase();
 }
 
-// Splits text into what a reader sees as single characters, so an accent
-// or an emoji's parts stay with their letter.
+/**
+ * Splits text into what a reader sees as single characters, so an accent
+ * or an emoji's parts stay with their letter.
+ */
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-// firstLetter returns word's first character if it is a letter, e.g. not
-// an emoji or a quote mark, else empty.
+/**
+ * firstLetter returns word's first character if it is a letter, e.g. not
+ * an emoji or a quote mark, else empty.
+ */
 function firstLetter(word: string): string {
   const [character] = graphemes.segment(word);
   return character && /^\p{L}/u.test(character.segment) ? character.segment : "";
 }
 
-// whole returns the name entry goes by in full.
+/**
+ * whole returns the name entry goes by in full.
+ */
 function whole(entry: Address): string {
   return entry.name.trim() || entry.address;
 }
 
-// first returns entry's first name, or the part of its address before @.
+/**
+ * first returns entry's first name, or the part of its address before @.
+ */
 function first(entry: Address): string {
   const [word] = entry.name.trim().split(/\s+/);
   if (word) return word;
@@ -63,7 +77,9 @@ function first(entry: Address): string {
   return at > 0 ? entry.address.slice(0, at) : entry.address;
 }
 
-// isOwn reports whether entry is the account's own address, own.
+/**
+ * isOwn reports whether entry is the account's own address, own.
+ */
 function isOwn(entry: Address, own: string | undefined): boolean {
   return own !== undefined && entry.address.toLowerCase() === own.toLowerCase();
 }

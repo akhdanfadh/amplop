@@ -22,13 +22,15 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { ChevronDownIcon, SearchIcon, CheckIcon } from "lucide-react";
 
-// Select picks one option from a popover list, e.g. From's account.
-//
-// DESIGN: amplop's copy differs from shadcn's as its other components do: the
-// trigger's focus ring follows React Aria's data-focus-visible, not CSS
-// :focus-visible; the trigger takes Input's height, surface, and touch
-// height, and shows the root's invalid state; the list uses DESIGN.md's menu
-// surface, outlined in forced colours.
+/**
+ * Select picks one option from a popover list, e.g. From's account.
+ *
+ * DESIGN: amplop's copy differs from shadcn's as its other components do: the
+ * trigger's focus ring follows React Aria's data-focus-visible, not CSS
+ * :focus-visible; the trigger takes Input's height, surface, and touch
+ * height, and shows the root's invalid state; the list uses DESIGN.md's menu
+ * surface, outlined in forced colours.
+ */
 function Select<T extends object, M extends "single" | "multiple" = "single">({
   className,
   ...props

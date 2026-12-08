@@ -5,9 +5,11 @@ const setupToken = process.env.CHECK_APP_SETUP_TOKEN ?? "";
 const email = "admin@example.com";
 const password = "a long password for the check";
 
-// watchBlocks records, in every page and frame of page, each thing the
-// browser blocks under the Content-Security-Policy, and every uncaught
-// error. It returns both lists, which fill as the test goes.
+/**
+ * watchBlocks records, in every page and frame of page, each thing the
+ * browser blocks under the Content-Security-Policy, and every uncaught
+ * error. It returns both lists, which fill as the test goes.
+ */
 async function watchBlocks(page: Page): Promise<{ blocked: string[]; errors: string[] }> {
   const blocked: string[] = [];
   const errors: string[] = [];
@@ -25,9 +27,11 @@ async function watchBlocks(page: Page): Promise<{ blocked: string[]; errors: str
   return { blocked, errors };
 }
 
-// codeAfter returns the authenticator code for secret once at least 3
-// seconds of its 30-second step remain, so it is still current when the
-// server checks it.
+/**
+ * codeAfter returns the authenticator code for secret once at least 3
+ * seconds of its 30-second step remain, so it is still current when the
+ * server checks it.
+ */
 async function codeAfter(secret: string): Promise<string> {
   const totp = new TOTP({ secret });
   const left = totp.period * 1000 - (Date.now() % (totp.period * 1000));
@@ -35,10 +39,12 @@ async function codeAfter(secret: string): Promise<string> {
   return totp.generate();
 }
 
-// open loads path afresh, after a round trip that delivers the current
-// page's block reports before the new page replaces it, and returns once
-// heading, the page's level-1 heading, shows. A page whose load or first
-// read fails shows another heading, so the wait fails the test.
+/**
+ * open loads path afresh, after a round trip that delivers the current
+ * page's block reports before the new page replaces it, and returns once
+ * heading, the page's level-1 heading, shows. A page whose load or first
+ * read fails shows another heading, so the wait fails the test.
+ */
 async function open(page: Page, path: string, heading: string): Promise<void> {
   await page.evaluate(() => undefined);
   await page.goto(path);

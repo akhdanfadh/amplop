@@ -4,34 +4,42 @@ import { XIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { parseRecipients } from "@/lib/recipients";
 
-// What a chip adds after a value that isn't an address.
+/**
+ * What a chip adds after a value that isn't an address.
+ */
 const notAnAddress = "not an email address";
 
-// Whether a recipient field's input holds text not yet a chip.
+/**
+ * Whether a recipient field's input holds text not yet a chip.
+ */
 export type Typing = "typing" | "idle";
 
-// Keys that end an address being typed, as in Gmail. Enter is one only
-// while text is typed, so an empty field leaves it to the form.
+/**
+ * Keys that end an address being typed, as in Gmail. Enter is one only
+ * while text is typed, so an empty field leaves it to the form.
+ */
 const separatorKeys = new Set([",", ";"]);
 
-// RecipientInput is one recipient list as chips, one per address, then an
-// input whose text becomes chips on a comma, semicolon, or Enter, on
-// leaving, and on pasting a list. id is the input's, for its label; label
-// names the chips for assistive technology. isAddress tells an address
-// from text that isn't one, by the contract's rule. value is the list and
-// onChange receives the next one; onBlur runs when focus leaves the input,
-// after its text became chips. invalid marks the field; describedBy names
-// its description and error. readOnly locks it, e.g. while sending: no
-// typing, paste, or removal changes the list. A send shortcut, Ctrl+Enter
-// or Cmd+Enter, first keeps typed text as chips, so it is part of what is
-// sent. onTyping reports whether the input holds text not yet a chip
-// ("typing") or none ("idle"); a form counts typing as an edit, e.g.
-// before discarding.
-//
-// DESIGN: an address the contract refuses stays a chip, marked and named
-// "not an email address", so the member fixes or removes it in place; the
-// form's error says which. React Aria's TagGroup gives the chips one Tab
-// stop, arrows between them, and Delete or Backspace to remove one.
+/**
+ * RecipientInput is one recipient list as chips, one per address, then an
+ * input whose text becomes chips on a comma, semicolon, or Enter, on
+ * leaving, and on pasting a list. id is the input's, for its label; label
+ * names the chips for assistive technology. isAddress tells an address
+ * from text that isn't one, by the contract's rule. value is the list and
+ * onChange receives the next one; onBlur runs when focus leaves the input,
+ * after its text became chips. invalid marks the field; describedBy names
+ * its description and error. readOnly locks it, e.g. while sending: no
+ * typing, paste, or removal changes the list. A send shortcut, Ctrl+Enter
+ * or Cmd+Enter, first keeps typed text as chips, so it is part of what is
+ * sent. onTyping reports whether the input holds text not yet a chip
+ * ("typing") or none ("idle"); a form counts typing as an edit, e.g.
+ * before discarding.
+ *
+ * DESIGN: an address the contract refuses stays a chip, marked and named
+ * "not an email address", so the member fixes or removes it in place; the
+ * form's error says which. React Aria's TagGroup gives the chips one Tab
+ * stop, arrows between them, and Delete or Backspace to remove one.
+ */
 export function RecipientInput({
   id,
   label,
@@ -146,8 +154,10 @@ export function RecipientInput({
   );
 }
 
-// chipKeys returns a key for each address in value: the address and how
-// many times it came before, so a repeated address keeps its own chip.
+/**
+ * chipKeys returns a key for each address in value: the address and how
+ * many times it came before, so a repeated address keeps its own chip.
+ */
 function chipKeys(value: string[]): string[] {
   const seen = new Map<string, number>();
   return value.map((address) => {
@@ -157,7 +167,9 @@ function chipKeys(value: string[]): string[] {
   });
 }
 
-// Chip is one address in a RecipientInput, marked when valid is false.
+/**
+ * Chip is one address in a RecipientInput, marked when valid is false.
+ */
 function Chip({
   id,
   address,

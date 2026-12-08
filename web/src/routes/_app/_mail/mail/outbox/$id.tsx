@@ -3,11 +3,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
 import { OutgoingReader } from "@/features/mail/outgoing-messages/reader";
 
-// A message's ID, which the client puts in the API's path as is.
+/**
+ * A message's ID, which the client puts in the API's path as is.
+ */
 const messageId = z.uuid();
 
-// A message open in the Outbox's reading pane, /mail/outbox/<message id>.
-// The reader names the tab after its subject.
+/**
+ * A message open in the Outbox's reading pane,
+ * `/mail/outbox/<message id>`. The reader names the tab after its subject.
+ */
 export const Route = createFileRoute("/_app/_mail/mail/outbox/$id")({
   component: OutgoingMessage,
 });

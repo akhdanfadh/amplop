@@ -2,9 +2,11 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { composeRenderProps, Input as InputPrimitive } from "react-aria-components";
 
-// The focus ring shows on any focus, a click included, since it marks where
-// typing goes; React Aria's data-focus-visible follows only the keyboard.
-// Inside an InputGroup, the group draws it.
+/**
+ * The focus ring shows on any focus, a click included, since it marks where
+ * typing goes; React Aria's data-focus-visible follows only the keyboard.
+ * Inside an InputGroup, the group draws it.
+ */
 function Input({ className, type, ...props }: React.ComponentProps<typeof InputPrimitive>) {
   return (
     <InputPrimitive

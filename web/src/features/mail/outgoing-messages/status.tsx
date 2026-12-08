@@ -37,21 +37,26 @@ import {
 import { lineLinkClass } from "@/components/link-style";
 
 const buttonClass = "w-fit whitespace-normal";
-// A link in the status, at the 14 px of its text and buttons.
+/**
+ * A link in the status, at the 14 px of its text and buttons.
+ */
 const statusLink = cn(lineLinkClass, "text-sm");
 
-// MessageStatus shows what happened to message and what the member can do
-// next, as nextSteps works out from accounts, the member's connected
-// accounts (undefined until they load): send it again, edit it into a new
-// message, reconnect its account, or open the copy it was sent again as;
-// and, while the API allows it, dismiss it.
-// onSentAgain receives the copy a Send again saved. onEdit, when given, runs on Edit and send instead of opening the
-// compose window with message's content, e.g. so a reply is edited into a
-// new reply. look "window" is the compose window's summary after Send (DESIGN.md "Compose
-// and reply"): a mark, one line, and the sending account in its colour,
-// with the actions in a bar when there are any, and Open in Outbox;
-// "pane" is that summary in a card, for the Outbox's reading pane, which
-// leaves out Open in Outbox (DESIGN.md "Outbox").
+/**
+ * MessageStatus shows what happened to message and what the member can do
+ * next, as nextSteps works out from accounts, the member's connected
+ * accounts (undefined until they load): send it again, edit it into a new
+ * message, reconnect its account, or open the copy it was sent again as;
+ * and, while the API allows it, dismiss it.
+ * onSentAgain receives the copy a Send again saved. onEdit, when given,
+ * runs on Edit and send instead of opening the compose window with
+ * message's content, e.g. so a reply is edited into a new reply. look
+ * "window" is the compose window's summary after Send (DESIGN.md "Compose
+ * and reply"): a mark, one line, and the sending account in its colour,
+ * with the actions in a bar when there are any, and Open in Outbox;
+ * "pane" is that summary in a card, for the Outbox's reading pane, which
+ * leaves out Open in Outbox (DESIGN.md "Outbox").
+ */
 export function MessageStatus({
   message,
   accounts,

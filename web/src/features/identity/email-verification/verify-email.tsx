@@ -17,10 +17,12 @@ import { linkInvalid, redeemErrorMessage } from "./text";
 const unauthorized = 401;
 const title = "Verify your email address";
 
-// VerifyEmail is the page that verifies an email address with secret, from
-// an emailed link, when the visitor selects Verify email; an empty secret
-// shows how to get a link instead. It works signed in or out, and reads the
-// session only to word the result.
+/**
+ * VerifyEmail is the page that verifies an email address with secret, from
+ * an emailed link, when the visitor selects Verify email; an empty secret
+ * shows how to get a link instead. It works signed in or out, and reads the
+ * session only to word the result.
+ */
 export function VerifyEmail({ secret }: { secret: string }): ReactElement {
   const client = useQueryClient();
   // Signed out is a normal state here: a 401 only means no account to show.
@@ -133,22 +135,27 @@ export function VerifyEmail({ secret }: { secret: string }): ReactElement {
   );
 }
 
-// Who opened the page, as far as the session read tells: "signedOut" after
-// a 401, otherwise "maybeSignedIn", also when the read failed.
+/**
+ * Who opened the page, as far as the session read tells: "signedOut" after
+ * a 401, otherwise "maybeSignedIn", also when the read failed.
+ */
 type Visitor = "signedOut" | "maybeSignedIn";
 
-// homeLink leads into the app for visitor: sign-in when signed out,
-// otherwise home.
+/**
+ * homeLink leads into the app for visitor: sign-in when signed out,
+ * otherwise home.
+ */
 function homeLink(visitor: Visitor): OutcomeLink {
-  return visitor === "signedOut"
-    ? { to: "/sign-in", label: "Sign in" }
-    : // Home asks a visitor without a session to sign in, so it works after
-      // a failed session read too.
-      { to: "/", label: "Go to home" };
+  if (visitor === "signedOut") return { to: "/sign-in", label: "Sign in" };
+  // Home asks a visitor without a session to sign in, so it works after
+  // a failed session read too.
+  return { to: "/", label: "Go to home" };
 }
 
-// askForLink leads to Security, where a new link is sent, in words for
-// visitor.
+/**
+ * askForLink leads to Security, where a new link is sent, in words for
+ * visitor.
+ */
 function askForLink(visitor: Visitor): OutcomeLink {
   return {
     // Security asks a visitor without a session to sign in first and then

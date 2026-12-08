@@ -38,20 +38,24 @@ const themeChoices: { theme: Theme; name: string; icon: LucideIcon }[] = [
   { theme: "system", name: "System", icon: MonitorIcon },
 ];
 
-// Settings and Sign out look like a menu's rows.
+/**
+ * Settings and Sign out look like a menu's rows.
+ */
 const rowClass = cn(
   buttonVariants({ variant: "ghost", size: "sm" }),
   "w-full justify-start font-normal",
 );
 
-// MemberMenu is the signed-in member at the bottom of the sidebar, opening
-// Settings, the theme choice, and Sign out.
-//
-// DESIGN: a popover, not a menu: the theme is one choice of three shown
-// side by side, which a menu's rows can't hold. It reads as a menu: who is
-// signed in, the member's places, then Sign out apart. Tab moves between
-// the parts and arrow keys between the themes, each an icon named by its
-// tooltip; the visible "Theme" label names the three icons together.
+/**
+ * MemberMenu is the signed-in member at the bottom of the sidebar, opening
+ * Settings, the theme choice, and Sign out.
+ *
+ * DESIGN: a popover, not a menu: the theme is one choice of three shown
+ * side by side, which a menu's rows can't hold. It reads as a menu: who is
+ * signed in, the member's places, then Sign out apart. Tab moves between
+ * the parts and arrow keys between the themes, each an icon named by its
+ * tooltip; the visible "Theme" label names the three icons together.
+ */
 export function MemberMenu(): ReactElement {
   const client = useQueryClient();
   const navigate = useNavigate();

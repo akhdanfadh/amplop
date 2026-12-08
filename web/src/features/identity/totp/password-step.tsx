@@ -12,21 +12,25 @@ import { checkingLabel, continueLabel, passwordLabel } from "./text";
 
 const passwordFields = ["password"] as const;
 
-// The part of a generated mutation hook's result the step sends with, e.g.
-// useStartTOTPEnrollment()'s.
+/**
+ * The part of a generated mutation hook's result the step sends with, e.g.
+ * useStartTOTPEnrollment()'s.
+ */
 type PasswordMutation<TData> = {
   mutateAsync: (variables: { data: PasswordProof }) => Promise<TData>;
   error: ApiError | null;
   reset: () => void;
 };
 
-// PasswordStep asks for the account's password before something secret
-// shows, e.g. the setup's QR code: a session cookie alone must not reveal
-// it. lead says why, as the field's description, so a screen reader reads
-// it with the field that takes focus. mutation sends the password; onDone
-// receives its answer, and onRefused a failure, after a wrong password
-// shows on the field. email fills a hidden username, so a password manager
-// offers the password saved for this account.
+/**
+ * PasswordStep asks for the account's password before something secret
+ * shows, e.g. the setup's QR code: a session cookie alone must not reveal
+ * it. lead says why, as the field's description, so a screen reader reads
+ * it with the field that takes focus. mutation sends the password; onDone
+ * receives its answer, and onRefused a failure, after a wrong password
+ * shows on the field. email fills a hidden username, so a password manager
+ * offers the password saved for this account.
+ */
 export function PasswordStep<TData>({
   email,
   label,

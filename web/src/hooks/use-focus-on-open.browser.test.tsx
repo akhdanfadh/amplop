@@ -5,8 +5,10 @@ import { render } from "vitest-browser-react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useFocusOnOpen } from "./use-focus-on-open";
 
-// Place is a page whose heading names place, which a pick in a drawer
-// changes, as the mail sidebar's drawer opens a place.
+/**
+ * Place is a page whose heading names place, which a pick in a drawer
+ * changes, as the mail sidebar's drawer opens a place.
+ */
 function Place({ focus }: { focus: "on open" | "never" }) {
   const [place, setPlace] = useState("Inbox");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -39,8 +41,10 @@ function Place({ focus }: { focus: "on open" | "never" }) {
   );
 }
 
-// Page is a heading that takes focus each time opened changes, beside a
-// button, under a drawer that is open while drawerOpen is.
+/**
+ * Page is a heading that takes focus each time opened changes, beside a
+ * button, under a drawer that is open while drawerOpen is.
+ */
 function Page({ opened, drawerOpen }: { opened: string | null; drawerOpen: boolean }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusOnOpen(headingRef, opened);
@@ -61,7 +65,9 @@ function Page({ opened, drawerOpen }: { opened: string | null; drawerOpen: boole
   );
 }
 
-// frame lets React render what a native event changed.
+/**
+ * frame lets React render what a native event changed.
+ */
 function frame(): Promise<void> {
   return new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),

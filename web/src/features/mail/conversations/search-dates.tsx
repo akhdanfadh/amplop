@@ -35,15 +35,19 @@ import {
   sinceName,
 } from "./text";
 
-// The ends of a chosen range.
+/**
+ * The ends of a chosen range.
+ */
 type End = "since" | "before";
 
-// DateChooser picks a search's date: a choice relative to today, which
-// applies at once, or a range of days, either end open, typed or picked on
-// the calendar, which Apply sets. The field last focused is the one a day
-// picked fills; filling one moves to the other while it is empty, and
-// typing a date moves the calendar to it, so a year away is one
-// keystroke. No day after today can be picked. onChange gets the change.
+/**
+ * DateChooser picks a search's date: a choice relative to today, which
+ * applies at once, or a range of days, either end open, typed or picked on
+ * the calendar, which Apply sets. The field last focused is the one a day
+ * picked fills; filling one moves to the other while it is empty, and
+ * typing a date moves the calendar to it, so a year away is one
+ * keystroke. No day after today can be picked. onChange gets the change.
+ */
 export function DateChooser({
   filters,
   onChange,
@@ -210,10 +214,12 @@ export function DateChooser({
   );
 }
 
-// PartlyTyped tells onChange, inside a DateField, whether its day is only
-// partly typed: some of its parts filled, some not. React Aria reports a
-// day only once every part is filled, keeping the last whole one until
-// then.
+/**
+ * PartlyTyped tells onChange, inside a DateField, whether its day is only
+ * partly typed: some of its parts filled, some not. React Aria reports a
+ * day only once every part is filled, keeping the last whole one until
+ * then.
+ */
 function PartlyTyped({ onChange }: { onChange: (partial: boolean) => void }): null {
   const state = useContext(DateFieldStateContext);
   const parts = state?.segments.filter((segment) => segment.isEditable) ?? [];
@@ -224,8 +230,10 @@ function PartlyTyped({ onChange }: { onChange: (partial: boolean) => void }): nu
   return null;
 }
 
-// day returns value, a YYYY-MM-DD date from the address, as a calendar day,
-// or null for none.
+/**
+ * day returns value, a YYYY-MM-DD date from the address, as a calendar day,
+ * or null for none.
+ */
 function day(value: string | undefined): CalendarDate | null {
   return value ? parseDate(value) : null;
 }

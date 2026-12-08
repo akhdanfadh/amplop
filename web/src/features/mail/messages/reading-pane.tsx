@@ -2,17 +2,19 @@ import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode }
 import { Toolbar } from "react-aria-components";
 import { cn } from "@/lib/cn";
 
-// ReadingPane is what the reading pane shows (DESIGN.md "Reading pane"): a
-// toolbar pinned to the top, which shows title once the title has scrolled
-// away; then an article headed by title, with byline under it, e.g. the
-// account, and marks, where the item is, e.g. a conversation's labels;
-// then children. It takes focus when it opens, on its title, so a
-// screen reader starts there. It scrolls itself, so give it a height, and
-// a key per item, so the next starts afresh.
-//
-// The toolbar's slots hold what the page builds: back, the way back to
-// the list at its start, where one pane shows at a time; actions, the
-// item's actions at its end, named actionsLabel.
+/**
+ * ReadingPane is what the reading pane shows (DESIGN.md "Reading pane"): a
+ * toolbar pinned to the top, which shows title once the title has scrolled
+ * away; then an article headed by title, with byline under it, e.g. the
+ * account, and marks, where the item is, e.g. a conversation's labels;
+ * then children. It takes focus when it opens, on its title, so a
+ * screen reader starts there. It scrolls itself, so give it a height, and
+ * a key per item, so the next starts afresh.
+ *
+ * The toolbar's slots hold what the page builds: back, the way back to
+ * the list at its start, where one pane shows at a time; actions, the
+ * item's actions at its end, named actionsLabel.
+ */
 export function ReadingPane({
   title,
   byline,

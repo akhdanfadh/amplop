@@ -4,9 +4,11 @@ import { watch, type FrameState } from "./frame";
 import { MessageLoading } from "./loading";
 import { bodyFailed } from "./text";
 
-// HtmlBody shows the HTML body at url, which the server sends sanitized
-// with its own Content-Security-Policy, in a sandboxed frame as tall as
-// the body. Give it a key per URL, so a new body starts loading afresh.
+/**
+ * HtmlBody shows the HTML body at url, which the server sends sanitized
+ * with its own Content-Security-Policy, in a sandboxed frame as tall as
+ * the body. Give it a key per URL, so a new body starts loading afresh.
+ */
 export function HtmlBody({ url, title }: { url: string; title: string }): ReactElement {
   const frame = useRef<HTMLIFrameElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);

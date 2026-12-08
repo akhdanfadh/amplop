@@ -31,13 +31,17 @@ const browsers: ListedSessions = {
 
 const sentTo: SentEmailVerification = { address: "ana@example.com" };
 
-// serverFault is a server fault, as the API words one.
+/**
+ * serverFault is a server fault, as the API words one.
+ */
 const serverFault = () => problem(fault, "/api/v0/problems/internal-error");
 
-// openSecurity renders the app at Security for a member whose address is
-// not verified, with two-factor authentication off and one signed-in
-// browser, and returns the server and the query client, to refresh a read
-// as a background check would.
+/**
+ * openSecurity renders the app at Security for a member whose address is
+ * not verified, with two-factor authentication off and one signed-in
+ * browser, and returns the server and the query client, to refresh a read
+ * as a background check would.
+ */
 async function openSecurity() {
   const server: Server = fakeServer({ ...memberSession, emailVerified: false });
   server.on("GET", "/api/v0/totp", () => data(twoFactorOff));

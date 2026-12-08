@@ -26,13 +26,17 @@ const systemEmail: SystemEmailSettings = {
   testedAt,
 };
 
-// Api is the fake server and what it holds: opened, whether an
-// administrator opened registration, and systemEmail, the saved settings,
-// whose testedAt says whether they passed a test. A test changes either
-// as another tab would.
+/**
+ * Api is the fake server and what it holds: opened, whether an
+ * administrator opened registration, and systemEmail, the saved settings,
+ * whose testedAt says whether they passed a test. A test changes either
+ * as another tab would.
+ */
 type Api = { server: Server; opened: boolean; systemEmail: SystemEmailSettings };
 
-// registrationOf returns the settings the API shows for state.
+/**
+ * registrationOf returns the settings the API shows for state.
+ */
 function registrationOf(state: Api): RegistrationSettings {
   const tested = state.systemEmail.testedAt !== null;
   return {
@@ -42,11 +46,13 @@ function registrationOf(state: Api): RegistrationSettings {
   };
 }
 
-// api returns a fake server for an administrator, with registration
-// opened or closed and system email saved, tested or not. Opening needs
-// tested system email; a system email save clears its test, which pauses
-// an open registration; a test message answers test, and passes or clears
-// the test with it.
+/**
+ * api returns a fake server for an administrator, with registration
+ * opened or closed and system email saved, tested or not. Opening needs
+ * tested system email; a system email save clears its test, which pauses
+ * an open registration; a test message answers test, and passes or clears
+ * the test with it.
+ */
 function api(
   registration: "open" | "closed",
   email: "tested" | "untested",
@@ -83,17 +89,23 @@ function api(
   return state;
 }
 
-// serverFault is a server fault, as the API words one.
+/**
+ * serverFault is a server fault, as the API words one.
+ */
 const serverFault = () =>
   problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
 
-// The router of the page open now, whose reads reread marks.
+/**
+ * The router of the page open now, whose reads reread marks.
+ */
 let opened: Awaited<ReturnType<typeof appRouter>> | undefined;
 
-// open renders the app at Registration, its requests answered by server,
-// and returns its router.
+/**
+ * open renders the app at Registration, its requests answered by server,
+ * and returns its router.
+ */
 async function open(server: Server) {
   const router = await appRouter("/settings/registration", server);
   opened = router;
@@ -101,8 +113,10 @@ async function open(server: Server) {
   return router;
 }
 
-// reread marks every read out of date, so the page reads its own again,
-// as it does e.g. on returning to the window.
+/**
+ * reread marks every read out of date, so the page reads its own again,
+ * as it does e.g. on returning to the window.
+ */
 async function reread(): Promise<void> {
   await opened?.options.context.queryClient.invalidateQueries();
 }
@@ -111,7 +125,9 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const dialog = () => page.getByRole("alertdialog");
 const announcement = () => page.getByRole("status").last();
 
-// frames waits for the browser to draw twice, e.g. after a scroll.
+/**
+ * frames waits for the browser to draw twice, e.g. after a scroll.
+ */
 function frames(): Promise<void> {
   return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 }

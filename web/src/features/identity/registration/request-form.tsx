@@ -14,10 +14,12 @@ const RequestSchema = NewRegistrationRequest.extend({
   email: emailAddress(NewRegistrationRequest.shape.email),
 });
 
-// RequestForm asks for a sign-up link to an email address, starting from
-// email, and reports the address onSent once the request is accepted.
-// shown is "again" for a form shown again to fix a typo, which puts focus
-// in the field; "first" leaves focus to the page.
+/**
+ * RequestForm asks for a sign-up link to an email address, starting from
+ * email, and reports the address onSent once the request is accepted.
+ * shown is "again" for a form shown again to fix a typo, which puts focus
+ * in the field; "first" leaves focus to the page.
+ */
 export function RequestForm({
   email,
   shown,

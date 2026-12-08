@@ -4,28 +4,36 @@ import type {
   MailAddressOutput,
 } from "@/api/generated/model";
 
-// MailAddress is one address of a synchronized message, as the conversation
-// API gives it: a display name, often empty, and the address.
+/**
+ * MailAddress is one address of a synchronized message, as the conversation
+ * API gives it: a display name, often empty, and the address.
+ */
 export type MailAddress = MailAddressOutput;
 
-// AnsweredMessage is what a reply needs of the message it answers: its ID,
-// the account that holds it, its senders and recipients, and whether that
-// account sent it (it is in the account's Sent mail).
-//
-// DESIGN: it is Get Conversation's message plus its conversation's account,
-// so the conversation view passes a message in as it is, with the
-// conversation's accountId.
+/**
+ * AnsweredMessage is what a reply needs of the message it answers: its ID,
+ * the account that holds it, its senders and recipients, and whether that
+ * account sent it (it is in the account's Sent mail).
+ *
+ * DESIGN: it is Get Conversation's message plus its conversation's account,
+ * so the conversation view passes a message in as it is, with the
+ * conversation's accountId.
+ */
 export type AnsweredMessage = Pick<
   ConversationMessageOutput,
   "id" | "from" | "to" | "cc" | "replyTo" | "sent"
 > & { accountId: number };
 
-// ReplyMode is which button opened the editor.
+/**
+ * ReplyMode is which button opened the editor.
+ */
 export type ReplyMode = "reply" | "reply-all";
 
-// What the reply editor holds. Each recipient list holds its addresses as
-// the member entered them, valid or not; connectedAccountId is 0 until an
-// account is chosen.
+/**
+ * What the reply editor holds. Each recipient list holds its addresses as
+ * the member entered them, valid or not; connectedAccountId is 0 until an
+ * account is chosen.
+ */
 export type ReplyValues = {
   connectedAccountId: number;
   to: string[];
@@ -34,21 +42,23 @@ export type ReplyValues = {
   body: string;
 };
 
-// replyDefaults returns what the reply editor starts with when the member
-// answers message in mode, given accounts, the member's connected accounts.
-// It sends from the account that received message while that account can
-// send, else from none until the member chooses. The recipients are Gmail's:
-//   - Reply goes to Reply-To, else to From (RFC 5322 section 3.6.3).
-//   - Reply all also copies message's To and Cc.
-//   - Answering a message the account itself sent goes to that message's
-//     To, and Reply all copies its Cc.
-// Reply all leaves out the receiving account's address and any address
-// already listed, comparing addresses in any case and keeping the first
-// spelling.
-//
-// DESIGN: only the receiving account is left out. The member's other
-// accounts and Gmail aliases stay in Cc, as the member may want those
-// copies; the editor shows every address before sending.
+/**
+ * replyDefaults returns what the reply editor starts with when the member
+ * answers message in mode, given accounts, the member's connected accounts.
+ * It sends from the account that received message while that account can
+ * send, else from none until the member chooses. The recipients are Gmail's:
+ *   - Reply goes to Reply-To, else to From (RFC 5322 section 3.6.3).
+ *   - Reply all also copies message's To and Cc.
+ *   - Answering a message the account itself sent goes to that message's
+ *     To, and Reply all copies its Cc.
+ * Reply all leaves out the receiving account's address and any address
+ * already listed, comparing addresses in any case and keeping the first
+ * spelling.
+ *
+ * DESIGN: only the receiving account is left out. The member's other
+ * accounts and Gmail aliases stay in Cc, as the member may want those
+ * copies; the editor shows every address before sending.
+ */
 export function replyDefaults(
   message: AnsweredMessage,
   mode: ReplyMode,
@@ -75,8 +85,10 @@ export function replyDefaults(
   };
 }
 
-// othersReceived reports whether Reply all would reach someone Reply
-// leaves out, so the conversation offers it (DESIGN.md, "Reading pane").
+/**
+ * othersReceived reports whether Reply all would reach someone Reply
+ * leaves out, so the conversation offers it (DESIGN.md, "Reading pane").
+ */
 export function othersReceived(
   message: AnsweredMessage,
   accounts: readonly ListedAccount[],
@@ -84,8 +96,10 @@ export function othersReceived(
   return replyDefaults(message, "reply-all", accounts).cc.length > 0;
 }
 
-// distinct returns the addresses of list not yet in seen, in order, and
-// adds each to seen, lower-cased.
+/**
+ * distinct returns the addresses of list not yet in seen, in order, and
+ * adds each to seen, lower-cased.
+ */
 function distinct(list: readonly MailAddress[], seen: Set<string>): string[] {
   const addresses: string[] = [];
   for (const { address } of list) {

@@ -7,7 +7,9 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 
-// PasswordInput toggles visibility without changing the entered password.
+/**
+ * PasswordInput toggles visibility without changing the entered password.
+ */
 export function PasswordInput({
   label,
   ...props

@@ -15,11 +15,15 @@ import { LeaveWarning } from "@/components/leave-warning";
 
 const noContent = 204;
 
-// The member the frame names.
+/**
+ * The member the frame names.
+ */
 const ada: CurrentSession = { ...memberSession, email: "ada@example.org" };
 
-// serve installs a server ada is signed in to, where Sign Out ends her
-// session, and returns it.
+/**
+ * serve installs a server ada is signed in to, where Sign Out ends her
+ * session, and returns it.
+ */
 function serve(): Server {
   const server = fakeServer(ada).install();
   server.on("DELETE", "/api/v0/sessions/current", () => {
@@ -29,7 +33,9 @@ function serve(): Server {
   return server;
 }
 
-// Inbox is a page holding typed text, which a leave warning guards.
+/**
+ * Inbox is a page holding typed text, which a leave warning guards.
+ */
 function Inbox() {
   return (
     <>
@@ -49,13 +55,17 @@ function Inbox() {
   );
 }
 
-// Shown says what show renders: compose is the compose window's store, a
-// new one when left out; inbox is the page in the frame, Inbox when left
-// out; beside goes next to the frame, e.g. the compose window.
+/**
+ * Shown says what show renders: compose is the compose window's store, a
+ * new one when left out; inbox is the page in the frame, Inbox when left
+ * out; beside goes next to the frame, e.g. the compose window.
+ */
 type Shown = { compose?: ComposeStore; inbox?: ReactNode; beside?: ReactNode };
 
-// show renders the frame named Mail, with a link in its nav, around the
-// page, with a blank /sign-in page to leave for, and returns the router.
+/**
+ * show renders the frame named Mail, with a link in its nav, around the
+ * page, with a blank /sign-in page to leave for, and returns the router.
+ */
 async function show({ compose = new ComposeStore(), inbox = <Inbox />, beside }: Shown = {}) {
   const { router } = await stubRouter(inbox, {
     pages: ["/sign-in"],
@@ -71,7 +81,9 @@ async function show({ compose = new ComposeStore(), inbox = <Inbox />, beside }:
   return router;
 }
 
-// signOut presses the member menu's Sign out.
+/**
+ * signOut presses the member menu's Sign out.
+ */
 async function signOut(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: /ada@example.org/ }));
   await userEvent.click(page.getByRole("button", { name: "Sign out" }));

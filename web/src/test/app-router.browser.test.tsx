@@ -6,8 +6,10 @@ import { NotFound, RoutePending } from "@/components/route-states";
 import { appRouter } from "@/test/app-router";
 import { fakeServer } from "@/test/server";
 
-// fiberKeys returns the keys React gives an element it renders, e.g.
-// "__reactFiber$x1y2", a private name with a fixed prefix.
+/**
+ * fiberKeys returns the keys React gives an element it renders, e.g.
+ * "__reactFiber$x1y2", a private name with a fixed prefix.
+ */
 function fiberKeys(element: Element): string[] {
   return Object.keys(element).filter((key) => key.startsWith("__reactFiber$"));
 }

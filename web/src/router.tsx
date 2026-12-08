@@ -11,12 +11,16 @@ import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
 
-// DESIGN.md "States": a quick load shows nothing; a slow one shows the
-// pending view after pendingAfterMs and keeps it at least 500 ms, so it
-// never flashes. The first load's delay is RoutePending's own.
+/**
+ * DESIGN.md "States": a quick load shows nothing; a slow one shows the
+ * pending view after pendingAfterMs and keeps it at least 500 ms, so it
+ * never flashes. The first load's delay is RoutePending's own.
+ */
 const pendingAtLeastMs = 500;
 
-// TanStack Start calls getRouter to create the app's router.
+/**
+ * TanStack Start calls getRouter to create the app's router.
+ */
 export function getRouter(): Router<typeof routeTree> {
   // Before the router reads the address or any request starts, so a failed
   // request cannot leave a link's secret in the address bar.
@@ -24,9 +28,11 @@ export function getRouter(): Router<typeof routeTree> {
   return buildRouter();
 }
 
-// buildRouter returns the app's router with its query cache, compose
-// store, and session-end rule, on history, e.g. a test's memory history;
-// without one the router makes the browser's.
+/**
+ * buildRouter returns the app's router with its query cache, compose
+ * store, and session-end rule, on history, e.g. a test's memory history;
+ * without one the router makes the browser's.
+ */
 export function buildRouter(history?: RouterHistory): Router<typeof routeTree> {
   const queryClient = new QueryClient({
     defaultOptions: retryOptions,
@@ -77,28 +83,44 @@ export function buildRouter(history?: RouterHistory): Router<typeof routeTree> {
 }
 
 declare module "@tanstack/react-router" {
-  // HistoryState is what one page hands the next without putting it in the
-  // address, where it would reach history, copied links, and server logs.
+  /**
+   * HistoryState is what one page hands the next without putting it in the
+   * address, where it would reach history, copied links, and server logs.
+   */
   interface HistoryState {
-    // Set as an open page opens sign-in because its session ended, for
-    // sign-in to say so.
+    /**
+     * Set as an open page opens sign-in because its session ended, for
+     * sign-in to say so.
+     */
     sessionEnded?: boolean;
-    // The email of an account just created, for sign-in to fill in.
+    /**
+     * The email of an account just created, for sign-in to fill in.
+     */
     registeredEmail?: string;
-    // The email of an account whose password was just reset, for sign-in
-    // to fill in.
+    /**
+     * The email of an account whose password was just reset, for sign-in
+     * to fill in.
+     */
     passwordResetEmail?: string;
-    // A conversation opened from its list's row, so the entry before it
-    // is that list.
+    /**
+     * A conversation opened from its list's row, so the entry before it
+     * is that list.
+     */
     fromList?: boolean;
-    // An entry added as the member started picking conversations, which
-    // Back stops (usePicking): each its own number, so a
-    // new one is always a new entry.
+    /**
+     * An entry added as the member started picking conversations, which
+     * Back stops (usePicking): each its own number, so a
+     * new one is always a new entry.
+     */
     picking?: number;
-    // What the two-factor page just changed, for Security to report.
+    /**
+     * What the two-factor page just changed, for Security to report.
+     */
     twoFactorChange?: "on" | "off" | "canceled";
-    // The entry the compose window added on a phone, by its message's id,
-    // so Back closes the window (DESIGN.md "Compose and reply").
+    /**
+     * The entry the compose window added on a phone, by its message's id,
+     * so Back closes the window (DESIGN.md "Compose and reply").
+     */
     composeWindow?: string;
   }
 }

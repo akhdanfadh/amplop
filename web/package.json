@@ -47,6 +47,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/browser-playwright": "catalog:",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
+    "eslint-plugin-jsdoc": "65.5.7",
     "orval": "^8.51.0",
     "otpauth": "^9.6.0",
     "playwright": "catalog:",

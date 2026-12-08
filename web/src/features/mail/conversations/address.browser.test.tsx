@@ -10,8 +10,10 @@ import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-
 
 const label = "11111111-1111-4111-8111-111111111111";
 
-// twoAccounts returns a MailApi with two accounts, a label of the first,
-// and one conversation.
+/**
+ * twoAccounts returns a MailApi with two accounts, a label of the first,
+ * and one conversation.
+ */
 function twoAccounts(): MailApi {
   const api = mailApi(
     [conversation(1)],
@@ -21,12 +23,16 @@ function twoAccounts(): MailApi {
   return api;
 }
 
-// open returns the app's router at address, its mail reads answered by api.
+/**
+ * open returns the app's router at address, its mail reads answered by api.
+ */
 async function open(address: string, api = twoAccounts()) {
   return appRouter(address, api.server);
 }
 
-// notFound reports whether the router shows Page not found.
+/**
+ * notFound reports whether the router shows Page not found.
+ */
 function notFound(router: Awaited<ReturnType<typeof open>>): boolean {
   return router.state.matches.some((match) => match.status === "notFound");
 }

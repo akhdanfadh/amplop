@@ -23,7 +23,9 @@ import {
   type LeaveState,
 } from "./text";
 
-// The options a generated send hook takes, e.g. useSendMessage's.
+/**
+ * The options a generated send hook takes, e.g. useSendMessage's.
+ */
 type SendOptions = {
   mutation: {
     onError: (err: ApiError) => void;
@@ -32,22 +34,34 @@ type SendOptions = {
   request: { headers: { "Idempotency-Key": string } };
 };
 
-// What the message editors share about sending one message.
+/**
+ * What the message editors share about sending one message.
+ */
 type EditorSend = {
-  // options for the send's generated hook, e.g. useSendMessage(options).
+  /**
+   * options for the send's generated hook, e.g. useSendMessage(options).
+   */
   options: SendOptions;
-  // refused records what a refused send means for the next try.
+  /**
+   * refused records what a refused send means for the next try.
+   */
   refused: (err: ApiError) => void;
-  // leaveState is what leaving asks while sending is whether a send runs.
+  /**
+   * leaveState is what leaving asks while sending is whether a send runs.
+   */
   leaveState: (sending: boolean) => LeaveState;
-  // unconfirmed is whether a try may have saved the message.
+  /**
+   * unconfirmed is whether a try may have saved the message.
+   */
   unconfirmed: boolean;
 };
 
-// useEditorSend returns how a message editor sends one message, new or a
-// reply: one Idempotency-Key per message the member means to send, so a
-// repeated request, automatic or by hand, returns what the first saved;
-// whether a try may have saved it.
+/**
+ * useEditorSend returns how a message editor sends one message, new or a
+ * reply: one Idempotency-Key per message the member means to send, so a
+ * repeated request, automatic or by hand, returns what the first saved;
+ * whether a try may have saved it.
+ */
 export function useEditorSend(): EditorSend {
   const client = useQueryClient();
   // crypto.randomUUID needs a secure context, which signing in already
@@ -86,21 +100,25 @@ export function useEditorSend(): EditorSend {
   };
 }
 
-// EditNote heads an editor that sends a refused message again with the
-// member's edits: why it failed, and that sending replaces it.
+/**
+ * EditNote heads an editor that sends a refused message again with the
+ * member's edits: why it failed, and that sending replaces it.
+ */
 export function EditNote(): ReactElement {
   return (
     <p className="border-b px-4 py-2 text-sm wrap-anywhere text-muted-foreground">{editNote}</p>
   );
 }
 
-// EditorCard is the message editor (DESIGN.md "Compose and reply"): one
-// card holding children, the editor's rows, then a bar with Send, its
-// tooltip naming the shortcut, and after, e.g. Discard. Ctrl+Enter, or
-// Cmd+Enter on a Mac, sends from any of its fields. look "card" draws its
-// edge; "window" fills the compose window, which is the edge, its message
-// taking the height left; "full-screen" also leaves Send to the window's
-// top bar (send null), where a phone's keyboard can't cover it.
+/**
+ * EditorCard is the message editor (DESIGN.md "Compose and reply"): one
+ * card holding children, the editor's rows, then a bar with Send, its
+ * tooltip naming the shortcut, and after, e.g. Discard. Ctrl+Enter, or
+ * Cmd+Enter on a Mac, sends from any of its fields. look "card" draws its
+ * edge; "window" fills the compose window, which is the edge, its message
+ * taking the height left; "full-screen" also leaves Send to the window's
+ * top bar (send null), where a phone's keyboard can't cover it.
+ */
 export function EditorCard({
   look = "card",
   send,
@@ -146,8 +164,10 @@ export function EditorCard({
   );
 }
 
-// SendTooltip gives send, the editor's Send button, its tooltip naming the
-// shortcut.
+/**
+ * SendTooltip gives send, the editor's Send button, its tooltip naming the
+ * shortcut.
+ */
 export function SendTooltip({ children }: { children: ReactNode }): ReactElement {
   return (
     <TooltipTrigger>
@@ -157,22 +177,28 @@ export function SendTooltip({ children }: { children: ReactNode }): ReactElement
   );
 }
 
-// sendOnShortcut submits the form around the editor on Ctrl+Enter, or
-// Cmd+Enter on a Mac, as Send would, so the form's own handling of a
-// submit applies.
+/**
+ * sendOnShortcut submits the form around the editor on Ctrl+Enter, or
+ * Cmd+Enter on a Mac, as Send would, so the form's own handling of a
+ * submit applies.
+ */
 function sendOnShortcut(event: KeyboardEvent<HTMLDivElement>): void {
   if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
   event.preventDefault();
   event.currentTarget.closest("form")?.requestSubmit();
 }
 
-// The recipient lists an editor holds.
+/**
+ * The recipient lists an editor holds.
+ */
 type Lists = { to: string[]; cc: string[]; bcc: string[] };
 const noLists: Lists = { to: [], cc: [], bcc: [] };
 
-// RecipientRows is the editor's To row, then the Cc and Bcc rows that are
-// filled or that the member adds with the buttons at the end of To. It
-// reports to onTyping which lists hold typed text not yet a chip.
+/**
+ * RecipientRows is the editor's To row, then the Cc and Bcc rows that are
+ * filled or that the member adds with the buttons at the end of To. It
+ * reports to onTyping which lists hold typed text not yet a chip.
+ */
 export const RecipientRows = withFieldGroup({
   defaultValues: noLists,
   props: { onTyping: ignoreTyping },
@@ -255,16 +281,22 @@ export const RecipientRows = withFieldGroup({
 
 const listLabels = { cc: "Cc", bcc: "Bcc" } as const;
 
-// ignoreTyping is RecipientRows' onTyping until a form gives its own.
+/**
+ * ignoreTyping is RecipientRows' onTyping until a form gives its own.
+ */
 function ignoreTyping(_lists: ReadonlySet<string>): void {}
 
-// The editor's recipient lists, by the same names in every editor's form.
+/**
+ * The editor's recipient lists, by the same names in every editor's form.
+ */
 export const recipientLists = { to: "to", cc: "cc", bcc: "bcc" } as const;
 
-// SendFailure shows why a send failed, under the editor: errors, from the
-// form's request summary, with requestId for a fault, then a way to check
-// the Outbox when an earlier try may have saved the message, and a way to
-// reconnect an account the server refused.
+/**
+ * SendFailure shows why a send failed, under the editor: errors, from the
+ * form's request summary, with requestId for a fault, then a way to check
+ * the Outbox when an earlier try may have saved the message, and a way to
+ * reconnect an account the server refused.
+ */
 export function SendFailure({
   errors,
   requestId,

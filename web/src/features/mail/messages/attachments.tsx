@@ -12,22 +12,32 @@ import {
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { attachmentsLabel, formatSize, splitName, unnamedFile } from "./text";
 
-// A part of a message offered as a download.
+/**
+ * A part of a message offered as a download.
+ */
 export type Attachment = {
   partId: string;
-  // The name the sender gave it; empty when none.
+  /**
+   * The name the sender gave it; empty when none.
+   */
   filename: string;
   mediaType: string;
-  // In bytes, as the provider reports it.
+  /**
+   * In bytes, as the provider reports it.
+   */
   size: number;
-  // The API's part route, which sends the file.
+  /**
+   * The API's part route, which sends the file.
+   */
   url: `/api/${string}`;
 };
 
-// Attachments shows a message's downloads as chips: an icon for the kind
-// of file, its name, and its size (DESIGN.md "Reading pane"). Each
-// downloads its file, under the sender's name for it, or the server's when
-// it has none.
+/**
+ * Attachments shows a message's downloads as chips: an icon for the kind
+ * of file, its name, and its size (DESIGN.md "Reading pane"). Each
+ * downloads its file, under the sender's name for it, or the server's when
+ * it has none.
+ */
 export function Attachments({
   attachments,
 }: {
@@ -45,10 +55,12 @@ export function Attachments({
   );
 }
 
-// Chip is one attachment's link. A name too long for the chip is cut in
-// the middle, so its end, which tells similar files apart, always shows;
-// screen readers read the whole name, and a tooltip shows it while the
-// name is cut.
+/**
+ * Chip is one attachment's link. A name too long for the chip is cut in
+ * the middle, so its end, which tells similar files apart, always shows;
+ * screen readers read the whole name, and a tooltip shows it while the
+ * name is cut.
+ */
 function Chip({ attachment }: { attachment: Attachment }): ReactElement {
   const nameRef = useRef<HTMLElement>(null);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -94,16 +106,20 @@ function Chip({ attachment }: { attachment: Attachment }): ReactElement {
   );
 }
 
-// isCut reports whether either part of name, a chip's shown name, is cut
-// to fit the chip.
+/**
+ * isCut reports whether either part of name, a chip's shown name, is cut
+ * to fit the chip.
+ */
 function isCut(name: HTMLElement | null): boolean {
   return Array.from(name?.children ?? []).some((part) => part.scrollWidth > part.clientWidth);
 }
 
 const iconClass = "size-4 shrink-0 text-muted-foreground";
 
-// fileIcon returns the icon for a file of mediaType, as the sender
-// declared it.
+/**
+ * fileIcon returns the icon for a file of mediaType, as the sender
+ * declared it.
+ */
 function fileIcon(mediaType: string): ReactElement {
   const [type = "", subtype = ""] = mediaType.toLowerCase().split("/");
   if (type === "image") return <FileImage aria-hidden className={iconClass} />;

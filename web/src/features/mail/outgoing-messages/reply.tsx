@@ -39,16 +39,20 @@ import {
 
 const notFound = 404;
 
-// A message's ID, which the client puts in the API's path as is.
+/**
+ * A message's ID, which the client puts in the API's path as is.
+ */
 const messageId = z.uuid();
 
-// An open editor: its mode, what it starts with, the message it answers,
-// a number that gives each editor its own form and Idempotency-Key, and
-// for Edit and send, the refused reply it sends again with edits.
-//
-// DESIGN: the message is fixed when it opens: a newer last message, synced
-// while the member types, must not turn the reply into an answer to
-// another message.
+/**
+ * An open editor: its mode, what it starts with, the message it answers,
+ * a number that gives each editor its own form and Idempotency-Key, and
+ * for Edit and send, the refused reply it sends again with edits.
+ *
+ * DESIGN: the message is fixed when it opens: a newer last message, synced
+ * while the member types, must not turn the reply into an answer to
+ * another message.
+ */
 type Editor = {
   mode: ReplyMode;
   initial: ReplyValues;
@@ -57,22 +61,36 @@ type Editor = {
   edit?: OutgoingMessage;
 };
 
-// A Reply button: the message it answers, its mode, and whether it is in
-// that message's header or after the last message.
+/**
+ * A Reply button: the message it answers, its mode, and whether it is in
+ * that message's header or after the last message.
+ */
 type Opener = { messageId: string; mode: ReplyMode; place: "header" | "bottom" };
 
-// A saved reply whose status shows, and the message it answers, which its
-// Edit and send answers again.
+/**
+ * A saved reply whose status shows, and the message it answers, which its
+ * Edit and send answers again.
+ */
 type Sent = { id: string; answered: AnsweredMessage };
 
-// What a conversation's reply pieces share: the member's accounts as
-// read, the one editor and the last sent reply, and what opens or closes
-// them.
+/**
+ * What a conversation's reply pieces share: the member's accounts as
+ * read, the one editor and the last sent reply, and what opens or closes
+ * them.
+ */
 type Reply = {
   accounts: ListedAccount[] | undefined;
-  // The accounts read's failure, other than a 401, and its retry.
+  /**
+   * The accounts read's failure, other than a 401.
+   */
   readError: ApiError | null;
+  /**
+   * Whether the accounts read is being tried again.
+   */
   retrying: boolean;
+  /**
+   * Tries the accounts read again.
+   */
   retry: () => void;
   editor: Editor | null;
   sent: Sent | null;
@@ -80,36 +98,44 @@ type Reply = {
   edit: (reply: OutgoingMessage, answered: AnsweredMessage) => void;
   setSent: (sent: Sent) => void;
   discard: () => void;
-  // The bottom's Reply, which takes focus back when the button that opened
-  // the editor is gone.
+  /**
+   * The bottom's Reply, which takes focus back when the button that opened
+   * the editor is gone.
+   */
   bottomReplyId: string;
 };
 
 const ReplyContext = createContext<Reply | null>(null);
 
-// useReply returns what the conversation's ReplyProvider shares.
+/**
+ * useReply returns what the conversation's ReplyProvider shares.
+ */
 function useReply(): Reply {
   const reply = use(ReplyContext);
   if (!reply) throw new Error("reply pieces need a ReplyProvider around the conversation");
   return reply;
 }
 
-// useAnsweredId returns the ID of the message the open editor answers, or
-// null, so the conversation keeps that message unfolded.
+/**
+ * useAnsweredId returns the ID of the message the open editor answers, or
+ * null, so the conversation keeps that message unfolded.
+ */
 export function useAnsweredId(): string | null {
   return use(ReplyContext)?.editor?.answered.id ?? null;
 }
 
-// ReplyProvider holds a conversation's one reply editor (DESIGN.md,
-// "Reading pane"): which message it answers, in which mode, and the last
-// reply sent, for the pieces the conversation places: MessageReplyActions
-// in each message's header, ReplyEditorSlot under each message, and
-// ConversationReply after the last.
-//
-// DESIGN: one editor per conversation. While it is open every Reply
-// button hides, as the bottom's always did, so a second Reply never
-// replaces typed text; the editor never moves once open, which would
-// remount it and lose its text and Idempotency-Key.
+/**
+ * ReplyProvider holds a conversation's one reply editor (DESIGN.md,
+ * "Reading pane"): which message it answers, in which mode, and the last
+ * reply sent, for the pieces the conversation places: MessageReplyActions
+ * in each message's header, ReplyEditorSlot under each message, and
+ * ConversationReply after the last.
+ *
+ * DESIGN: one editor per conversation. While it is open every Reply
+ * button hides, as the bottom's always did, so a second Reply never
+ * replaces typed text; the editor never moves once open, which would
+ * remount it and lose its text and Idempotency-Key.
+ */
 export function ReplyProvider({ children }: { children: ReactNode }): ReactElement {
   const read = useListConnectedAccounts();
   const accounts = read.data?.data.accounts;
@@ -211,9 +237,11 @@ export function ReplyProvider({ children }: { children: ReactNode }): ReactEleme
   return <ReplyContext value={value}>{children}</ReplyContext>;
 }
 
-// MessageReplyActions is a message's own Reply, and Reply all when someone
-// else received it, as icon buttons in its header; both hide while the
-// conversation's editor is open.
+/**
+ * MessageReplyActions is a message's own Reply, and Reply all when someone
+ * else received it, as icon buttons in its header; both hide while the
+ * conversation's editor is open.
+ */
 export function MessageReplyActions({ message }: { message: AnsweredMessage }): ReactNode {
   const { accounts, editor, open } = useReply();
   if (!accounts || editor || !messageId.safeParse(message.id).success) return null;
@@ -241,8 +269,10 @@ export function MessageReplyActions({ message }: { message: AnsweredMessage }): 
   );
 }
 
-// IconAction is a header's icon button, named by its tooltip, which opens
-// the editor answering messageId in mode.
+/**
+ * IconAction is a header's icon button, named by its tooltip, which opens
+ * the editor answering messageId in mode.
+ */
 function IconAction({
   label,
   messageId: id,
@@ -279,9 +309,11 @@ function IconAction({
   );
 }
 
-// ReplyEditorSlot shows the conversation's editor right below the message
-// with messageId, when it answers that message: inline on every screen,
-// so an earlier message stays a scroll away while the member writes.
+/**
+ * ReplyEditorSlot shows the conversation's editor right below the message
+ * with messageId, when it answers that message: inline on every screen,
+ * so an earlier message stays a scroll away while the member writes.
+ */
 export function ReplyEditorSlot({ messageId: id }: { messageId: string }): ReactNode {
   const reply = useReply();
   const { editor } = reply;
@@ -293,7 +325,9 @@ export function ReplyEditorSlot({ messageId: id }: { messageId: string }): React
   );
 }
 
-// EditorForm is the open editor's form.
+/**
+ * EditorForm is the open editor's form.
+ */
 function EditorForm({ reply, editor }: { reply: Reply; editor: Editor }): ReactElement | null {
   if (!reply.accounts) return null;
   return (
@@ -311,10 +345,12 @@ function EditorForm({ reply, editor }: { reply: Reply; editor: Editor }): ReactE
   );
 }
 
-// ConversationReply is the bottom of a conversation: Reply and Reply all
-// (when someone else received message), which open the editor answering
-// message, the conversation's last; once sent, the reply's status, where
-// the reply will land, until the member replies again.
+/**
+ * ConversationReply is the bottom of a conversation: Reply and Reply all
+ * (when someone else received message), which open the editor answering
+ * message, the conversation's last; once sent, the reply's status, where
+ * the reply will land, until the member replies again.
+ */
 export function ConversationReply({ message }: { message: AnsweredMessage }): ReactElement {
   const reply = useReply();
   const { accounts, editor, sent } = reply;
@@ -375,10 +411,12 @@ export function ConversationReply({ message }: { message: AnsweredMessage }): Re
   );
 }
 
-// ReplyStatus shows how the send of the reply id goes, its status from the
-// Outbox's read (useOutgoingMessage), with what the member can do next.
-// onEdit receives a refused reply to edit into a new one; onSentAgain
-// receives the copy a Send again saved.
+/**
+ * ReplyStatus shows how the send of the reply id goes, its status from the
+ * Outbox's read (useOutgoingMessage), with what the member can do next.
+ * onEdit receives a refused reply to edit into a new one; onSentAgain
+ * receives the copy a Send again saved.
+ */
 function ReplyStatus({
   id,
   onEdit,

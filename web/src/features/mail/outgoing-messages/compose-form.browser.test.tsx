@@ -36,16 +36,22 @@ const stale: ListedAccount = {
   allowedActions: ["reconnect", "rename", "disconnect"],
 };
 
-// The message the server saves.
+/**
+ * The message the server saves.
+ */
 const message = outgoingMessage({ id: "019a0000-0000-7000-8000-0000000000bb" });
 
-// accepted is Send Message's answer once the server saved the message.
+/**
+ * accepted is Send Message's answer once the server saved the message.
+ */
 function accepted(): Response {
   return data(message, created);
 }
 
-// serve installs a signed-in member's server whose Send Message answers
-// with each of answers in turn, the last one repeating, and returns it.
+/**
+ * serve installs a signed-in member's server whose Send Message answers
+ * with each of answers in turn, the last one repeating, and returns it.
+ */
 function serve(answers: (() => Response | Promise<Response>)[] = [accepted]): Server {
   const server = fakeServer(memberSession).install();
   let sends = 0;
@@ -57,11 +63,13 @@ function serve(answers: (() => Response | Promise<Response>)[] = [accepted]): Se
   return server;
 }
 
-// show renders the compose form starting with initial, sending from one of
-// accounts, as the docked window draws it, inside a router with a second
-// page, /elsewhere, to leave for. It returns the messages the form
-// reported sent, what closing would lose as it last reported, the query
-// client, the router, and the rendered screen.
+/**
+ * show renders the compose form starting with initial, sending from one of
+ * accounts, as the docked window draws it, inside a router with a second
+ * page, /elsewhere, to leave for. It returns the messages the form
+ * reported sent, what closing would lose as it last reported, the query
+ * client, the router, and the rendered screen.
+ */
 async function show(
   initial: ComposeValues = composeValues(),
   accounts: ListedAccount[] = [studio, stale],
@@ -86,7 +94,9 @@ async function show(
   return { sent, loses, client, router, screen };
 }
 
-// write chooses Studio in From and fills To, Subject, and Message.
+/**
+ * write chooses Studio in From and fills To, Subject, and Message.
+ */
 async function write(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: /From/ }));
   await userEvent.click(page.getByRole("option", { name: "studio@example.com Studio" }));
@@ -95,22 +105,30 @@ async function write(): Promise<void> {
   await userEvent.type(page.getByRole("textbox", { name: "Message" }), "Noon?");
 }
 
-// lost is an answer that says nothing of whether the message was saved.
+/**
+ * lost is an answer that says nothing of whether the message was saved.
+ */
 function lost(): Response {
   return problem(500, "/api/v0/problems/internal-error");
 }
 
-// posts returns the Send Message requests server got.
+/**
+ * posts returns the Send Message requests server got.
+ */
 function posts(server: Server): Asked[] {
   return server.requests.filter((asked) => asked.method === "POST");
 }
 
-// keyReused is Send Message's refusal of a key that saved another message.
+/**
+ * keyReused is Send Message's refusal of a key that saved another message.
+ */
 function keyReused(): Response {
   return problem(422, "/api/v0/problems/idempotency-key-reused");
 }
 
-// waiting returns a Send Message answer that saves once hold resolves.
+/**
+ * waiting returns a Send Message answer that saves once hold resolves.
+ */
 function waiting(hold: { promise: Promise<void> }): () => Promise<Response> {
   return async () => {
     await hold.promise;

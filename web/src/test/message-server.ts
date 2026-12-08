@@ -1,40 +1,56 @@
 import type { ServerResponse } from "node:http";
 import type { Plugin } from "vite-plus";
 
-// The browser tests' stand-in for amplop's message routes, on the test
-// page's own origin as amplop's are on the app's. Bodies come with the
-// headers the Go server's body route sends (backend/internal/mail/mailapi,
-// messagecontent_body.go), so the frame meets the real sandbox and policy.
+/**
+ * The browser tests' stand-in for amplop's message routes, on the test
+ * page's own origin as amplop's are on the app's. Bodies come with the
+ * headers the Go server's body route sends (backend/internal/mail/mailapi,
+ * messagecontent_body.go), so the frame meets the real sandbox and policy.
+ */
 export const messagePath = "/test-messages/";
 
-// The sandbox in the Go server's bodyPolicy, which the message view's
-// frame repeats.
+/**
+ * The sandbox in the Go server's bodyPolicy, which the message view's
+ * frame repeats.
+ */
 export const bodySandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 
-// The Go server's bodyPolicy with remote images blocked. Which images it
-// lets in is the Go route's to test; the frame needs only to meet it.
+/**
+ * The Go server's bodyPolicy with remote images blocked. Which images it
+ * lets in is the Go route's to test; the frame needs only to meet it.
+ */
 const bodyPolicy =
   `sandbox ${bodySandbox}; default-src 'none'; ` +
   "style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; img-src 'self'";
 
-// The cookie an inline image needs, as amplop's part route needs the session
-// cookie; tests set it on the test page.
+/**
+ * The cookie an inline image needs, as amplop's part route needs the session
+ * cookie; tests set it on the test page.
+ */
 export const sessionCookie = "test-session=yes";
 
-// A 1x1 PNG. Tests import this file in the browser, which has no Buffer,
-// so it is decoded only when served.
+/**
+ * A 1x1 PNG. Tests import this file in the browser, which has no Buffer,
+ * so it is decoded only when served.
+ */
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-// A banner 1200 px wide, wider than 60% of any test frame fits.
+/**
+ * A banner 1200 px wide, wider than 60% of any test frame fits.
+ */
 const banner =
   '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="100"><rect width="1200" height="100"/></svg>';
 
-// Every sanitized body starts with it (messagecontent's doctype), so a
-// browser lays bodies out in standards mode.
+/**
+ * Every sanitized body starts with it (messagecontent's doctype), so a
+ * browser lays bodies out in standards mode.
+ */
 const doctype = "<!DOCTYPE html>";
 
-// The bodies by name, each served at messagePath + name.
+/**
+ * The bodies by name, each served at messagePath + name.
+ */
 const bodies: Record<string, string> = {
   // Mail that fits any width.
   fluid: "<p>Hello, this is a short message.</p>",
@@ -73,15 +89,17 @@ const bodies: Record<string, string> = {
     "<p>Short</p>",
 };
 
-// messageServer serves the bodies at messagePath, plus:
-// - image.png: the image, or 404 without sessionCookie;
-// - never.png: an image whose answer never comes;
-// - late.svg: the banner, held back until release-late is asked for;
-// - error: a JSON problem refused a frame, as every API error is;
-// - flaky?key=...: error the first time for each key, then fluid;
-// - stall: a body that starts and never ends.
-// Anything after a body's name and a "?" is ignored, so tests can give one
-// body two URLs.
+/**
+ * messageServer serves the bodies at messagePath, plus:
+ * - image.png: the image, or 404 without sessionCookie;
+ * - never.png: an image whose answer never comes;
+ * - late.svg: the banner, held back until release-late is asked for;
+ * - error: a JSON problem refused a frame, as every API error is;
+ * - flaky?key=...: error the first time for each key, then fluid;
+ * - stall: a body that starts and never ends.
+ * Anything after a body's name and a "?" is ignored, so tests can give one
+ * body two URLs.
+ */
 export function messageServer(): Plugin {
   // The flaky keys asked for once.
   const flakyKeys = new Set<string>();
