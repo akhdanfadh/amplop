@@ -1,29 +1,14 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import type { ReactElement } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   getListAccountProvidersQueryOptions,
   getListConnectedAccountsQueryOptions,
-  useListAccountProviders,
-  useListConnectedAccounts,
 } from "@/api/generated/amplop";
-import { cachedRead, loadedFreshMs } from "@/api/cached-read";
-import { userMessage } from "@/api/problem";
-import { ReadError } from "@/components/read-error";
+import { cachedRead } from "@/api/cached-read";
 import { isSessionEnded } from "@/api/session";
-import { AccountList } from "@/features/mail/connected-accounts/list";
+import { ConnectedAccountsPage } from "@/features/mail/connected-accounts/page";
 import { connectSearch } from "@/features/mail/connected-accounts/search";
-import { refreshInterval, syncNowRefresh } from "@/features/mail/connected-accounts/sync";
-import {
-  listReadFailed,
-  outcomeNotice,
-  pageLead,
-  connectedAccountsName,
-  type PageNotice,
-} from "@/features/mail/connected-accounts/text";
-import { SettingsPage } from "@/components/settings-page";
-
-const unauthorized = 401;
 
 /**
  * connectedAccountsLoader reads what the page shows before it draws: the
@@ -55,77 +40,15 @@ export const Route = createFileRoute("/_app/settings/connected-accounts")({
   head: () => ({ meta: [{ title: "Connected accounts - amplop" }] }),
 });
 
-/**
- * ConnectedAccounts lists the member's Gmail accounts, connects one through
- * Google, and renames, checks, reconnects, and disconnects each. Google's
- * return lands here with how it ended, which the notice says.
- */
 function ConnectedAccounts(): ReactElement {
-  const navigate = useNavigate();
   const { session } = Route.useRouteContext();
-  const { outcome } = Route.useSearch();
   const [loadedList, loadedProviders] = Route.useLoaderData();
-  // What happened last, under the lead, until the next action.
-  const [notice, setNotice] = useState<PageNotice>();
-  // When the fast reads after the last Check now end, in milliseconds since
-  // the epoch.
-  const [fastUntil, setFastUntil] = useState(0);
-  const list = useListConnectedAccounts({
-    query: {
-      staleTime: loadedFreshMs,
-      refetchInterval: (query) => refreshInterval(query.state.data?.data, Date.now(), fastUntil),
-    },
-  });
-  const providers = useListAccountProviders({ query: { staleTime: loadedFreshMs } });
-  const accounts = (list.data ?? loadedList).data.accounts;
-  // A failed refresh of either read, a 401 aside, which the session-end
-  // rule answers (watchSessionEnd).
-  const refreshFailed = [list.error, providers.error].find(
-    (err) => err && err.status !== unauthorized,
-  );
-  const offered = (providers.data ?? loadedProviders).data.offered.includes("gmail");
-
-  useEffect(() => {
-    if (!outcome) return;
-    // 1. Remove the outcome from the address: reloading, or coming back with
-    // Back, would otherwise report an old connection as if it had just ended.
-    // 2. Then show it: the page fills its notice a frame after it draws, so
-    // a screen reader announces it.
-    void navigate({ to: "/settings/connected-accounts", search: {}, replace: true }).then(() =>
-      setNotice(outcomeNotice(outcome)),
-    );
-  }, [outcome, navigate]);
-
   return (
-    <SettingsPage
-      title={connectedAccountsName}
-      lead={pageLead}
-      notice={notice?.text}
-      noticeTone={notice?.tone}
-    >
-      {/* A failed refresh keeps the page and says why (DESIGN.md
-          "States"); a 401 is the session-end rule's. Try again rereads what
-          failed. */}
-      {refreshFailed && (
-        <div className="py-6 text-sm">
-          <ReadError
-            message={`${listReadFailed} ${userMessage(refreshFailed)}`}
-            error={refreshFailed}
-            retrying={list.isFetching || providers.isFetching}
-            onRetry={() => {
-              if (list.error) void list.refetch();
-              if (providers.error) void providers.refetch();
-            }}
-          />
-        </div>
-      )}
-      <AccountList
-        accounts={accounts}
-        offered={offered}
-        admin={session.role === "admin"}
-        onNotice={setNotice}
-        onSyncStarted={() => setFastUntil(Date.now() + syncNowRefresh)}
-      />
-    </SettingsPage>
+    <ConnectedAccountsPage
+      session={session}
+      outcome={Route.useSearch().outcome}
+      loadedList={loadedList}
+      loadedProviders={loadedProviders}
+    />
   );
 }
