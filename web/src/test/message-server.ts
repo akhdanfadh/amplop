@@ -3,8 +3,8 @@ import type { Plugin } from "vite-plus";
 
 // The browser tests' stand-in for amplop's message routes, on the test
 // page's own origin as amplop's are on the app's. Bodies come with the
-// headers the Go server's body route sends (backend/internal/httpapi,
-// messagebody.go), so the frame meets the real sandbox and policy.
+// headers the Go server's body route sends (backend/internal/mail/mailapi,
+// messagecontent_body.go), so the frame meets the real sandbox and policy.
 export const messagePath = "/test-messages/";
 
 // The sandbox in the Go server's bodyPolicy, which the message view's

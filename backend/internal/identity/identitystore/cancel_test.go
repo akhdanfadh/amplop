@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
@@ -159,7 +159,7 @@ func TestCancelEnrollmentHTTP(t *testing.T) {
 			f := newConfirmation(t)
 			_, err := f.conn.Exec(t.Context(), "UPDATE users SET role=$1 WHERE id=$2", string(role), f.state.UserID)
 			require.NoError(t, err)
-			api := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{
+			api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
 				Session: f.sessions, TOTP: newTOTPService(t, f.db, time.Now),
 			})
 			cookie := &http.Cookie{Name: "__Host-amplop-session", Value: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
@@ -200,7 +200,7 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	codes, err := queries.ReadTOTPBackupCodes(t.Context(), f.state.UserID)
 	require.NoError(t, err)
 	require.Len(t, codes, 10)
-	api := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{
+	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
 		Session: f.sessions, TOTP: newTOTPService(t, f.db, time.Now),
 	})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/totp/enrollment", nil)

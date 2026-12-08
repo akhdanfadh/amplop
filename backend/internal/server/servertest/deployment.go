@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/mailapi"
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/mail/search/meilisearch"
@@ -161,7 +161,7 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	if options.Gmail != nil {
 		seed := *options.Gmail
 		client := googleClient
-		client.RedirectURIs = []string{httpapi.GoogleCallbackURL(mustParse(publicURL))}
+		client.RedirectURIs = []string{mailapi.GoogleCallbackURL(mustParse(publicURL))}
 		seed.Clients = append([]googleemulator.Client{client}, seed.Clients...)
 		d.Gmail = googleemulator.Start(t, seed)
 	}

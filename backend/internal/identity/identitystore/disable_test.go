@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -162,7 +162,7 @@ func TestDisableHTTP(t *testing.T) {
 	for _, code := range []string{"287082", "abcde-fghjk"} {
 		t.Run(code, func(t *testing.T) {
 			f, disabler := newTurnOff(t)
-			api := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{
+			api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
 				Session: f.sessions, Disabler: disabler, TOTP: newTOTPService(t, f.db, time.Now),
 			})
 			request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"`+code+`"}`))
@@ -195,7 +195,7 @@ func TestDisableHTTPAdmin(t *testing.T) {
 	f, disabler := newTurnOff(t)
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
 	require.NoError(t, err)
-	api := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{Session: f.sessions, Disabler: disabler})
+	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, Disabler: disabler})
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"287082"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "http://example.com")

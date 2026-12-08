@@ -18,13 +18,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/access"
 	"amplop/internal/util/encryption"
 )
 
@@ -60,8 +62,16 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	logger := slog.New(slog.DiscardHandler)
 	f.sessions = session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
 	f.codes = session.NewCodeSignIn(db, ring, totp.NewVerifier(clock), totp.NewThrottle(db, clock, logger), clock)
-	f.api = httpapi.New(logger, httpapi.Services{Session: f.sessions, CodeSignIn: f.codes})
+	f.api = newIdentityAPI(logger, identityapi.Services{Session: f.sessions, CodeSignIn: f.codes})
 	return f
+}
+
+// newIdentityAPI returns the kit with identity's operations, which ask
+// services.
+func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi.API {
+	api := httpapi.New(logger, services.Checker(), httpapi.Options{})
+	identityapi.Register(api, services)
+	return api
 }
 
 func startCodeSignIn(t *testing.T, f *codeFixture) session.SignedIn {
@@ -125,7 +135,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	current, err := f.sessions.Current(t.Context(), cookies[0].Value)
 	require.NoError(t, err)
 	assert.Equal(t, f.userID, current.Identity.User.ID)
-	assert.Equal(t, session.AccessAdmin, current.Identity.Access)
+	assert.Equal(t, access.Admin, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 	assert.NotContains(t, completed.Body.String(), cookies[0].Value)
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(cookies[0].Value)

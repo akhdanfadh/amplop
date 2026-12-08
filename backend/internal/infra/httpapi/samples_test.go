@@ -1,0 +1,188 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"amplop/internal/util/access"
+)
+
+// The sample operations' paths, one per kind of operation.
+const (
+	samplePublicReadPath  = "/test/public-read"
+	samplePublicWritePath = "/test/public-write"
+	sampleEnrollmentPath  = "/test/enrollment-read"
+	sampleMemberPath      = "/test/member-items/{id}"
+	sampleAdminPath       = "/test/admin-write"
+	sampleRedirectPath    = "/test/redirect"
+)
+
+// sampleTag groups the sample operations.
+const sampleTag = "Samples"
+
+// The sample operations' own problem types.
+const (
+	sampleRefusedType   = ProblemPrefix + "sample-refused"
+	sampleWrongType     = ProblemPrefix + "sample-wrong"
+	sampleThrottledType = ProblemPrefix + "sample-throttled"
+	sampleNotFoundType  = ProblemPrefix + "sample-not-found"
+	sampleRejectedType  = ProblemPrefix + "sample-rejected"
+	sampleAdminOnlyType = ProblemPrefix + "sample-admin-only"
+	sampleEnrollType    = ProblemPrefix + "sample-enroll"
+)
+
+// sampleBody is the body of each sample write.
+type sampleBody struct {
+	Name string `json:"name" maxLength:"40"`
+}
+
+// sampleItem is the path parameter of the member samples.
+type sampleItem struct {
+	ID int64 `path:"id" minimum:"1"`
+}
+
+// sampleRedirect is the redirect sample's input: strings only, which
+// always parse, as an operation that skips parameter checks takes.
+type sampleRedirect struct {
+	Code  string `query:"code"`
+	State string `query:"state"`
+}
+
+// sampleLanding is the redirect sample's answer.
+type sampleLanding struct {
+	Location string `header:"Location"`
+}
+
+// sampleResponses returns a problem response at each status in
+// examples, described by its example's detail and showing that example.
+func sampleResponses(api huma.API, examples map[int]*Problem) map[string]*huma.Response {
+	var statuses []int
+	for status := range examples {
+		statuses = append(statuses, status)
+	}
+	responses := problemResponses(api, statuses...)
+	for status, example := range examples {
+		response := responses[strconv.Itoa(status)]
+		response.Description = example.Detail
+		response.Content[ProblemContentType].Example = example
+	}
+	return responses
+}
+
+// sampleWrong, sampleRefused, sampleThrottled, sampleNotFound and
+// sampleRejected are the samples' own problems.
+func sampleRefused() *Problem {
+	return NewProblem(http.StatusForbidden, sampleRefusedType, "Sample refused", "The sample refuses this.")
+}
+
+func sampleWrong() *Problem {
+	return NewProblem(http.StatusUnauthorized, sampleWrongType, "Sample wrong", "The sample secret is wrong.")
+}
+
+func sampleThrottled() *Problem {
+	return NewProblem(http.StatusTooManyRequests, sampleThrottledType, "Sample throttled", "Too many sample attempts.")
+}
+
+func sampleNotFound() *Problem {
+	return NewProblem(http.StatusNotFound, sampleNotFoundType, "Sample not found", "No such sample item.")
+}
+
+func sampleRejected() *Problem {
+	return NewProblem(http.StatusUnprocessableEntity, sampleRejectedType, "Sample rejected", "The sample rejects this name.",
+		InputError{Location: "body.name", Message: "Enter another name."})
+}
+
+// addSampleRefusals adds two sample refusals of an access check to a:
+// one on administrator operations, one on member and administrator
+// operations.
+func addSampleRefusals(a *API) {
+	a.AddRefusal(NewProblem(http.StatusForbidden, sampleAdminOnlyType, "Sample administrators only", "Only an administrator may."),
+		[]access.Level{access.Admin}, "The sample caller is no administrator.", "Sample administrator operations")
+	a.AddRefusal(NewProblem(http.StatusForbidden, sampleEnrollType, "Sample enrollment", "Enroll first."),
+		[]access.Level{access.Member, access.Admin}, "The sample caller has not enrolled.", "Sample member operations")
+}
+
+// sampleShared returns the shared problems with the refusals of
+// [addSampleRefusals].
+func sampleShared() []sharedProblem {
+	a := &API{}
+	addSampleRefusals(a)
+	return sharedProblems(a.refusals)
+}
+
+// registerSamples adds one operation of each kind the closing pass
+// documents differently: a public read, a public write with its own 401,
+// 403 and 429 (as sign-in has), an enrollment read, a member read and
+// write with a path parameter and their own 404, an administrator write
+// with its own 422, and a redirect that skips parameter checks.
+func registerSamples(api *API) {
+	read := func(context.Context, *struct{}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
+	}
+	item := func(context.Context, *sampleItem) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
+	}
+	itemWrite := func(context.Context, *struct {
+		sampleItem
+		Body sampleBody
+	}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
+	}
+	write := func(context.Context, *struct{ Body sampleBody }) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
+	}
+
+	huma.Register(api.Public(), huma.Operation{
+		OperationID: "readPublicSample", Method: http.MethodGet, Path: samplePublicReadPath,
+		Tags: []string{sampleTag},
+	}, read)
+	huma.Register(api.Public(), huma.Operation{
+		OperationID: "writePublicSample", Method: http.MethodPost, Path: samplePublicWritePath,
+		Tags: []string{sampleTag}, DefaultStatus: http.StatusCreated,
+		Responses: sampleResponses(api.api, map[int]*Problem{
+			http.StatusUnauthorized:    sampleWrong(),
+			http.StatusForbidden:       sampleRefused(),
+			http.StatusTooManyRequests: sampleThrottled(),
+		}),
+	}, write)
+	huma.Register(api.Enrollment(), huma.Operation{
+		OperationID: "readEnrollmentSample", Method: http.MethodGet, Path: sampleEnrollmentPath,
+		Tags: []string{sampleTag},
+	}, read)
+	huma.Register(api.Member(), huma.Operation{
+		OperationID: "readMemberSample", Method: http.MethodGet, Path: sampleMemberPath,
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusNotFound: sampleNotFound()}),
+	}, item)
+	huma.Register(api.Member(), huma.Operation{
+		OperationID: "writeMemberSample", Method: http.MethodPatch, Path: sampleMemberPath,
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusNotFound: sampleNotFound()}),
+	}, itemWrite)
+	huma.Register(api.Admin(), huma.Operation{
+		OperationID: "writeAdminSample", Method: http.MethodPut, Path: sampleAdminPath,
+		Tags:      []string{sampleTag},
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusUnprocessableEntity: sampleRejected()}),
+	}, write)
+	huma.Register(api.Public(), huma.Operation{
+		OperationID: "redirectSample", Method: http.MethodGet, Path: sampleRedirectPath,
+		Tags:          []string{TagRedirects},
+		DefaultStatus: http.StatusSeeOther, SkipValidateParams: true,
+	}, func(context.Context, *sampleRedirect) (*sampleLanding, error) {
+		return &sampleLanding{Location: "/"}, nil
+	})
+}
+
+// sampleDoc returns the OpenAPI document of the kit holding the sample
+// operations, with the refusals of [addSampleRefusals], after the
+// closing pass.
+func sampleDoc() *huma.OpenAPI {
+	a := New(discard, nil, Options{})
+	a.AddTag(sampleTag, "Operations of each kind, for tests.")
+	registerSamples(a)
+	addSampleRefusals(a)
+	return a.document()
+}

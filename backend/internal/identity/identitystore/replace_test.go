@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -204,7 +204,7 @@ func TestReplaceParallel(t *testing.T) {
 
 func TestReplaceHTTP(t *testing.T) {
 	f, backups := newReplacement(t)
-	api := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{Session: f.sessions, Backups: backups})
+	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, Backups: backups})
 	send := func(path, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")

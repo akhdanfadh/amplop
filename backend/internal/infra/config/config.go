@@ -103,7 +103,7 @@ type Config struct {
 	Google         *Google             // nil: Gmail is not offered
 	HTTPAddr       string              // host:port serve listens on, e.g. 0.0.0.0:8080
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
-	RequestTimeout time.Duration       // each request's time in serve, which httpapi's Services.RequestTimeout takes; no variable sets it
+	RequestTimeout time.Duration       // each request's time in serve, which httpapi's Options.RequestTimeout takes; no variable sets it
 	S3             S3                  // where message content is kept
 	Search         Search              // where Meilisearch answers
 	SetupToken     sensitive.Text      // empty disables first-admin setup

@@ -32,19 +32,20 @@ the area you change before editing it:
 
 ## Go
 
-- Errors flow outward: feature handlers map known errors with `newProblem`,
-  choosing status, type, and safe text. An explicitly mapped 5xx keeps that
-  text. Unexpected errors are returned as is and become a logged, fixed 500;
-  one caused by the request's own deadline becomes a 503 `service-busy`
-  with `Retry-After`, and the cancellation of a request whose client left
-  is logged at info as 499, in one place for every operation. Public error text
-  and input messages contain no rejected values or causes.
+- Errors flow outward: feature handlers map known errors with
+  `httpapi.NewProblem`, choosing status, type, and safe text. An
+  explicitly mapped 5xx keeps that text. Unexpected errors are returned as
+  is and become a logged, fixed 500; one caused by the request's own
+  deadline becomes a 503 `service-busy` with `Retry-After`, and the
+  cancellation of a request whose client left is logged at info as 499, in
+  one place for every operation. Public error text and input messages
+  contain no rejected values or causes.
 - A throttle's refusal is an `*attemptlimit.Error` carrying its wait; map
-  it with `retryAfterProblem`, which adds `Retry-After`.
+  it with `httpapi.RetryAfter`, which adds `Retry-After`.
 - An operation answers only the web app's `fetch()` calls, and one tagged
   Redirects only a page load, through `withFetchDest`. One a browser
   loads another way, e.g. a message body in a frame or an image, lists
-  its `Sec-Fetch-Dest` values under `fetchDestKey`. A GET changes
+  its `Sec-Fetch-Dest` values under `httpapi.FetchDestKey`. A GET changes
   nothing either way.
 - Services take a `*slog.Logger` from `internal/server`, built by
   `logging.New` in `cmd/amplop`. Log with the request's context, e.g.
@@ -64,8 +65,12 @@ the area you change before editing it:
 - A transaction that writes runs at READ COMMITTED and takes its locks in
   the order the package comment of `internal/infra/postgres` gives, never
   going back up; a lock that fits no rank is added to that list first.
-- Names: middleware `with<Thing>`, feature registration `register<Feature>`,
-  operation registration `register<Operation>`, handlers `handle<Operation>`.
+- Names: middleware `with<Thing>`, an area's registration `Register`,
+  feature registration `register<Feature>`, operation registration
+  `register<Operation>`, handlers `handle<Operation>`. An operation is
+  registered on its access level's group, e.g. `api.Member()`; identity's
+  handlers read the checked session with `currentFrom`, mail's read the
+  caller with `httpapi.CallerFrom`.
   One noun per concept across file, function, and test: `requestlog.go`,
   `withRequestLog`, `TestRequestLog`.
 - One verb per kind of test: `Validate` holds input to a rule and returns
@@ -109,11 +114,12 @@ The web app reads these from the contract; keep them stable:
   `ProblemType`, which lists only the shared types and those an example
   shows.
 - A write a client may repeat by itself, e.g. one that takes an
-  `Idempotency-Key`, sets `Extensions: idempotent()`; its doc comment
-  (`httpapi/idempotent.go`) says which writes qualify.
-- Every operation lists one tag from `httpapi/tags.go` and a summary
-  that is a Title Case title of at most five words, e.g. "Sign In with
-  Code"; what it does in detail goes in `Description`.
+  `Idempotency-Key`, sets `Extensions: httpapi.Idempotent()`; its doc
+  comment (`infra/httpapi/idempotent.go`) says which writes qualify.
+- Every operation lists one tag its area's `Register` adds, or one of the
+  kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
+  title of at most five words, e.g. "Sign In with Code"; what it does in
+  detail goes in `Description`.
 - A signed-in operation answers 401 only when no session is left: the
   web reads every 401 on a signed-in page as an ended session
   (`watchSessionEnd`). A wrong password or code there is a 403 or 422.

@@ -829,15 +829,18 @@ GET, HEAD, and OPTIONS must not perform user actions, such as changing mail.
 Session checks may refresh activity timestamps or delete expired session rows.
 Cross-site protection always allows these methods; use write methods for actions.
 
-Access checks use Huma middleware because it can read the matched operation's
-`Metadata["access"]`. Declare `session.AccessPublic` for public operations,
-`session.AccessEnrollment` for those an administrator still setting up
-two-factor authentication may use too (reading the session, signing out,
-the setup itself), `session.AccessMember` for any valid session, or
-`session.AccessAdmin` for administrators with confirmed TOTP. Missing or
-invalid metadata requires admin access. This metadata is shared endpoint
-configuration. Each request's context holds the checked session reference
-and user's identity.
+Access checks run as Huma group middleware, which runs on every operation
+of its group. Register an operation on the group of its access level:
+`Public()` for public operations, `Enrollment()` for those an administrator
+still setting up two-factor authentication may use too (reading the
+session, signing out, the setup itself), `Member()` for any valid session,
+or `Admin()` for administrators with confirmed TOTP. The group gives the
+operation its level (`access.Public` and the others, in
+`internal/util/access`) and, beyond `Public`, the session cookie's security
+requirement. The kit asks identity's checker whether the session may call
+the operation; each request's context then holds the caller, the member's
+and the session's IDs, which `CallerFrom` reads, and identity's checked
+session, which identity's own handlers read.
 
 Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
 caches do not retain account data or reuse stale authentication responses.
@@ -861,7 +864,7 @@ calls (`empty`), and only a page load (`document`) for an operation
 tagged Redirects; anything else, e.g. an `<img>` naming an API path, gets
 a 403 `fetch-destination-refused` before the session check. An
 operation a browser loads another way lists its destinations under the
-`fetchDestKey` metadata, e.g. `iframe` for a message body. A request
+`FetchDestKey` metadata, e.g. `iframe` for a message body. A request
 without the header, e.g. from curl, passes. The message view frames
 mail on amplop's origin, so an image in a message naming an API address,
 which the sanitizer keeps only as an absolute URL once the member loads
@@ -873,7 +876,7 @@ Operation IDs use camelCase. Schema names come from Go type names, e.g.
 renaming a payload type is a breaking change.
 
 Huma's operation metadata and Go response types define the API contract.
-Each operation's response helper calls `problemResponses(api, statuses...)`
+Each operation's response helper calls `api.ProblemResponses(statuses...)`
 for the statuses its handler answers, then sets their descriptions and
 examples. Pass that map as `Responses` when registering the operation. A
 status sent from outside the handler, e.g. by a middleware or by Huma
@@ -899,7 +902,7 @@ go run ./cmd/amplop export ../api/generated/openapi.json
 
 ## Errors
 
-Handlers map known service errors with `newProblem`, choosing safe public
+Handlers map known service errors with `NewProblem`, choosing safe public
 text and a stable type. This includes expected 5xx failures: an explicitly
 mapped 503 can explain maintenance. Unclassified errors are returned as is,
 become a fixed 500 `internal-error`, and log their technical cause with the
@@ -1548,7 +1551,7 @@ first); run it longer with `make fuzz-backend`, e.g.
 `make fuzz-backend FUZZTIME=1h`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
-body from its own URL; `httpapi`'s `messageBody` builds that response.
+body from its own URL; `mailapi`'s `messageBody` builds that response.
 It sanitizes the whole copy first, so a store that fails midway gets an
 error answer rather than a message cut short, then sends it as
 `text/html; charset=utf-8` with `Cache-Control: no-store` and a
@@ -1584,13 +1587,13 @@ signed-in member's own connected accounts:
   `clipped` set, and its part URL holds the whole text.
 - `GET /messages/{id}/bodies/{part}` returns `messageBody` for an HTML
   part the view shows as a body, with `?remote=allowed` for the copy
-  that loads remote images. It lists `iframe` under `fetchDestKey`.
+  that loads remote images. It lists `iframe` under `FetchDestKey`.
 - `GET /messages/{id}/parts/{part}` returns a part the view shows or
   offers, as stored: a text body in UTF-8, anything else as received. It
   serves PNG, JPEG, GIF, and WebP inline with `nosniff`, and anything
   else, SVG included, as an attachment under
   `Content-Security-Policy: sandbox; default-src 'none'`. It lists
-  `image`, `document`, and `empty` under `fetchDestKey`: an image in a
+  `image`, `document`, and `empty` under `FetchDestKey`: an image in a
   body, a part opened in a tab, and a download link and the web app's
   calls, which both send `empty`.
 
@@ -1738,9 +1741,8 @@ sign-out, and the two-factor enrollment operations accept it, every other
 operation answers 403 `totp-required`, and its session lives 15 minutes.
 Finishing enrollment replaces it with a full session. Members always
 receive member access and `totpRequired: false`, whether or not they enable
-TOTP. Operations declare their level in `accessKey` metadata
-(`session.AccessEnrollment`, `AccessMember`, `AccessAdmin`); missing
-metadata means admin.
+TOTP. Operations take their level from the group they are registered on
+(`access.Enrollment`, `access.Member`, `access.Admin`).
 
 Identity reads the current account and factor through the session row in one
 query. A session revoked by finishing two-factor enrollment cannot gain admin
@@ -1826,7 +1828,7 @@ which says how long until one more attempt fits; a new throttle uses it
 too. Each keeps its own key, storage, and lock: under the lock it counts the
 earlier attempts, then saves this one only if it fits. A
 refusal is an `*attemptlimit.Error` that wraps the feature's `ErrThrottled`
-and carries the wait; `retryAfterProblem` in `httpapi` turns it into the
+and carries the wait; `RetryAfter` in `httpapi` turns it into the
 header. Every documented 429 lists the header as required, so a new 429 must
 send it.
 
@@ -3634,7 +3636,8 @@ server and worker on a PostgreSQL database of the test's own. It lives
 in `internal/server/apitests`: one file per feature, and one per part of
 the kit for the kit's own tests. Every test there calls `t.Parallel()`
 itself, so the package's tests run side by side, and the package's
-`TestMain` calls `servertest.Main`.
+`TestMain` calls `servertest.Main`. A rule on the whole exported contract
+needs no server and sits in `internal/server/contract_test.go`.
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
@@ -3755,10 +3758,10 @@ rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
-those rules to the outside world. One of them holds one layer for every
-feature and sits outside the areas, `httpapi`; the others sit in the
-area they serve. The database code sits in each area,
-`identity/identitystore` and `mail/mailstore`, on the database kit
+those rules to the outside world, and each sits in the area it serves.
+The HTTP handlers sit in each area, `identity/identityapi` and
+`mail/mailapi`, on the HTTP kit `infra/httpapi`; so does the database
+code, `identity/identitystore` and `mail/mailstore`, on the database kit
 `infra/postgres`, and so do the background jobs,
 `identity/identityjobs` and `mail/mailjobs`, on the job kit
 `infra/dbosutil`.
@@ -3768,10 +3771,13 @@ area they serve. The database code sits in each area,
   rules, its `Service`, and a `Storage` interface listing what it needs
   saved. It reaches a server or a database only through interfaces it
   declares, so its tests need neither.
-- `httpapi` registers every feature's operations and holds the shared
-  middleware and error handling. For each feature it declares an
-  interface for what its operations call, e.g. `systemEmailService`, so its
-  tests answer with fixed results instead of running the feature's rules.
+- `identityapi` and `mailapi` register their area's operations, each on
+  the group of its access level, e.g. `api.Member()`. For each feature
+  they declare an interface for what its operations call, e.g.
+  `identityapi`'s `systemEmailService`, so their tests answer with fixed
+  results instead of running the feature's rules.
+- `httpapi`, the HTTP kit, knows no feature. Identity's session check
+  reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
   `DB`, and `mailstore` each mail feature's. A write that must save
   several features' data together is one `DB` method running one
@@ -3793,8 +3799,9 @@ area they serve. The database code sits in each area,
   `emailaddress` (the address rule), `attemptlimit` (the window count),
   `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), `encryption` (stored secrets
-  under a rotating key list), or `sensitive` (a secret that prints as a
-  placeholder and that encoders refuse).
+  under a rotating key list), `sensitive` (a secret that prints as a
+  placeholder and that encoders refuse), `access` (the four levels an
+  operation asks of its caller), or `memberid` (a member's ID).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)
@@ -3806,7 +3813,7 @@ area they serve. The database code sits in each area,
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request), `postgres`, the database kit (the
   connection pool, the migrations, audit events, and `querylint`, the
-  query files' check), and `webapp`.
+  query files' check), `httpapi`, the HTTP kit, and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3857,9 +3864,10 @@ area they serve. The database code sits in each area,
   `messagecontent.Store`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
-  build's layout, not the web app's code. `httpapi` declares a `webApp`
-  interface and sends it the reads outside `/api`, keeping the API's 404
-  and 405 for the rest, so its tests use a fake.
+  build's layout, not the web app's code. `httpapi` takes its `Build` and
+  sends it the reads outside `/api`, keeping the API's 404 and 405 for
+  the rest; its tests load a build of two files from an
+  `fstest.MapFS`.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
@@ -3872,8 +3880,10 @@ area they serve. The database code sits in each area,
   DBOS's API takes. A jobs package never imports its area's store: the
   store declares the interface, and `server` hands it the client.
 - `server` runs amplop's two processes. `Serve` builds each feature's
-  `Service`, hands it to `httpapi` in `httpapi.Services`, loads
-  `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
+  `Service`, hands it to `identityapi.Services` or `mailapi.Services`,
+  loads `webapp`'s build for `ServeWebApp`, and serves the API; `Contract`
+  builds the same API with no services, for `amplop export` and the
+  server tests' spec; `RunWorker`
   fills each area's `Services` and runs the worker with the kit
   settings, waits and retries it is given, `DefaultJobs` in production.
   Each takes its settings, clock, logger, and listener as values.
@@ -3906,7 +3916,9 @@ comment groups related code for readability, as
 
 Keep shared paths, service interfaces, handler dependencies, and the
 `register<Feature>` entry point at the top. That entry point calls a
-`register<Operation>` function for each operation.
+`register<Operation>` function for each operation, which registers it on
+the group of its access level, e.g. `api.Member()`; the group gives it
+its access check and, beyond `Public()`, its `Security`.
 
 Group each operation under a banner (see
 [Files and sections](#files-and-sections)), and keep its constants,
@@ -3930,12 +3942,13 @@ To add a feature, e.g. `account`:
    A lock or transaction that must not interleave gets a test of its own
    against PostgreSQL; the rest is tested through the operations (step
    5).
-4. `httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
-   Declare an `accountService` interface and a `registerAccount` entry point.
-   Add an `Account` field to `Services` and call `registerAccount` in
-   `New`, before `documentSharedProblems` and `registerProblemTypes`, which
-   document the operations registered so far.
-5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
+4. `internal/identity/identityapi/account.go`: follow
+   [HTTP feature files](#http-feature-files). Declare an `accountService`
+   interface and a `registerAccount` entry point. Add an `Account` field
+   to the package's `Services` and call `registerAccount` in its
+   `Register`, which also adds a new tag with `api.AddTag`.
+5. `internal/server/serve.go`: set `Account` in `Serve`'s
+   `identityapi.Services`.
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.
@@ -3957,9 +3970,9 @@ resumes at the first step without one. The rules every job follows:
 - Steps call plain feature methods. The area's jobs package, e.g.
   `internal/mail/mailjobs`, declares a small interface for what it calls
   and a field for it in its `Services`, which `internal/server/worker.go`
-  fills, as `Serve` fills `httpapi.Services`. Its `Register` registers
-  the area's workflows and schedules, as `httpapi.New` registers every
-  operation.
+  fills, as `Serve` fills `mailapi.Services`. Its `Register` registers
+  the area's workflows and schedules, as `mailapi.Register` registers the
+  area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with

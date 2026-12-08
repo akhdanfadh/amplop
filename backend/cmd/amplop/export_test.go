@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/server"
 )
 
 func TestExport(t *testing.T) {
@@ -21,7 +21,7 @@ func TestExport(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	want, err := httpapi.New(discard, httpapi.Services{}).OpenAPI()
+	want, err := server.Contract(discard)
 	require.NoError(t, err)
 
 	// Strings, not bytes: a mismatch then prints as a text diff.

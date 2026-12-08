@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/access"
 )
 
 const (
@@ -119,7 +120,7 @@ func newSessionsFixture() sessionsFixture {
 		row(4, 43, time.Hour, Device{UserAgent: chromeOnMac}),
 	}}
 	current := Authenticated{
-		Identity: Identity{User: account.User{ID: 42}, Access: AccessMember},
+		Identity: Identity{User: account.User{ID: 42}, Access: access.Member},
 		Session:  Reference{hash: store.rows[1].TokenHash},
 	}
 	return sessionsFixture{service: NewService(store, nil, nil, clock.Now), store: store, current: current, clock: clock}

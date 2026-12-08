@@ -23,7 +23,8 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/infra/httpapi"
+	"amplop/internal/server"
 )
 
 // problemContentType is the media type of every error amplop sends (RFC
@@ -45,9 +46,9 @@ type apiSpec struct {
 }
 
 // programSpec returns the API spec, built in memory once per program from
-// what [httpapi.New] registers, as amplop export writes it.
+// what [server.Contract] returns, as amplop export writes it.
 var programSpec = sync.OnceValues(func() (*apiSpec, error) {
-	data, err := httpapi.New(slog.New(slog.DiscardHandler), httpapi.Services{}).OpenAPI()
+	data, err := server.Contract(slog.New(slog.DiscardHandler))
 	if err != nil {
 		return nil, err
 	}

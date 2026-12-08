@@ -1,0 +1,41 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// registerHealth adds the health operation.
+func registerHealth(api *API) {
+	registerGetHealth(api)
+}
+
+// ========================
+// Health
+// ========================
+
+const healthPath = "/health"
+
+type healthStatus struct {
+	Status string `json:"status" enum:"ok"`
+}
+
+// registerGetHealth adds the process-health check.
+func registerGetHealth(api *API) {
+	huma.Register(api.Public(), huma.Operation{
+		OperationID:   "getHealth",
+		Method:        http.MethodGet,
+		Path:          healthPath,
+		Summary:       "Check Health",
+		Tags:          []string{tagHealth},
+		Description:   "Answers while this process can serve requests. It does not check the database.",
+		DefaultStatus: http.StatusOK,
+	}, handleGetHealth)
+}
+
+// handleGetHealth reports that this process can answer HTTP requests.
+func handleGetHealth(_ context.Context, _ *struct{}) (*Output[healthStatus], error) {
+	return Data(healthStatus{Status: "ok"}), nil
+}
