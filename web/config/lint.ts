@@ -307,6 +307,18 @@ const held = (files: string[], ...groups: ImportGroup[]) => [
   },
 ];
 
+/**
+ * The layout routes that draw what surrounds their pages, e.g. the root's
+ * document or the mail frame. A new one joins this list.
+ */
+const layoutRoutes = [
+  "src/routes/__root.tsx",
+  "src/routes/_app.tsx",
+  "src/routes/_app/_mail.tsx",
+  "src/routes/_app/settings.tsx",
+  "src/routes/_auth.tsx",
+];
+
 export const lint = {
   // react-perf flags idiomatic inline handlers. import is on for the
   // import rules below; at these categories it adds little over
@@ -537,6 +549,19 @@ export const lint = {
     ...held(["src/features/mail/*/**"], noArea("identity"), noFrame, noParent),
     ...held(["src/test/**"], noFeature, noFrame, noParent),
     ...held(["src/app/**", "src/routes/**", ...testKitStart, "src/*.{ts,tsx}"]),
+    // A route file nests no element inside another, so it hands its page
+    // what the route read as props and cannot build a page's markup: a
+    // page lives in its feature, beside its test, text and forms. A layout
+    // (layoutRoutes) draws what surrounds its pages, so it is exempt; a
+    // route that hands its page the child route's <Outlet /> disables the
+    // rule on that line. Not seen: text or an expression inside an
+    // element, JSX first held in a variable, and a choice between elements
+    // by if or ?:.
+    {
+      files: ["src/routes/**"],
+      excludeFiles: layoutRoutes,
+      rules: { "react/jsx-max-depth": ["error", { max: 0 }] },
+    },
     // Orval's generated code breaks three rules by design: it casts its
     // own types, reverses in place the arrays its header helper builds
     // itself, and turns each value of a repeated query parameter, e.g.

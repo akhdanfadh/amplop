@@ -137,6 +137,7 @@ function Place(): ReactElement {
       account={account}
       openId={open?.params.conversationId}
       pane={nothingOpen ? "list" : "reader"}
+      // oxlint-disable-next-line react/jsx-max-depth -- the child route's page, handed to this page as its reading pane.
       reader={<Outlet />}
       search={place === searchPlace ? filters : undefined}
     />

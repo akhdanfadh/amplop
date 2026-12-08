@@ -106,38 +106,43 @@ so a new feature is a new folder in its area. Lint holds what may import
 what, and its settings say why (`config/lint.ts`). What each folder
 holds:
 
-- `src/features/identity/setup`: first-admin form, validation, and installation gate.
-- `src/features/identity/auth`: sign-in form, validation, session messages, and the
-  code step's rule for when a sign-in has ended.
-- `src/features/identity/totp`: two-factor setup (`useSetupFlow`), backup-code
+- `src/features/identity/setup`: the `/setup` page, its first-admin form,
+  validation, and the installation gate.
+- `src/features/identity/auth`: the sign-in page, its password and code
+  forms, validation, session messages, and the code step's rule for when a
+  sign-in has ended.
+- `src/features/identity/totp`: two-factor's page under Security and the
+  `/two-factor-setup` page, the setup both run (`useSetupFlow`), backup-code
   replacement, turning it off, and Security's two-factor section.
 - `src/features/identity/sessions`: the signed-in browser list and ending sessions.
-- `src/features/identity/security`: the Security page's name, which the settings
-  sidebar and two-factor's way back share, and the page's test.
+- `src/features/identity/security`: the Security page, which puts the Email,
+  two-factor, and session sections together and signs this browser out, and
+  its name, which the settings sidebar and two-factor's way back share.
 - `src/features/identity/email-verification`: the Security page's Email section, the
-  `/verify-email` page, and their wording. That page, unlike the other link
-  pages, lives here whole: its outcome screens read the session and the
-  redeem's result.
-- `src/features/identity/system-email`: the system email settings form, its schema,
-  the test message form and its result wording, and whether the saved
-  settings passed a test (`systemEmailState`), which the badge and the
-  setup reminder share.
+  `/verify-email` page, and their wording.
+- `src/features/identity/system-email`: the System email page, its settings
+  form and schema, the test message form and its result wording, and
+  whether the saved settings passed a test (`systemEmailState`), which the
+  badge and the setup reminder share.
 - `src/features/identity/setup-reminder`: the banners for each setup step the
   signed-in member owes (`SetupReminder`), and their wording.
-- `src/features/identity/members`: the member list's columns and cells, the table
-  with its confirmation dialog, and its wording.
-- `src/features/identity/registration`: the Registration page's section and badge,
-  the `/register` and `/register/complete` forms, and their wording.
+- `src/features/identity/members`: the Members page, the member list's columns
+  and cells, the table with its confirmation dialog, and its wording.
+- `src/features/identity/registration`: the Registration page with its section
+  and badge, the `/register` and `/register/complete` pages with their forms,
+  and their wording.
 - `src/features/identity/password-reset`: the `/forgot-password` and
-  `/reset-password` forms, the reset form's schema, and their wording.
-- `src/features/mail/connected-accounts`: the Connected accounts section with
-  its connect, rename, check, reconnect, and disconnect actions, the
-  banner every signed-in page shows while syncing has stopped, and the
-  page's wording, including each way a connection can end and where each
-  sync stands.
-- `src/features/mail/messages`: the conversation view (`ConversationView`),
-  the reading pane's frame (`ReadingPane`) and an open message
-  (`OpenMessage`), which the Outbox shares, a message's content, its HTML
+  `/reset-password` pages with their forms, the reset form's schema, and
+  their wording.
+- `src/features/mail/connected-accounts`: the Connected accounts page and its
+  section with its connect, rename, check, reconnect, and disconnect
+  actions, the banner every signed-in page shows while syncing has stopped,
+  and the page's wording, including each way a connection can end and where
+  each sync stands.
+- `src/features/mail/messages`: the conversation view (`ConversationView`);
+  what the Outbox shares, i.e. the reading pane's frame (`ReadingPane`),
+  an open message (`OpenMessage`), and the pane while nothing is open
+  (`EmptyPane`); a message's content, its HTML
   and plain-text bodies, sizing the body's frame, plain-text links, the
   header's wording, and whether a Reply-To sends replies to another
   domain (`reply-to.ts`).
@@ -198,7 +203,9 @@ holds:
 - `src/hooks`: React hooks shared by features, such as a page reading its
   link's secret, the layout the window's width allows, or a page focusing
   its heading once a closing drawer lets go (`useFocusOnOpen`).
-- `src/routes`: route registration and page composition.
+- `src/routes`: one file per route. It holds the route's address, guard,
+  loader, search rule, and tab title, and names its page, which lives in
+  its feature's folder.
 - `src/test`: setup for the tests, the fake server (`fakeServer`),
   `appRouter`, the app's router loaded at an address, `stubRouter`, a
   made-up router around one component, `testQueryClient`, a test's
@@ -211,14 +218,25 @@ What this layout costs:
 
 - `src/features/mail/conversations` stays the largest folder by far, one
   flat list: its parts import each other too much to come apart.
-- What puts features together lives outside them, in a route or
+- What puts the two areas together lives outside them, in a route or
   `src/app`: the mail frame is written in its route, and the settings
   sidebar, which names pages of both areas, in `src/app`.
+- A route and its page are two files, so a change to what a page takes
+  from its route edits both.
 
 Keep feature folders flat until they need more structure. File names can omit
 what the folder already says, e.g. `features/identity/setup/form.tsx` exports
 `SetupForm`. Keep names that identify a particular operation, such as
-`features/identity/auth/sign-in-form.tsx`. Tests stay beside the code they test.
+`features/identity/auth/sign-in-form.tsx`. A feature's own page, the one
+its folder is named for, is `page.tsx`, e.g.
+`features/identity/members/page.tsx` exports `MembersPage`, and
+`features/identity/totp/page.tsx` is two-factor's. Any other page takes
+its route file's name, e.g. `forgot-password-page.tsx`, or
+`sign-in-page.tsx` in `auth`, which holds more than sign-in. A page's
+file exports only the page: its route's guard and head, and its loader
+unless the route splits it off, are in the app's first download, and
+one that imported from the page's file would bring the whole page with
+it. Tests stay beside the code they test.
 
 ## Routes
 
@@ -288,7 +306,8 @@ the app's router.
 A page whose data it cannot draw without, e.g. System email, Registration,
 or Members, reads it in its route's loader, made by `cachedLoader`
 (`src/api/cached-read.ts`), so the router's loading and failure views
-below cover it; a page with two reads, e.g. Connected accounts, reads
+below cover it, and its route hands the page the answer, as `loaded`; a
+page with two reads, e.g. Connected accounts, reads
 them side by side with `cachedRead` and throws a 401 before any other
 failure; mail's loaders check that the address names a label or account
 the member has. The page's own query counts what the loader read in the

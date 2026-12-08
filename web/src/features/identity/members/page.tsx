@@ -1,0 +1,48 @@
+import type { ReactElement } from "react";
+import { useListMembers, type ListMembersQueryResult } from "@/api/generated/amplop";
+import type { CurrentSession } from "@/api/generated/model";
+import { userMessage } from "@/api/problem";
+import { ReadError } from "@/components/read-error";
+import { loadedFreshMs } from "@/api/cached-read";
+import { MemberTable } from "./table";
+import { accountsAbout, accountsTitle, listReadFailed, membersLead, membersName } from "./text";
+import { SettingsPage, SettingsSection } from "@/components/settings-page";
+
+const unauthorized = 401;
+
+/**
+ * MembersPage lists every account on this amplop and deactivates or
+ * reactivates members. session is the signed-in member's, and loaded the
+ * list its route read before the page drew. The page fills the window and
+ * the list scrolls inside it.
+ */
+export function MembersPage({
+  session,
+  loaded,
+}: {
+  session: CurrentSession;
+  loaded: ListMembersQueryResult;
+}): ReactElement {
+  const list = useListMembers({ query: { staleTime: loadedFreshMs } });
+  const members = (list.data ?? loaded).data.members;
+
+  return (
+    <SettingsPage title={membersName} lead={membersLead} height="fill">
+      {/* A failed refresh keeps the list and says why (DESIGN.md "States");
+          a 401 is the session-end rule's. */}
+      {list.error && list.error.status !== unauthorized && (
+        <div className="py-6 text-sm">
+          <ReadError
+            message={`${listReadFailed} ${userMessage(list.error)}`}
+            error={list.error}
+            retrying={list.isFetching}
+            onRetry={() => void list.refetch()}
+          />
+        </div>
+      )}
+      <SettingsSection title={accountsTitle} about={accountsAbout} layout="fill">
+        <MemberTable members={members} yourEmail={session.email} />
+      </SettingsSection>
+    </SettingsPage>
+  );
+}

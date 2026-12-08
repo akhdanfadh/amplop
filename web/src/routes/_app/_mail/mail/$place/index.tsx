@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { nothingOpen } from "@/features/mail/conversations/text";
+import { EmptyPane } from "@/features/mail/messages/empty-pane";
 
 /**
  * The reading pane with no conversation open.
@@ -8,9 +9,5 @@ import { nothingOpen } from "@/features/mail/conversations/text";
 export const Route = createFileRoute("/_app/_mail/mail/$place/")({ component: NothingOpen });
 
 function NothingOpen(): ReactElement {
-  return (
-    <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-      {nothingOpen}
-    </div>
-  );
+  return <EmptyPane text={nothingOpen} />;
 }

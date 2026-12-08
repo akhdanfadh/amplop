@@ -1,0 +1,16 @@
+# Commits `git blame` passes over, so a line is blamed on the commit that
+# last changed what it says. CONTRIBUTING.md, "Branches", says how to
+# turn it on.
+#
+# A commit belongs here only when a tool made all of it and it changes
+# only the form of lines: a reformat, a comment conversion. git blames
+# every line such a commit changed on an earlier commit, so a real edit
+# inside it would be blamed on the wrong one. A move is never listed:
+# git blame follows a moved file by itself.
+#
+# A hash is added in a later commit, once the commit it names is merged:
+# a commit cannot hold its own hash, and a rebase gives it a new one. All
+# 40 characters: with a shorter hash here, every `git blame` fails.
+
+# style(web): make declaration comments doc comments
+688c530c64b04df7881aaf8f64d1c51533587592
