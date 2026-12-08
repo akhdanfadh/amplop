@@ -31,16 +31,18 @@
   // The commit's body lists what moved, since one commit updates a group.
   "commitBodyTable": true,
 
-  // New pull requests on Sunday evening UTC only, with the weekly run
+  // New pull requests on Sundays (UTC) only, with the weekly run
   // (.github/workflows/weekly.yml's schedule says why then); some kinds
   // only on the month's first Sunday (packageRules below). The window is
-  // hours wide because GitHub may start a scheduled run late. Outside it a
+  // the whole day and its first run starts early in it, because GitHub
+  // may start a scheduled run late: in December 2026 it started them 5 to
+  // 12 hours late, here and in many other repositories. Outside it a
   // run does only what was ticked on the Dashboard, security fixes, and a
   // Go patch (packageRules below); other open pull requests stay as they
   // are until the next Sunday, a tick, or a merge. The zone is named: a
   // schedule otherwise follows the zone of the machine Renovate runs on.
   "timezone": "Etc/UTC",
-  "schedule": ["* 18-23 * * 0"],
+  "schedule": ["* * * * 0"],
   "updateNotScheduled": false,
 
   // A fresh release is where a poisoned version shows up first, so an
@@ -159,12 +161,12 @@
     // included, would take any of those days and every Sunday.
     {
       "matchManagers": ["github-actions", "custom.regex"],
-      "schedule": ["* 18-23 1-7 * 0"]
+      "schedule": ["* * 1-7 * 0"]
     },
     {
       "matchFileNames": [".github/renovate/package.json"],
       "matchDepTypes": ["devDependencies", "devEngines.runtime", "devEngines.packageManager"],
-      "schedule": ["* 18-23 1-7 * 0"]
+      "schedule": ["* * 1-7 * 0"]
     },
 
     // Renovate's own packages. pnpm names no audit.ignore or
