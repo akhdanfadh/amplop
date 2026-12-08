@@ -23,7 +23,7 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/infra/httpapi"
 )
 
 // problemContentType is the media type of every error amplop sends (RFC

@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/infra/httpapi"
 )
 
 var discard = slog.New(slog.DiscardHandler)

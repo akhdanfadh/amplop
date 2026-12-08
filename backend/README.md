@@ -3810,7 +3810,7 @@ area they serve. The database code sits in each area,
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request), `postgres`, the database kit (the
   connection pool, the migrations, audit events, and `querylint`, the
-  query files' check), and `webapp`.
+  query files' check), `httpapi`, the HTTP kit, and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3937,7 +3937,7 @@ To add a feature, e.g. `account`:
    A lock or transaction that must not interleave gets a test of its own
    against PostgreSQL; the rest is tested through the operations (step
    5).
-4. `httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
+4. `infra/httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
    Declare an `accountService` interface and a `registerAccount` entry point.
    Add an `Account` field to `Services` and call `registerAccount` in
    `New`, before `documentSharedProblems` and `registerProblemTypes`, which

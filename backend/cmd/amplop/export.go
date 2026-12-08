@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"os"
 
-	"amplop/internal/httpapi"
+	"amplop/internal/infra/httpapi"
 )
 
 const exportPerm = 0o644 // new files: owner writes, everyone reads

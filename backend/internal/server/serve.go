@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"time"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identityjobs"
@@ -33,6 +32,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/webapp"
 	"amplop/internal/mail/connectedaccount"

@@ -111,8 +111,8 @@ The web app reads these from the contract; keep them stable:
   shows.
 - A write a client may repeat by itself, e.g. one that takes an
   `Idempotency-Key`, sets `Extensions: httpapi.Idempotent()`; its doc
-  comment (`httpapi/idempotent.go`) says which writes qualify.
-- Every operation lists one tag from `httpapi/tags.go` and a summary
+  comment (`infra/httpapi/idempotent.go`) says which writes qualify.
+- Every operation lists one tag from `infra/httpapi/tags.go` and a summary
   that is a Title Case title of at most five words, e.g. "Sign In with
   Code"; what it does in detail goes in `Description`.
 - A signed-in operation answers 401 only when no session is left: the

@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"

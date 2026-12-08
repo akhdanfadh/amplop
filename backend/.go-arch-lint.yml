@@ -117,7 +117,7 @@ components:
   mailjobs:            { in: internal/mail/mailjobs }
 
   # The package that holds one layer for every feature.
-  httpapi:             { in: internal/httpapi }
+  httpapi:             { in: internal/infra/httpapi }
 
   # Machinery that knows no feature: the settings, the job kit, the
   # loggers, the database kit with its generated queries, and the built

@@ -17,13 +17,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/infra/httpapi"
 )
 
 const deactivatedPassword = "a long member password"

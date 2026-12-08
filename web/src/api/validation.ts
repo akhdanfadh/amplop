@@ -5,7 +5,7 @@ const notBlank = String(/\S/);
 // The pattern emailAddress adds to an address field.
 const addressPattern = z.regexes.unicodeEmail;
 // The server's text for an address it refuses (invalidEmailMessage in
-// backend/internal/httpapi/problem.go).
+// backend/internal/infra/httpapi/problem.go).
 const invalidEmail = "Enter an email address, like name@example.com.";
 
 // Number formats that allow only whole numbers, e.g. z.int()'s "safeint".
