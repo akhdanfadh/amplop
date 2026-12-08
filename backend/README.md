@@ -4008,9 +4008,9 @@ For a job that runs once per request, follow the recovery notice
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
-   package's `Jobs` interface with the transaction, which `dbos.Client`
-   implements with `dbos.Enqueue` and the options `dbosutil.InTx`
-   returns, as `UpdateRecovery` and `EnqueueRecoveryNotice` do. `InTx`
+   package's `Jobs` interface with the transaction, which the area's jobs
+   client, e.g. `identityjobs.Client`, implements with `dbos.Enqueue` and
+   the options `dbosutil.InTx` returns, as `UpdateRecovery` and `EnqueueRecoveryNotice` do. `InTx`
    makes cancelling the caller stop the enqueue; DBOS alone would not.
    The feature never sees the transaction or DBOS. A test makes the
    change fail at commit and checks that no workflow was saved.

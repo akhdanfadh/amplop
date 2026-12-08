@@ -20,13 +20,6 @@ type Jobs struct {
 	SendRetries dbosutil.Retries
 	// CheckRetries retries the send job's look for the message in Sent.
 	CheckRetries dbosutil.Retries
-	// LinkRetries retries the send of a password reset link.
-	LinkRetries dbosutil.Retries
-	// NoticeRetries retries the send of a notice: the recovery notice's and
-	// the password changed notice's.
-	NoticeRetries dbosutil.Retries
-	// ListRetries retries the recovery notice's list of administrators.
-	ListRetries dbosutil.Retries
 	// RevokeRetries retries the revocation of a disconnected account's
 	// token, and the discard of it.
 	RevokeRetries dbosutil.Retries
@@ -42,11 +35,6 @@ type Jobs struct {
 // DefaultJobs returns amplop's waits and retry policies. Like every policy
 // here, each holds for one run of a worker.
 func DefaultJobs() Jobs {
-	// noticeRetries spans about half an hour, 1, 2, 4, 8, then 15 minutes,
-	// enough for a mail server's restart or a short outage. Notices use it:
-	// no one waits for them, and a late one still tells.
-	noticeRetries := dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}
-
 	return Jobs{
 		// Long enough for a request Gmail is still working on to land in
 		// Sent first. Google promises no bound; this is amplop's choice.
@@ -61,22 +49,12 @@ func DefaultJobs() Jobs {
 		// About 3 minutes, 30 seconds, 1, then 2 minutes: the member already
 		// waited for CheckDelay.
 		CheckRetries: dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute},
-		// About 5 minutes, 1, 2, then 2 minutes: the member is waiting on the
-		// page, and after that asking again does better than a late link.
-		// Each retry saves a new link, which counts toward the account's
-		// limits.
-		LinkRetries:   dbosutil.Retries{Attempts: 3, Base: time.Minute, Ceiling: 2 * time.Minute},
-		NoticeRetries: noticeRetries,
-		// About 5 minutes, 1, 2, 4, 8, 16, 32 seconds, then 1 minute 4 times:
-		// a blip passes at once, and a database restart or failover in time.
-		// The recovery notice sends nothing if its list fails.
-		ListRetries: dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute},
-		// About half an hour, like notices: enough for a short outage at
-		// Google, and no one waits for the removal.
-		RevokeRetries: noticeRetries,
-		// About half an hour, like notices: enough for the store's restart,
-		// and the sweep deletes what is left.
-		ContentRetries: noticeRetries,
+		// About half an hour, 1, 2, 4, 8, then 15 minutes: enough for a
+		// short outage at Google, and no one waits for the removal.
+		RevokeRetries: dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute},
+		// About half an hour, 1, 2, 4, 8, then 15 minutes: enough for the
+		// store's restart, and the sweep deletes what is left.
+		ContentRetries: dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute},
 		// About an hour, 1, 2, 4, 8, then 15 minutes three times: enough for
 		// Meilisearch's restart or a short outage, while the member's later
 		// runs wait behind the retrying one.

@@ -10,15 +10,13 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 )
 
-// Client saves amplop's jobs for a worker to run, in a caller's
-// transaction, on the kit's client. It implements identitystore's and
-// mailstore's Jobs.
+// Client saves the mail area's jobs for a worker to run, in a caller's
+// transaction, on the kit's client. It implements mailstore's Jobs.
 type Client struct {
 	client *dbosutil.Client
 }
@@ -26,41 +24,6 @@ type Client struct {
 // NewClient returns a [Client] saving through client.
 func NewClient(client *dbosutil.Client) *Client {
 	return &Client{client: client}
-}
-
-// EnqueueRecoveryNotice saves, in tx, the recovery notice workflow for the
-// recovery of the user with userID at recoveredAt on the email queue, so it
-// commits or rolls back with tx. Cancelling ctx stops its statements. It
-// returns DBOS's error, after which tx is aborted and must roll back.
-func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error {
-	input := RecoveryNoticeInput{UserID: userID, RecoveredAt: recoveredAt}
-	_, err := dbos.Enqueue[[]recipientOutcome](c.client.DBOS(), emailQueue, recoveryNoticeWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
-	return err
-}
-
-// EnqueuePasswordResetLink saves, in tx, the reset link workflow for the
-// request with attemptID and the account with userID, 0 for none, on the
-// email queue, so it commits or rolls back with tx. Cancelling ctx stops
-// its statements. It returns DBOS's error, after which tx is aborted and
-// must roll back.
-func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error {
-	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID}
-	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordResetLinkWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
-	return err
-}
-
-// EnqueuePasswordChangedNotice saves, in tx, the password changed notice
-// workflow for the user with userID and the change at changedAt on the
-// email queue, so it commits or rolls back with tx. Cancelling ctx stops
-// its statements. It returns DBOS's error, after which tx is aborted and
-// must roll back.
-func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error {
-	input := PasswordChangedNoticeInput{UserID: userID, ChangedAt: changedAt}
-	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordChangedNoticeWorkflow, input,
-		dbosutil.InTx(ctx, tx)...)
-	return err
 }
 
 // EnqueueAccountRemoval saves, in tx, the account removal workflow for the

@@ -1,4 +1,4 @@
-package dbos
+package identityjobs
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/dbosutil"
@@ -49,12 +50,12 @@ type recipientOutcome struct {
 // send is not repeat-safe: one that succeeded just before a crash runs
 // again, as does an unconfirmed one, which is retried on purpose; a second
 // copy of this notice costs less than none.
-func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, jobs Jobs, logger *slog.Logger) error {
+func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, waits Waits, logger *slog.Logger) error {
 	if notices == nil {
 		return nil
 	}
 	run := func(ctx dbos.Context, input RecoveryNoticeInput) ([]recipientOutcome, error) {
-		return runRecoveryNotice(ctx, notices, input, jobs, logger)
+		return runRecoveryNotice(ctx, notices, input, waits, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(recoveryNoticeWorkflow))
 	return w.Listen(emailQueue)
@@ -62,15 +63,15 @@ func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, jobs Jo
 
 // runRecoveryNotice lists the active administrators, then sends each the
 // notice of input's recovery, the recovered one first, retrying the list
-// and each send as jobs says. It logs each outcome to logger by user ID,
+// and each send as waits says. It logs each outcome to logger by user ID,
 // adding no address itself, and returns them. A send that runs out of
 // retries does not stop the others; it returns their errors joined, or the
 // list's error.
-func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input RecoveryNoticeInput, jobs Jobs, logger *slog.Logger) ([]recipientOutcome, error) {
+func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
 	// 1. List the administrators. DBOS records the list, so a resumed run
 	// gets this one back instead of listing again.
 	admins, err := dbos.RunAsStep(ctx, notices.Administrators,
-		append(jobs.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
+		append(waits.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return nil, ctx.Err()
@@ -94,7 +95,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	for _, admin := range admins {
 		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (recovery.NoticeOutcome, error) {
 			return notices.Send(stepCtx, input.UserID, input.RecoveredAt, admin)
-		}, append(jobs.NoticeRetries.Options(), dbos.WithStepName("send notice"))...)
+		}, append(waits.NoticeRetries.Options(), dbos.WithStepName("send notice"))...)
 		if ctx.Err() != nil {
 			// The worker is stopping; the next one resumes at this send.
 			return outcomes, ctx.Err()
@@ -115,4 +116,15 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 
 	// 4. Fail the run if any send gave up, after every other was tried.
 	return outcomes, errors.Join(failures...)
+}
+
+// EnqueueRecoveryNotice saves, in tx, the recovery notice workflow for the
+// recovery of the user with userID at recoveredAt on the email queue, so it
+// commits or rolls back with tx. Cancelling ctx stops its statements. It
+// returns DBOS's error, after which tx is aborted and must roll back.
+func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error {
+	input := RecoveryNoticeInput{UserID: userID, RecoveredAt: recoveredAt}
+	_, err := dbos.Enqueue[[]recipientOutcome](c.client.DBOS(), emailQueue, recoveryNoticeWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
+	return err
 }

@@ -166,7 +166,7 @@ type contentStack struct {
 
 func newContentStack(t *testing.T) contentStack {
 	t.Helper()
-	_, db, conn, url := clientStack(t)
+	db, conn, url := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")

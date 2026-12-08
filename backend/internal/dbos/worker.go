@@ -19,19 +19,12 @@ import (
 // server fills it, as it fills httpapi.Services. A nil field leaves its
 // part of a workflow out, e.g. in tests.
 type Services struct {
-	EmailVerificationCleanup    expired
-	RegistrationCleanup         expired
-	PasswordResetCleanup        expired
-	PasswordResetAttemptCleanup expired
-	ConnectStateCleanup         expired
-	RecoveryNotices             recoveryNotices
-	PasswordResetLinks          passwordResetLinks
-	PasswordChangedNotices      passwordChangedNotices
-	AccountRemovals             accountRemovals
-	OutgoingMessages            outgoingMessages
-	FullSyncs                   fullSyncs
-	Polls                       polls
-	SyncSchedule                dueSyncs
+	ConnectStateCleanup expired
+	AccountRemovals     accountRemovals
+	OutgoingMessages    outgoingMessages
+	FullSyncs           fullSyncs
+	Polls               polls
+	SyncSchedule        dueSyncs
 	// MessageContent is the store the content deletions delete from.
 	MessageContent        contentStore
 	MessageContentCleanup expired
@@ -54,7 +47,7 @@ func Register(w *dbosutil.Worker, services Services, jobs Jobs, logger *slog.Log
 	// Every queue is saved whatever is configured: serve saves runs on
 	// them whether or not a worker runs them. A saved one keeps the limits
 	// an operator gave it.
-	for _, queue := range []string{emailQueue, googleQueue, googleSendQueue, contentQueue, searchRebuildQueue} {
+	for _, queue := range []string{googleQueue, googleSendQueue, contentQueue, searchRebuildQueue} {
 		if err := w.AddQueue(queue, dbos.QueueConflictNeverUpdate); err != nil {
 			return fmt.Errorf("register queue %s: %w", queue, err)
 		}
@@ -76,15 +69,6 @@ func Register(w *dbosutil.Worker, services Services, jobs Jobs, logger *slog.Log
 		return fmt.Errorf("schedule search rebuild: %w", err)
 	}
 
-	if err := registerRecoveryNotice(w, services.RecoveryNotices, jobs, logger); err != nil {
-		return err
-	}
-	if err := registerPasswordResetLink(w, services.PasswordResetLinks, jobs.LinkRetries, logger); err != nil {
-		return err
-	}
-	if err := registerPasswordChangedNotice(w, services.PasswordChangedNotices, jobs.NoticeRetries, logger); err != nil {
-		return err
-	}
 	if err := registerAccountRemoval(w, services.AccountRemovals, jobs.RevokeRetries, logger); err != nil {
 		return err
 	}

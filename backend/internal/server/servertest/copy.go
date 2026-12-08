@@ -539,7 +539,8 @@ func testJobs() server.Jobs {
 	jobs.Waits.CheckDelay = 100 * time.Millisecond
 	jobs.Waits.GiveUpDelay = 100 * time.Millisecond
 	for _, retries := range []*dbosutil.Retries{
-		&jobs.Waits.SendRetries, &jobs.Waits.CheckRetries, &jobs.Waits.LinkRetries, &jobs.Waits.NoticeRetries, &jobs.Waits.ListRetries,
+		&jobs.Identity.LinkRetries, &jobs.Identity.NoticeRetries, &jobs.Identity.ListRetries,
+		&jobs.Waits.SendRetries, &jobs.Waits.CheckRetries,
 		&jobs.Waits.RevokeRetries, &jobs.Waits.ContentRetries, &jobs.Waits.SearchRetries, &jobs.Waits.SyncRetries,
 	} {
 		retries.Base = 10 * time.Millisecond

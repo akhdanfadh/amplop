@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/dbos"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
@@ -45,17 +46,18 @@ const backgroundSendTimeout = 5 * time.Minute
 // again.
 const prepareSearchTimeout = time.Minute
 
-// Jobs is how the worker's jobs run: the kit's settings, and how the jobs
-// wait and retry. [DefaultJobs] returns amplop's values; a test shortens
-// them.
+// Jobs is how the worker's jobs run: the kit's settings, and how each
+// area's jobs wait and retry. [DefaultJobs] returns amplop's values; a
+// test shortens them.
 type Jobs struct {
-	Kit   dbosutil.Settings
-	Waits dbos.Jobs
+	Kit      dbosutil.Settings
+	Identity identityjobs.Waits
+	Waits    dbos.Jobs
 }
 
 // DefaultJobs returns amplop's settings, waits, and retries.
 func DefaultJobs() Jobs {
-	return Jobs{Kit: dbosutil.DefaultSettings(), Waits: dbos.DefaultJobs()}
+	return Jobs{Kit: dbosutil.DefaultSettings(), Identity: identityjobs.DefaultWaits(), Waits: dbos.DefaultJobs()}
 }
 
 // RunWorker runs background work with the settings in cfg until ctx is
@@ -109,23 +111,25 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	jobsClient := dbos.NewClient(client)
-	identityDB, mailDB := identitystore.New(pool, jobsClient), mailstore.New(pool, jobsClient)
+	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, jobsClient)
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.
 	sender := smtp.NewSender(cfg.PublicURL.Hostname(), now).WithTimeout(backgroundSendTimeout)
 	mailer := systememail.NewMailer(identityDB, cfg.Encryption, sender, logger)
-	services := dbos.Services{
+	identityServices := identityjobs.Services{
 		EmailVerificationCleanup:    emailverification.NewCleanup(identityDB, now),
 		RegistrationCleanup:         registration.NewCleanup(identityDB, now),
 		PasswordResetCleanup:        passwordreset.NewCleanup(identityDB, now),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(identityDB, now),
-		ConnectStateCleanup:         connectedaccount.NewStateCleanup(mailDB, now),
 		RecoveryNotices:             recovery.NewNotices(identityDB, mailer, cfg.PublicURL),
 		PasswordResetLinks:          passwordreset.NewLinks(identityDB, mailer, cfg.PublicURL, now),
 		PasswordChangedNotices:      passwordreset.NewNotices(identityDB, mailer, cfg.PublicURL),
-		MessageContent:              content,
-		MessageContentCleanup:       messagecontent.NewCleanup(content, mailDB, now),
+	}
+	services := dbos.Services{
+		ConnectStateCleanup:   connectedaccount.NewStateCleanup(mailDB, now),
+		MessageContent:        content,
+		MessageContentCleanup: messagecontent.NewCleanup(content, mailDB, now),
 	}
 	indexer := search.NewIndexer(index, mailDB, messagecontent.NewTexts(content, mailDB))
 	services.SearchIndex = indexer
@@ -152,7 +156,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
-	if err := dbos.Register(w, services, jobs.Waits, logger); err != nil {
+	if err := registerJobs(w, identityServices, services, jobs, logger); err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown(), client.Close())
 	}
@@ -181,6 +185,15 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 
 	// 6. Answer health checks until ctx is cancelled.
 	return listen(ctx, listener, workerHealth(), logger)
+}
+
+// registerJobs registers each area's jobs on w, with services and the
+// waits in jobs, logging to logger, and returns the first area's error.
+func registerJobs(w *dbosutil.Worker, identity identityjobs.Services, mail dbos.Services, jobs Jobs, logger *slog.Logger) error {
+	if err := identityjobs.Register(w, identity, jobs.Identity, logger); err != nil {
+		return err
+	}
+	return dbos.Register(w, mail, jobs.Waits, logger)
 }
 
 // workerHealth returns a handler answering every request with 200 and no

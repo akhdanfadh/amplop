@@ -272,7 +272,7 @@ func TestSendRetryPolicy(t *testing.T) {
 // leaves neither the message nor its job.
 func TestClientOutgoingRollback(t *testing.T) {
 	// Given a connected account, and messages that fail as they commit.
-	_, db, conn, _ := clientStack(t)
+	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
@@ -307,7 +307,7 @@ func TestClientOutgoingRollback(t *testing.T) {
 func TestClientOutgoingMessage(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
-	_, db, conn, _ := clientStack(t)
+	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")

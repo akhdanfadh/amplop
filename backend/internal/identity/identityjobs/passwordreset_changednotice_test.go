@@ -1,4 +1,4 @@
-package dbos
+package identityjobs
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func (f *fakeChangedNotices) sends() []PasswordChangedNoticeInput {
 
 // changedNoticeWorker launches a worker on url sending password changed
 // notices with notices, retrying as jobs says.
-func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices, jobs Jobs) *dbosutil.Worker {
+func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices, jobs Waits) *dbosutil.Worker {
 	t.Helper()
 
 	worker, err := newWorker(url, "worker", Services{PasswordChangedNotices: notices}, jobs, discard)
@@ -81,7 +81,7 @@ func enqueueChangedNotice(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHa
 // DBOS's JSON, and records the outcome.
 func TestPasswordChangedNoticeSent(t *testing.T) {
 	notices := &fakeChangedNotices{}
-	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices, DefaultJobs())
+	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices, DefaultWaits())
 
 	outcome, err := enqueueChangedNotice(t, worker).GetResult(dbos.WithHandleTimeout(wait))
 
@@ -96,7 +96,7 @@ func TestPasswordChangedNoticeSent(t *testing.T) {
 // A send that keeps failing is retried with the notice policy, then gives
 // up, and the run fails with its error.
 func TestPasswordChangedNoticeGivesUp(t *testing.T) {
-	jobs := DefaultJobs()
+	jobs := DefaultWaits()
 	jobs.NoticeRetries = quick(jobs.NoticeRetries)
 	notices := &fakeChangedNotices{results: []noticeResult{{err: errors.New("connection refused")}}}
 	worker := changedNoticeWorker(t, postgrestest.Migrated(t), notices, jobs)

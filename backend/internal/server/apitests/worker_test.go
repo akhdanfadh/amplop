@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
@@ -191,7 +191,7 @@ func TestWorkerJobs(t *testing.T) {
 
 	assert.Equal(t, dbos.WorkflowStatusSuccess, runStatus(t, deployment, resetLinkWorkflow).Status)
 	// The kit keeps amplop's number of attempts; DBOS logs each retry.
-	last := amplopdbos.DefaultJobs().LinkRetries.Attempts
+	last := identityjobs.DefaultWaits().LinkRetries.Attempts
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`step_name="send link" retry=%d`, last))
 }
 

@@ -9,10 +9,6 @@ import (
 // Queues group workflows that share a limit. Enqueuers name them, so they
 // are fixed like the workflows' names.
 const (
-	// emailQueue runs every workflow that sends amplop's own email, so one
-	// limit on it, e.g. sends at once, protects the SMTP account.
-	emailQueue = "amplop.email"
-
 	// googleQueue runs the workflows that call Google for background work,
 	// e.g. revoking a disconnected account's token.
 	googleQueue = "amplop.google"

@@ -22,6 +22,7 @@ import (
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
@@ -78,7 +79,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	}
 	defer func() { err = errors.Join(err, client.Close()) }()
 	jobs := dbos.NewClient(client)
-	identityDB, mailDB := identitystore.New(pool, jobs), mailstore.New(pool, jobs)
+	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, jobs)
 
 	// 3. Warn when setup is done but its token is still configured.
 	setups := setup.NewService(identityDB, cfg.SetupToken.Reveal(), now)

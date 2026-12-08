@@ -7,7 +7,7 @@ import (
 )
 
 // expired deletes one bounded batch of a feature's expired rows, e.g.
-// emailverification.Cleanup.
+// connectedaccount.StateCleanup.
 type expired interface {
 	// DeleteExpired returns how many rows it deleted and whether more may
 	// remain.
@@ -22,16 +22,6 @@ func addCleanups(w *dbosutil.Worker, s Services) error {
 		rows  expired
 		every dbosutil.Interval
 	}{
-		// Hourly: the row holds the address of someone who is not a
-		// member.
-		{"registration-links", s.RegistrationCleanup, dbosutil.Hourly},
-		// Hourly: the row holds the address prefix of whoever asked, who
-		// may not be a member.
-		{"password-reset-attempts", s.PasswordResetAttemptCleanup, dbosutil.Hourly},
-		// Daily: the row holds the member's own address, and redeeming
-		// refuses an expired link whether or not it is still there.
-		{"email-verification-links", s.EmailVerificationCleanup, dbosutil.Daily},
-		{"password-reset-links", s.PasswordResetCleanup, dbosutil.Daily},
 		// Daily: the row holds no address, and an expired state is refused
 		// whether or not it is still there.
 		{"connect-states", s.ConnectStateCleanup, dbosutil.Daily},

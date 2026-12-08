@@ -1,10 +1,11 @@
-package dbos
+package identityjobs
 
 import (
 	"context"
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/dbosutil"
@@ -68,4 +69,16 @@ func runPasswordResetLink(ctx dbos.Context, links passwordResetLinks, input Pass
 	}
 	logger.Log(ctx, level, "password reset link", "attempt_id", input.AttemptID, "user_id", input.UserID, "outcome", outcome)
 	return outcome, nil
+}
+
+// EnqueuePasswordResetLink saves, in tx, the reset link workflow for the
+// request with attemptID and the account with userID, 0 for none, on the
+// email queue, so it commits or rolls back with tx. Cancelling ctx stops
+// its statements. It returns DBOS's error, after which tx is aborted and
+// must roll back.
+func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error {
+	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID}
+	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordResetLinkWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
+	return err
 }

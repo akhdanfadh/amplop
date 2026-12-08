@@ -35,7 +35,6 @@ func TestListenedQueues(t *testing.T) {
 
 	// Only the kit's own queue, which keeps the listen set from being empty.
 	assert.Len(t, listened(Services{}), 1)
-	assert.Equal(t, []string{emailQueue}, listened(Services{PasswordResetLinks: &fakeLinks{}}))
 	assert.Equal(t, []string{googleQueue, googleSendQueue},
 		listened(Services{AccountRemovals: &fakeRemovals{}, OutgoingMessages: newFakeSends()}))
 	assert.Equal(t, []string{contentQueue}, listened(Services{MessageContent: &fakeContent{}}))

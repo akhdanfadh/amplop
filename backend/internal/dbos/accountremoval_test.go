@@ -178,7 +178,7 @@ func TestRemovalWaitsForGoogle(t *testing.T) {
 func TestClientAccountRemoval(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
-	_, db, conn, url := clientStack(t)
+	db, conn, url := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
@@ -213,7 +213,7 @@ func TestClientAccountRemoval(t *testing.T) {
 func TestClientRemovalRollback(t *testing.T) {
 	// Given a connected account, and removals that fail as they commit,
 	// after the job is saved.
-	_, db, conn, _ := clientStack(t)
+	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")

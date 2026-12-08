@@ -1,4 +1,4 @@
-package dbos
+package identityjobs
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/dbosutil"
@@ -67,4 +68,16 @@ func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, 
 	}
 	logger.Log(ctx, level, "password changed notice", "user_id", input.UserID, "outcome", outcome)
 	return outcome, nil
+}
+
+// EnqueuePasswordChangedNotice saves, in tx, the password changed notice
+// workflow for the user with userID and the change at changedAt on the
+// email queue, so it commits or rolls back with tx. Cancelling ctx stops
+// its statements. It returns DBOS's error, after which tx is aborted and
+// must roll back.
+func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error {
+	input := PasswordChangedNoticeInput{UserID: userID, ChangedAt: changedAt}
+	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordChangedNoticeWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
+	return err
 }
