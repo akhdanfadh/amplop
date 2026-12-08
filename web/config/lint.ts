@@ -316,6 +316,10 @@ export const lint = {
     { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
     // Reads class names against the theme in src/styles.css.
     { name: "better-tailwindcss", specifier: "eslint-plugin-better-tailwindcss" },
+    // Oxlint reserves the name jsdoc for its own plugin. Pinned exactly in
+    // package.json: the rule's docs call it experimental, so a release may
+    // change what it reports or what its fix writes.
+    { name: "jsdoc-js", specifier: "eslint-plugin-jsdoc" },
   ],
   settings: {
     "better-tailwindcss": {
@@ -445,6 +449,76 @@ export const lint = {
     // Tailwind builds only the class names written out whole, so one
     // pieced together, e.g. `text-${size}`, builds nothing.
     "better-tailwindcss/no-concatenated-classes": "error",
+    // TypeScript's tools show on hover only a /** */ comment, so a //
+    // above a declaration tells nothing to whoever meets the name
+    // elsewhere. Held where a name is declared: at a module's top level
+    // or in a declared module, and for a member of a type, interface,
+    // class or enum; `pnpm fix` rewrites the comment. A comment about
+    // several declarations stands a blank line above them and is left
+    // alone. Not held, since their comments are reasons: a value in an
+    // object, a statement or declaration inside a function, and a call
+    // such as test(...). Nor a re-export, whose comment TypeScript shows
+    // nowhere. Not seen: a comment above a directive or marker that
+    // allowedPrefixes names, above a declaration; and what the comment
+    // says. A // written under a doc comment is reported too, and the fix
+    // makes it a second doc comment, which hides the first on hover: merge
+    // the two by hand.
+    //
+    // NOTE: Oxlint (1.93.0) can end a --fix run that adds comment lines
+    // with an exit 1 and findings at stale positions, so run `pnpm lint`
+    // again before trusting them.
+    "jsdoc-js/convert-to-jsdoc-comments": [
+      "error",
+      {
+        // The default, named as enforceJsdocLineStyle is: a plain /* */
+        // shows on hover no more than a //.
+        lineOrBlockStyle: "both",
+        // Exact markers, since a prefix such as "oxlint-" would also pass a
+        // comment that starts with a name, e.g. oxlint-tsgolint. A
+        // triple-slash directive (its text starts "/ <reference" or
+        // "/<reference"), the formatter's ignore comments and an editor's
+        // region markers work only as //. A list given replaces the
+        // plugin's own, which also passed @license, istanbul, c8 and v8
+        // comments; none is used here.
+        allowedPrefixes: [
+          "@ts-",
+          "/ <reference",
+          "/<reference",
+          "oxlint-disable",
+          "oxlint-enable",
+          "eslint-disable",
+          "eslint-enable",
+          "prettier-ignore",
+          "oxfmt-ignore",
+          "#region",
+          "#endregion",
+        ],
+        contexts: [
+          ":matches(Program, TSModuleBlock) > :matches(FunctionDeclaration, TSDeclareFunction, VariableDeclaration, ClassDeclaration, TSInterfaceDeclaration, TSTypeAliasDeclaration, TSEnumDeclaration, TSModuleDeclaration)",
+          ":matches(Program, TSModuleBlock) > ExportNamedDeclaration > :matches(FunctionDeclaration, TSDeclareFunction, VariableDeclaration, ClassDeclaration, TSInterfaceDeclaration, TSTypeAliasDeclaration, TSEnumDeclaration, TSModuleDeclaration)",
+          ":matches(Program, TSModuleBlock) > ExportDefaultDeclaration",
+          "TSInterfaceBody > *",
+          "TSTypeLiteral > *",
+          "ClassBody > :not(StaticBlock)",
+          "TSEnumMember",
+        ],
+        // Its default checks a variable, a type member and a class property
+        // also for a comment after it on the same line, so a comment that
+        // ends a line, in a function too, would be reported. Its check
+        // before them only repeats contexts.
+        contextsBeforeAndAfter: [],
+        // The default, named so the fix keeps writing /** and */ on lines
+        // of their own if the default changes.
+        enforceJsdocLineStyle: "multi",
+      },
+    ],
+    // Every comment sits on the line above what it explains, where the doc
+    // comment rule looks. The formatter puts a comment written above a
+    // ternary's branch on that branch's line: put it above the whole
+    // expression, or write the branches as if statements. Move a comment it
+    // refuses before running `pnpm fix`: the doc comment fix takes a comment
+    // that ends the line above a declaration into that declaration's doc.
+    "no-inline-comments": "error",
   },
   overrides: [
     // What may import what (the comment above ImportGroup says why). A
@@ -467,8 +541,10 @@ export const lint = {
     // own types, reverses in place the arrays its header helper builds
     // itself, and turns each value of a repeated query parameter, e.g.
     // Search Conversations' from, into a string with String() whatever
-    // its type. Only these rules are off there, and the import bans,
-    // since it is the client they point to; every other rule and the
+    // its type. Only these rules are off there, the import bans, since it
+    // is the client they point to, and the two comment rules, since Orval
+    // writes those comments: they find nothing there today, and the
+    // settings guard Orval's output as it changes. Every other rule and the
     // type check still apply.
     {
       files: ["src/api/generated/**"],
@@ -477,13 +553,20 @@ export const lint = {
         "unicorn/no-array-reverse": "off",
         "typescript/no-unnecessary-type-conversion": "off",
         "no-restricted-imports": "off",
+        "jsdoc-js/convert-to-jsdoc-comments": "off",
+        "no-inline-comments": "off",
       },
     },
-    // cn build's tables cast typed arrays it already typed; only that
-    // rule is off there.
+    // cn build's tables cast typed arrays it already typed, and it writes
+    // its comments, as //; only that rule and the two comment rules are off
+    // there.
     {
       files: ["src/lib/generated/**"],
-      rules: { "typescript/no-unnecessary-type-assertion": "off" },
+      rules: {
+        "typescript/no-unnecessary-type-assertion": "off",
+        "jsdoc-js/convert-to-jsdoc-comments": "off",
+        "no-inline-comments": "off",
+      },
     },
     // The storage helpers keep the other bans.
     {

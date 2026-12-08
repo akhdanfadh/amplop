@@ -146,11 +146,10 @@ type Visitor = "signedOut" | "maybeSignedIn";
  * otherwise home.
  */
 function homeLink(visitor: Visitor): OutcomeLink {
-  return visitor === "signedOut"
-    ? { to: "/sign-in", label: "Sign in" }
-    : // Home asks a visitor without a session to sign in, so it works after
-      // a failed session read too.
-      { to: "/", label: "Go to home" };
+  if (visitor === "signedOut") return { to: "/sign-in", label: "Sign in" };
+  // Home asks a visitor without a session to sign in, so it works after
+  // a failed session read too.
+  return { to: "/", label: "Go to home" };
 }
 
 /**

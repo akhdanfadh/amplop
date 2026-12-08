@@ -687,10 +687,8 @@ export function MessageField({
           onChange={(event) => change(event.target.value)}
           className={cn(
             "block min-h-44 w-full bg-transparent px-4 py-3 text-message outline-none",
-            size === "grow"
-              ? // It grows with its text up to 60% of the window, then scrolls.
-                "field-sizing-content max-h-[60svh] resize-y"
-              : "flex-1 resize-none",
+            // With size grow, it grows with its text up to 60% of the window, then scrolls.
+            size === "grow" ? "field-sizing-content max-h-[60svh] resize-y" : "flex-1 resize-none",
           )}
         />
       )}

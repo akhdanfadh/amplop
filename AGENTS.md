@@ -188,6 +188,19 @@ The web app reads these from the contract; keep them stable:
   gopls jumps to it. The comment on any other exported declaration
   writes such a name plainly. See
   https://tip.golang.org/doc/comment#links.
+- In `web/`, a doc comment is Markdown prose in a block, `/**` and
+  `*/` on lines of their own even for one line, the form of the
+  "Comments and documentation" section of
+  https://google.github.io/styleguide/tsguide.html without its tags:
+  the types say what a tag would, so none, `{@link}` included. Text
+  Markdown would read as markup, e.g. `<body>`, a glob, or a line that
+  starts with `@`, goes in backticks; a declaration's name stays plain.
+  A comment about several declarations stays `//`, with a blank line
+  between it and the first, so no hover shows it for that one alone. A
+  comment names the declaration it means, not the file it is in; a path
+  is fine where what is meant is no declaration of this code, e.g. a
+  doc, a stylesheet, a config, a test or setup file, a folder, a
+  script, or backend code.
 - A check that holds input to a rule names the rule's source above it,
   unless the code already says it: an RFC, a library's behaviour, an
   attack, or amplop's own choice, e.g. `// SASL PLAIN guarantees only 255

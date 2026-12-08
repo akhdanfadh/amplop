@@ -21,6 +21,7 @@ async function fresh(): Promise<typeof Folds> {
   loads++;
   // NOTE: browser mode keeps a module through vi.resetModules; another
   // address is another module.
+  // oxlint-disable-next-line eslint/no-inline-comments -- Vite reads @vite-ignore only inside the import's parentheses.
   return import(/* @vite-ignore */ `./folds.ts?load=${loads}`);
 }
 

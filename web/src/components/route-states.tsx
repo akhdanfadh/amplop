@@ -210,8 +210,12 @@ export function CrashScreen(): ReactElement {
         Reload
       </Button>
       <p>
-        If it happens again, {/* A page load, not the router, for a fresh start after a crash. */}
-        <a href="/" className={textLinkClass}>
+        If it happens again,{" "}
+        <a
+          // A page load, not the router, for a fresh start after a crash.
+          href="/"
+          className={textLinkClass}
+        >
           open amplop&apos;s start page
         </a>
         .
