@@ -14,7 +14,7 @@ import (
 // The contract lists every problem type an operation documents and every
 // shared one, once each and sorted.
 func TestProblemTypes(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := sampleDoc()
 
 	schema := doc.Components.Schemas.Map()[problemTypeSchemaName]
 
@@ -27,7 +27,7 @@ func TestProblemTypes(t *testing.T) {
 	assert.True(t, slices.IsSorted(types))
 	assert.Equal(t, slices.Compact(slices.Clone(types)), types)
 	for _, want := range []string{
-		setupDoneType, sessionNotFoundType, emailAlreadyVerifiedType, emailVerificationLinkInvalidType,
+		sampleRefusedType, sampleThrottledType, sampleNotFoundType, sampleRejectedType,
 		requestProblem(http.StatusNotFound).Type, requestProblem(http.StatusInternalServerError).Type,
 		crossOriginProblem().Type, serviceBusyType, unauthenticatedType, forbiddenProblem().Type,
 		totpRequiredProblem().Type, tooManyRequestsType,
@@ -39,9 +39,7 @@ func TestProblemTypes(t *testing.T) {
 // Problem.type is any URI reference and links the list of known types,
 // which the exported document keeps.
 func TestProblemTypeField(t *testing.T) {
-	a := New(discard, Services{})
-
-	doc, err := a.OpenAPI()
+	doc, err := json.Marshal(sampleDoc())
 	require.NoError(t, err)
 
 	var exported struct {
@@ -53,7 +51,7 @@ func TestProblemTypeField(t *testing.T) {
 		} `json:"components"`
 	}
 	require.NoError(t, json.Unmarshal(doc, &exported))
-	assert.Contains(t, exported.Components.Schemas[problemTypeSchemaName].Enum, setupDoneType)
+	assert.Contains(t, exported.Components.Schemas[problemTypeSchemaName].Enum, sampleNotFoundType)
 	assert.JSONEq(t, `{"type":"string","format":"uri-reference","x-known-types":{"$ref":"#/components/schemas/ProblemType"}}`,
 		string(exported.Components.Schemas["Problem"].Properties["type"]))
 }
@@ -61,7 +59,7 @@ func TestProblemTypeField(t *testing.T) {
 // The API overview's Problem types table has one row per listed type, and
 // names the operations a shared type's rule lists it on.
 func TestProblemTypesTable(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
+	doc := sampleDoc()
 	listed := doc.Components.Schemas.Map()[problemTypeSchemaName].Enum
 
 	rows := 0
@@ -76,5 +74,5 @@ func TestProblemTypesTable(t *testing.T) {
 	}
 	assert.Contains(t, doc.Info.Description, "| `"+serviceBusyType+"` | 503 | Service busy | Every operation |")
 	assert.Contains(t, doc.Info.Description, "| `"+tooManyRequestsType+"` | 429 | Too many requests | Writes that need no session |")
-	assert.Contains(t, doc.Info.Description, "| `"+setupDoneType+"` | 409 | Setup complete | Setup |")
+	assert.Contains(t, doc.Info.Description, "| `"+sampleNotFoundType+"` | 404 | Sample not found | "+sampleTag+" |")
 }

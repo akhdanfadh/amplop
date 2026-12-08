@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/session"
 	"amplop/internal/util/clientprefix"
 )
 
@@ -134,11 +137,25 @@ func TestRateLimitedOperations(t *testing.T) {
 	assert.Contains(t, doc.Components.Schemas.Map()[problemTypeSchemaName].Enum, tooManyRequestsType)
 }
 
-// testAPI returns an API with the test-only write whose rate limit reads
-// a clock the test moves.
+// otherWritePath is where [testAPI] registers a second public write.
+const otherWritePath = "/test/other-writes"
+
+// testAPI returns an API with the test-only write, and a second public
+// write at [otherWritePath], whose rate limit reads a clock the test
+// moves.
 func testAPI() (*API, *testClock) {
 	clock := &testClock{now: time.Now()}
-	return newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read}), clock
+	api := newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read})
+	huma.Register(api.api, huma.Operation{
+		OperationID:   "createOtherTestWrite",
+		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Method:        http.MethodPost,
+		Path:          otherWritePath,
+		DefaultStatus: http.StatusCreated,
+	}, func(_ context.Context, in *struct{ Body testWriteBody }) (*output[testWriteBody], error) {
+		return respondData(in.Body), nil
+	})
+	return api, clock
 }
 
 // sendEmpty posts an empty object to path from peer, with forwardedFor in
@@ -176,7 +193,7 @@ func TestWithRateLimit(t *testing.T) {
 
 	// Another client, or another operation, is unaffected.
 	assert.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, otherClient.String(), "").Code)
-	assert.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, setupPath, client, "").Code)
+	assert.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, otherWritePath, client, "").Code)
 
 	// A second later, one more request fits.
 	clock.now = clock.now.Add(time.Second)

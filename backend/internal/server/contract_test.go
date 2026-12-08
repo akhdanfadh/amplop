@@ -386,3 +386,28 @@ func TestProblemTypeTitles(t *testing.T) {
 	}
 	assert.NotZero(t, rows, "the API overview has no Problem types table: the test reads it wrongly")
 }
+
+// The contract documents Retry-After, in whole seconds, on every 429 and
+// every 503: a client waits that long, and the web words a 429's wait.
+func TestRetryAfterDocumented(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	counts := map[int]int{}
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+				response := op.Responses.Status(status)
+				if response == nil {
+					continue
+				}
+				counts[status]++
+				header := response.Value.Headers["Retry-After"]
+				require.NotNil(t, header, "%s %s %d", method, path, status)
+				assert.True(t, header.Value.Required, "%s %s %d", method, path, status)
+				assert.True(t, header.Value.Schema.Value.Type.Is(openapi3.TypeInteger), "%s %s %d", method, path, status)
+			}
+		}
+	}
+	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
+	assert.Equal(t, 21, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
+}

@@ -198,26 +198,3 @@ func TestRetryAfterMissing(t *testing.T) {
 	_, headers := errors.AsType[huma.HeadersError](err)
 	assert.False(t, headers)
 }
-
-// The contract documents Retry-After, in whole seconds, on every 429 and
-// every 503: a client waits that long, and the web words a 429's wait.
-func TestRetryAfterDocumented(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
-
-	counts := map[int]int{}
-	for _, op := range operations(doc) {
-		for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
-			response := responseAt(doc, op, status)
-			if response == nil {
-				continue
-			}
-			counts[status]++
-			header := response.Headers[retryAfterHeader]
-			require.NotNil(t, header, "%s %d", op.Path, status)
-			assert.True(t, header.Required, "%s %d", op.Path, status)
-			assert.Equal(t, huma.TypeInteger, header.Schema.Type, "%s %d", op.Path, status)
-		}
-	}
-	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
-	assert.Equal(t, 21, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
-}

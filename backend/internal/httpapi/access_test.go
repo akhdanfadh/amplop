@@ -120,7 +120,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 func TestAccessBeforeValidation(t *testing.T) {
 	api := New(discard, Services{})
 	called := false
-	huma.Register(api.api, huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write"}, func(_ context.Context, _ *struct {
+	huma.Register(api.api, huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write", Metadata: map[string]any{accessKey: session.AccessMember}}, func(_ context.Context, _ *struct {
 		Body struct {
 			Required string `json:"required"`
 		}
@@ -145,7 +145,10 @@ func TestAccessStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	service := &fakeSessions{currentErr: errors.New("session storage unavailable")}
 	api := New(logger, Services{Session: service})
-	request := httptest.NewRequest(http.MethodGet, "/api/v0/sessions/current", nil)
+	huma.Register(api.api, huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read", Metadata: map[string]any{accessKey: session.AccessMember}}, func(context.Context, *struct{}) (*output[healthStatus], error) {
+		return respondData(healthStatus{Status: "ok"}), nil
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/v0/member-read", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
 	response := httptest.NewRecorder()
 
