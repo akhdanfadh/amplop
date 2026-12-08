@@ -4,17 +4,25 @@
 const themes = ["light", "dark", "system"] as const;
 export type Theme = (typeof themes)[number];
 
-// The localStorage key that holds the choice.
+/**
+ * The localStorage key that holds the choice.
+ */
 export const themeKey = "amplop-theme";
-// The window event that tells this tab's readers the choice changed.
+/**
+ * The window event that tells this tab's readers the choice changed.
+ */
 const changeEvent = "amplop-theme-change";
 const darkQuery = "(prefers-color-scheme: dark)";
-// A choice storage refused to keep; it holds until the page reloads.
+/**
+ * A choice storage refused to keep; it holds until the page reloads.
+ */
 let unsaved: Theme | null = null;
 
-// themeScript is the root route's head script. It marks the page dark
-// before the first paint, as readTheme and applyTheme would; it stands
-// alone because the shell's head loads nothing else first.
+/**
+ * themeScript is the root route's head script. It marks the page dark
+ * before the first paint, as readTheme and applyTheme would; it stands
+ * alone because the shell's head loads nothing else first.
+ */
 export const themeScript = `(function () {
   var theme = null;
   try {
@@ -24,8 +32,10 @@ export const themeScript = `(function () {
   document.documentElement.classList.toggle("dark", dark);
 })();`;
 
-// readTheme returns the choice made in this page that storage refused,
-// else the stored choice, else system.
+/**
+ * readTheme returns the choice made in this page that storage refused,
+ * else the stored choice, else system.
+ */
 export function readTheme(): Theme {
   if (unsaved) return unsaved;
   let stored: string | null = null;
@@ -37,8 +47,10 @@ export function readTheme(): Theme {
   return themes.find((theme) => theme === stored) ?? "system";
 }
 
-// storeTheme saves theme for this browser, applies it, and tells this
-// tab's readers. The page still changes when storage cannot be written.
+/**
+ * storeTheme saves theme for this browser, applies it, and tells this
+ * tab's readers. The page still changes when storage cannot be written.
+ */
 export function storeTheme(theme: Theme): void {
   try {
     if (theme === "system") localStorage.removeItem(themeKey);
@@ -52,8 +64,10 @@ export function storeTheme(theme: Theme): void {
   window.dispatchEvent(new Event(changeEvent));
 }
 
-// applyTheme marks the page dark or light for theme, with no fade from
-// one to the other.
+/**
+ * applyTheme marks the page dark or light for theme, with no fade from
+ * one to the other.
+ */
 export function applyTheme(theme: Theme): void {
   const dark = theme === "dark" || (theme === "system" && matchMedia(darkQuery).matches);
   const root = document.documentElement;
@@ -79,9 +93,11 @@ export function applyTheme(theme: Theme): void {
   delete root.dataset.themeSwitching;
 }
 
-// watchTheme keeps the page's theme current: it follows the system while
-// the choice is system, and a choice made in another tab. It calls onChange
-// after each change and returns a function that stops watching.
+/**
+ * watchTheme keeps the page's theme current: it follows the system while
+ * the choice is system, and a choice made in another tab. It calls onChange
+ * after each change and returns a function that stops watching.
+ */
 export function watchTheme(onChange: () => void = () => {}): () => void {
   const media = matchMedia(darkQuery);
   const follow = () => {

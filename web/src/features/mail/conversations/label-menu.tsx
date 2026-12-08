@@ -54,29 +54,37 @@ import {
 } from "./text";
 import { labelsName, labelWords, moveTo, moveWords } from "./words";
 
-// Section is one account's labels in a menu, under its name when the
-// menu shows several accounts' or the list spans accounts.
+/**
+ * Section is one account's labels in a menu, under its name when the
+ * menu shows several accounts' or the list spans accounts.
+ */
 type Section = { accountId: number; name: string; labels: Label[] };
 
-// Picker is which label picker More opens: Move to's or Labels'.
+/**
+ * Picker is which label picker More opens: Move to's or Labels'.
+ */
 export type Picker = "move" | "labels";
 
-// labelable returns the conversations, of conversations, whose labels
-// their rows show: those with a message outside Spam and Trash.
-//
-// DESIGN: a workaround, not a rule. Gmail keeps a trashed message's labels,
-// and the API changes them, but a row wholly in Spam or Trash lists no
-// labels, as the server keeps one list of places for both which lists hold a
-// row and which labels it has. Labels there would change what no screen
-// shows.
+/**
+ * labelable returns the conversations, of conversations, whose labels
+ * their rows show: those with a message outside Spam and Trash.
+ *
+ * DESIGN: a workaround, not a rule. Gmail keeps a trashed message's labels,
+ * and the API changes them, but a row wholly in Spam or Trash lists no
+ * labels, as the server keeps one list of places for both which lists hold a
+ * row and which labels it has. Labels there would change what no screen
+ * shows.
+ */
 export function labelable(conversations: readonly Conversation[]): Conversation[] {
   return conversations.filter((c) => c.allMail);
 }
 
-// pickersFor returns the pickers a More menu offers for conversations in
-// list: Move to while there are any and they can leave list, the place of
-// the list they are in (canMoveFrom); Labels while any of them is
-// labelable.
+/**
+ * pickersFor returns the pickers a More menu offers for conversations in
+ * list: Move to while there are any and they can leave list, the place of
+ * the list they are in (canMoveFrom); Labels while any of them is
+ * labelable.
+ */
 export function pickersFor(conversations: readonly Conversation[], list: Place): Picker[] {
   return [
     ...(conversations.length > 0 && canMoveFrom(list) ? (["move"] as const) : []),
@@ -84,9 +92,11 @@ export function pickersFor(conversations: readonly Conversation[], list: Place):
   ];
 }
 
-// LabelMenuItems are a More menu's Move to… and Labels… (DESIGN.md
-// "Reading pane") for conversations, as pickersFor offers them, each
-// opening its picker (onOpen).
+/**
+ * LabelMenuItems are a More menu's Move to… and Labels… (DESIGN.md
+ * "Reading pane") for conversations, as pickersFor offers them, each
+ * opening its picker (onOpen).
+ */
 export function LabelMenuItems({
   conversations,
   list,
@@ -115,17 +125,19 @@ export function LabelMenuItems({
   );
 }
 
-// LabelPicker is the open picker, of picker, under More's button
-// (triggerRef), in More's place, so it fits any width: conversations'
-// accounts' labels, one section per account, headed by its name when headings
-// is set, e.g. a list of every account's. labels are the member's, as the
-// screen reads them; onAct runs what the member chose on the conversations it
-// changes; onClose closes it, which Escape and a press outside also do,
-// sending nothing. accountName names an account; canChange reports whether an
-// account's labels can change, as its allowedActions say, where typing a name
-// no label has offers New label, which opens its dialog over the picker
-// (LabelDialog): from Labels the label made comes back ticked, waiting for
-// Apply; from Move to, the dialog's button moves there once it is made.
+/**
+ * LabelPicker is the open picker, of picker, under More's button
+ * (triggerRef), in More's place, so it fits any width: conversations'
+ * accounts' labels, one section per account, headed by its name when headings
+ * is set, e.g. a list of every account's. labels are the member's, as the
+ * screen reads them; onAct runs what the member chose on the conversations it
+ * changes; onClose closes it, which Escape and a press outside also do,
+ * sending nothing. accountName names an account; canChange reports whether an
+ * account's labels can change, as its allowedActions say, where typing a name
+ * no label has offers New label, which opens its dialog over the picker
+ * (LabelDialog): from Labels the label made comes back ticked, waiting for
+ * Apply; from Move to, the dialog's button moves there once it is made.
+ */
 export function LabelPicker({
   picker,
   triggerRef,
@@ -221,22 +233,28 @@ export function LabelPicker({
   );
 }
 
-// Making is a New label a picker opened: what its form starts with, the
-// accounts it can be made in, and done, which takes the label made.
+/**
+ * Making is a New label a picker opened: what its form starts with, the
+ * accounts it can be made in, and done, which takes the label made.
+ */
 type Making = {
   start: LabelStart;
   accountIds: readonly number[];
   done: (label: Label) => void;
 };
 
-// FocusAfter is where focus goes as a picker closes: back to More's
-// button, or left where what the member chose puts it.
+/**
+ * FocusAfter is where focus goes as a picker closes: back to More's
+ * button, or left where what the member chose puts it.
+ */
 type FocusAfter = "back" | "left";
 
-// PickerBody is an open picker's list, of LabelPicker's props, closing it
-// with onClose, which says where focus goes. Mounted while it is open, it
-// keeps the labels and Labels' ticks as they were as it opened, so a
-// label read meanwhile changes nothing the member ticked.
+/**
+ * PickerBody is an open picker's list, of LabelPicker's props, closing it
+ * with onClose, which says where focus goes. Mounted while it is open, it
+ * keeps the labels and Labels' ticks as they were as it opened, so a
+ * label read meanwhile changes nothing the member ticked.
+ */
 function PickerBody({
   picker,
   onClose,
@@ -395,10 +413,12 @@ function PickerBody({
   );
 }
 
-// withLabel returns labels, in the sidebar's order, with label added where
-// read, the member's labels as last read, place it: after the last of
-// labels that comes before it there, so under its parent in name order.
-// Without it in read, it goes last.
+/**
+ * withLabel returns labels, in the sidebar's order, with label added where
+ * read, the member's labels as last read, place it: after the last of
+ * labels that comes before it there, so under its parent in name order.
+ * Without it in read, it goes last.
+ */
 function withLabel(labels: readonly Label[], label: Label, read: readonly Label[]): Label[] {
   const order = new Map(read.map((l, i) => [l.place, i]));
   const at = order.get(label.place);
@@ -410,9 +430,11 @@ function withLabel(labels: readonly Label[], label: Label, read: readonly Label[
   return [...labels.slice(0, after + 1), label, ...labels.slice(after + 1)];
 }
 
-// FilterField narrows a label menu as the member types; arrow keys still
-// move through the menu. It takes focus as the menu opens, but not from a
-// touch, where the keyboard would cover the labels.
+/**
+ * FilterField narrows a label menu as the member types; arrow keys still
+ * move through the menu. It takes focus as the menu opens, but not from a
+ * touch, where the keyboard would cover the labels.
+ */
 function FilterField(): ReactElement {
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   return (
@@ -444,11 +466,13 @@ function FilterField(): ReactElement {
   );
 }
 
-// LabelMenuBody is a label menu's filter and list: sections' labels, each
-// a LabelItem, ticked from ticks in Labels or running onMove in Move to,
-// with the empty state's words when no label shows: none match the
-// filter, or the accounts have none yet. With onMake, typing a name no
-// label shown has offers New label for it last, which runs onMake.
+/**
+ * LabelMenuBody is a label menu's filter and list: sections' labels, each
+ * a LabelItem, ticked from ticks in Labels or running onMove in Move to,
+ * with the empty state's words when no label shows: none match the
+ * filter, or the accounts have none yet. With onMake, typing a name no
+ * label shown has offers New label for it last, which runs onMake.
+ */
 function LabelMenuBody({
   name,
   sections,
@@ -565,20 +589,28 @@ function LabelMenuBody({
   );
 }
 
-// The key of a picker's New label item, which no label's id can be.
+/**
+ * The key of a picker's New label item, which no label's id can be.
+ */
 const makeKey = "new-label";
 
-// treeStep is how far a label sits in from its parent, in rem, so it
-// grows with the text.
+/**
+ * treeStep is how far a label sits in from its parent, in rem, so it
+ * grows with the text.
+ */
 const treeStep = 0.875;
-// treeStart is the menu item's own inline padding, in rem. While the
-// whole tree shows, a label sits in by its depth; while the member
-// filters, not at all, as matches then show their paths.
+/**
+ * treeStart is the menu item's own inline padding, in rem. While the
+ * whole tree shows, a label sits in by its depth; while the member
+ * filters, not at all, as matches then show their paths.
+ */
 const treeStart = 0.375;
 
-// TreeName is a label's name in a menu: its own, after a line for each
-// parent, as the sidebar's labels show it; while the member filters, its
-// path, the parents' names muted.
+/**
+ * TreeName is a label's name in a menu: its own, after a line for each
+ * parent, as the sidebar's labels show it; while the member filters, its
+ * path, the parents' names muted.
+ */
 function TreeName({ label, filtering }: { label: Label; filtering: boolean }): ReactElement {
   const parents = label.path.slice(0, label.path.length - label.name.length);
   return (
@@ -597,11 +629,13 @@ function TreeName({ label, filtering }: { label: Label; filtering: boolean }): R
   );
 }
 
-// PathName is a label's name, after its parents' names, muted, when
-// parents is set. A long one wraps rather than being cut, so every label
-// can be told apart on every screen (DESIGN.md "Reading pane"), and a
-// name without spaces, e.g. an address, breaks at the edge. A member's
-// own words, which a browser's translation leaves alone.
+/**
+ * PathName is a label's name, after its parents' names, muted, when
+ * parents is set. A long one wraps rather than being cut, so every label
+ * can be told apart on every screen (DESIGN.md "Reading pane"), and a
+ * name without spaces, e.g. an address, breaks at the edge. A member's
+ * own words, which a browser's translation leaves alone.
+ */
 export function PathName({ parents, name }: { parents: string; name: string }): ReactElement {
   return (
     <span dir="auto" translate="no" className="min-w-0 [overflow-wrap:anywhere]">
@@ -617,8 +651,10 @@ export function PathName({ parents, name }: { parents: string; name: string }): 
   );
 }
 
-// MoveMenu is Move to's list: choosing a label runs onMove at once; onMake
-// opens New label (LabelMenuBody).
+/**
+ * MoveMenu is Move to's list: choosing a label runs onMove at once; onMake
+ * opens New label (LabelMenuBody).
+ */
 function MoveMenu({
   sections,
   headings,
@@ -641,8 +677,10 @@ function MoveMenu({
   );
 }
 
-// LabelItem is one label in a label menu: with its tick, in Labels, or
-// moving to it on onMove, in Move to.
+/**
+ * LabelItem is one label in a label menu: with its tick, in Labels, or
+ * moving to it on onMove, in Move to.
+ */
 function LabelItem({
   label,
   filtering,
@@ -679,19 +717,25 @@ function LabelItem({
   );
 }
 
-// Tick is how many of the conversations a label is on, as Labels shows
-// it: all, some, or none.
+/**
+ * Tick is how many of the conversations a label is on, as Labels shows
+ * it: all, some, or none.
+ */
 type Tick = "all" | "some" | "none";
 
-// nextTick returns a label's tick after a press: a label on some goes on
-// all, then none, then back to some, as it was; another flips.
+/**
+ * nextTick returns a label's tick after a press: a label on some goes on
+ * all, then none, then back to some, as it was; another flips.
+ */
 function nextTick(now: Tick, was: Tick): Tick {
   if (was !== "some") return now === "all" ? "none" : "all";
   return now === "some" ? "all" : now === "all" ? "none" : "some";
 }
 
-// ticksOf returns how many of conversations each of labels is on, among
-// those of its account: all, some, or none.
+/**
+ * ticksOf returns how many of conversations each of labels is on, among
+ * those of its account: all, some, or none.
+ */
 function ticksOf(
   labels: readonly Label[],
   conversations: readonly Conversation[],
@@ -706,10 +750,12 @@ function ticksOf(
   return ticks;
 }
 
-// LabelsMenu is Labels' list: sections' labels with ticks, which onPress
-// changes, and Apply, enabled once something changed, which runs onApply
-// to send them together, unless overLimit, which it says. Closing it any
-// other way sends nothing. onMake opens New label (LabelMenuBody).
+/**
+ * LabelsMenu is Labels' list: sections' labels with ticks, which onPress
+ * changes, and Apply, enabled once something changed, which runs onApply
+ * to send them together, unless overLimit, which it says. Closing it any
+ * other way sends nothing. onMake opens New label (LabelMenuBody).
+ */
 function LabelsMenu({
   sections,
   headings,
@@ -766,8 +812,10 @@ function LabelsMenu({
   );
 }
 
-// TickBox draws a label's tick as Checkbox draws a box: ticked, a dash
-// for some, or empty.
+/**
+ * TickBox draws a label's tick as Checkbox draws a box: ticked, a dash
+ * for some, or empty.
+ */
 function TickBox({ tick }: { tick: Tick }): ReactElement {
   return (
     <span

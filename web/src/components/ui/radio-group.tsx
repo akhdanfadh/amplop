@@ -21,13 +21,15 @@ function RadioGroup({
   );
 }
 
-// RadioGroupItem is a dot and its label: children are the label, inside the
-// clickable row; className styles that row. Props go to React Aria's
-// RadioField, whose hidden input takes id and the aria-* props.
-//
-// DESIGN: aria-nova still ships React Aria's deprecated Radio, so this
-// builds on RadioField and RadioButton, which replace it
-// (react-aria-components 1.22).
+/**
+ * RadioGroupItem is a dot and its label: children are the label, inside the
+ * clickable row; className styles that row. Props go to React Aria's
+ * RadioField, whose hidden input takes id and the aria-* props.
+ *
+ * DESIGN: aria-nova still ships React Aria's deprecated Radio, so this
+ * builds on RadioField and RadioButton, which replace it
+ * (react-aria-components 1.22).
+ */
 function RadioGroupItem({
   className,
   children,

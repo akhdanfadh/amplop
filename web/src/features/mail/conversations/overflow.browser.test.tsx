@@ -3,8 +3,10 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { useOverflow } from "./overflow";
 
-// Name shows text cut short with an ellipsis in a box width wide, and says
-// whether it is cut.
+/**
+ * Name shows text cut short with an ellipsis in a box width wide, and says
+ * whether it is cut.
+ */
 function Name({ text, width }: { text: string; width: number }) {
   const [ref, cut] = useOverflow(text);
   return (

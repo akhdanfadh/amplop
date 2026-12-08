@@ -7,7 +7,9 @@ const linkInvalidType: ProblemType = "/api/v0/problems/password-reset-link-inval
 const linkInvalidDetail =
   "This link has expired, was already used, or is not valid. Ask for a new one.";
 
-// refusal returns a received problem of type with status.
+/**
+ * refusal returns a received problem of type with status.
+ */
 function refusal(status: number, type: ProblemType, detail?: string): ApiError {
   return new ApiError("http", { method: "POST", status, problem: { type, detail } });
 }

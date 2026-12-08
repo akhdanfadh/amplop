@@ -39,14 +39,18 @@ const listPath = "/api/v0/connected-accounts";
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 const browsers: ListedSessions = { sessions: [] };
 
-// Api is the fake server and what it holds: accounts as the list shows
-// them, and syncStopped, whether syncing has stopped on this amplop. A test
-// changes either as another tab or the server would.
+/**
+ * Api is the fake server and what it holds: accounts as the list shows
+ * them, and syncStopped, whether syncing has stopped on this amplop. A test
+ * changes either as another tab or the server would.
+ */
 type Api = { server: Server; accounts: ListedAccount[]; syncStopped: boolean };
 
-// api returns a fake server that holds accounts for session, a member's
-// when left out, and offers Gmail unless offered is false. A Check now
-// lands at once, and a disconnect removes its account.
+/**
+ * api returns a fake server that holds accounts for session, a member's
+ * when left out, and offers Gmail unless offered is false. A Check now
+ * lands at once, and a disconnect removes its account.
+ */
 function api(
   accounts: ListedAccount[],
   { offered = true, session = memberSession }: { offered?: boolean; session?: CurrentSession } = {},
@@ -82,30 +86,40 @@ function api(
   return state;
 }
 
-// accountGone says the account does not exist, as the API does.
+/**
+ * accountGone says the account does not exist, as the API does.
+ */
 const accountGone = () =>
   problem(notFound, "/api/v0/problems/connected-account-not-found", {
     detail: "The account does not exist.",
   });
 
-// serverFault is a server fault, as the API words one.
+/**
+ * serverFault is a server fault, as the API words one.
+ */
 const serverFault = () =>
   problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
 
-// refuse answers with status: an ended session's 401, or else a fault.
+/**
+ * refuse answers with status: an ended session's 401, or else a fault.
+ */
 const refuse = (status: number) =>
   status === unauthorized
     ? problem(unauthorized, "/api/v0/problems/unauthenticated")
     : serverFault();
 
-// sent lists requests as e.g. "GET /api/v0/connected-accounts".
+/**
+ * sent lists requests as e.g. "GET /api/v0/connected-accounts".
+ */
 const sent = (requests: Asked[]) =>
   requests.map((request) => `${request.method} ${request.url.pathname}`);
 
-// holdReads holds the list's reads on server from now until the returned
-// function is called.
+/**
+ * holdReads holds the list's reads on server from now until the returned
+ * function is called.
+ */
 function holdReads(server: Server): () => void {
   const reads = held();
   server.on("GET", "/api/v0/connected-accounts", async (_, earlier) => {
@@ -115,9 +129,11 @@ function holdReads(server: Server): () => void {
   return reads.resolve;
 }
 
-// open renders the app at path, Connected accounts when left out, its
-// requests answered by server. It waits for Connected accounts' heading
-// unless loaded is false, and returns the router and its query client.
+/**
+ * open renders the app at path, Connected accounts when left out, its
+ * requests answered by server. It waits for Connected accounts' heading
+ * unless loaded is false, and returns the router and its query client.
+ */
 async function open(server: Server, path = "/settings/connected-accounts", loaded = true) {
   const router = await appRouter(path, server);
   await render(<RouterProvider router={router} />);

@@ -12,25 +12,31 @@ import { ApiError } from "./transport";
 
 const unauthorized = 401;
 
-// A session read this recent counts as fresh: a page that mounts right
-// after its route guard read the session uses that read instead of
-// sending another, which would show "Checking your session" for nothing.
+/**
+ * A session read this recent counts as fresh: a page that mounts right
+ * after its route guard read the session uses that read instead of
+ * sending another, which would show "Checking your session" for nothing.
+ */
 export const sessionFreshMs = 5_000;
 
-// isSessionEnded reports whether err is a request's 401: on a signed-in
-// page, a session that ended (AGENTS.md "API contract").
+/**
+ * isSessionEnded reports whether err is a request's 401: on a signed-in
+ * page, a session that ended (AGENTS.md "API contract").
+ */
 export function isSessionEnded(err: unknown): boolean {
   return err instanceof ApiError && err.status === unauthorized;
 }
 
-// readSession returns the signed-in member's session for a route guard,
-// read through cachedRead: the cached one when a page has read it and no
-// write marked it out of date, else a fresh read. Returns undefined when
-// the browser has no session (a 401), and throws any other failure.
-//
-// DESIGN: a cached session can be older than its cookie, e.g. one another
-// tab signed out. The guard lets the page draw; the page's own read then
-// gets the 401, and the session-end rule (watchSessionEnd) acts on it.
+/**
+ * readSession returns the signed-in member's session for a route guard,
+ * read through cachedRead: the cached one when a page has read it and no
+ * write marked it out of date, else a fresh read. Returns undefined when
+ * the browser has no session (a 401), and throws any other failure.
+ *
+ * DESIGN: a cached session can be older than its cookie, e.g. one another
+ * tab signed out. The guard lets the page draw; the page's own read then
+ * gets the 401, and the session-end rule (watchSessionEnd) acts on it.
+ */
 export async function readSession(client: QueryClient): Promise<CurrentSession | undefined> {
   try {
     const response = await cachedRead(client, getGetCurrentSessionQueryOptions());
@@ -41,36 +47,42 @@ export async function readSession(client: QueryClient): Promise<CurrentSession |
   }
 }
 
-// useSignedInSession returns the signed-in member's session as the cache
-// holds it, or undefined, for parts of the frame that only show who is
-// signed in, e.g. the member menu. It never reads the server itself: the
-// guard and the pages keep the session current, and a read each time the
-// drawer opens would make the page re-check the session.
+/**
+ * useSignedInSession returns the signed-in member's session as the cache
+ * holds it, or undefined, for parts of the frame that only show who is
+ * signed in, e.g. the member menu. It never reads the server itself: the
+ * guard and the pages keep the session current, and a read each time the
+ * drawer opens would make the page re-check the session.
+ */
 export function useSignedInSession(): CurrentSession | undefined {
   return useGetCurrentSession({
     query: { refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
   }).data?.data;
 }
 
-// The reads that describe a session rather than the member's data: the
-// session itself, its two-factor status, and the browsers signed in.
+/**
+ * The reads that describe a session rather than the member's data: the
+ * session itself, its two-factor status, and the browsers signed in.
+ */
 const sessionKeys = [
   getGetCurrentSessionQueryKey(),
   getGetTOTPStatusQueryKey(),
   getListSessionsQueryKey(),
 ];
 
-// resetSession drops what the app read about a session whose cookie was just
-// replaced for the same member, e.g. as two-factor authentication turns on,
-// and reads it again where a page shows it; the guards then read the new
-// session. It returns once those reads are done.
-//
-// DESIGN: the member is the same, so the rest of their data stays, mail's
-// collections included, which refresh only a list's newest page, on their own
-// timer. A read the old session was refused, e.g. an administrator's before
-// two-factor authentication, is read again as its page mounts (TanStack
-// Query's retryOnMount). A new read that describes the session joins
-// sessionKeys.
+/**
+ * resetSession drops what the app read about a session whose cookie was just
+ * replaced for the same member, e.g. as two-factor authentication turns on,
+ * and reads it again where a page shows it; the guards then read the new
+ * session. It returns once those reads are done.
+ *
+ * DESIGN: the member is the same, so the rest of their data stays, mail's
+ * collections included, which refresh only a list's newest page, on their own
+ * timer. A read the old session was refused, e.g. an administrator's before
+ * two-factor authentication, is read again as its page mounts (TanStack
+ * Query's retryOnMount). A new read that describes the session joins
+ * sessionKeys.
+ */
 export async function resetSession(client: QueryClient): Promise<void> {
   await Promise.all(sessionKeys.map((queryKey) => client.resetQueries({ queryKey, exact: true })));
 }

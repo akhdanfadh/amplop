@@ -13,8 +13,10 @@ const lastKey = "amplop-sidebar-last-folds";
 
 let loads = 0;
 
-// fresh returns the folds module as a new page load gets it, so it reads
-// this tab's and this browser's storage anew.
+/**
+ * fresh returns the folds module as a new page load gets it, so it reads
+ * this tab's and this browser's storage anew.
+ */
 async function fresh(): Promise<typeof Folds> {
   loads++;
   // NOTE: browser mode keeps a module through vi.resetModules; another
@@ -22,12 +24,16 @@ async function fresh(): Promise<typeof Folds> {
   return import(/* @vite-ignore */ `./folds.ts?load=${loads}`);
 }
 
-// TabStorage is what the folds module uses of sessionStorage.
+/**
+ * TabStorage is what the folds module uses of sessionStorage.
+ */
 type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-// tabStore returns a tab storage holding saved as this tab's folds, and
-// refuse, which makes one of its methods throw from then on, as a browser
-// that refuses storage does.
+/**
+ * tabStore returns a tab storage holding saved as this tab's folds, and
+ * refuse, which makes one of its methods throw from then on, as a browser
+ * that refuses storage does.
+ */
 function tabStore(saved: readonly string[] = []): {
   storage: TabStorage;
   refuse: (method: keyof TabStorage) => void;
@@ -57,12 +63,14 @@ function tabStore(saved: readonly string[] = []): {
   };
 }
 
-// freshWith returns the folds module as a new page load gets it, with
-// storage as this tab's sessionStorage.
-//
-// NOTE: the page gets its real sessionStorage back before the test goes
-// on: replacing Storage's methods for the whole page across a test's
-// awaits froze the browser test run.
+/**
+ * freshWith returns the folds module as a new page load gets it, with
+ * storage as this tab's sessionStorage.
+ *
+ * NOTE: the page gets its real sessionStorage back before the test goes
+ * on: replacing Storage's methods for the whole page across a test's
+ * awaits froze the browser test run.
+ */
 async function freshWith(storage: TabStorage): Promise<typeof Folds> {
   vi.stubGlobal("sessionStorage", storage);
   try {
@@ -72,20 +80,26 @@ async function freshWith(storage: TabStorage): Promise<typeof Folds> {
   }
 }
 
-// snapshot returns storage's text holding keys, as a tab writes it.
+/**
+ * snapshot returns storage's text holding keys, as a tab writes it.
+ */
 function snapshot(keys: readonly string[]): string {
   return JSON.stringify(
     Object.fromEntries(keys.map((key) => [`s:${key}`, { versionKey: key, data: { key } }])),
   );
 }
 
-// stored returns the keys kept for this tab.
+/**
+ * stored returns the keys kept for this tab.
+ */
 function stored(): Set<string> {
   const text = sessionStorage.getItem(tabKey) ?? "";
   return new Set([...text.matchAll(/"data":\{"key":"([^"]+)"\}/g)].map((match) => match[1]));
 }
 
-// last returns the keys kept for the next new tab, or null when none are.
+/**
+ * last returns the keys kept for the next new tab, or null when none are.
+ */
 function last(): Set<string> | null {
   const text = localStorage.getItem(lastKey);
   if (text === null) return null;

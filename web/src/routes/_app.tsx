@@ -6,10 +6,12 @@ import { readSession } from "@/api/session";
 import { ComposeWindow } from "@/features/mail/outgoing-messages/compose-window";
 import { ComposeProvider, useCompose } from "@/features/mail/outgoing-messages/compose-store";
 
-// The signed-in part of amplop: mail and settings. Before any of it draws,
-// a visitor without a session goes to sign-in, which brings them back
-// here afterwards, and an administrator without two-factor authentication,
-// whose session the server lets do nothing else, goes to set it up.
+/**
+ * The signed-in part of amplop: mail and settings. Before any of it draws,
+ * a visitor without a session goes to sign-in, which brings them back
+ * here afterwards, and an administrator without two-factor authentication,
+ * whose session the server lets do nothing else, goes to set it up.
+ */
 export const Route = createFileRoute("/_app")({
   component: SignedIn,
   beforeLoad: async ({ context, location }) => {
@@ -41,8 +43,10 @@ export const Route = createFileRoute("/_app")({
   },
 });
 
-// SignedIn draws the signed-in page, then the compose window, which stays
-// while the member moves between pages (DESIGN.md "Compose and reply").
+/**
+ * SignedIn draws the signed-in page, then the compose window, which stays
+ * while the member moves between pages (DESIGN.md "Compose and reply").
+ */
 function SignedIn(): ReactElement {
   const { compose } = Route.useRouteContext();
   return (
@@ -53,8 +57,10 @@ function SignedIn(): ReactElement {
   );
 }
 
-// PageBehindWindow is the page, inert while the compose window covers it,
-// full screen, so neither focus nor a screen reader reaches what is hidden.
+/**
+ * PageBehindWindow is the page, inert while the compose window covers it,
+ * full screen, so neither focus nor a screen reader reaches what is hidden.
+ */
 function PageBehindWindow(): ReactElement {
   const { state } = useCompose();
   return (

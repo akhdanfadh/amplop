@@ -16,16 +16,20 @@ import { cn } from "@/lib/cn";
 // NOTE: React Aria's toast is still alpha, hence UNSTABLE_; its API may
 // change in any upgrade, so recheck this file and its tests after one.
 
-// ToastDetail is one group of a toast's details: its heading, e.g. why,
-// and the items it holds, e.g. the conversations refused for that reason.
+/**
+ * ToastDetail is one group of a toast's details: its heading, e.g. why,
+ * and the items it holds, e.g. the conversations refused for that reason.
+ */
 export type ToastDetail = { heading: string; items: readonly string[] };
 
-// ToastMessage is what one toast says: title, what failed, e.g. "Couldn't
-// archive the conversation"; description, an optional sentence, the fix;
-// details, groups of items behind Show details, e.g. which conversations
-// failed and why; and about, the keys of what it is about, e.g. a label
-// on a conversation, which closeAbout closes it by. An action's Undo is
-// not a toast: it has its own bar (DESIGN.md "Feedback").
+/**
+ * ToastMessage is what one toast says: title, what failed, e.g. "Couldn't
+ * archive the conversation"; description, an optional sentence, the fix;
+ * details, groups of items behind Show details, e.g. which conversations
+ * failed and why; and about, the keys of what it is about, e.g. a label
+ * on a conversation, which closeAbout closes it by. An action's Undo is
+ * not a toast: it has its own bar (DESIGN.md "Feedback").
+ */
 type ToastMessage = {
   title: string;
   description?: string;
@@ -33,15 +37,19 @@ type ToastMessage = {
   about?: string[];
 };
 
-// The app's one queue. React Aria shows the newest toast first.
-// No limit, so every toast shows at once: an error toast stays until
-// closed, and a limit would hide later ones.
+/**
+ * The app's one queue. React Aria shows the newest toast first.
+ * No limit, so every toast shows at once: an error toast stays until
+ * closed, and a limit would hide later ones.
+ */
 const queue = new ToastQueue<ToastMessage>();
 
-// showError shows title, what failed, and description, the fix, with
-// details, which Show details opens, and about, what closeAbout closes it
-// by. It stays until the member closes it. An error already showing is not
-// shown again: the one showing is then about both.
+/**
+ * showError shows title, what failed, and description, the fix, with
+ * details, which Show details opens, and about, what closeAbout closes it
+ * by. It stays until the member closes it. An error already showing is not
+ * shown again: the one showing is then about both.
+ */
 export function showError(
   title: string,
   description?: string,
@@ -64,10 +72,12 @@ export function showError(
   queue.add({ title, description, details, about: about && [...about] });
 }
 
-// closeAbout marks keys as no longer failing, e.g. what a newer action
-// changed again: each toast about them is then about the rest only, and
-// closes once nothing it was about is left. Keys match exactly; which keys
-// a change covers is the caller's to say.
+/**
+ * closeAbout marks keys as no longer failing, e.g. what a newer action
+ * changed again: each toast about them is then about the rest only, and
+ * closes once nothing it was about is left. Keys match exactly; which keys
+ * a change covers is the caller's to say.
+ */
 export function closeAbout(keys: Iterable<string>): void {
   const closed = new Set(keys);
   for (const toast of queue.visibleToasts) {
@@ -79,15 +89,19 @@ export function closeAbout(keys: Iterable<string>): void {
   }
 }
 
-// shownAbout returns the keys the toasts still showing are about, so a
-// caller that tracks them can let go of the rest, e.g. one the member
-// closed.
+/**
+ * shownAbout returns the keys the toasts still showing are about, so a
+ * caller that tracks them can let go of the rest, e.g. one the member
+ * closed.
+ */
 export function shownAbout(): Set<string> {
   return new Set(queue.visibleToasts.flatMap((toast) => toast.content.about ?? []));
 }
 
-// closeToasts closes every toast, e.g. on sign-out, when no toast should
-// outlive the member it was for.
+/**
+ * closeToasts closes every toast, e.g. on sign-out, when no toast should
+ * outlive the member it was for.
+ */
 export function closeToasts(): void {
   queue.clear();
 }
@@ -96,17 +110,21 @@ export function closeToasts(): void {
 // The module lives as long as the page, so it never stops listening.
 void onAccountDataClear(closeToasts);
 
-// The space the toasts take from the bottom of the window, as a CSS
-// variable, which a scrolling box sets as its scroll-padding-bottom
-// (`scroll-pb-(--toast-space)`), so what scrolls into view, e.g. a focused
-// row, stops above a toast rather than under it (WCAG 2.4.11).
+/**
+ * The space the toasts take from the bottom of the window, as a CSS
+ * variable, which a scrolling box sets as its scroll-padding-bottom
+ * (`scroll-pb-(--toast-space)`), so what scrolls into view, e.g. a focused
+ * row, stops above a toast rather than under it (WCAG 2.4.11).
+ */
 const toastSpace = "--toast-space";
 
-// Toaster is the region every toast appears in, bottom right (bottom on a
-// phone), above any open dialog or drawer, and above the Undo bar while it
-// shows (--undo-space, which UndoBar sets); toasts that do not fit
-// between there and the window's top scroll. F6 moves focus into it and
-// back. Render it once, in the root.
+/**
+ * Toaster is the region every toast appears in, bottom right (bottom on a
+ * phone), above any open dialog or drawer, and above the Undo bar while it
+ * shows (--undo-space, which UndoBar sets); toasts that do not fit
+ * between there and the window's top scroll. F6 moves focus into it and
+ * back. Render it once, in the root.
+ */
 export function Toaster(): ReactElement {
   // React Aria draws the region only while a toast shows.
   const region = useCallback((element: HTMLElement | null) => {
@@ -189,11 +207,15 @@ export function Toaster(): ReactElement {
   );
 }
 
-// The words that open a toast's details.
+/**
+ * The words that open a toast's details.
+ */
 const showDetails = "Show details";
 
-// Details is a toast's details, folded under Show details: each group's
-// heading over its items. The toasts' region scrolls when they run long.
+/**
+ * Details is a toast's details, folded under Show details: each group's
+ * heading over its items. The toasts' region scrolls when they run long.
+ */
 function Details({ details }: { details: readonly ToastDetail[] }): ReactElement {
   const id = useId();
   return (

@@ -16,8 +16,10 @@ import { repeatUntil, waitFor } from "@/test/wait";
 
 const serverError = 500;
 
-// open renders the app 1440 px wide at address, the Inbox when left out,
-// over api, and returns its router and its query client.
+/**
+ * open renders the app 1440 px wide at address, the Inbox when left out,
+ * over api, and returns its router and its query client.
+ */
 async function open(api: MailApi, address = "/mail/inbox") {
   const router = await appRouter(address, api.server);
   const client = router.options.context.queryClient;
@@ -25,14 +27,18 @@ async function open(api: MailApi, address = "/mail/inbox") {
   return { client, router };
 }
 
-// grid returns the conversation list.
+/**
+ * grid returns the conversation list.
+ */
 function grid() {
   return page.getByRole("grid", { name: "Conversations" });
 }
 
-// toLastRow moves keyboard focus to the list's last loaded row, which
-// React Aria scrolls into view, as a member's End does; reaching it loads
-// the next page.
+/**
+ * toLastRow moves keyboard focus to the list's last loaded row, which
+ * React Aria scrolls into view, as a member's End does; reaching it loads
+ * the next page.
+ */
 async function toLastRow(): Promise<void> {
   if (!grid().element().contains(document.activeElement)) {
     const first = grid().getByRole("row").first().element();
@@ -41,44 +47,54 @@ async function toLastRow(): Promise<void> {
   await userEvent.keyboard("{End}");
 }
 
-// askedNewCount reports whether api has received the list's first request
-// for how many conversations are newer, which the list sends once it has
-// an anchor.
+/**
+ * askedNewCount reports whether api has received the list's first request
+ * for how many conversations are newer, which the list sends once it has
+ * an anchor.
+ */
 function askedNewCount(api: MailApi): boolean {
   return api.requests.some((r) => r.startsWith("/api/v0/conversations/new-count"));
 }
 
-// anchored waits until the list has asked how many conversations are
-// newer (askedNewCount).
-//
-// DESIGN: focus can reach the last row before the list's scroll handler
-// sets the anchor; mail refreshed in between would count as already shown.
+/**
+ * anchored waits until the list has asked how many conversations are
+ * newer (askedNewCount).
+ *
+ * DESIGN: focus can reach the last row before the list's scroll handler
+ * sets the anchor; mail refreshed in between would count as already shown.
+ */
 async function anchored(api: MailApi): Promise<void> {
   await waitFor(() => expect(askedNewCount(api)).toBe(true));
 }
 
-// toLastRowUntil moves to the last row, as toLastRow does, again until
-// reached passes.
+/**
+ * toLastRowUntil moves to the last row, as toLastRow does, again until
+ * reached passes.
+ */
 function toLastRowUntil(reached: () => void): Promise<void> {
   return repeatUntil(toLastRow, reached);
 }
 
-// guardOver waits until the list's press guard, held by a row's action
-// before the call, is over (usePressGuard).
-//
-// NOTE: a wait in real time, as long as the guard itself. The guard reads
-// performance.now(), which fakeClock leaves real, so no test can move a
-// clock past it.
+/**
+ * guardOver waits until the list's press guard, held by a row's action
+ * before the call, is over (usePressGuard).
+ *
+ * NOTE: a wait in real time, as long as the guard itself. The guard reads
+ * performance.now(), which fakeClock leaves real, so no test can move a
+ * clock past it.
+ */
 async function guardOver(): Promise<void> {
   const from = performance.now();
   await expect.poll(() => performance.now() - from).toBeGreaterThanOrEqual(doubleClickTime);
 }
 
-// rounds moves clock on by 100 ms, times over, the page drawing after
-// each. A check that nothing more happens uses it: what follows a read's
-// answer takes the page's turn (the answer) and then the clock's
-// (TanStack Query's setTimeout(0)), so each move lets one more round of
-// it run, where one long move would let one.
+/**
+ * rounds moves clock on by 100 ms, times over, the page drawing after
+ * each. A check that nothing more happens uses it: what follows a read's
+ * answer takes the page's turn (the answer) and then the clock's
+ * (TanStack Query's setTimeout(0)), so each move lets one more round of
+ * it run, where one long move would let one.
+ */
 async function rounds(clock: Clock, times: number): Promise<void> {
   if (times === 0) return;
   await clock.advance(100);
@@ -281,7 +297,9 @@ describe("ConversationList", () => {
   });
 });
 
-// starOf returns the star button of the row named like name.
+/**
+ * starOf returns the star button of the row named like name.
+ */
 function starOf(name: RegExp) {
   return page.getByRole("row", { name }).getByRole("button", { name: "Star" });
 }
@@ -402,19 +420,25 @@ describe("the row's star", () => {
   });
 });
 
-// readAndUnread returns an API listing an unread conversation, 1, above a
-// read one, 2.
+/**
+ * readAndUnread returns an API listing an unread conversation, 1, above a
+ * read one, 2.
+ */
 function readAndUnread() {
   return mailApi([conversation(1, { unread: true }), conversation(2)], one);
 }
 
-// subjectStyle returns the computed style of conversation n's subject text.
+/**
+ * subjectStyle returns the computed style of conversation n's subject text.
+ */
 function subjectStyle(n: number) {
   return getComputedStyle(page.getByText(`Subject ${n}`, { exact: true }).element());
 }
 
-// avatarRing returns the computed style of the edge drawn on row's avatar,
-// which is its account's ring when accounts mix.
+/**
+ * avatarRing returns the computed style of the edge drawn on row's avatar,
+ * which is its account's ring when accounts mix.
+ */
 function avatarRing(row: Element): CSSStyleDeclaration {
   // The avatar has no role or name: it repeats the sender the row names.
   const avatar = row.querySelector('[data-slot="avatar"]');
@@ -422,8 +446,10 @@ function avatarRing(row: Element): CSSStyleDeclaration {
   return getComputedStyle(avatar, "::after");
 }
 
-// accountColor returns the colour of the theme's account token n, as the
-// browser computes it (DESIGN.md "Colour").
+/**
+ * accountColor returns the colour of the theme's account token n, as the
+ * browser computes it (DESIGN.md "Colour").
+ */
 function accountColor(n: number): string {
   const probe = document.createElement("span");
   probe.style.color = `var(--account-${n})`;
@@ -433,7 +459,9 @@ function accountColor(n: number): string {
   return color;
 }
 
-// bar returns the computed style of row's edge mark.
+/**
+ * bar returns the computed style of row's edge mark.
+ */
 function bar(row: Element) {
   return getComputedStyle(row, "::before");
 }
@@ -443,7 +471,9 @@ function bar(row: Element) {
 const accent = "rgb(236, 236, 236)";
 const selection = "rgb(229, 234, 246)";
 
-// rowActions returns the hovered-row actions of the row named like name.
+/**
+ * rowActions returns the hovered-row actions of the row named like name.
+ */
 function rowActions(name: RegExp): HTMLElement {
   const row = page.getByRole("row", { name }).element();
   const actions = row.querySelector<HTMLElement>("[data-slot=row-actions]");
@@ -962,8 +992,10 @@ describe("the list's order and refreshes", () => {
   });
 });
 
-// checkAccounts returns two accounts amplop can use and one Google stopped
-// accepting.
+/**
+ * checkAccounts returns two accounts amplop can use and one Google stopped
+ * accepting.
+ */
 function checkAccounts() {
   return [
     listedAccount(1, "ana@example.com"),

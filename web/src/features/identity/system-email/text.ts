@@ -21,7 +21,9 @@ export const mailServerAbout = "The SMTP server and sender amplop's own messages
 export const testTitle = "Test message";
 export const testAbout = "Sends a message with the saved settings, to check that they work.";
 
-// The badge beside the title: whether amplop can send its own email.
+/**
+ * The badge beside the title: whether amplop can send its own email.
+ */
 export const badgeText = {
   tested: "Tested",
   // True after a failed test as before any: Go clears the tested time
@@ -30,8 +32,10 @@ export const badgeText = {
   none: "Not set up",
 } satisfies Record<SystemEmailState, string>;
 
-// The summary's names for the saved settings, and its words for what is
-// not set.
+/**
+ * The summary's names for the saved settings, and its words for what is
+ * not set.
+ */
 export const summaryText = {
   server: "Server",
   port: "Port",
@@ -45,7 +49,9 @@ export const summaryText = {
   noPassword: "None",
 };
 
-// The security modes, as the Security choice offers them.
+/**
+ * The security modes, as the Security choice offers them.
+ */
 export const securityOptions = [
   { value: "tls", label: "TLS", description: "Encrypted from the start." },
   {
@@ -60,19 +66,25 @@ export const securityOptions = [
   },
 ] as const satisfies { value: Security; label: string; description: string }[];
 
-// securityLabel returns how security is named, e.g. "STARTTLS".
+/**
+ * securityLabel returns how security is named, e.g. "STARTTLS".
+ */
 export function securityLabel(security: Security): string {
   return securityOptions.find((option) => option.value === security)?.label ?? security;
 }
 
-// The form's groups: a title and what each holds.
+/**
+ * The form's groups: a title and what each holds.
+ */
 export const groupText = {
   connection: { title: "Connection", about: "From your email provider's SMTP settings." },
   signIn: { title: "Sign-in", about: "The account amplop signs in to the mail server with." },
   sender: { title: "Sender", about: "Who amplop's messages come from." },
 };
 
-// The form's fields: each label and the line before its control.
+/**
+ * The form's fields: each label and the line before its control.
+ */
 export const fieldText = {
   host: { label: "Server", description: "The SMTP host name, like smtp.example.com." },
   security: { label: "Security" },
@@ -94,10 +106,12 @@ export const fieldText = {
   fromName: { label: "From name", description: "The sender name recipients see." },
 };
 
-// portHint names port as the usual port for security, or, for a mode
-// without one (port undefined), says the test server picks it. state says
-// whether the field holds the port because it "changed" with Security just
-// now, or as the member "kept" it.
+/**
+ * portHint names port as the usual port for security, or, for a mode
+ * without one (port undefined), says the test server picks it. state says
+ * whether the field holds the port because it "changed" with Security just
+ * now, or as the member "kept" it.
+ */
 export function portHint(
   security: Security,
   port: string | undefined,
@@ -109,7 +123,9 @@ export function portHint(
   return `The usual port for ${mode} is ${port}.`;
 }
 
-// The form's buttons and what they say while they work.
+/**
+ * The form's buttons and what they say while they work.
+ */
 export const formText = {
   edit: "Edit settings",
   saveAndTest: "Save and send test",
@@ -119,18 +135,24 @@ export const formText = {
   untestedNote: "Saving marks the settings as untested until a test message passes again.",
 };
 
-// What the section says once a save closed the form: with a test on its
-// way, or with the test still to send.
+/**
+ * What the section says once a save closed the form: with a test on its
+ * way, or with the test still to send.
+ */
 export const savedNotice = {
   testing: "Settings saved.",
   untested: "Settings saved. Send a test message to check them.",
 };
 
-// What a save whose answer was lost says, after the cause. Saving replaces
-// every setting, so saving the same values again is safe.
+/**
+ * What a save whose answer was lost says, after the cause. Saving replaces
+ * every setting, so saving the same values again is safe.
+ */
 export const lostSave = "We couldn't confirm the settings were saved. Save again to make sure.";
 
-// Leaving with changes in the open form loses them.
+/**
+ * Leaving with changes in the open form loses them.
+ */
 export const leaveText: LeaveWarningText = {
   title: "Discard your changes?",
   description: "Your changes to the system email settings aren't saved.",
@@ -139,7 +161,9 @@ export const leaveText: LeaveWarningText = {
   leaveVariant: "destructive",
 };
 
-// The test form's words.
+/**
+ * The test form's words.
+ */
 export const testText = {
   recipient: { label: "Recipient", description: "Where to send the test message." },
   send: "Send test message",
@@ -150,5 +174,7 @@ export const testText = {
   waiting: "Save or cancel your changes to send a test.",
 };
 
-// The read's failure, before its cause.
+/**
+ * The read's failure, before its cause.
+ */
 export const readFailed = "Could not check the system email settings.";

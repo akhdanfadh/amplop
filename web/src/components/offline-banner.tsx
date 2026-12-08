@@ -3,12 +3,16 @@ import { onlineManager } from "@tanstack/react-query";
 import { WifiOffIcon } from "lucide-react";
 import { Banner } from "@/components/banner";
 
-// The banner's landmark name.
+/**
+ * The banner's landmark name.
+ */
 export const offlineLabel = "Offline";
 
-// OfflineBanner says, while the browser reports no connection, that amplop
-// can't reach its server, and nothing otherwise. It reads the connection
-// as TanStack Query does, which pauses reads until it returns.
+/**
+ * OfflineBanner says, while the browser reports no connection, that amplop
+ * can't reach its server, and nothing otherwise. It reads the connection
+ * as TanStack Query does, which pauses reads until it returns.
+ */
 export function OfflineBanner(): ReactElement {
   const online = useSyncExternalStore(
     (onChange) => onlineManager.subscribe(onChange),

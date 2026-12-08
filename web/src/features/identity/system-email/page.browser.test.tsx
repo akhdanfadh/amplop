@@ -31,10 +31,12 @@ const fault = 500;
 const twoFactorOn: TotpStatus = { status: "on", backupCodesLeft: 10, backupCodesWaiting: false };
 const browsers: ListedSessions = { sessions: [] };
 
-// api returns a fake server for an administrator, which holds settings as
-// the saved system email, nothing when left out. A save replaces them,
-// untested; a test message answers test and marks them tested when it is
-// accepted, untested when not.
+/**
+ * api returns a fake server for an administrator, which holds settings as
+ * the saved system email, nothing when left out. A save replaces them,
+ * untested; a test message answers test and marks them tested when it is
+ * accepted, untested when not.
+ */
 function api(
   settings?: SystemEmailSettings,
   test: SystemEmailTestMessageResult = { status: "accepted" },
@@ -64,12 +66,16 @@ function api(
   return server;
 }
 
-// sent lists requests as e.g. "GET /api/v0/system-email".
+/**
+ * sent lists requests as e.g. "GET /api/v0/system-email".
+ */
 const sent = (requests: Asked[]) =>
   requests.map((request) => `${request.method} ${request.url.pathname}`);
 
-// open renders the app at System email, its requests answered by server,
-// and returns its router.
+/**
+ * open renders the app at System email, its requests answered by server,
+ * and returns its router.
+ */
 async function open(server: Server) {
   const router = await appRouter("/settings/system-email", server);
   await render(<RouterProvider router={router} />);

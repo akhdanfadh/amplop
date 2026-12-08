@@ -24,16 +24,20 @@ import {
 import { clearTabAccountDataAndReload, onAccountDataClearedElsewhere } from "@/api/account-data";
 import { localStore, sidebarOpenKey } from "@/lib/local-store";
 
-// The logo is a link to the start page, as in most apps; as tall as the
-// header's buttons beside it.
+/**
+ * The logo is a link to the start page, as in most apps; as tall as the
+ * header's buttons beside it.
+ */
 const logoLinkClass =
   "-mx-1 flex h-8 shrink-0 items-center rounded-md px-1 outline-none focus-visible:focus-ring pointer-coarse:h-11";
 
-// Frame is the signed-in app around a page (DESIGN.md "Panes and widths"):
-// a sidebar named label with nav in it and the member menu at the bottom,
-// and children beside it. Below 1024 px the sidebar is a drawer that a top
-// bar opens. The frame fills the window; children scroll in their own box,
-// so the bars above them stay in view.
+/**
+ * Frame is the signed-in app around a page (DESIGN.md "Panes and widths"):
+ * a sidebar named label with nav in it and the member menu at the bottom,
+ * and children beside it. Below 1024 px the sidebar is a drawer that a top
+ * bar opens. The frame fills the window; children scroll in their own box,
+ * so the bars above them stay in view.
+ */
 export function Frame({
   label,
   nav,
@@ -108,10 +112,12 @@ export function Frame({
   );
 }
 
-// TopBar holds the drawer's button where the sidebar is a drawer, and is
-// absent elsewhere. After the button, a page's own bar, which slotRef
-// receives the box of, takes the logo's place; a page without one shows
-// the logo. A picking bar takes the button's place too.
+/**
+ * TopBar holds the drawer's button where the sidebar is a drawer, and is
+ * absent elsewhere. After the button, a page's own bar, which slotRef
+ * receives the box of, takes the logo's place; a page without one shows
+ * the logo. A picking bar takes the button's place too.
+ */
 function TopBar({ slotRef }: { slotRef: (box: HTMLElement | null) => void }): ReactElement | null {
   const { isDrawer } = useSidebar();
   if (!isDrawer) return null;

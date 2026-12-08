@@ -54,32 +54,40 @@ import {
 
 const unauthorized = 401;
 const conflict = 409;
-// QR codes need a clear border of four modules for scanners (ISO/IEC 18004).
+/**
+ * QR codes need a clear border of four modules for scanners (ISO/IEC 18004).
+ */
 const qrQuietZone = 4;
 
-// Where a setup stands, as this page shows it: reading the status first,
-// the password before a secret shows, the QR code and the code check, the
-// backup codes waiting for "I've saved these codes", or done.
+/**
+ * Where a setup stands, as this page shows it: reading the status first,
+ * the password before a secret shows, the QR code and the code check, the
+ * backup codes waiting for "I've saved these codes", or done.
+ */
 export type SetupStage = "loading" | "error" | "password" | "qr" | "codes" | "done";
 
-// What this page holds that the server shows only after the password: the
-// setup's secret, or the codes waiting with their one-time token.
+/**
+ * What this page holds that the server shows only after the password: the
+ * setup's secret, or the codes waiting with their one-time token.
+ */
 type Shown =
   | { kind: "secret"; enrollment: TotpEnrollment }
   | { kind: "codes"; codes: WaitingBackupCodes }
   | undefined;
 
-// useSetupFlow sets up two-factor authentication for email's account: the
-// password, the QR code and its first code, then the backup codes, until
-// "I've saved these codes" turns it on. It follows the server's status, so
-// a reload, or another tab, lands on the step the setup is at; only what
-// the server shows after the password is held here. It returns the stage
-// and its content, for the page to place, e.g. in a settings page.
-// onFinished runs once two-factor is on here, after the session cookie it
-// replaced is cleared from the cache; onCanceled once the setup is
-// canceled; onError receives every request's failure, the status reads'
-// included, e.g. for the page to stop on a 401. Pass a stable onError,
-// e.g. from useCallback: a failed read is reported again when it changes.
+/**
+ * useSetupFlow sets up two-factor authentication for email's account: the
+ * password, the QR code and its first code, then the backup codes, until
+ * "I've saved these codes" turns it on. It follows the server's status, so
+ * a reload, or another tab, lands on the step the setup is at; only what
+ * the server shows after the password is held here. It returns the stage
+ * and its content, for the page to place, e.g. in a settings page.
+ * onFinished runs once two-factor is on here, after the session cookie it
+ * replaced is cleared from the cache; onCanceled once the setup is
+ * canceled; onError receives every request's failure, the status reads'
+ * included, e.g. for the page to stop on a 401. Pass a stable onError,
+ * e.g. from useCallback: a failed read is reported again when it changes.
+ */
 export function useSetupFlow({
   email,
   onFinished,
@@ -290,9 +298,11 @@ export function useSetupFlow({
   return { stage, content };
 }
 
-// setupStage returns where the setup stands: the status as read, and what
-// this page was shown after the password, which reaches a step only while
-// the status still allows it.
+/**
+ * setupStage returns where the setup stands: the status as read, and what
+ * this page was shown after the password, which reaches a step only while
+ * the status still allows it.
+ */
 function setupStage(
   current: TotpStatus | undefined,
   error: ApiError | null,
@@ -305,8 +315,10 @@ function setupStage(
   return shown?.kind === "secret" ? "qr" : "password";
 }
 
-// QrStep shows the setup's QR code and setup key, then children, the form
-// for the first code from the app. Checking it leaves two-factor off.
+/**
+ * QrStep shows the setup's QR code and setup key, then children, the form
+ * for the first code from the app. Checking it leaves two-factor off.
+ */
 function QrStep({
   enrollment,
   children,

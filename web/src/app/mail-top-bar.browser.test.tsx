@@ -7,9 +7,11 @@ import { Frame } from "./frame";
 
 const projects = "22222222-2222-4222-8222-222222222222";
 
-// The place a test opens, as the place route gives it to its page: its
-// name, its own name, the account it shows, and whether a conversation is
-// open.
+/**
+ * The place a test opens, as the place route gives it to its page: its
+ * name, its own name, the account it shows, and whether a conversation is
+ * open.
+ */
 type Opened = {
   place?: string;
   name?: string;
@@ -18,12 +20,14 @@ type Opened = {
   pane?: "list" | "reader";
 };
 
-// open renders the signed-in frame around a place's page, on a window
-// width wide, with two accounts.
-//
-// DESIGN: not the whole app (appRouter), so each test gives the place's
-// names, account, and pane directly rather than through its route's
-// loader.
+/**
+ * open renders the signed-in frame around a place's page, on a window
+ * width wide, with two accounts.
+ *
+ * DESIGN: not the whole app (appRouter), so each test gives the place's
+ * names, account, and pane directly rather than through its route's
+ * loader.
+ */
 async function open(
   width: number,
   { place = "inbox", name = "Inbox", ownName = name, account, pane = "list" }: Opened = {},
@@ -61,8 +65,10 @@ async function open(
   );
 }
 
-// middle returns how far down the window element's middle is, in whole
-// pixels.
+/**
+ * middle returns how far down the window element's middle is, in whole
+ * pixels.
+ */
 function middle(element: Element): number {
   const box = element.getBoundingClientRect();
   return Math.round(box.top + box.height / 2);

@@ -62,28 +62,38 @@ import {
 } from "./text";
 import { clockTime } from "@/lib/datetime";
 
-// Rows per page: the API's default page.
+/**
+ * Rows per page: the API's default page.
+ */
 const pageSize = 50;
 
-// How often the "N new conversations" count is asked again, as often as
-// the list's newest page.
+/**
+ * How often the "N new conversations" count is asked again, as often as
+ * the list's newest page.
+ */
 const newCountEveryMs = 30_000;
 
-// How many frames a row to focus has to appear in, about half a second.
+/**
+ * How many frames a row to focus has to appear in, about half a second.
+ */
 const maxFocusFrames = 30;
 
-// Placeholder rows while the first page loads: about a window's worth.
+/**
+ * Placeholder rows while the first page loads: about a window's worth.
+ */
 const placeholderRows = 10;
 
-// ConversationList is the list of a place's conversations, of account
-// alone when given (DESIGN.md "Message list"): newest first, 50 at a time
-// as the member scrolls; new mail waits behind "N new conversations"
-// while the member is scrolled down. openId is the conversation the
-// reading pane shows; placeName names the place in an empty list's words;
-// heading is the place's heading, which takes focus when an action leaves
-// no row to focus. picking holds the picked rows; onRows hears the rows
-// shown and whether the list has reached its end. onRetry starts the list
-// again after a page failed.
+/**
+ * ConversationList is the list of a place's conversations, of account
+ * alone when given (DESIGN.md "Message list"): newest first, 50 at a time
+ * as the member scrolls; new mail waits behind "N new conversations"
+ * while the member is scrolled down. openId is the conversation the
+ * reading pane shows; placeName names the place in an empty list's words;
+ * heading is the place's heading, which takes focus when an action leaves
+ * no row to focus. picking holds the picked rows; onRows hears the rows
+ * shown and whether the list has reached its end. onRetry starts the list
+ * again after a page failed.
+ */
 export function ConversationList({
   place,
   placeName,
@@ -429,9 +439,11 @@ export function ConversationList({
   );
 }
 
-// Placeholder stands for a list whose first page is loading: rows shaped
-// like real ones, shown only after 300 ms so a quick load shows nothing
-// (DESIGN.md "States"); loading is what a screen reader hears meanwhile.
+/**
+ * Placeholder stands for a list whose first page is loading: rows shaped
+ * like real ones, shown only after 300 ms so a quick load shows nothing
+ * (DESIGN.md "States"); loading is what a screen reader hears meanwhile.
+ */
 export function Placeholder({ loading = listLoading }: { loading?: string }): ReactElement {
   return (
     <div className="flex min-h-0 flex-1 pending-delay flex-col overflow-hidden">
@@ -450,9 +462,11 @@ export function Placeholder({ loading = listLoading }: { loading?: string }): Re
   );
 }
 
-// EmptyList says why a list has nothing, with the next step if there is
-// one: no account yet, the account (or one of them) still syncing, or
-// nothing there.
+/**
+ * EmptyList says why a list has nothing, with the next step if there is
+ * one: no account yet, the account (or one of them) still syncing, or
+ * nothing there.
+ */
 function EmptyList({
   place,
   placeName,
@@ -490,19 +504,25 @@ function EmptyList({
   );
 }
 
-// syncing reports whether account's first copy of its mail is still
-// under way.
+/**
+ * syncing reports whether account's first copy of its mail is still
+ * under way.
+ */
 export function syncing(account: ListedAccountOutput): boolean {
   return account.sync.status === "waiting" || account.sync.status === "running";
 }
 
-// rowAccount returns what a row shows of account, if the list knows it.
+/**
+ * rowAccount returns what a row shows of account, if the list knows it.
+ */
 export function rowAccount(account: ListedAccountOutput | undefined): RowAccount | undefined {
   return account && { color: account.color, email: account.email, name: account.name };
 }
 
-// firstError returns the cause of the first problem in a live query's
-// health tree, e.g. the ApiError of a failed page.
+/**
+ * firstError returns the cause of the first problem in a live query's
+ * health tree, e.g. the ApiError of a failed page.
+ */
 function firstError(node: HealthNode | undefined): unknown {
   if (!node) return undefined;
   const problem = node.error ?? node.failureReason;
@@ -514,7 +534,9 @@ function firstError(node: HealthNode | undefined): unknown {
   return undefined;
 }
 
-// clock returns the time of day at ms, as amplop writes one.
+/**
+ * clock returns the time of day at ms, as amplop writes one.
+ */
 function clock(ms: number): string {
   return clockTime.format(ms);
 }

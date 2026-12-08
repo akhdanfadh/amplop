@@ -21,11 +21,13 @@ import {
 
 const completeFields = ["email", "password", "confirmPassword"] as const;
 
-// CompleteForm creates a member account from secret, from a sign-up link,
-// the email the visitor types, which must be the one the link was sent to,
-// and the password they choose. onDone receives the account's email, for
-// signing in; onEnded receives the page's end once no try with this link can
-// work.
+/**
+ * CompleteForm creates a member account from secret, from a sign-up link,
+ * the email the visitor types, which must be the one the link was sent to,
+ * and the password they choose. onDone receives the account's email, for
+ * signing in; onEnded receives the page's end once no try with this link can
+ * work.
+ */
 export function CompleteForm({
   secret,
   onDone,

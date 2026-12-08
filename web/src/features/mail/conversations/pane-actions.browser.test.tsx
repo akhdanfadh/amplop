@@ -11,13 +11,17 @@ import { conversation, listedAccount, mailApi, message, type MailApi } from "@/t
 
 let api: MailApi;
 
-// How late a slow place's list answers.
+/**
+ * How late a slow place's list answers.
+ */
 const lateMs = 400;
 
-// open renders the app wide, or width wide, at
-// `/mail/<place>/<id of rows[open]>`, over rows, one account's, and
-// returns its router. A list of slowPlace answers its pages lateMs late,
-// as a real server can.
+/**
+ * open renders the app wide, or width wide, at
+ * `/mail/<place>/<id of rows[open]>`, over rows, one account's, and
+ * returns its router. A list of slowPlace answers its pages lateMs late,
+ * as a real server can.
+ */
 async function open(
   rows: ConversationRow[],
   index: number,
@@ -39,41 +43,55 @@ async function open(
   return router;
 }
 
-// trashReads returns how many reads of Trash's list api has received.
+/**
+ * trashReads returns how many reads of Trash's list api has received.
+ */
 function trashReads(): number {
   return api.requests.filter((r) => r.includes("place=trash")).length;
 }
 
-// toolbar returns the reading pane's toolbar.
+/**
+ * toolbar returns the reading pane's toolbar.
+ */
 function toolbar() {
   return page.getByRole("toolbar", { name: "Conversation actions" });
 }
 
-// barPosition returns the toolbar's bar's position: sticky while pinned,
-// else static.
+/**
+ * barPosition returns the toolbar's bar's position: sticky while pinned,
+ * else static.
+ */
 function barPosition(): string {
   return getComputedStyle(toolbar().element().parentElement!).position;
 }
 
-// list returns the conversation list.
+/**
+ * list returns the conversation list.
+ */
 function list() {
   return page.getByRole("grid", { name: "Conversations" });
 }
 
-// subjectCopy returns the faded copy of the subject beside the toolbar.
+/**
+ * subjectCopy returns the faded copy of the subject beside the toolbar.
+ */
 function subjectCopy(): Element {
   const copy = toolbar().element().parentElement?.querySelector("p[aria-hidden=true]");
   if (!copy) throw new Error("No subject beside the toolbar.");
   return copy;
 }
 
-// bar returns the Undo bar, a landmark named Undo.
+/**
+ * bar returns the Undo bar, a landmark named Undo.
+ */
 function bar() {
   return page.getByRole("region", { name: "Undo" });
 }
 
-// hold makes api's answers to the writes to path wait, each until
-// released in turn, and returns what releases the next and how many wait.
+/**
+ * hold makes api's answers to the writes to path wait, each until
+ * released in turn, and returns what releases the next and how many wait.
+ */
 function hold(path: "/api/v0/conversations/actions" | "/api/v0/conversations/changes"): {
   release: () => void;
   waiting: () => number;
@@ -86,22 +104,28 @@ function hold(path: "/api/v0/conversations/actions" | "/api/v0/conversations/cha
   return { release: () => waiting.shift()?.(), waiting: () => waiting.length };
 }
 
-// withMessage makes api answer the read of row with one message, so the
-// pane offers Reply.
+/**
+ * withMessage makes api answer the read of row with one message, so the
+ * pane offers Reply.
+ */
 function withMessage(row: ConversationRow): void {
   api.messages[row.id] = [message(row)];
 }
 
-// press sends a key press to target, as from the keyboard, and returns
-// whether a handler took it.
+/**
+ * press sends a key press to target, as from the keyboard, and returns
+ * whether a handler took it.
+ */
 function press(target: Element, init: KeyboardEventInit): boolean {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
   target.dispatchEvent(event);
   return event.defaultPrevented;
 }
 
-// The key press that runs Undo, Ctrl+Z, which isShortcut takes on any
-// platform, as it takes Cmd+Z.
+/**
+ * The key press that runs Undo, Ctrl+Z, which isShortcut takes on any
+ * platform, as it takes Cmd+Z.
+ */
 const ctrlZ = { key: "z", code: "KeyZ", ctrlKey: true };
 
 describe("the reading pane's actions", () => {

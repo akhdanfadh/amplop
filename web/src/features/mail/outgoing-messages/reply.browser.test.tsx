@@ -22,7 +22,9 @@ const badGateway = 502;
 const studio: ListedAccount = listedAccount(7, "studio@example.com", 1);
 const personal: ListedAccount = listedAccount(8, "me@example.org", 1);
 
-// A message Ana sent to Studio and Ben.
+/**
+ * A message Ana sent to Studio and Ben.
+ */
 const answered: AnsweredMessage = {
   id: "019a0000-0000-7000-8000-000000000001",
   accountId: studio.id,
@@ -36,7 +38,9 @@ const answered: AnsweredMessage = {
   sent: false,
 };
 
-// saved returns the outgoing message the server saved for a reply, in status.
+/**
+ * saved returns the outgoing message the server saved for a reply, in status.
+ */
 function saved(
   status: OutgoingMessage["status"],
   failure: OutgoingMessage["failure"] = null,
@@ -69,14 +73,16 @@ function saved(
   };
 }
 
-// serve installs a signed-in member's server and returns it: the accounts
-// read answers with accounts; Reply to Message, at any answered message,
-// answers with reply; each read of the Outbox, which gives the saved
-// message's status, lists its next status in statuses, the last one
-// repeating, or answers a 503 once failReadsFrom reads have passed; Send
-// Message Again answers with again, by default the message as last
-// listed; and a read of the message itself answers with the status the
-// Outbox last listed.
+/**
+ * serve installs a signed-in member's server and returns it: the accounts
+ * read answers with accounts; Reply to Message, at any answered message,
+ * answers with reply; each read of the Outbox, which gives the saved
+ * message's status, lists its next status in statuses, the last one
+ * repeating, or answers a 503 once failReadsFrom reads have passed; Send
+ * Message Again answers with again, by default the message as last
+ * listed; and a read of the message itself answers with the status the
+ * Outbox last listed.
+ */
 function serve({
   accounts = [studio, personal],
   reply = () => data(saved("waiting"), created),
@@ -111,30 +117,38 @@ function serve({
   return server.install();
 }
 
-// posts returns the requests server got that write: the replies and the
-// sends again.
+/**
+ * posts returns the requests server got that write: the replies and the
+ * sends again.
+ */
 function posts(server: Server): Asked[] {
   return server.requests.filter((asked) => asked.method === "POST");
 }
 
-// outboxReads returns how many reads of the Outbox server got.
+/**
+ * outboxReads returns how many reads of the Outbox server got.
+ */
 function outboxReads(server: Server): number {
   return server.requests.filter(
     (asked) => asked.method === "GET" && asked.path === "/api/v0/outgoing-messages",
   ).length;
 }
 
-// newer is a message that arrives in the conversation after answered.
+/**
+ * newer is a message that arrives in the conversation after answered.
+ */
 const newer: AnsweredMessage = {
   ...answered,
   id: "019a0000-0000-7000-8000-000000000002",
   from: [{ name: "Ben", address: "ben@example.com" }],
 };
 
-// Conversation renders the reply part of a conversation whose last message
-// starts as message, with a button that makes newer the last message, as
-// a sync would. Each message has the place below it where the editor
-// answering it shows, as the conversation view gives it.
+/**
+ * Conversation renders the reply part of a conversation whose last message
+ * starts as message, with a button that makes newer the last message, as
+ * a sync would. Each message has the place below it where the editor
+ * answering it shows, as the conversation view gives it.
+ */
 function Conversation({ message }: { message: AnsweredMessage }) {
   const [last, setLast] = useState(message);
   return (
@@ -152,9 +166,11 @@ function Conversation({ message }: { message: AnsweredMessage }) {
   );
 }
 
-// show renders the reply part of a conversation whose last message is
-// message, inside a router, as the conversation view places it. It
-// returns the query client.
+/**
+ * show renders the reply part of a conversation whose last message is
+ * message, inside a router, as the conversation view places it. It
+ * returns the query client.
+ */
 async function show(message: AnsweredMessage = answered) {
   const { client } = await stubRouter(<Conversation message={message} />);
   return { client };

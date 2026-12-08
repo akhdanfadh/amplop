@@ -8,8 +8,10 @@ import { appRouter } from "@/test/app-router";
 import { listedAccount, mailApi } from "@/test/mail-api";
 import { data } from "@/test/server";
 
-// message returns an Outbox message with status, sent again as the
-// message sentAgainAs names, if any.
+/**
+ * message returns an Outbox message with status, sent again as the
+ * message sentAgainAs names, if any.
+ */
 function message(
   status: OutgoingMessageSummary["status"],
   id: string,
@@ -36,9 +38,11 @@ function message(
   };
 }
 
-// open renders the app at the Inbox, wide, so the mail sidebar is open,
-// for a member with one account, whose Outbox read answers with messages
-// and List Places with places. It returns the app's router.
+/**
+ * open renders the app at the Inbox, wide, so the mail sidebar is open,
+ * for a member with one account, whose Outbox read answers with messages
+ * and List Places with places. It returns the app's router.
+ */
 async function open(messages: OutgoingMessageSummary[], places: PlaceCount[] = []) {
   const api = mailApi([], [listedAccount(1, "ana@example.com")]);
   api.places = places;
@@ -48,7 +52,9 @@ async function open(messages: OutgoingMessageSummary[], places: PlaceCount[] = [
   return router;
 }
 
-// nav returns the mail sidebar.
+/**
+ * nav returns the mail sidebar.
+ */
 function nav() {
   return page.getByRole("navigation", { name: "Mail" });
 }

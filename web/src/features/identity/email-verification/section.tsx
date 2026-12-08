@@ -9,9 +9,11 @@ import { alreadyVerified, emailAbout, emailTitle, sendErrorMessage, sentMessage 
 
 const unauthorized = 401;
 
-// EmailVerificationSection shows the account's address and whether it is
-// verified, and sends a verification link while it is not. locked disables
-// sending; onWritingChange receives whether a send is running.
+/**
+ * EmailVerificationSection shows the account's address and whether it is
+ * verified, and sends a verification link while it is not. locked disables
+ * sending; onWritingChange receives whether a send is running.
+ */
 export function EmailVerificationSection({
   email,
   verified,

@@ -5,7 +5,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { systemEmailState } from "./state";
 import { badgeText, securityLabel, summaryText } from "./text";
 
-// Summary lists the saved settings, the password only as saved or not.
+/**
+ * Summary lists the saved settings, the password only as saved or not.
+ */
 export function Summary({ settings }: { settings: SystemEmailSettings }): ReactElement {
   const rows: [string, ReactNode][] = [
     [summaryText.server, settings.host],
@@ -43,8 +45,10 @@ export function Summary({ settings }: { settings: SystemEmailSettings }): ReactE
   );
 }
 
-// SystemEmailBadge says whether amplop can send its own email
-// (systemEmailState) with settings, undefined when none are saved.
+/**
+ * SystemEmailBadge says whether amplop can send its own email
+ * (systemEmailState) with settings, undefined when none are saved.
+ */
 export function SystemEmailBadge({
   settings,
 }: {

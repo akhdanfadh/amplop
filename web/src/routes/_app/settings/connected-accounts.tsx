@@ -25,13 +25,15 @@ import { SettingsPage } from "@/components/settings-page";
 
 const unauthorized = 401;
 
-// connectedAccountsLoader reads what the page shows before it draws: the
-// accounts and the providers they can be connected with, side by side.
-//
-// DESIGN: both reads finish before either failure counts, and an ended
-// session wins: Promise.all would report only the first failure, so a 401
-// answered after the other read's fault would show the failure view
-// instead of the signed-out one.
+/**
+ * connectedAccountsLoader reads what the page shows before it draws: the
+ * accounts and the providers they can be connected with, side by side.
+ *
+ * DESIGN: both reads finish before either failure counts, and an ended
+ * session wins: Promise.all would report only the first failure, so a 401
+ * answered after the other read's fault would show the failure view
+ * instead of the signed-out one.
+ */
 export async function connectedAccountsLoader({
   context,
 }: {
@@ -57,9 +59,11 @@ export const Route = createFileRoute("/_app/settings/connected-accounts")({
   head: () => ({ meta: [{ title: "Connected accounts - amplop" }] }),
 });
 
-// ConnectedAccounts lists the member's Gmail accounts, connects one through
-// Google, and renames, checks, reconnects, and disconnects each. Google's
-// return lands here with how it ended, which the notice says.
+/**
+ * ConnectedAccounts lists the member's Gmail accounts, connects one through
+ * Google, and renames, checks, reconnects, and disconnects each. Google's
+ * return lands here with how it ended, which the notice says.
+ */
 function ConnectedAccounts(): ReactElement {
   const navigate = useNavigate();
   const { session } = Route.useRouteContext();

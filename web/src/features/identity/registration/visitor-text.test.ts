@@ -10,7 +10,9 @@ import {
   requestErrorMessage,
 } from "./visitor-text";
 
-// refusal returns a received problem of type with status.
+/**
+ * refusal returns a received problem of type with status.
+ */
 function refusal(method: string, status: number, type: ProblemType, detail: string): ApiError {
   return new ApiError("http", { method, status, problem: { type, detail } });
 }

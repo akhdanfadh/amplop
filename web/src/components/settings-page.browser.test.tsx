@@ -3,7 +3,9 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { SettingsPage, type NoticeTone } from "./settings-page";
 
-// open renders a settings page whose notice is text in tone.
+/**
+ * open renders a settings page whose notice is text in tone.
+ */
 async function open(text: string, tone?: NoticeTone) {
   await render(
     <SettingsPage title="Connected accounts" lead="The accounts." notice={text} noticeTone={tone}>

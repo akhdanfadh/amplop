@@ -8,27 +8,33 @@ import { loadedFreshMs } from "@/api/cached-read";
 import { systemEmailState } from "@/features/identity/system-email/state";
 import { reminderText, remindersLabel } from "./text";
 
-// A setup step the signed-in member can still owe.
+/**
+ * A setup step the signed-in member can still owe.
+ */
 export type Step = "setUpSystemEmail" | "testSystemEmail" | "verifyEmail";
 
-// Where each step is done, and its icon.
+/**
+ * Where each step is done, and its icon.
+ */
 const steps = {
   setUpSystemEmail: { icon: MailWarningIcon, to: "/settings/system-email" },
   testSystemEmail: { icon: MailWarningIcon, to: "/settings/system-email" },
   verifyEmail: { icon: ShieldAlertIcon, to: "/settings/security" },
 } as const satisfies Record<Step, { icon: LucideIcon; to: string }>;
 
-// SetupReminder shows a banner for each setup step the signed-in member
-// owes, stacked in a landmark named for them: an administrator's system
-// email, while nothing is saved or the saved settings passed no test, then
-// the member's own unverified address. It shows nothing once every step is
-// done. System email is left out until its first read answers, and when
-// that read fails; a failed later read keeps the last answer, as the System
-// email page does.
-//
-// DESIGN: each banner follows its own fact from the server and none waits
-// for another; what a step cannot do yet, e.g. a verification link while
-// nothing is saved, the server refuses and says why.
+/**
+ * SetupReminder shows a banner for each setup step the signed-in member
+ * owes, stacked in a landmark named for them: an administrator's system
+ * email, while nothing is saved or the saved settings passed no test, then
+ * the member's own unverified address. It shows nothing once every step is
+ * done. System email is left out until its first read answers, and when
+ * that read fails; a failed later read keeps the last answer, as the System
+ * email page does.
+ *
+ * DESIGN: each banner follows its own fact from the server and none waits
+ * for another; what a step cannot do yet, e.g. a verification link while
+ * nothing is saved, the server refuses and says why.
+ */
 export function SetupReminder(): ReactElement | null {
   // Reread when the window regains focus, unlike the frame's other session
   // readers: the address is often verified from the email in another tab.
@@ -62,8 +68,10 @@ export function SetupReminder(): ReactElement | null {
   );
 }
 
-// StepBanner is the banner for step: what is not done and what that stops,
-// then a link to where it is done, except on that page.
+/**
+ * StepBanner is the banner for step: what is not done and what that stops,
+ * then a link to where it is done, except on that page.
+ */
 function StepBanner({ step }: { step: Step }): ReactElement {
   const { icon, to } = steps[step];
   const here = useMatchRoute()({ to });

@@ -25,7 +25,9 @@ const membersPath = "/api/v0/members";
 const phone = { width: 360, height: 640 };
 const desktop = { width: 1280, height: 720 };
 
-// member returns an active member the server lets an administrator change.
+/**
+ * member returns an active member the server lets an administrator change.
+ */
 function member(id: number, email: string, changes: Partial<Member> = {}): Member {
   return {
     id,
@@ -46,11 +48,15 @@ const admin = member(1, adminSession.email, {
   allowedActions: [],
 });
 
-// Api is the fake server and the members it holds.
+/**
+ * Api is the fake server and the members it holds.
+ */
 type Api = { server: Server; members: Member[] };
 
-// api returns a fake server for an administrator, which holds members and
-// deactivates or reactivates one when asked.
+/**
+ * api returns a fake server for an administrator, which holds members and
+ * deactivates or reactivates one when asked.
+ */
 function api(members: Member[]): Api {
   const server = fakeServer(adminSession);
   const state: Api = { server, members };
@@ -75,21 +81,29 @@ function api(members: Member[]): Api {
   return state;
 }
 
-// serverFault is a server fault, as the API words one.
+/**
+ * serverFault is a server fault, as the API words one.
+ */
 const serverFault = () =>
   problem(fault, "/api/v0/problems/internal-error", {
     detail: "Something went wrong on our side.",
   });
 
-// sent lists requests as e.g. "GET /api/v0/members".
+/**
+ * sent lists requests as e.g. "GET /api/v0/members".
+ */
 const sent = (requests: Asked[]) =>
   requests.map((request) => `${request.method} ${request.url.pathname}`);
 
-// The router of the page open now, whose reads reread marks.
+/**
+ * The router of the page open now, whose reads reread marks.
+ */
 let opened: Awaited<ReturnType<typeof appRouter>> | undefined;
 
-// open renders the app at Members in a window of size, a phone's when
-// left out, its requests answered by server, and returns its router.
+/**
+ * open renders the app at Members in a window of size, a phone's when
+ * left out, its requests answered by server, and returns its router.
+ */
 async function open(server: Server, size = phone) {
   await page.viewport(size.width, size.height);
   const router = await appRouter("/settings/members", server);
@@ -98,8 +112,10 @@ async function open(server: Server, size = phone) {
   return router;
 }
 
-// reread marks every read out of date, so the page reads its own again,
-// as it does e.g. on returning to the window.
+/**
+ * reread marks every read out of date, so the page reads its own again,
+ * as it does e.g. on returning to the window.
+ */
 async function reread(): Promise<void> {
   await opened?.options.context.queryClient.invalidateQueries();
 }
@@ -108,12 +124,16 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 const dialog = () => page.getByRole("alertdialog");
 const announcement = () => page.getByRole("status").last();
 
-// fade returns the member list's fade on side, "right" or "below", if shown.
+/**
+ * fade returns the member list's fade on side, "right" or "below", if shown.
+ */
 function fade(side: "right" | "below"): Element | null {
   return document.querySelector(`[data-slot=more-${side}]`);
 }
 
-// frames waits for the browser to draw twice, e.g. after a scroll.
+/**
+ * frames waits for the browser to draw twice, e.g. after a scroll.
+ */
 function frames(): Promise<void> {
   return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 }

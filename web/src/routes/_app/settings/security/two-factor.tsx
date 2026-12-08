@@ -30,10 +30,12 @@ export const Route = createFileRoute("/_app/settings/security/two-factor")({
   head: () => ({ meta: [{ title: "Two-factor authentication - amplop" }] }),
 });
 
-// TwoFactor is two-factor authentication's own page, under Security: the
-// setup while it is off, or, while it is on, replacing the backup codes and
-// turning it off. A task of several steps gets a page of its own rather than
-// growing inside Security (DESIGN.md "Settings and signed-out pages").
+/**
+ * TwoFactor is two-factor authentication's own page, under Security: the
+ * setup while it is off, or, while it is on, replacing the backup codes and
+ * turning it off. A task of several steps gets a page of its own rather than
+ * growing inside Security (DESIGN.md "Settings and signed-out pages").
+ */
 function TwoFactor(): ReactElement {
   const { session } = Route.useRouteContext();
   const navigate = useNavigate();
@@ -108,9 +110,11 @@ function TwoFactor(): ReactElement {
   );
 }
 
-// Setup is the page while two-factor authentication is off: the setup's
-// current step, which fades in as it changes (DESIGN.md "Motion"); the
-// first step is there at once.
+/**
+ * Setup is the page while two-factor authentication is off: the setup's
+ * current step, which fades in as it changes (DESIGN.md "Motion"); the
+ * first step is there at once.
+ */
 function Setup({
   email,
   back,
@@ -147,8 +151,10 @@ function Setup({
   );
 }
 
-// Manage is the page while two-factor authentication is on, with one
-// section open at a time. Its notice reports replaced backup codes.
+/**
+ * Manage is the page while two-factor authentication is on, with one
+ * section open at a time. Its notice reports replaced backup codes.
+ */
 function Manage({
   role,
   back,

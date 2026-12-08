@@ -40,8 +40,10 @@ const waiting: MessageState = {
   connectedAccountId: 1,
 };
 
-// failed returns a message that failed for failure, which the API allows
-// to be sent again.
+/**
+ * failed returns a message that failed for failure, which the API allows
+ * to be sent again.
+ */
 function failed(failure: Failure): MessageState {
   return { ...waiting, status: "failed", failure, allowedActions: ["send-again"] };
 }
@@ -50,10 +52,14 @@ function failed(failure: Failure): MessageState {
 
 const own: SendingAccount = { id: 1, email: from, status: "usable", allowedActions: ["send"] };
 const other: SendingAccount = { ...own, id: 2, email: "other@example.com" };
-// The sending account once Google stopped accepting its access.
+/**
+ * The sending account once Google stopped accepting its access.
+ */
 const stale: SendingAccount = { ...own, status: "needs-reconnect", allowedActions: [] };
 
-// problem returns a received error answer of status with the problem type.
+/**
+ * problem returns a received error answer of status with the problem type.
+ */
 function problem(status: number, type: ProblemType): ApiError {
   return new ApiError("http", {
     method: "POST",

@@ -12,20 +12,24 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-// Failure is why a confirmed change failed: the message, and a request
-// reference for a fault.
+/**
+ * Failure is why a confirmed change failed: the message, and a request
+ * reference for a fault.
+ */
 export type Failure = { message: string; requestId?: string };
 
-// ConfirmDialog asks before a change, then holds it until the server answers
-// (DESIGN.md "Feedback"): action names the confirming button, working
-// its label while pending, and tone "destructive" colours it for a change
-// that takes something away. children follow the description, e.g. a list
-// of what else the change takes. onConfirm starts the change; the caller closes
-// the dialog through onOpenChange once it is saved, or passes failure, shown
-// inside, where pressing again retries. While pending, Cancel and Escape
-// wait. fallbackFocus returns where focus goes when the dialog has closed and
-// the button that opened it went away with the change, e.g. Close on a
-// paused registration.
+/**
+ * ConfirmDialog asks before a change, then holds it until the server answers
+ * (DESIGN.md "Feedback"): action names the confirming button, working
+ * its label while pending, and tone "destructive" colours it for a change
+ * that takes something away. children follow the description, e.g. a list
+ * of what else the change takes. onConfirm starts the change; the caller closes
+ * the dialog through onOpenChange once it is saved, or passes failure, shown
+ * inside, where pressing again retries. While pending, Cancel and Escape
+ * wait. fallbackFocus returns where focus goes when the dialog has closed and
+ * the button that opened it went away with the change, e.g. Close on a
+ * paused registration.
+ */
 export function ConfirmDialog({
   isOpen,
   onOpenChange,
@@ -107,10 +111,12 @@ export function ConfirmDialog({
   );
 }
 
-// FocusFallback focuses what target returns once the dialog it sits in has
-// gone, when focus went with it: React Aria returns focus to the element
-// that had it before the dialog opened, and to nothing when that element
-// was removed meanwhile (FocusScope, restoreFocus).
+/**
+ * FocusFallback focuses what target returns once the dialog it sits in has
+ * gone, when focus went with it: React Aria returns focus to the element
+ * that had it before the dialog opened, and to nothing when that element
+ * was removed meanwhile (FocusScope, restoreFocus).
+ */
 export function FocusFallback({ target }: { target?: () => HTMLElement | null }): null {
   const latest = useRef(target);
 

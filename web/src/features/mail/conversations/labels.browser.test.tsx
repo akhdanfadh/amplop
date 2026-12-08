@@ -15,7 +15,9 @@ const family = "00000000-0000-4000-8000-0000000000c4";
 const reviews = "00000000-0000-4000-8000-0000000000c5";
 const vendors = "00000000-0000-4000-8000-0000000000c6";
 
-// label returns account's label place, named name under parent.
+/**
+ * label returns account's label place, named name under parent.
+ */
 function label(accountId: number, place: string, name: string, parent: string | null = null) {
   return { accountId, place, name, parent, unread: 0 } satisfies PlaceCount;
 }
@@ -28,9 +30,11 @@ const workLabels = [
 
 let api: MailApi;
 
-// open renders the app at address over rows, of two accounts, Work's and
-// Home's, with their labels, Work's places when given, and returns its
-// router once the reading pane shows.
+/**
+ * open renders the app at address over rows, of two accounts, Work's and
+ * Home's, with their labels, Work's places when given, and returns its
+ * router once the reading pane shows.
+ */
 async function open(rows: ConversationRow[], address: string, places = workLabels) {
   api = mailApi(rows, [listedAccount(1, "ana@work.example"), listedAccount(2, "ana@home.example")]);
   api.places = [...places, label(2, family, "Family")];
@@ -40,19 +44,25 @@ async function open(rows: ConversationRow[], address: string, places = workLabel
   return router;
 }
 
-// toolbar returns the reading pane's toolbar.
+/**
+ * toolbar returns the reading pane's toolbar.
+ */
 function toolbar() {
   return page.getByRole("toolbar", { name: "Conversation actions" });
 }
 
-// more opens the toolbar's More and the submenu named name in it.
+/**
+ * more opens the toolbar's More and the submenu named name in it.
+ */
 async function more(name: string) {
   await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
   await userEvent.click(page.getByRole("menuitem", { name: `${name}…` }));
 }
 
-// pick presses the box of subject's row in the list, once the row has
-// loaded.
+/**
+ * pick presses the box of subject's row in the list, once the row has
+ * loaded.
+ */
 async function pick(subject: string) {
   const row = page
     .getByRole("grid", { name: "Conversations" })
@@ -385,9 +395,11 @@ describe("a label change's failure", () => {
   });
 });
 
-// shownMarks returns the marks the list's first row shows, by their text,
-// and whether each ends inside the row's line and is no narrower than a
-// chip's floor (3.5rem).
+/**
+ * shownMarks returns the marks the list's first row shows, by their text,
+ * and whether each ends inside the row's line and is no narrower than a
+ * chip's floor (3.5rem).
+ */
 function shownMarks() {
   const row = page.getByRole("grid", { name: "Conversations" }).getByRole("row").first().element();
   const marks = row.querySelector("[aria-hidden=true][title]");

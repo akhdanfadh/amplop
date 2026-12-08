@@ -1,23 +1,33 @@
 import { totpStatusBackupCodesLeftMax, type TotpStatus } from "@/api/generated/model";
 import type { LeaveWarningText } from "@/components/leave-warning";
 
-// Two-factor authentication's name: Security's section and its own page.
+/**
+ * Two-factor authentication's name: Security's section and its own page.
+ */
 export const twoFactorTitle = "Two-factor authentication";
 
-// What two-factor authentication is, under its heading on Security and as
-// the two-factor page's lead.
+/**
+ * What two-factor authentication is, under its heading on Security and as
+ * the two-factor page's lead.
+ */
 export const twoFactorAbout =
   "A code from an authenticator app at each sign-in, after your password.";
 
-// Security's two-factor row while it is off.
+/**
+ * Security's two-factor row while it is off.
+ */
 export const offState = "Off. Signing in needs only your password.";
 
-// Prompt replacement before the last backup codes run out.
+/**
+ * Prompt replacement before the last backup codes run out.
+ */
 const lowBackupCodes = 2;
 
-// codesLeft words the backup codes left of the most a set has. New codes
-// made but not saved say so, since only the page that made them can show
-// them; otherwise few or none left nudge to replace them.
+/**
+ * codesLeft words the backup codes left of the most a set has. New codes
+ * made but not saved say so, since only the page that made them can show
+ * them; otherwise few or none left nudge to replace them.
+ */
 export function codesLeft({
   backupCodesLeft: left,
   backupCodesWaiting: waiting,
@@ -36,7 +46,9 @@ export function codesLeft({
     : count;
 }
 
-// The badge for two-factor authentication on.
+/**
+ * The badge for two-factor authentication on.
+ */
 export const onBadge = "Two-factor on";
 
 // Security's two-factor row while its status is read, and before the reason
@@ -45,47 +57,65 @@ export const onBadge = "Two-factor on";
 export const checkingStatus = "Checking two-factor authentication...";
 export const statusReadFailed = "Could not check two-factor authentication.";
 
-// Security's two-factor row's way in while it is on.
+/**
+ * Security's two-factor row's way in while it is on.
+ */
 export const manageLink = "Manage two-factor authentication";
 
-// Setting it up: the row's way in while it is off, and the two-factor
-// page's title during the setup.
+/**
+ * Setting it up: the row's way in while it is off, and the two-factor
+ * page's title during the setup.
+ */
 export const setUpName = "Set up two-factor authentication";
 
-// The setup card's lead, for an administrator whose session may do nothing
-// else until two-factor authentication is on.
+/**
+ * The setup card's lead, for an administrator whose session may do nothing
+ * else until two-factor authentication is on.
+ */
 export const adminSetupLead =
   "Administrators sign in with a code from an authenticator app as well as a password.";
 
-// The way out of the setup card, under it.
+/**
+ * The way out of the setup card, under it.
+ */
 export const cardSignOut = {
   question: "Not now?",
   label: "Sign out",
   working: "Signing out...",
 };
 
-// What Security reports after the two-factor page changed something.
+/**
+ * What Security reports after the two-factor page changed something.
+ */
 export const changeNotice = {
   on: "Two-factor authentication is on. Your other browsers are signed out.",
   off: "Two-factor authentication is off. Remove the amplop entry from your authenticator app.",
   canceled: "Setup canceled. Remove the amplop entry from your authenticator app if you added it.",
 } as const;
 
-// The password step's words before a setup starts or continues. Naming apps
-// helps someone who has none yet.
+/**
+ * The password step's words before a setup starts or continues. Naming apps
+ * helps someone who has none yet.
+ */
 export const startLead =
   "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.";
 
-// The password step's words before backup codes waiting to be saved show
-// again during a setup.
+/**
+ * The password step's words before backup codes waiting to be saved show
+ * again during a setup.
+ */
 export const waitingLead = "Enter your password to see the backup codes you haven't saved yet.";
 
-// What an expired setup says before the password step that starts again.
+/**
+ * What an expired setup says before the password step that starts again.
+ */
 export const expiredNotice =
   "This setup expired after 15 minutes. Remove the amplop entry from your authenticator app, then start again.";
 
-// Leaving the backup codes step loses nothing for 15 minutes, but someone
-// may leave thinking two-factor authentication is already on.
+/**
+ * Leaving the backup codes step loses nothing for 15 minutes, but someone
+ * may leave thinking two-factor authentication is already on.
+ */
 export const setupLeaveText: LeaveWarningText = {
   title: "Leave before two-factor authentication is on?",
   description:
@@ -95,8 +125,10 @@ export const setupLeaveText: LeaveWarningText = {
   leaveVariant: "default",
 };
 
-// Leaving with new backup codes shown keeps the old ones working, and the
-// new ones never show again: only the answer that made them held them.
+/**
+ * Leaving with new backup codes shown keeps the old ones working, and the
+ * new ones never show again: only the answer that made them held them.
+ */
 export const replaceLeaveText: LeaveWarningText = {
   title: "Leave without activating the new codes?",
   description: "These codes won't show again. Your old codes keep working.",
@@ -110,7 +142,9 @@ export const replaceLeaveText: LeaveWarningText = {
 export const continueLabel = "Continue";
 export const checkingLabel = "Checking...";
 
-// The password step's field.
+/**
+ * The password step's field.
+ */
 export const passwordLabel = "Password";
 
 // The two-factor page while it is off: its lead during the setup, and the
@@ -120,8 +154,10 @@ export const setupLead = "Add amplop to an authenticator app, then save your bac
 export const startForm = "Start setup";
 export const showCodesForm = "Show your backup codes";
 
-// Cancel setup, a way out of the QR and codes steps, and the dialog that
-// asks first: canceling throws away a secret the app may already hold.
+/**
+ * Cancel setup, a way out of the QR and codes steps, and the dialog that
+ * asks first: canceling throws away a secret the app may already hold.
+ */
 export const cancelText = {
   label: "Cancel setup",
   working: "Canceling setup...",
@@ -131,8 +167,10 @@ export const cancelText = {
   keep: "Keep setting up",
 } as const;
 
-// The QR step: its two numbered headings, the QR code's name for a screen
-// reader, the setup key and copying it, and the code check's form name.
+/**
+ * The QR step: its two numbered headings, the QR code's name for a screen
+ * reader, the setup key and copying it, and the code check's form name.
+ */
 export const qrText = {
   scan: "1. Scan this QR code with your authenticator app",
   enter: "2. Enter the six-digit code the app shows",
@@ -147,9 +185,11 @@ export const qrText = {
   form: "Check the code",
 } as const;
 
-// The codes step: its heading and lead for a setup and for a replacement,
-// copying and downloading, the downloaded file's opening lines, and the
-// saved button with its working words.
+/**
+ * The codes step: its heading and lead for a setup and for a replacement,
+ * copying and downloading, the downloaded file's opening lines, and the
+ * saved button with its working words.
+ */
 export const codesText = {
   setupHeading: "Save your backup codes",
   replaceHeading: "Save your new backup codes",
@@ -167,15 +207,19 @@ export const codesText = {
   replacing: "Replacing...",
 } as const;
 
-// downloadingMessage reports the codes handed to the browser to save; it
-// may still ask where, or refuse.
+/**
+ * downloadingMessage reports the codes handed to the browser to save; it
+ * may still ask where, or refuse.
+ */
 export function downloadingMessage(file: string): string {
   return `Downloading ${file}.`;
 }
 
-// The backup codes section while two-factor is on: its heading and what it
-// is for, the replacement's lead and form names, the ways in and out, and
-// what the page reports once replaced.
+/**
+ * The backup codes section while two-factor is on: its heading and what it
+ * is for, the replacement's lead and form names, the ways in and out, and
+ * what the page reports once replaced.
+ */
 export const backupText = {
   title: "Backup codes",
   about: "Each one signs you in once if you lose your authenticator.",
@@ -186,10 +230,12 @@ export const backupText = {
   replaced: "New backup codes are active. The old ones no longer work.",
 } as const;
 
-// The turn-off section: its heading and what it does for a member, or, for
-// an administrator, why it stays on, in place of what it does; the red button, the form's lead and
-// working words, the switch between code kinds, the way back, and what a
-// lost answer means once the status reads on.
+/**
+ * The turn-off section: its heading and what it does for a member, or, for
+ * an administrator, why it stays on, in place of what it does; the red button, the form's lead and
+ * working words, the switch between code kinds, the way back, and what a
+ * lost answer means once the status reads on.
+ */
 export const turnOffText = {
   title: "Turn off",
   about: "Removes your authenticator and every backup code; your browsers stay signed in.",

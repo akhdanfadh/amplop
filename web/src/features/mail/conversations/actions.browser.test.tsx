@@ -13,8 +13,10 @@ import { waitFor } from "@/test/wait";
 
 const inbox: PlaceCount = { accountId: 1, name: null, parent: null, place: "inbox", unread: 1 };
 
-// openInbox serves api and returns the mail of a client with an open
-// Inbox list and the places read, as a mail page has them.
+/**
+ * openInbox serves api and returns the mail of a client with an open
+ * Inbox list and the places read, as a mail page has them.
+ */
 async function openInbox(api: MailApi): Promise<ActionMail> {
   api.server.install();
   const client = testQueryClient();

@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-// InputGroup is a field outline holding an input and its addons. Its role
-// is presentation: an unnamed group tells a screen reader nothing, and the
-// input's label already names the control.
+/**
+ * InputGroup is a field outline holding an input and its addons. Its role
+ * is presentation: an unnamed group tells a screen reader nothing, and the
+ * input's label already names the control.
+ */
 function InputGroup({ className, ...props }: Omit<GroupProps, "role">) {
   return (
     <Group

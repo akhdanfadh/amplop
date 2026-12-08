@@ -74,22 +74,26 @@ import {
 
 const unavailable = 503;
 
-// How many frames a row to focus has to appear in, about half a second.
+/**
+ * How many frames a row to focus has to appear in, about half a second.
+ */
 const maxFocusFrames = 30;
 
-// SearchResults is a search's results in place of a list (DESIGN.md
-// "Search"): the filters as a sentence, how many conversations matched,
-// then the conversations, most relevant first, each shown through its
-// best-matching message with the matched words marked, 50 at a time as
-// the member scrolls. filters and account are the search; onChange
-// changes them; openId is the conversation the reading pane shows;
-// focusKey names the list for the reading pane's focus requests; heading
-// takes focus when an action leaves no row to focus. Results pick as a
-// place's list's rows do (usePickingGrid), picking holding the picks;
-// while any is picked, bar, the picking bar, takes the sentence's place
-// (none on a phone, where it is in the top bar), so the filters can't
-// change the results mid-pick. onRows hears the results shown and whether
-// they have all loaded.
+/**
+ * SearchResults is a search's results in place of a list (DESIGN.md
+ * "Search"): the filters as a sentence, how many conversations matched,
+ * then the conversations, most relevant first, each shown through its
+ * best-matching message with the matched words marked, 50 at a time as
+ * the member scrolls. filters and account are the search; onChange
+ * changes them; openId is the conversation the reading pane shows;
+ * focusKey names the list for the reading pane's focus requests; heading
+ * takes focus when an action leaves no row to focus. Results pick as a
+ * place's list's rows do (usePickingGrid), picking holding the picks;
+ * while any is picked, bar, the picking bar, takes the sentence's place
+ * (none on a phone, where it is in the top bar), so the filters can't
+ * change the results mid-pick. onRows hears the results shown and whether
+ * they have all loaded.
+ */
 export function SearchResults({
   filters,
   account,
@@ -430,20 +434,24 @@ export function SearchResults({
   );
 }
 
-// failureText says why a search failed: the server busy, no connection,
-// or another failure.
+/**
+ * failureText says why a search failed: the server busy, no connection,
+ * or another failure.
+ */
 function failureText(error: ApiError | undefined): string {
   if (error?.status === unavailable) return searchBusy;
   if (error?.kind === "network") return searchOffline;
   return searchFailed;
 }
 
-// useFocusRequest carries out the reading pane's or a row's request to
-// focus a row after an action took its conversation out of the results,
-// or kept it, e.g. Mark unread: that row while it stays, else the one after it in
-// order, the search's, which still holds a row an action took out, else
-// the one before; with none left, heading. Rows on screen only are drawn,
-// so the row scrolls into view first.
+/**
+ * useFocusRequest carries out the reading pane's or a row's request to
+ * focus a row after an action took its conversation out of the results,
+ * or kept it, e.g. Mark unread: that row while it stays, else the one after it in
+ * order, the search's, which still holds a row an action took out, else
+ * the one before; with none left, heading. Rows on screen only are drawn,
+ * so the row scrolls into view first.
+ */
 function useFocusRequest({
   focusKey,
   openId,

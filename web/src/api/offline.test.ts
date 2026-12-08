@@ -7,7 +7,9 @@ const clients: QueryClient[] = [];
 const request = { email: "ana@example.com" };
 let wasOnline = true;
 
-// Mount Query's real connectivity subscriptions so reconnect can expose queued writes.
+/**
+ * Mount Query's real connectivity subscriptions so reconnect can expose queued writes.
+ */
 function client(): QueryClient {
   const queryClient = new QueryClient({ defaultOptions: retryOptions });
   queryClient.mount();

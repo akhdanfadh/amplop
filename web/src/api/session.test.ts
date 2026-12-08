@@ -6,7 +6,9 @@ import { fakeServer, memberSession, problem } from "@/test/server";
 import { readSession } from "./session";
 
 const busy = 503;
-// Longer than any staleTime a session read could have by accident.
+/**
+ * Longer than any staleTime a session read could have by accident.
+ */
 const anHour = 60 * 60 * 1000;
 
 describe("readSession", () => {

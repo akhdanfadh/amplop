@@ -21,13 +21,17 @@ import { searchPlace, type Place } from "./places";
 import { searchResultsKey, words, type SearchFilters } from "./search";
 import { clearSearch, resultsLoading, searchName } from "./text";
 
-// How long typing rests before the box searches (DESIGN.md "Search").
+/**
+ * How long typing rests before the box searches (DESIGN.md "Search").
+ */
 export const searchAfterMs = 200;
 
-// SearchBox is the "Search mail" box: value is its text, placeholder the
-// places it searches. Typing calls onChange; Enter, onEnter; Escape and
-// its clear button, onLeave; focus coming and going, onFocusChange. A
-// spinner shows while a search runs.
+/**
+ * SearchBox is the "Search mail" box: value is its text, placeholder the
+ * places it searches. Typing calls onChange; Enter, onEnter; Escape and
+ * its clear button, onLeave; focus coming and going, onFocusChange. A
+ * spinner shows while a search runs.
+ */
 export function SearchBox({
   inputRef,
   value,
@@ -98,8 +102,10 @@ export function SearchBox({
   );
 }
 
-// SearchBoxState is what useSearchBox gives the box and the page around
-// it.
+/**
+ * SearchBoxState is what useSearchBox gives the box and the page around
+ * it.
+ */
 export type SearchBoxState = {
   text: string;
   onChange: (value: string) => void;
@@ -107,25 +113,29 @@ export type SearchBoxState = {
   onLeave: () => void;
 };
 
-// inheritedPlaces returns the places a search started in place searches:
-// that place, except from the Inbox or All mail, which search all mail
-// (DESIGN.md "Search").
+/**
+ * inheritedPlaces returns the places a search started in place searches:
+ * that place, except from the Inbox or All mail, which search all mail
+ * (DESIGN.md "Search").
+ */
 export function inheritedPlaces(place: Place): string[] | undefined {
   return place === "inbox" || place === "all" ? undefined : [place];
 }
 
-// useSearchBox runs the search box on a place's page, place, of account
-// alone when given, and search, the open search on /mail/search. Words
-// of 2 characters or more, once typing rests 200 ms or at Enter, open the
-// search's results: from a place, a new page searching that place
-// (inheritedPlaces); on the results, the same page with the new words,
-// replacing it in the history, so Back leaves the search rather than
-// stepping through each word. Emptying the box searches the filters alone.
-// onLeave, from Escape or the clear button, returns to the place the
-// search started from, or the one place it searches, or the Inbox, and
-// runs onLeft; on a place's own page it empties the box. Each move waits
-// for beforeMove, e.g. picking ending, which takes back its own history
-// entry, so a search that replaces the address replaces the page's.
+/**
+ * useSearchBox runs the search box on a place's page, place, of account
+ * alone when given, and search, the open search on /mail/search. Words
+ * of 2 characters or more, once typing rests 200 ms or at Enter, open the
+ * search's results: from a place, a new page searching that place
+ * (inheritedPlaces); on the results, the same page with the new words,
+ * replacing it in the history, so Back leaves the search rather than
+ * stepping through each word. Emptying the box searches the filters alone.
+ * onLeave, from Escape or the clear button, returns to the place the
+ * search started from, or the one place it searches, or the Inbox, and
+ * runs onLeft; on a place's own page it empties the box. Each move waits
+ * for beforeMove, e.g. picking ending, which takes back its own history
+ * entry, so a search that replaces the address replaces the page's.
+ */
 export function useSearchBox({
   place,
   account,

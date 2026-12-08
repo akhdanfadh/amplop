@@ -41,24 +41,28 @@ import {
   type LeaveState,
 } from "./text";
 
-// The parts of the compose window's top bar that the form owns: title, the
-// window's name, which follows the subject; and send, the Send button when
-// the look puts it in the top bar, else null.
+/**
+ * The parts of the compose window's top bar that the form owns: title, the
+ * window's name, which follows the subject; and send, the Send button when
+ * the look puts it in the top bar, else null.
+ */
 export type ComposeHeader = { title: string; send: ReactNode };
 
-// ComposeForm writes a new message and sends it from one of accounts, the
-// member's connected accounts, oldest first; one that isn't usable needs
-// reconnecting and can't be chosen. Or with edit, a message Gmail refused,
-// it sends that message again with the member's edits, from its own
-// account and, for a reply, with its own subject, both then fixed rows.
-// initial is what the form starts with; note, shown above the rows, e.g.
-// the signed-out banner while the window covers the page. look is the compose
-// window's: "window" puts Send in the bar under the message, "full-screen"
-// in header, the window's top bar, which the form draws first. collapsed
-// hides all but header while the window is minimised, keeping what is
-// typed. onSent receives the saved message, whose send goes on in the
-// background; onDiscard runs on Discard; onLoses receives what closing the
-// window would lose, whenever that changes.
+/**
+ * ComposeForm writes a new message and sends it from one of accounts, the
+ * member's connected accounts, oldest first; one that isn't usable needs
+ * reconnecting and can't be chosen. Or with edit, a message Gmail refused,
+ * it sends that message again with the member's edits, from its own
+ * account and, for a reply, with its own subject, both then fixed rows.
+ * initial is what the form starts with; note, shown above the rows, e.g.
+ * the signed-out banner while the window covers the page. look is the compose
+ * window's: "window" puts Send in the bar under the message, "full-screen"
+ * in header, the window's top bar, which the form draws first. collapsed
+ * hides all but header while the window is minimised, keeping what is
+ * typed. onSent receives the saved message, whose send goes on in the
+ * background; onDiscard runs on Discard; onLoses receives what closing the
+ * window would lose, whenever that changes.
+ */
 export function ComposeForm({
   accounts,
   initial,
@@ -192,10 +196,12 @@ export function ComposeForm({
   );
 }
 
-// EditedFrom is the account message goes from again, as From names an
-// account: its mark, then its address and its name as one line of text, so
-// a long pair wraps between them before the address breaks; its saved
-// address while the accounts don't list it.
+/**
+ * EditedFrom is the account message goes from again, as From names an
+ * account: its mark, then its address and its name as one line of text, so
+ * a long pair wraps between them before the address breaks; its saved
+ * address while the accounts don't list it.
+ */
 export function EditedFrom({
   message,
   accounts,
@@ -226,12 +232,14 @@ export function EditedFrom({
   );
 }
 
-// FixedSubject is a refused reply's subject, which sending it again keeps:
-// at most 2 lines, then Show all, which unfolds it and takes focus to it,
-// as a message's details do for a long list of addresses.
-//
-// DESIGN: a reply's subject can run to 500 characters, which would push
-// the message out of the window; 2 lines name the conversation.
+/**
+ * FixedSubject is a refused reply's subject, which sending it again keeps:
+ * at most 2 lines, then Show all, which unfolds it and takes focus to it,
+ * as a message's details do for a long list of addresses.
+ *
+ * DESIGN: a reply's subject can run to 500 characters, which would push
+ * the message out of the window; 2 lines name the conversation.
+ */
 function FixedSubject({ subject }: { subject: string }): ReactElement {
   const text = useRef<HTMLSpanElement>(null);
   const [all, setAll] = useState(false);

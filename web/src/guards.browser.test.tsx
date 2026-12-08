@@ -9,8 +9,10 @@ import { adminSession, data, fakeServer, memberSession } from "@/test/server";
 // The tests of the route table's guards (web/README.md "Routes"), through
 // the app's own routes.
 
-// An administrator without two-factor authentication, whose session the
-// server lets only set it up.
+/**
+ * An administrator without two-factor authentication, whose session the
+ * server lets only set it up.
+ */
 const setupSession: CurrentSession = { ...memberSession, role: "admin", totpRequired: true };
 
 const members: ListedMembers = {
@@ -34,8 +36,10 @@ const registration: RegistrationSettings = {
   systemEmailTested: true,
 };
 
-// adminServer returns a server for session that answers what the
-// administrator's pages read, with nothing to report.
+/**
+ * adminServer returns a server for session that answers what the
+ * administrator's pages read, with nothing to report.
+ */
 function adminServer(session: CurrentSession) {
   const server = fakeServer(session);
   server.on("GET", "/api/v0/members", () => data(members));

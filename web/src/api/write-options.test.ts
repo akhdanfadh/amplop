@@ -4,8 +4,10 @@ import { idempotentWrites, writeOptions } from "./write-options";
 
 const writeMethods = new Set(["post", "put", "patch", "delete"]);
 
-// The contract's writes: each operation's ID and whether it is marked
-// x-idempotent.
+/**
+ * The contract's writes: each operation's ID and whether it is marked
+ * x-idempotent.
+ */
 const writes = Object.values(contract.paths).flatMap((item) =>
   Object.entries(item)
     .filter(([method]) => writeMethods.has(method))
@@ -15,8 +17,10 @@ const writes = Object.values(contract.paths).flatMap((item) =>
     })),
 );
 
-// optionsFor returns writeOptions' options for operationId's write, given
-// the call's options.
+/**
+ * optionsFor returns writeOptions' options for operationId's write, given
+ * the call's options.
+ */
 function optionsFor(operationId: string, options = {}) {
   return writeOptions(options, { url: "" }, { operationId, operationName: operationId });
 }

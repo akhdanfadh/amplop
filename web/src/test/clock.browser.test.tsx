@@ -3,7 +3,9 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { fakeClock } from "./clock";
 import { waitFor } from "./wait";
 
-// frames resolves after n animation frames, which run on the real clock.
+/**
+ * frames resolves after n animation frames, which run on the real clock.
+ */
 async function frames(n: number): Promise<void> {
   for (let left = n; left > 0; left -= 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one frame after another.
@@ -11,7 +13,9 @@ async function frames(n: number): Promise<void> {
   }
 }
 
-// leaked records whether a zero-delay timer from an ended test ran.
+/**
+ * leaked records whether a zero-delay timer from an ended test ran.
+ */
 let leaked = false;
 
 describe("fakeClock", () => {

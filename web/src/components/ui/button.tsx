@@ -6,22 +6,26 @@ import {
   type ButtonProps as ButtonPrimitiveProps,
 } from "react-aria-components";
 
-// pressedClass scales a button to 97% while it is pressed (DESIGN.md "Motion"),
-// React Aria's on data-pressed and a router link's on :active, unless
-// motion is reduced. A keyboard press scales it too, as a pointer's does.
-// React Aria also marks a trigger pressed while the menu, dialog, or sheet
-// it opened is open (isPressed: state.isOpen), so an expanded one stays
-// full size.
+/**
+ * pressedClass scales a button to 97% while it is pressed (DESIGN.md "Motion"),
+ * React Aria's on data-pressed and a router link's on :active, unless
+ * motion is reduced. A keyboard press scales it too, as a pointer's does.
+ * React Aria also marks a trigger pressed while the menu, dialog, or sheet
+ * it opened is open (isPressed: state.isOpen), so an expanded one stays
+ * full size.
+ */
 const pressedClass =
   "motion-safe:not-aria-expanded:data-pressed:scale-97 motion-safe:not-data-rac:active:scale-97";
 
-// Heights follow DESIGN.md "Control height": 36 px for a fine pointer,
-// 44 px for a coarse one. The focus ring follows React Aria's
-// data-focus-visible, which stays off after a mouse press (shadcn-ui/ui#11258);
-// the same classes style a router link (no data-rac) by :focus-visible.
-// Tailwind's hover: applies only where a pointer can hover. Every variant
-// but a text link scales when pressed. The transition lists scale, which
-// Tailwind's scale-* sets, not transform.
+/**
+ * Heights follow DESIGN.md "Control height": 36 px for a fine pointer,
+ * 44 px for a coarse one. The focus ring follows React Aria's
+ * data-focus-visible, which stays off after a mouse press (shadcn-ui/ui#11258);
+ * the same classes style a router link (no data-rac) by :focus-visible.
+ * Tailwind's hover: applies only where a pointer can hover. Every variant
+ * but a text link scales when pressed. The transition lists scale, which
+ * Tailwind's scale-* sets, not transform.
+ */
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,scale] outline-none select-none not-data-rac:focus-visible:focus-ring aria-invalid:border-destructive data-focus-visible:focus-ring data-pending:cursor-progress data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
@@ -56,8 +60,10 @@ type ButtonProps = Omit<ButtonPrimitiveProps, "className"> &
     className?: string;
   };
 
-// Button is React Aria's button: isDisabled takes it out of the tab order,
-// isPending keeps it focusable while it blocks presses and is announced.
+/**
+ * Button is React Aria's button: isDisabled takes it out of the tab order,
+ * isPending keeps it focusable while it blocks presses and is announced.
+ */
 function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
   return (
     <ButtonPrimitive

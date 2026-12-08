@@ -22,16 +22,20 @@ const maxRetries = 2;
 const baseDelayMs = 1_000;
 const maxDelayMs = 5_000;
 
-// Query owns retries. A generated write gets its own from writeOptions;
-// these defaults hold any other mutation to the same care: sent once, and
-// never queued until a reconnection.
+/**
+ * Query owns retries. A generated write gets its own from writeOptions;
+ * these defaults hold any other mutation to the same care: sent once, and
+ * never queued until a reconnection.
+ */
 export const retryOptions = {
   queries: { retry: shouldRetry, retryDelay },
   mutations: { retry: false, networkMode: "always" },
 } satisfies DefaultOptions;
 
-// shouldRetry says whether to try a read, or an idempotent write, again
-// after failures: only recognized temporary failures qualify.
+/**
+ * shouldRetry says whether to try a read, or an idempotent write, again
+ * after failures: only recognized temporary failures qualify.
+ */
 export function shouldRetry(failures: number, err: unknown): boolean {
   if (failures >= maxRetries || !(err instanceof ApiError)) return false;
   // Repeating the same waiting limit does not help a consistently slow response.
@@ -49,8 +53,10 @@ export function shouldRetry(failures: number, err: unknown): boolean {
   );
 }
 
-// retryDelay returns how long to wait before the next try after failures.
-// Keep normal backoff as a minimum; never shorten the server's requested delay.
+/**
+ * retryDelay returns how long to wait before the next try after failures.
+ * Keep normal backoff as a minimum; never shorten the server's requested delay.
+ */
 export function retryDelay(failures: number, err: unknown): number {
   const normal = baseDelayMs * 2 ** failures;
   if (!(err instanceof ApiError)) return normal;

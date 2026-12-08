@@ -20,20 +20,26 @@ import {
   textFilename,
 } from "./text";
 
-// One body of a message, shown one after another, by the ID of its part.
-// An HTML body is sent by the server at url with remote images blocked,
-// and at remoteUrl with them loaded. A long plain-text body's text is only
-// its start, and wholeUrl downloads all of it.
+/**
+ * One body of a message, shown one after another, by the ID of its part.
+ * An HTML body is sent by the server at url with remote images blocked,
+ * and at remoteUrl with them loaded. A long plain-text body's text is only
+ * its start, and wholeUrl downloads all of it.
+ */
 export type MessageBody = { partId: string } & (
   | { type: "html"; url: string; remoteUrl: string }
   | { type: "text"; text: string; wholeUrl?: string }
 );
 
-// Whether a message's HTML refers to remote images the server left out.
+/**
+ * Whether a message's HTML refers to remote images the server left out.
+ */
 export type RemoteContent = "none" | "blocked";
 
-// A message's bodies as they load. A body not stored yet is fetched from
-// the provider first, which takes a while and can fail.
+/**
+ * A message's bodies as they load. A body not stored yet is fetched from
+ * the provider first, which takes a while and can fail.
+ */
 export type MessageContent =
   | { status: "pending" }
   | { status: "error"; error: ApiError; retrying: boolean; onRetry: () => void }
@@ -44,10 +50,12 @@ export type MessageContent =
       attachments: Attachment[];
     };
 
-// MessageContentView shows a message's content as it loads: its bodies,
-// with the notice that loads remote images, then its attachments; while
-// pending, "Loading message..."; on failure, a ReadError with Try again.
-// The conversation view puts it under each open message's own header.
+/**
+ * MessageContentView shows a message's content as it loads: its bodies,
+ * with the notice that loads remote images, then its attachments; while
+ * pending, "Loading message..."; on failure, a ReadError with Try again.
+ * The conversation view puts it under each open message's own header.
+ */
 export function MessageContentView({ content }: { content: MessageContent }): ReactElement {
   if (content.status === "pending") return <MessageLoading />;
   if (content.status === "error")

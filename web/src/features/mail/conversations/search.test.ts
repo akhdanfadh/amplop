@@ -5,7 +5,9 @@ import { placesPhrase, rangePhrase, resultsCount } from "./text";
 
 const today = parseDate("2026-11-16");
 
-// midnight returns local midnight of day as the API takes it.
+/**
+ * midnight returns local midnight of day as the API takes it.
+ */
 function midnight(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date).toISOString();

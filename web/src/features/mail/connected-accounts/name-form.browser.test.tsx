@@ -13,11 +13,15 @@ const invalid = 422;
 const failed = 500;
 
 let api: MailApi;
-// How many times the form asked to close.
+/**
+ * How many times the form asked to close.
+ */
 let closes = 0;
 
-// Page shows the first account's name as the accounts list gives it, and
-// its name form.
+/**
+ * Page shows the first account's name as the accounts list gives it, and
+ * its name form.
+ */
 function Page() {
   const account = useListConnectedAccounts().data?.data.accounts[0];
   if (!account) return null;
@@ -29,10 +33,12 @@ function Page() {
   );
 }
 
-// open renders the name form of ana@work.example, named name, under the
-// name the accounts list gives it, as Connected accounts does. arrange
-// gets the fake server before the first request, to add its own routes.
-// It returns the query client.
+/**
+ * open renders the name form of ana@work.example, named name, under the
+ * name the accounts list gives it, as Connected accounts does. arrange
+ * gets the fake server before the first request, to add its own routes.
+ * It returns the query client.
+ */
 async function open(name: string | null = null, arrange: (server: Server) => void = () => {}) {
   closes = 0;
   api = mailApi([], [{ ...listedAccount(2, "ana@work.example"), name }]);
@@ -47,8 +53,10 @@ async function open(name: string | null = null, arrange: (server: Server) => voi
   return client;
 }
 
-// refuseRename returns an arrangement whose server answers every rename
-// with answer's Response.
+/**
+ * refuseRename returns an arrangement whose server answers every rename
+ * with answer's Response.
+ */
 function refuseRename(answer: () => Response): (server: Server) => void {
   return (server) => server.on("PATCH", "/api/v0/connected-accounts/{id}", answer);
 }

@@ -16,18 +16,24 @@ import {
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { doubleClickTime } from "@/lib/double-click";
 
-// When the open dialog appeared, as performance.now(); read by its action.
+/**
+ * When the open dialog appeared, as performance.now(); read by its action.
+ */
 const OpenedAtContext = React.createContext<React.RefObject<number> | null>(null);
 
-// AlertDialogTrigger opens the AlertDialog among its children when the
-// Button among them is pressed, and returns focus to that button on close.
+/**
+ * AlertDialogTrigger opens the AlertDialog among its children when the
+ * Button among them is pressed, and returns focus to that button on close.
+ */
 function AlertDialogTrigger(props: DialogTriggerProps) {
   return <DialogTrigger {...props} />;
 }
 
-// AlertDialog is a confirmation over a dimmed page. Control it with isOpen
-// and onOpenChange, or place it in an AlertDialogTrigger. Escape cancels; a
-// press outside does not. On close, focus returns to where it was before.
+/**
+ * AlertDialog is a confirmation over a dimmed page. Control it with isOpen
+ * and onOpenChange, or place it in an AlertDialogTrigger. Escape cancels; a
+ * press outside does not. On close, focus returns to where it was before.
+ */
 function AlertDialog({
   className,
   children,
@@ -65,8 +71,10 @@ function AlertDialog({
   );
 }
 
-// OpenedAt records when the dialog last opened for its AlertDialogAction,
-// including a reopen while it was still closing.
+/**
+ * OpenedAt records when the dialog last opened for its AlertDialogAction,
+ * including a reopen while it was still closing.
+ */
 function OpenedAt({ children }: { children: React.ReactNode }) {
   const isOpen = React.use(OverlayTriggerStateContext)?.isOpen;
   const openedAt = React.useRef(0);
@@ -96,8 +104,10 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<"div">)
   );
 }
 
-// AlertDialogTitle names the dialog; React Aria points the dialog's
-// aria-labelledby at it.
+/**
+ * AlertDialogTitle names the dialog; React Aria points the dialog's
+ * aria-labelledby at it.
+ */
 function AlertDialogTitle({
   className,
   ...props
@@ -112,8 +122,10 @@ function AlertDialogTitle({
   );
 }
 
-// AlertDialogDescription states the consequence; React Aria points the
-// dialog's aria-describedby at it, so it is read when the dialog opens.
+/**
+ * AlertDialogDescription states the consequence; React Aria points the
+ * dialog's aria-describedby at it, so it is read when the dialog opens.
+ */
 function AlertDialogDescription({
   className,
   ...props
@@ -129,12 +141,14 @@ function AlertDialogDescription({
   );
 }
 
-// AlertDialogAction is the confirming button; it closes the dialog after
-// onPress, or, with closes "by-caller", leaves that to the caller, e.g. once
-// the change it confirms is saved. It ignores a mouse or touch press that
-// starts within a double-click of the dialog opening, and the dialog stays
-// open: the second click of a double-click on the button that opened the
-// dialog can land on it. A keyboard press is kept.
+/**
+ * AlertDialogAction is the confirming button; it closes the dialog after
+ * onPress, or, with closes "by-caller", leaves that to the caller, e.g. once
+ * the change it confirms is saved. It ignores a mouse or touch press that
+ * starts within a double-click of the dialog opening, and the dialog stays
+ * open: the second click of a double-click on the button that opened the
+ * dialog can land on it. A keyboard press is kept.
+ */
 function AlertDialogAction({
   className,
   onPressStart,
@@ -163,16 +177,20 @@ function AlertDialogAction({
   );
 }
 
-// isEarly reports whether a mouse or touch press started within
-// doubleClickTime of the dialog opening at openedAt.
+/**
+ * isEarly reports whether a mouse or touch press started within
+ * doubleClickTime of the dialog opening at openedAt.
+ */
 function isEarly(event: PressEvent, openedAt: React.RefObject<number> | null): boolean {
   if (event.pointerType === "keyboard" || event.pointerType === "virtual") return false;
   if (!openedAt) return false;
   return performance.now() - openedAt.current < doubleClickTime;
 }
 
-// AlertDialogCancel is the safe choice; it closes the dialog and takes focus
-// when the dialog opens.
+/**
+ * AlertDialogCancel is the safe choice; it closes the dialog and takes focus
+ * when the dialog opens.
+ */
 function AlertDialogCancel({ className, variant = "outline", ...props }: ButtonProps) {
   return (
     <Button

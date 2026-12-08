@@ -42,7 +42,9 @@ const studio: ListedAccount = {
   },
 };
 
-// The message the server saves, which Gmail has already taken.
+/**
+ * The message the server saves, which Gmail has already taken.
+ */
 const saved = outgoingMessage({
   id: "019a0000-0000-7000-8000-0000000000cc",
   status: "sent",
@@ -52,7 +54,9 @@ const saved = outgoingMessage({
 
 const twoFactorOff: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
 
-// The member's one signed-in browser, this one.
+/**
+ * The member's one signed-in browser, this one.
+ */
 const browsers: ListedSessions = {
   sessions: [
     {
@@ -67,13 +71,15 @@ const browsers: ListedSessions = {
   ],
 };
 
-// The API's answers as open sets them: conversation, when given, is the
-// member's one conversation, with one message; accounts are the member's,
-// which every read of them answers unless accountsFail is the status it
-// fails with; sent is
-// what Send Message saves, which a read of it answers; again is the copy
-// Send Message Again saves, which a read of it answers; outbox answers a
-// read of the Outbox, which gives their status, by default with sent alone.
+/**
+ * The API's answers as open sets them: conversation, when given, is the
+ * member's one conversation, with one message; accounts are the member's,
+ * which every read of them answers unless accountsFail is the status it
+ * fails with; sent is
+ * what Send Message saves, which a read of it answers; again is the copy
+ * Send Message Again saves, which a read of it answers; outbox answers a
+ * read of the Outbox, which gives their status, by default with sent alone.
+ */
 type Answers = {
   conversation: ConversationRow;
   accounts: ListedAccount[];
@@ -83,7 +89,9 @@ type Answers = {
   outbox: () => Response;
 };
 
-// A message Gmail refused, whose status offers Edit and send.
+/**
+ * A message Gmail refused, whose status offers Edit and send.
+ */
 const refused: OutgoingMessage = {
   ...saved,
   status: "failed",
@@ -93,15 +101,19 @@ const refused: OutgoingMessage = {
   subject: "Refused",
 };
 
-// The Outbox's page with refused open in its reading pane, whose status
-// offers Edit and send.
+/**
+ * The Outbox's page with refused open in its reading pane, whose status
+ * offers Edit and send.
+ */
 const refusedPage = `/mail/outbox/${refused.id}`;
 
 let api: MailApi;
 
-// open renders the app at address, the Inbox by default, with answers, by
-// default for a member whose one account is Studio, Send Message saving
-// saved. It returns the app's router; api is its server.
+/**
+ * open renders the app at address, the Inbox by default, with answers, by
+ * default for a member whose one account is Studio, Send Message saving
+ * saved. It returns the app's router; api is its server.
+ */
 async function open(address = "/mail/inbox", answers: Partial<Answers> = {}) {
   const { accounts = [studio], sent = saved, again, conversation: row } = answers;
   api = mailApi(row ? [row] : [], accounts);
@@ -130,8 +142,10 @@ async function open(address = "/mail/inbox", answers: Partial<Answers> = {}) {
   return router;
 }
 
-// sendAgainCalls returns the app's calls to Send Message Again for
-// refused, as the server got them.
+/**
+ * sendAgainCalls returns the app's calls to Send Message Again for
+ * refused, as the server got them.
+ */
 function sendAgainCalls() {
   return api.server.requests.filter(
     (asked) =>
@@ -140,19 +154,25 @@ function sendAgainCalls() {
   );
 }
 
-// editAndSend returns the open message's Edit and send, in the reading
-// pane's status.
+/**
+ * editAndSend returns the open message's Edit and send, in the reading
+ * pane's status.
+ */
 function editAndSend() {
   return page.getByRole("button", { name: "Edit and send" });
 }
 
-// compose returns the mail sidebar's Compose, on a wide window.
+/**
+ * compose returns the mail sidebar's Compose, on a wide window.
+ */
 function compose() {
   return page.getByRole("navigation", { name: "Mail" }).getByRole("button", { name: "Compose" });
 }
 
-// composeInDrawer opens the sidebar's drawer, as a phone has it, and
-// presses its Compose.
+/**
+ * composeInDrawer opens the sidebar's drawer, as a phone has it, and
+ * presses its Compose.
+ */
 async function composeInDrawer(): Promise<void> {
   await userEvent.click(page.getByRole("button", { name: "Open sidebar" }));
   await userEvent.click(page.getByRole("button", { name: "Compose" }));

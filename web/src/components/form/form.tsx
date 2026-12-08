@@ -13,17 +13,21 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormContext } from "./form-context";
 
-// The action of the submit button that started the current submit, e.g.
-// "test" for "Save and send test"; undefined for a form's only button.
+/**
+ * The action of the submit button that started the current submit, e.g.
+ * "test" for "Save and send test"; undefined for a form's only button.
+ */
 const SubmitAction = createContext<string | undefined>(undefined);
 
-// Form is the current form's `<form>` element, named label for screen
-// readers. It submits through TanStack Form and ignores a submit while one
-// is sending. A submit started from a field moves focus to the submit
-// button; after each submit, focus moves to the first invalid field. A
-// submit that throws shows the app's crash screen. A form with several
-// submit buttons passes the pressed one's action to onSubmit as its meta,
-// { action }: Enter in a field presses the first.
+/**
+ * Form is the current form's `<form>` element, named label for screen
+ * readers. It submits through TanStack Form and ignores a submit while one
+ * is sending. A submit started from a field moves focus to the submit
+ * button; after each submit, focus moves to the first invalid field. A
+ * submit that throws shows the app's crash screen. A form with several
+ * submit buttons passes the pressed one's action to onSubmit as its meta,
+ * { action }: Enter in a field presses the first.
+ */
 export function Form({
   label,
   className,
@@ -82,9 +86,11 @@ export function Form({
   );
 }
 
-// focusSubmitButton moves focus to pressed, or form's first submit button,
-// when it is on another control in form, e.g. a field where Enter
-// submitted it.
+/**
+ * focusSubmitButton moves focus to pressed, or form's first submit button,
+ * when it is on another control in form, e.g. a field where Enter
+ * submitted it.
+ */
 function focusSubmitButton(form: HTMLFormElement, pressed: HTMLElement | null): void {
   const button = pressed ?? form.querySelector<HTMLElement>('[type="submit"]');
   const focused = document.activeElement;
@@ -93,8 +99,10 @@ function focusSubmitButton(form: HTMLFormElement, pressed: HTMLElement | null): 
   if (button && focused !== button && form.contains(focused)) button.focus();
 }
 
-// focusFirstInvalid moves focus to form's first invalid field, which reads
-// its error with it. Without one, focus stays where the submit left it.
+/**
+ * focusFirstInvalid moves focus to form's first invalid field, which reads
+ * its error with it. Without one, focus stays where the submit left it.
+ */
 function focusFirstInvalid(form: HTMLFormElement): void {
   const invalid = form.querySelector<HTMLElement>(
     '[aria-invalid="true"], [data-slot="select"][data-invalid]',
@@ -117,13 +125,15 @@ function focusFirstInvalid(form: HTMLFormElement): void {
   radio?.focus();
 }
 
-// SubmitButton submits the current form: children name what it does, e.g.
-// "Sign in", and working what it is doing while the form sends, e.g.
-// "Signing in...". isDisabled also blocks it, e.g. while a test waits for
-// saved settings. variant "destructive" marks a submit that removes
-// something, e.g. turning off two-factor authentication, and "outline" a
-// second submit beside the main one. action names this button's submit
-// in a form with several, e.g. "test"; while one sends, the others wait.
+/**
+ * SubmitButton submits the current form: children name what it does, e.g.
+ * "Sign in", and working what it is doing while the form sends, e.g.
+ * "Signing in...". isDisabled also blocks it, e.g. while a test waits for
+ * saved settings. variant "destructive" marks a submit that removes
+ * something, e.g. turning off two-factor authentication, and "outline" a
+ * second submit beside the main one. action names this button's submit
+ * in a form with several, e.g. "test"; while one sends, the others wait.
+ */
 export function SubmitButton({
   children,
   working,

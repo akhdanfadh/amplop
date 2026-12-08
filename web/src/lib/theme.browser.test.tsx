@@ -8,20 +8,26 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-// frame waits for the next frame.
+/**
+ * frame waits for the next frame.
+ */
 function frame(): Promise<number> {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
-// betweenFrames, called in a frame, waits for the next ordinary task,
-// which runs once that frame is drawn and before the next: where a
-// click's handler runs.
+/**
+ * betweenFrames, called in a frame, waits for the next ordinary task,
+ * which runs once that frame is drawn and before the next: where a
+ * click's handler runs.
+ */
 function betweenFrames(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// themed adds an element whose colours come from the theme and fade when
-// they change, as a button's do.
+/**
+ * themed adds an element whose colours come from the theme and fade when
+ * they change, as a button's do.
+ */
 function themed(): HTMLElement {
   const element = document.createElement("div");
   element.className = "bg-background text-foreground transition-colors";
@@ -30,7 +36,9 @@ function themed(): HTMLElement {
   return element;
 }
 
-// runScript runs the root route's head script as the shell does.
+/**
+ * runScript runs the root route's head script as the shell does.
+ */
 function runScript() {
   // oxlint-disable-next-line typescript/no-implied-eval -- the script is our own constant.
   new Function(themeScript)();

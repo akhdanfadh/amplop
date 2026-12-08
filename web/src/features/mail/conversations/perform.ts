@@ -18,19 +18,25 @@ import {
 import { sayUndone, showUndo, type UndoHandle } from "./undo";
 import { actionWords, type ActionWords } from "./words";
 
-// Outcome is how an action ended for one conversation: applied; refused,
-// back as it was; gone, refused as not found and removed; or failed, the
-// request with it.
+/**
+ * Outcome is how an action ended for one conversation: applied; refused,
+ * back as it was; gone, refused as not found and removed; or failed, the
+ * request with it.
+ */
 export type Outcome = "applied" | "refused" | "gone" | "failed";
 
-// Failure is why one conversation was not changed: the API's refusal, or
-// its request's failure, with the failure's words when it has any.
+/**
+ * Failure is why one conversation was not changed: the API's refusal, or
+ * its request's failure, with the failure's words when it has any.
+ */
 type Failure =
   | { conversation: Conversation; reason: Refusal }
   | { conversation: Conversation; reason: "error"; message: string | undefined };
 
-// From is where an action comes from: one conversation's own controls, or
-// the picking bar, whose action is on several though it may change one.
+/**
+ * From is where an action comes from: one conversation's own controls, or
+ * the picking bar, whose action is on several though it may change one.
+ */
 export type From = "one" | "picked";
 
 // The actions run so far, which numbers each, and the latest to reach each
@@ -46,23 +52,27 @@ export type From = "one" | "picked";
 let actions = 0;
 const latestAction = new Map<string, number>();
 
-// The action that said each failure still shown, by its key: a success
-// closes only failures an older action said, so an older batch's late
-// success never closes a newer failure under a key it covers. A key no
-// toast shows any more, closed by the member or at sign-out, is let go at
-// the next close (closeOlder).
+/**
+ * The action that said each failure still shown, by its key: a success
+ * closes only failures an older action said, so an older batch's late
+ * success never closes a newer failure under a key it covers. A key no
+ * toast shows any more, closed by the member or at sign-out, is let go at
+ * the next close (closeOlder).
+ */
 const saidBy = new Map<string, number>();
 
-// What each action changes on a conversation: where it is, whether it is
-// read, or its star. Changes name what they change: each place they add
-// or remove, a label among them, and each mark they set, so a second
-// label's change leaves the first one's failure to be said. Archive and
-// unarchive (Move to Inbox of an archived conversation) change the Inbox
-// alone, so a Move to, which leaves it too, is the latest for it, while a
-// label added leaves Archive's failure to be said. The others change more
-// than the Inbox: their "place" covers each one place, e.g. "place inbox"
-// (covers), so untrash (Move to Inbox from Trash) working closes an Undo's
-// failure to put it back there.
+/**
+ * What each action changes on a conversation: where it is, whether it is
+ * read, or its star. Changes name what they change: each place they add
+ * or remove, a label among them, and each mark they set, so a second
+ * label's change leaves the first one's failure to be said. Archive and
+ * unarchive (Move to Inbox of an archived conversation) change the Inbox
+ * alone, so a Move to, which leaves it too, is the latest for it, while a
+ * label added leaves Archive's failure to be said. The others change more
+ * than the Inbox: their "place" covers each one place, e.g. "place inbox"
+ * (covers), so untrash (Move to Inbox from Trash) working closes an Undo's
+ * failure to put it back there.
+ */
 const actionKind: Record<Action, "place" | "place inbox" | "read" | "star"> = {
   archive: "place inbox",
   unarchive: "place inbox",
@@ -76,13 +86,17 @@ const actionKind: Record<Action, "place" | "place inbox" | "read" | "star"> = {
   unstar: "star",
 };
 
-// Performed is what perform runs: an action, by the provider's rules, or
-// changes as they are, e.g. a move to a label, with the words that name
-// them. Changes change where conversations are.
+/**
+ * Performed is what perform runs: an action, by the provider's rules, or
+ * changes as they are, e.g. a move to a label, with the words that name
+ * them. Changes change where conversations are.
+ */
 export type Performed = Action | { changes: readonly ConversationChange[]; words: ActionWords };
 
-// kindsOf returns what changes change on a conversation: each place they
-// add or remove, and each mark they set or clear.
+/**
+ * kindsOf returns what changes change on a conversation: each place they
+ * add or remove, and each mark they set or clear.
+ */
 function kindsOf(changes: readonly ConversationChange[]): string[] {
   const kinds = new Set<string>();
   for (const change of changes) {
@@ -94,27 +108,35 @@ function kindsOf(changes: readonly ConversationChange[]): string[] {
   return [...kinds];
 }
 
-// covers reports whether the key cover covers key: itself, or a key under
-// it, one it starts with a space after, e.g. "c1 place" covers "c1 place
-// inbox".
+/**
+ * covers reports whether the key cover covers key: itself, or a key under
+ * it, one it starts with a space after, e.g. "c1 place" covers "c1 place
+ * inbox".
+ */
 function covers(cover: string, key: string): boolean {
   return key === cover || key.startsWith(`${cover} `);
 }
 
-// slotsFor returns the keys of kinds on the conversation id: what an
-// action is the latest to change on it, and what an error toast about it
-// is about, so a newer answer closes only the failures it changed again.
+/**
+ * slotsFor returns the keys of kinds on the conversation id: what an
+ * action is the latest to change on it, and what an error toast about it
+ * is about, so a newer answer closes only the failures it changed again.
+ */
 function slotsFor(id: string, kinds: readonly string[]): string[] {
   return kinds.map((kind) => `${id} ${kind}`);
 }
 
-// Turn is one action's, or Undo's, place in the order: its number, and the
-// keys it is the latest for on each conversation, by ID.
+/**
+ * Turn is one action's, or Undo's, place in the order: its number, and the
+ * keys it is the latest for on each conversation, by ID.
+ */
 type Turn = { self: number; marked: Map<string, string[]> };
 
-// beginTurn numbers the next action, whose own keys on each conversation
-// slotsOf gives, and makes it the latest for them and for the earlier keys
-// they cover.
+/**
+ * beginTurn numbers the next action, whose own keys on each conversation
+ * slotsOf gives, and makes it the latest for them and for the earlier keys
+ * they cover.
+ */
 function beginTurn(slotsOf: ReadonlyMap<string, readonly string[]>): Turn {
   const self = ++actions;
   const marked = new Map<string, string[]>();
@@ -126,8 +148,10 @@ function beginTurn(slotsOf: ReadonlyMap<string, readonly string[]>): Turn {
   return { self, marked };
 }
 
-// ownKeys returns, of turn's own keys on each conversation in slotsOf,
-// those no later action took since: what its answer still speaks for.
+/**
+ * ownKeys returns, of turn's own keys on each conversation in slotsOf,
+ * those no later action took since: what its answer still speaks for.
+ */
 function ownKeys(
   turn: Turn,
   slotsOf: ReadonlyMap<string, readonly string[]>,
@@ -140,15 +164,19 @@ function ownKeys(
   );
 }
 
-// endTurn lets go of the keys turn is still the latest for.
+/**
+ * endTurn lets go of the keys turn is still the latest for.
+ */
 function endTurn(turn: Turn): void {
   for (const keys of turn.marked.values()) {
     for (const key of keys) if (latestAction.get(key) === turn.self) latestAction.delete(key);
   }
 }
 
-// closeOlder closes the failures still shown that keys cover and an
-// action older than turn said, each by its exact key (closeAbout).
+/**
+ * closeOlder closes the failures still shown that keys cover and an
+ * action older than turn said, each by its exact key (closeAbout).
+ */
 function closeOlder(turn: Turn, keys: readonly string[]): void {
   const shown = shownAbout();
   for (const key of saidBy.keys()) if (!shown.has(key)) saidBy.delete(key);
@@ -159,34 +187,40 @@ function closeOlder(turn: Turn, keys: readonly string[]): void {
   closeAbout(older.map(([key]) => key));
 }
 
-// sayFailed shows turn's error toast, title over what said returns, and
-// records which keys turn said.
+/**
+ * sayFailed shows turn's error toast, title over what said returns, and
+ * records which keys turn said.
+ */
 function sayFailed(turn: Turn, title: string, words: ReturnType<typeof said>): void {
   for (const key of words[1].about) saidBy.set(key, turn.self);
   showError(title, ...words);
 }
 
-// Run is one request of an action: the conversations it names and its
-// answer.
+/**
+ * Run is one request of an action: the conversations it names and its
+ * answer.
+ */
 type Run = { batch: readonly Conversation[]; answer: Promise<ActionResult> };
 
-// perform runs act on conversations in mail, and returns how it ended
-// for each, by ID. Every guess shows at once; the requests name at most
-// the contract's limit each and go one after another, so an account's
-// provider calls stay within the server's own limit. An action that moves
-// conversations, or acts on several, shows its Undo in the Undo bar at
-// once (UndoBar), as does every action from the picking bar (from) and
-// one whose words ask for it always (alwaysUndo); its Undo waits for the
-// answers and sends their undo, putting back what
-// changed. A refusal or failure lowers that Undo's count, closing it when
-// nothing changed, and one error toast says why: for several, one
-// sentence per reason and the conversations by reason under Show
-// details, each with its account's name from accountName. An older error
-// toast closes once newer answers changed again what failed on each
-// conversation it names, e.g. that label (closeOlder). Feedback about a
-// conversation a later action reached is left to that action. A refusal
-// as not found also removes the row. Nothing shows once the member's mail
-// has ended, e.g. after sign-out.
+/**
+ * perform runs act on conversations in mail, and returns how it ended
+ * for each, by ID. Every guess shows at once; the requests name at most
+ * the contract's limit each and go one after another, so an account's
+ * provider calls stay within the server's own limit. An action that moves
+ * conversations, or acts on several, shows its Undo in the Undo bar at
+ * once (UndoBar), as does every action from the picking bar (from) and
+ * one whose words ask for it always (alwaysUndo); its Undo waits for the
+ * answers and sends their undo, putting back what
+ * changed. A refusal or failure lowers that Undo's count, closing it when
+ * nothing changed, and one error toast says why: for several, one
+ * sentence per reason and the conversations by reason under Show
+ * details, each with its account's name from accountName. An older error
+ * toast closes once newer answers changed again what failed on each
+ * conversation it names, e.g. that label (closeOlder). Feedback about a
+ * conversation a later action reached is left to that action. A refusal
+ * as not found also removes the row. Nothing shows once the member's mail
+ * has ended, e.g. after sign-out.
+ */
 export async function perform({
   mail,
   conversations,
@@ -298,14 +332,16 @@ export async function perform({
   return outcomes;
 }
 
-// undo puts back what runs changed, by the changes their answers name for
-// their own conversations, once each has answered, in requests that go
-// one after another, and tells screen readers it did, naming the
-// conversations named returns; it does nothing when nothing changed, and
-// says so when the undo fails, as perform does: it takes its turn as its
-// requests are queued, and speaks only for what no later action changed
-// again. Nothing shows once current says the member's mail has ended, e.g.
-// after sign-out.
+/**
+ * undo puts back what runs changed, by the changes their answers name for
+ * their own conversations, once each has answered, in requests that go
+ * one after another, and tells screen readers it did, naming the
+ * conversations named returns; it does nothing when nothing changed, and
+ * says so when the undo fails, as perform does: it takes its turn as its
+ * requests are queued, and speaks only for what no later action changed
+ * again. Nothing shows once current says the member's mail has ended, e.g.
+ * after sign-out.
+ */
 async function undo({
   mail,
   runs,
@@ -381,11 +417,13 @@ async function undo({
   else if (failures.length === 0) sayUndone(subjectOf(shown));
 }
 
-// said returns an error toast's description and details for failures: for
-// one conversation, its refusal's fix or its request's failure; for many,
-// one sentence per reason, and the conversations by reason, each with its
-// account's name from accountName when they span several accounts; the
-// toast is about what failed on each conversation, by aboutOf.
+/**
+ * said returns an error toast's description and details for failures: for
+ * one conversation, its refusal's fix or its request's failure; for many,
+ * one sentence per reason, and the conversations by reason, each with its
+ * account's name from accountName when they span several accounts; the
+ * toast is about what failed on each conversation, by aboutOf.
+ */
 function said(
   failures: readonly Failure[],
   many: boolean,
@@ -426,15 +464,19 @@ function said(
   return [description, { details, about }];
 }
 
-// subjectOf returns how the Undo bar names conversations: one's subject,
-// or how many, e.g. "12 conversations".
+/**
+ * subjectOf returns how the Undo bar names conversations: one's subject,
+ * or how many, e.g. "12 conversations".
+ */
 function subjectOf(conversations: readonly Conversation[]): string {
   return conversations.length === 1
     ? subjectText(conversations[0].subject)
     : conversationCount(conversations.length);
 }
 
-// chunks returns items in runs of at most size, in order.
+/**
+ * chunks returns items in runs of at most size, in order.
+ */
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const runs: T[][] = [];
   for (let i = 0; i < items.length; i += size) runs.push(items.slice(i, i + size));

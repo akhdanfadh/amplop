@@ -6,7 +6,9 @@ import { pressInDialog } from "@/test/dialog";
 import { held } from "@/test/server";
 import { ConfirmDialog, type Failure } from "./confirm-dialog";
 
-// Held shows a ConfirmDialog whose pending state the test sets.
+/**
+ * Held shows a ConfirmDialog whose pending state the test sets.
+ */
 function Held({ pending }: { pending: boolean }) {
   return (
     <ConfirmDialog
@@ -23,11 +25,13 @@ function Held({ pending }: { pending: boolean }) {
   );
 }
 
-// Change is a page's use of ConfirmDialog: a button that opens the dialog,
-// which holds the change save makes until it settles, closes once it is
-// saved, and shows why it failed, the error's message, when save rejects.
-// With opener "goes" the saved change takes the opening button away, as
-// closing a paused registration does, and focus falls back to the link.
+/**
+ * Change is a page's use of ConfirmDialog: a button that opens the dialog,
+ * which holds the change save makes until it settles, closes once it is
+ * saved, and shows why it failed, the error's message, when save rejects.
+ * With opener "goes" the saved change takes the opening button away, as
+ * closing a paused registration does, and focus falls back to the link.
+ */
 function Change({
   save,
   opener = "stays",

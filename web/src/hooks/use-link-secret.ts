@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { forgetLinkSecret, linkSecret, secretIn } from "@/lib/link-secret";
 
-// useLinkSecret returns the secret of the emailed link that opened path, or
-// "" when the page opened without one. Call it only in path's page.
+/**
+ * useLinkSecret returns the secret of the emailed link that opened path, or
+ * "" when the page opened without one. Call it only in path's page.
+ */
 export function useLinkSecret(path: string): string {
   const navigate = useNavigate();
   const pasted = useLocation({ select: (location) => secretIn(location.hash) });

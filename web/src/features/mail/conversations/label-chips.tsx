@@ -9,18 +9,22 @@ import type { Label } from "./labels";
 import { PathName } from "./label-menu";
 import { inboxChip, marksName } from "./text";
 
-// The Inbox's chip's key, which no label's id can be.
+/**
+ * The Inbox's chip's key, which no label's id can be.
+ */
 const inboxKey = "inbox";
 
-// LabelChips marks under the reading pane's title where conversation is
-// (DESIGN.md "Reading pane"): the Inbox while it is in it, then each of
-// its labels, of labels, the member's in the sidebar's order, by its
-// path. Each chip opens its list, of listAccount alone for the Inbox, as
-// the list it came from shows, and of the label's account for a label;
-// each has an × (or Delete) that sends at once while removable, its
-// account taking actions: onArchive for the Inbox, as Archive does,
-// onRemove for a label. Nothing shows for a conversation in neither; when
-// the last chip goes, focus goes to the title.
+/**
+ * LabelChips marks under the reading pane's title where conversation is
+ * (DESIGN.md "Reading pane"): the Inbox while it is in it, then each of
+ * its labels, of labels, the member's in the sidebar's order, by its
+ * path. Each chip opens its list, of listAccount alone for the Inbox, as
+ * the list it came from shows, and of the label's account for a label;
+ * each has an × (or Delete) that sends at once while removable, its
+ * account taking actions: onArchive for the Inbox, as Archive does,
+ * onRemove for a label. Nothing shows for a conversation in neither; when
+ * the last chip goes, focus goes to the title.
+ */
 export function LabelChips({
   conversation,
   labels,
@@ -99,9 +103,11 @@ export function LabelChips({
   );
 }
 
-// Chip is one place's chip: the list rows' Inbox chip's badge, a link to
-// its list, named by its path, parents then its own name, ended by its ×
-// while its group allows removing.
+/**
+ * Chip is one place's chip: the list rows' Inbox chip's badge, a link to
+ * its list, named by its path, parents then its own name, ended by its ×
+ * while its group allows removing.
+ */
 function Chip({
   id,
   parents,

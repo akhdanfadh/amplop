@@ -41,14 +41,18 @@ const studio: ListedAccount = {
 };
 const personal: ListedAccount = { ...studio, id: 8, email: "me@example.org", name: null, color: 3 };
 
-// A message Gmail took, from Studio.
+/**
+ * A message Gmail took, from Studio.
+ */
 const sent = outgoingMessage({
   id: "019a0000-0000-7000-8000-0000000000a1",
   status: "sent",
   sentAt: "2026-11-16T08:00:05Z",
   outstanding: false,
 });
-// A message Gmail refused, to two people and one more in Cc.
+/**
+ * A message Gmail refused, to two people and one more in Cc.
+ */
 const refused: OutgoingMessage = {
   ...sent,
   id: "019a0000-0000-7000-8000-0000000000a2",
@@ -62,7 +66,9 @@ const refused: OutgoingMessage = {
   outstanding: true,
   allowedActions: ["send-again"],
 };
-// A message that failed and was sent again, from the member's other account.
+/**
+ * A message that failed and was sent again, from the member's other account.
+ */
 const tried: OutgoingMessage = {
   ...refused,
   id: "019a0000-0000-7000-8000-0000000000a3",
@@ -97,12 +103,14 @@ type OutboxApi = {
 type OutboxDismiss = { id: string; refused?: boolean; lost?: boolean; hold?: Promise<void> };
 let api: OutboxApi;
 
-// serve sets the Outbox's API: its list holds messages, then each of later
-// in turn; it fails with outbox from the read failFrom names (from the
-// first by default, when outbox is a failure); the member has accounts;
-// again, when given, is what sending a message again saves; dismiss,
-// when given, the message Dismiss dismisses or refuses; and the first busy
-// answers to either are a proxy's 502, which saves nothing.
+/**
+ * serve sets the Outbox's API: its list holds messages, then each of later
+ * in turn; it fails with outbox from the read failFrom names (from the
+ * first by default, when outbox is a failure); the member has accounts;
+ * again, when given, is what sending a message again saves; dismiss,
+ * when given, the message Dismiss dismisses or refuses; and the first busy
+ * answers to either are a proxy's 502, which saves nothing.
+ */
 function serve({
   messages = [sent, refused, tried],
   later = [],
@@ -125,22 +133,28 @@ function serve({
   api = { lists: [messages, ...later], reads: 0, failFrom, outbox, accounts, again, dismiss, busy };
 }
 
-// proxyBusy answers a proxy's 502 while api.busy lasts, using one up, and
-// returns undefined after.
+/**
+ * proxyBusy answers a proxy's 502 while api.busy lasts, using one up, and
+ * returns undefined after.
+ */
 function proxyBusy(): Response | undefined {
   if (api.busy === 0) return undefined;
   api.busy--;
   return problem(badGateway);
 }
 
-// sentAgainAs returns message once sent again as copy, no longer
-// outstanding, as the API then says.
+/**
+ * sentAgainAs returns message once sent again as copy, no longer
+ * outstanding, as the API then says.
+ */
 function sentAgainAs(message: OutgoingMessage, copy: OutgoingMessage): OutgoingMessage {
   return { ...message, sentAgainAs: copy.id, outstanding: false };
 }
 
-// dismissed returns message once dismissed, no longer outstanding or
-// dismissible, as the API then says.
+/**
+ * dismissed returns message once dismissed, no longer outstanding or
+ * dismissible, as the API then says.
+ */
 function dismissed(message: OutgoingMessage): OutgoingMessage {
   return {
     ...message,
@@ -150,7 +164,9 @@ function dismissed(message: OutgoingMessage): OutgoingMessage {
   };
 }
 
-// withOutbox adds the Outbox's routes, answered from api, to server.
+/**
+ * withOutbox adds the Outbox's routes, answered from api, to server.
+ */
 function withOutbox(server: Server): Server {
   server.on("GET", "/api/v0/outgoing-messages", () => {
     const read = api.reads++;
@@ -197,21 +213,27 @@ function withOutbox(server: Server): Server {
   return server;
 }
 
-// waitOutBusy waits for the write in flight to count the proxy's 502, then
-// moves clock past the wait before its repeat.
+/**
+ * waitOutBusy waits for the write in flight to count the proxy's 502, then
+ * moves clock past the wait before its repeat.
+ */
 async function waitOutBusy(client: QueryClient, clock: Clock): Promise<void> {
   await expect.poll(() => client.getMutationCache().getAll().at(-1)?.state.failureCount).toBe(1);
   await clock.advance(retryDelay(0, new ApiError("http", { status: badGateway })));
   expect(api.busy).toBe(0);
 }
 
-// internalProblem returns the API's internal-error answer with status.
+/**
+ * internalProblem returns the API's internal-error answer with status.
+ */
 function internalProblem(status: number): Response {
   return problem(status, "/api/v0/problems/internal-error", { title: "", detail: "" });
 }
 
-// show renders the app at path, an Outbox address, through its real routes,
-// at the window's width. It returns the router.
+/**
+ * show renders the app at path, an Outbox address, through its real routes,
+ * at the window's width. It returns the router.
+ */
 async function show(path = "/mail/outbox", width = 1280) {
   await page.viewport(width, 800);
   const router = await appRouter(path, withOutbox(mailApi([], api.accounts).server));

@@ -26,14 +26,18 @@ const httpStatus = {
   gatewayTimeout: 504,
 };
 
-// Use the same defaults and generated operation as the app, with a controlled clock.
+/**
+ * Use the same defaults and generated operation as the app, with a controlled clock.
+ */
 function client(): QueryClient {
   const queryClient = new QueryClient({ defaultOptions: retryOptions });
   clients.push(queryClient);
   return queryClient;
 }
 
-// Record actual send times while replacing only the network boundary.
+/**
+ * Record actual send times while replacing only the network boundary.
+ */
 function respond(status: number, headers: Record<string, string> = {}): number[] {
   const attempts: number[] = [];
   vi.stubGlobal("fetch", async () => {

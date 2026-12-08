@@ -13,7 +13,9 @@ const headersDelayMs = 5_000;
 const httpStatus = { ok: 200, unprocessable: 422, unavailable: 503 };
 const clients: QueryClient[] = [];
 
-// A stalled network operation rejects only when its supplied signal aborts.
+/**
+ * A stalled network operation rejects only when its supplied signal aborts.
+ */
 function untilAborted<T>(signal: AbortSignal | null | undefined): Promise<T> {
   return new Promise((_resolve, reject) => {
     if (!signal) return;
@@ -25,7 +27,9 @@ function untilAborted<T>(signal: AbortSignal | null | undefined): Promise<T> {
   });
 }
 
-// Headers arrive after five seconds; the body never finishes on its own.
+/**
+ * Headers arrive after five seconds; the body never finishes on its own.
+ */
 function stalledBody(status: number): void {
   vi.stubGlobal(
     "fetch",
@@ -54,7 +58,9 @@ function stalledBody(status: number): void {
   );
 }
 
-// Exercise the generated operations with the same Query defaults as the app.
+/**
+ * Exercise the generated operations with the same Query defaults as the app.
+ */
 function client(): QueryClient {
   const queryClient = new QueryClient({ defaultOptions: retryOptions });
   clients.push(queryClient);

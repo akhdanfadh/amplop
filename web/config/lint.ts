@@ -5,11 +5,15 @@ import { browserTests, testCode } from "./test-code";
 // the bans that keep data in and out, what may import what, and the
 // rules picked beyond the bug-finding categories, each with its reason.
 
-// Written by the router plugin; it asks to be left unformatted and unlinted.
+/**
+ * Written by the router plugin; it asks to be left unformatted and unlinted.
+ */
 export const generated = ["src/routeTree.gen.ts"];
 
-// Browser storage, reached only through its helpers, which survive a
-// browser refusing it. A new way to keep a value joins this list.
+/**
+ * Browser storage, reached only through its helpers, which survive a
+ * browser refusing it. A new way to keep a value joins this list.
+ */
 const storageHelpers = [
   "src/lib/theme.ts",
   "src/lib/local-store.ts",
@@ -44,15 +48,19 @@ const requestProperties = [...requestApis, "sendBeacon"].map((property) => ({
   message: requestMessage,
 }));
 
-// HTML set through the DOM would show a message body under the app's
-// policy, as srcDoc would.
+/**
+ * HTML set through the DOM would show a message body under the app's
+ * policy, as srcDoc would.
+ */
 const htmlProperties = ["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML"].map(
   (property) => ({ property, message: "Load a message body from its own address, in its frame." }),
 );
 
 const globalBans = (apis: string[], message: string) => apis.map((name) => ({ name, message }));
 
-// Zod's email() refuses addresses the server takes.
+/**
+ * Zod's email() refuses addresses the server takes.
+ */
 const zodEmail = {
   object: "z",
   property: "email",
@@ -61,7 +69,9 @@ const zodEmail = {
 
 const formMessage = "Build a form with the form kit, src/components/form.";
 
-// The libraries and names no file imports, each with its reason.
+/**
+ * The libraries and names no file imports, each with its reason.
+ */
 const libraryImports = {
   paths: [
     // shadcn add writes this import. The package's cn knows only
@@ -199,10 +209,12 @@ const noFeature: ImportGroup = {
   message:
     "Shared code, and the test kit's helpers, import no feature. Take what it needs as a prop or a callback, or let the feature register with it, as onAccountDataClear's callers do. A test follows its folder's rules too: a test that needs a feature belongs in that feature.",
 };
-// NOTE: "@/*" matches a file directly in src/, e.g. @/router, and not
-// @/lib/cn: Oxlint's * stops at a /. Under ESLint's matching it would
-// match everything under @/lib too, and every import of shared code
-// would be refused at once.
+/**
+ * NOTE: "@/*" matches a file directly in src/, e.g. @/router, and not
+ * @/lib/cn: Oxlint's * stops at a /. Under ESLint's matching it would
+ * match everything under @/lib too, and every import of shared code
+ * would be refused at once.
+ */
 const noFrame: ImportGroup = {
   group: ["@/app/**", "@/*"],
   message:
@@ -239,39 +251,47 @@ const noParent: ImportGroup = {
     'Write an import that leaves its folder from "@/", e.g. "@/lib/cn": the import rules read that text.',
 };
 
-// importRule returns the no-restricted-imports setting that refuses the
-// libraries above, any import of a file directly in features/ or an area
-// folder (noImportOfLoose), and groups.
-//
-// NOTE: an override's options replace the base rule's instead of adding
-// to them, so every override that sets this rule starts from
-// libraryImports, or the library bans would end in its folders.
+/**
+ * importRule returns the no-restricted-imports setting that refuses the
+ * libraries above, any import of a file directly in features/ or an area
+ * folder (noImportOfLoose), and groups.
+ *
+ * NOTE: an override's options replace the base rule's instead of adding
+ * to them, so every override that sets this rule starts from
+ * libraryImports, or the library bans would end in its folders.
+ */
 const importRule = (...groups: ImportGroup[]): ["error", typeof libraryImports] => [
   "error",
   { ...libraryImports, patterns: [...libraryImports.patterns, noImportOfLoose, ...groups] },
 ];
 
-// A type written as import("...") is no import statement, so the import
-// rules would not see it; in the folders they hold, import type is the
-// one way.
+/**
+ * A type written as import("...") is no import statement, so the import
+ * rules would not see it; in the folders they hold, import type is the
+ * one way.
+ */
 const typeImports: ["error", { disallowTypeAnnotations: boolean }] = [
   "error",
   { disallowTypeAnnotations: true },
 ];
 
-// The test kit's start, on the top line: appRouter builds the app's
-// router with its frame; setup.ts loads the app's Zod settings
-// (src/zod-config.ts), a file in src/, into every test; and
-// browser-setup.ts loads the stylesheet into every browser test, as the
-// root route does, by a ../ path.
+/**
+ * The test kit's start, on the top line: appRouter builds the app's
+ * router with its frame; setup.ts loads the app's Zod settings
+ * (src/zod-config.ts), a file in src/, into every test; and
+ * browser-setup.ts loads the stylesheet into every browser test, as the
+ * root route does, by a ../ path.
+ */
 const testKitStart = ["src/test/app-router.ts", "src/test/setup.ts", "src/test/browser-setup.ts"];
 
-// held returns the overrides that, in files, refuse the imports in groups,
-// and in the app's code also any import of test code.
-//
-// NOTE: the second override replaces the first's no-restricted-imports in
-// the app's code (importRule's NOTE), so it repeats groups; test code,
-// which it leaves out, keeps the first.
+/**
+ * held returns the overrides that, in files, refuse the imports in groups,
+ * and in the app's code also any import of test code.
+ *
+ * NOTE: the second override replaces the first's no-restricted-imports in
+ * the app's code (importRule's NOTE), so it repeats groups; test code,
+ * which it leaves out, keeps the first.
+ */
 const held = (files: string[], ...groups: ImportGroup[]) => [
   {
     files,

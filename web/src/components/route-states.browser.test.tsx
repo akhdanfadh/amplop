@@ -15,8 +15,10 @@ import { ApiError } from "@/api/transport";
 import { fakeClock } from "@/test/clock";
 import { NotFound, RouteError, RoutePending, StateRegion, pendingAfterMs } from "./route-states";
 
-// app returns a router with one page at /, whose checks run beforeLoad and
-// whose content is Page, opened at address.
+/**
+ * app returns a router with one page at /, whose checks run beforeLoad and
+ * whose content is Page, opened at address.
+ */
 function app(beforeLoad: () => void, Page: () => React.ReactNode, address = "/") {
   const root = createRootRoute();
   const home = createRoute({ getParentRoute: () => root, path: "/", beforeLoad, component: Page });
@@ -28,15 +30,19 @@ function app(beforeLoad: () => void, Page: () => React.ReactNode, address = "/")
   });
 }
 
-// How long a router holds a pending view once shown, as the app's does
-// after its first load (the router's pendingAtLeastMs).
+/**
+ * How long a router holds a pending view once shown, as the app's does
+ * after its first load (the router's pendingAtLeastMs).
+ */
 const pendingAtLeastMs = 500;
 
 function Inbox() {
   return <h1>Inbox</h1>;
 }
 
-// Pane is a page that holds the main, with a state in a pane beside it.
+/**
+ * Pane is a page that holds the main, with a state in a pane beside it.
+ */
 function Pane() {
   return (
     <>
@@ -50,7 +56,9 @@ function Pane() {
   );
 }
 
-// Broken is a page whose own code fails.
+/**
+ * Broken is a page whose own code fails.
+ */
 function Broken(): React.ReactNode {
   throw new Error("bug");
 }
@@ -198,9 +206,11 @@ describe("RouteError", () => {
   });
 });
 
-// slowApp returns a router at address, which draws Elsewhere beside its
-// pages, with a page at /settings whose checks never finish, so its loading
-// view stays however long the test takes.
+/**
+ * slowApp returns a router at address, which draws Elsewhere beside its
+ * pages, with a page at /settings whose checks never finish, so its loading
+ * view stays however long the test takes.
+ */
 function slowApp(address: string) {
   const root = createRootRoute({
     component: () => (
@@ -225,11 +235,13 @@ function slowApp(address: string) {
   });
 }
 
-// agedPage makes performance.now() read as on a page ms old from now on,
-// running on as the real one does.
-//
-// DESIGN: the test page's own age depends on the machine: on a busy one
-// it was once under 300 ms.
+/**
+ * agedPage makes performance.now() read as on a page ms old from now on,
+ * running on as the real one does.
+ *
+ * DESIGN: the test page's own age depends on the machine: on a busy one
+ * it was once under 300 ms.
+ */
 function agedPage(ms: number): void {
   const now = performance.now.bind(performance);
   const start = now();

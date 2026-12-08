@@ -9,8 +9,10 @@ import { getRouter } from "./router";
 
 const testPage = location.href;
 
-// startAt makes address the test page's own, put back after each test, and
-// starts the app's router there, as a browser that opens address does.
+/**
+ * startAt makes address the test page's own, put back after each test, and
+ * starts the app's router there, as a browser that opens address does.
+ */
 function startAt(address: string) {
   history.replaceState(history.state, "", address);
   getRouter();

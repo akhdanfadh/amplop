@@ -11,12 +11,16 @@ import {
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-// NoticeTone is what a page's notice reports: a change that worked, news
-// that changed nothing, or a problem the member can fix.
+/**
+ * NoticeTone is what a page's notice reports: a change that worked, news
+ * that changed nothing, or a problem the member can fix.
+ */
 export type NoticeTone = "success" | "neutral" | "problem";
 
-// Each tone's look: its icon, so the tone never rests on colour alone, and
-// its tint.
+/**
+ * Each tone's look: its icon, so the tone never rests on colour alone, and
+ * its tint.
+ */
 const noticeLooks = {
   success: { icon: CircleCheckIcon, box: "bg-success/8 text-success dark:bg-success/12" },
   neutral: { icon: InfoIcon, box: "bg-muted text-foreground" },
@@ -26,15 +30,17 @@ const noticeLooks = {
   },
 } as const;
 
-// SettingsPage is one settings page (DESIGN.md "Settings and signed-out
-// pages"): back, e.g. a link up to the page it belongs to, the title, aside
-// it, e.g. a status badge, a one-sentence lead, notice, a result to report,
-// e.g. "Two-factor authentication is on.", in noticeTone's look, success by
-// default, where a problem is an alert, then the sections, divided by
-// hairlines, capped at 720 px. height "fill" keeps the page to the window
-// and gives its last section, laid out "fill", the height left, e.g. for a
-// table that scrolls inside it. The title takes focus when the page opens,
-// so a screen reader starts there.
+/**
+ * SettingsPage is one settings page (DESIGN.md "Settings and signed-out
+ * pages"): back, e.g. a link up to the page it belongs to, the title, aside
+ * it, e.g. a status badge, a one-sentence lead, notice, a result to report,
+ * e.g. "Two-factor authentication is on.", in noticeTone's look, success by
+ * default, where a problem is an alert, then the sections, divided by
+ * hairlines, capped at 720 px. height "fill" keeps the page to the window
+ * and gives its last section, laid out "fill", the height left, e.g. for a
+ * table that scrolls inside it. The title takes focus when the page opens,
+ * so a screen reader starts there.
+ */
 export function SettingsPage({
   title,
   aside,
@@ -118,7 +124,9 @@ export function SettingsPage({
   );
 }
 
-// NoticeBox is a page's notice, children, in tone's look.
+/**
+ * NoticeBox is a page's notice, children, in tone's look.
+ */
 function NoticeBox({ tone, children }: { tone: NoticeTone; children: string }): ReactElement {
   const { icon: Icon, box } = noticeLooks[tone];
   return (
@@ -130,14 +138,16 @@ function NoticeBox({ tone, children }: { tone: NoticeTone; children: string }): 
   );
 }
 
-// SettingsSection is one section of a SettingsPage: the heading, aside, e.g.
-// a status badge, and about, one sentence on what the section is for, on the
-// left, and the controls on the right. layout "stacked" puts the heading
-// over the controls so they get the whole width, e.g. for a step with a QR
-// code; below 512 px of page every section stacks. layout "fill" stacks too
-// and takes the height a SettingsPage of height "fill" leaves, for controls
-// that scroll inside it. headingRef reaches the heading, e.g. to give it
-// focus when the control that had it goes away.
+/**
+ * SettingsSection is one section of a SettingsPage: the heading, aside, e.g.
+ * a status badge, and about, one sentence on what the section is for, on the
+ * left, and the controls on the right. layout "stacked" puts the heading
+ * over the controls so they get the whole width, e.g. for a step with a QR
+ * code; below 512 px of page every section stacks. layout "fill" stacks too
+ * and takes the height a SettingsPage of height "fill" leaves, for controls
+ * that scroll inside it. headingRef reaches the heading, e.g. to give it
+ * focus when the control that had it goes away.
+ */
 export function SettingsSection({
   title,
   about,

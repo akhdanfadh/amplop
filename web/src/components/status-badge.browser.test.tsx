@@ -4,7 +4,9 @@ import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import { StatusBadge, type Tone } from "./status-badge";
 
-// Each tone's text colour in the light theme, from DESIGN.md "Colour".
+/**
+ * Each tone's text colour in the light theme, from DESIGN.md "Colour".
+ */
 const lightColours: [Tone, string][] = [
   ["neutral", "rgb(10, 10, 10)"],
   ["info", "rgb(37, 87, 214)"],
@@ -14,13 +16,17 @@ const lightColours: [Tone, string][] = [
 ];
 const tones = lightColours.map(([tone]) => tone);
 
-// WCAG 2.2's minimum contrast for normal text (success criterion 1.4.3).
+/**
+ * WCAG 2.2's minimum contrast for normal text (success criterion 1.4.3).
+ */
 const minimumContrast = 4.5;
 
 type Rgb = [number, number, number];
 
-// painted returns the sRGB channels of colours painted over each other in
-// order, the first opaque, as the screen shows them.
+/**
+ * painted returns the sRGB channels of colours painted over each other in
+ * order, the first opaque, as the screen shows them.
+ */
 function painted(...colours: string[]): Rgb {
   const context = document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("No 2D canvas");
@@ -32,7 +38,9 @@ function painted(...colours: string[]): Rgb {
   return [r, g, b];
 }
 
-// luminance returns the WCAG 2.2 relative luminance of an sRGB colour.
+/**
+ * luminance returns the WCAG 2.2 relative luminance of an sRGB colour.
+ */
 function luminance(colour: Rgb): number {
   const [r = 0, g = 0, b = 0] = colour.map((channel) => {
     const c = channel / 255;
@@ -41,7 +49,9 @@ function luminance(colour: Rgb): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-// contrast returns the WCAG 2.2 contrast ratio of two sRGB colours.
+/**
+ * contrast returns the WCAG 2.2 contrast ratio of two sRGB colours.
+ */
 function contrast(first: Rgb, second: Rgb): number {
   const [x, y] = [luminance(first), luminance(second)];
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);

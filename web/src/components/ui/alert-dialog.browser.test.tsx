@@ -14,7 +14,9 @@ import {
 import { doubleClickTime } from "@/lib/double-click";
 import { Button } from "./button";
 
-// Confirm opens an AlertDialog from a button; onConfirm runs on its action.
+/**
+ * Confirm opens an AlertDialog from a button; onConfirm runs on its action.
+ */
 function Confirm({ onConfirm }: { onConfirm: () => void }) {
   const [open, setOpen] = useState(false);
   return (
@@ -34,11 +36,15 @@ function Confirm({ onConfirm }: { onConfirm: () => void }) {
   );
 }
 
-// The clock the double-click guard reads; a test moves it past the
-// double-click time instead of waiting.
+/**
+ * The clock the double-click guard reads; a test moves it past the
+ * double-click time instead of waiting.
+ */
 let now = 0;
 
-// Shown is an AlertDialog whose isOpen the test sets through rerender.
+/**
+ * Shown is an AlertDialog whose isOpen the test sets through rerender.
+ */
 function Shown({ open, onConfirm }: { open: boolean; onConfirm: () => void }) {
   return (
     <AlertDialog isOpen={open}>

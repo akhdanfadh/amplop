@@ -19,9 +19,11 @@ import { onAccountDataClear } from "@/api/account-data";
 import type { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { themeScript } from "@/lib/theme";
 
-// A link to something that is not a page of the app, written as the
-// browser reads it: another site, an email address, a place on this page,
-// or a file the server sends, e.g. an attachment under /api/.
+/**
+ * A link to something that is not a page of the app, written as the
+ * browser reads it: another site, an email address, a place on this page,
+ * or a file the server sends, e.g. an attachment under /api/.
+ */
 type ExternalHref =
   | `http://${string}`
   | `https://${string}`
@@ -29,21 +31,25 @@ type ExternalHref =
   | `#${string}`
   | `/api/${string}`;
 
-// A destination in the app as TanStack Router's options, checked against
-// its routes. Write it with TanStack's linkOptions, e.g.
-// linkOptions({ to: "/mail/outbox/$id", params: { id } }): a type written
-// once here cannot tell which route a link means, so a bare object is
-// checked for its route's name and its params' names, not for params it
-// lacks.
-// NOTE: every option of ToOptions is optional, so TypeScript would take
-// any string for it; requiring to makes a path written as a string, which
-// nothing checks, a type error.
+/**
+ * A destination in the app as TanStack Router's options, checked against
+ * its routes. Write it with TanStack's linkOptions, e.g.
+ * linkOptions({ to: "/mail/outbox/$id", params: { id } }): a type written
+ * once here cannot tell which route a link means, so a bare object is
+ * checked for its route's name and its params' names, not for params it
+ * lacks.
+ * NOTE: every option of ToOptions is optional, so TypeScript would take
+ * any string for it; requiring to makes a path written as a string, which
+ * nothing checks, a type error.
+ */
 type AppHref = ToOptions & { to: NonNullable<ToOptions["to"]> };
 
 declare module "react-aria-components" {
-  // What React Aria's links take (React Aria's TanStack Router setup,
-  // https://react-aria.adobe.com/routing): an AppHref or an ExternalHref;
-  // and the router's own options, e.g. replace.
+  /**
+   * What React Aria's links take (React Aria's TanStack Router setup,
+   * https://react-aria.adobe.com/routing): an AppHref or an ExternalHref;
+   * and the router's own options, e.g. replace.
+   */
   interface RouterConfig {
     href: AppHref | ExternalHref;
     routerOptions: Omit<NavigateOptions, keyof ToOptions>;
@@ -53,11 +59,17 @@ declare module "react-aria-components" {
 type Href = NonNullable<LinkProps["href"]>;
 type RouterOptions = NonNullable<LinkProps["routerOptions"]>;
 
-// RouterContext is what every route's beforeLoad and loader receive.
+/**
+ * RouterContext is what every route's beforeLoad and loader receive.
+ */
 type RouterContext = {
-  // The app's query cache, which route guards read the session from.
+  /**
+   * The app's query cache, which route guards read the session from.
+   */
   queryClient: QueryClient;
-  // The compose window's owner, which /compose opens before redirecting.
+  /**
+   * The compose window's owner, which /compose opens before redirecting.
+   */
   compose: ComposeStore;
 };
 
@@ -93,8 +105,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: Root,
 });
 
-// The HTML document around every route. The build prerenders it once into
-// the static shell; the browser fills in the matched route.
+/**
+ * The HTML document around every route. The build prerenders it once into
+ * the static shell; the browser fills in the matched route.
+ */
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     // The head script sets the class before React starts.
@@ -110,9 +124,11 @@ function RootDocument({ children }: { children: ReactNode }) {
   );
 }
 
-// Root wraps every page in what the whole app shares: React Aria's words
-// and direction, its links navigating through the router, and the one
-// toast region.
+/**
+ * Root wraps every page in what the whole app shares: React Aria's words
+ * and direction, its links navigating through the router, and the one
+ * toast region.
+ */
 function Root(): ReactElement {
   const router = useRouter();
   // A page the router keeps loaded, e.g. a label's name from its loader,

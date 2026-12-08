@@ -39,23 +39,25 @@ import {
 } from "./text";
 import { actionWords } from "./words";
 
-// PickingBar takes the list header's place while conversations are picked
-// (DESIGN.md "Message list"), or a search's filter sentence's, and the top
-// bar's on a phone (inTopBar),
-// after an arrow that stops picking. It leads with a checkbox, mixed while
-// some of the loaded rows are picked, that picks all loaded, or unpicks
-// all once all are; then how many are picked, "All N" once the list has
-// reached its end (complete); then the actions picked offers in the list
-// of places, of account alone when given, as its reading pane offers them
-// (actionsFor, offeredIn): each slot shows its usual action while any picked row
-// needs it, and More holds Move to… and Labels… (LabelPicker), the pair's
-// other action when the rows are mixed, and Report spam, shown while it
-// holds any. An action goes to the picked rows it changes, of accounts
-// that take actions (changersOf), the others keeping their pick;
-// rows it takes out of the list stay picked until it is answered, so a
-// refused one comes back picked, and focus goes to the list's next row
-// (focusKey's) when none is left. heading keeps the place's name for
-// screen readers, headingRef the page's focus target.
+/**
+ * PickingBar takes the list header's place while conversations are picked
+ * (DESIGN.md "Message list"), or a search's filter sentence's, and the top
+ * bar's on a phone (inTopBar),
+ * after an arrow that stops picking. It leads with a checkbox, mixed while
+ * some of the loaded rows are picked, that picks all loaded, or unpicks
+ * all once all are; then how many are picked, "All N" once the list has
+ * reached its end (complete); then the actions picked offers in the list
+ * of places, of account alone when given, as its reading pane offers them
+ * (actionsFor, offeredIn): each slot shows its usual action while any picked row
+ * needs it, and More holds Move to… and Labels… (LabelPicker), the pair's
+ * other action when the rows are mixed, and Report spam, shown while it
+ * holds any. An action goes to the picked rows it changes, of accounts
+ * that take actions (changersOf), the others keeping their pick;
+ * rows it takes out of the list stay picked until it is answered, so a
+ * refused one comes back picked, and focus goes to the list's next row
+ * (focusKey's) when none is left. heading keeps the place's name for
+ * screen readers, headingRef the page's focus target.
+ */
 export function PickingBar({
   places,
   focusKey,

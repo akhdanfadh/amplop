@@ -15,15 +15,17 @@ import { laidOut } from "./slots";
 import { moreName, openInGmail, opensInNewTab } from "./text";
 import { actionWords } from "./words";
 
-// ConversationToolbar is a conversation's actions in the reading pane's
-// toolbar (DESIGN.md "Reading pane"), as its state in list offers them:
-// the state's first action, Delete, Mark read or unread, Star, then More
-// with Move to… and Labels…, which open their picker under More
-// (LabelPicker, of labels, under their account's name when headings is
-// set), Report spam, and Open in Gmail, providerUrl, in a new tab. Only
-// Open in Gmail while its account takes no actions (changers), and no
-// More while that is gone too. onAction runs an action or a change;
-// accountName names an account.
+/**
+ * ConversationToolbar is a conversation's actions in the reading pane's
+ * toolbar (DESIGN.md "Reading pane"), as its state in list offers them:
+ * the state's first action, Delete, Mark read or unread, Star, then More
+ * with Move to… and Labels…, which open their picker under More
+ * (LabelPicker, of labels, under their account's name when headings is
+ * set), Report spam, and Open in Gmail, providerUrl, in a new tab. Only
+ * Open in Gmail while its account takes no actions (changers), and no
+ * More while that is gone too. onAction runs an action or a change;
+ * accountName names an account.
+ */
 export function ConversationToolbar({
   conversation,
   list,
@@ -111,13 +113,17 @@ export function ConversationToolbar({
   );
 }
 
-// isHttps reports whether url is a secure web address, the only kind the
-// toolbar links to.
+/**
+ * isHttps reports whether url is a secure web address, the only kind the
+ * toolbar links to.
+ */
 function isHttps(url: string): url is `https://${string}` {
   return url.startsWith("https://");
 }
 
-// ActionButton is one action's icon button, named by its tooltip's words.
+/**
+ * ActionButton is one action's icon button, named by its tooltip's words.
+ */
 function ActionButton({
   action,
   onAction,
@@ -136,8 +142,10 @@ function ActionButton({
   );
 }
 
-// StarToggle stars or unstars the conversation, its pressed state the
-// star.
+/**
+ * StarToggle stars or unstars the conversation, its pressed state the
+ * star.
+ */
 function StarToggle({ starred, onPress }: { starred: boolean; onPress: () => void }): ReactElement {
   const { label, icon: Icon } = actionWords.star;
   return (

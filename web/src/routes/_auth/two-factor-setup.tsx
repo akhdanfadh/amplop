@@ -21,10 +21,12 @@ import {
 
 const unauthorized = 401;
 
-// An administrator without two-factor authentication may only set it up:
-// the server refuses everything else, so the app sends them here, a
-// signed-out style card with nothing else to reach. Without a session the
-// page is sign-in's; with two-factor on, the app's.
+/**
+ * An administrator without two-factor authentication may only set it up:
+ * the server refuses everything else, so the app sends them here, a
+ * signed-out style card with nothing else to reach. Without a session the
+ * page is sign-in's; with two-factor on, the app's.
+ */
 export const Route = createFileRoute("/_auth/two-factor-setup")({
   beforeLoad: async ({ context }) => {
     const session = await readSession(context.queryClient);
@@ -36,9 +38,11 @@ export const Route = createFileRoute("/_auth/two-factor-setup")({
   head: () => ({ meta: [{ title: `${setUpName} - amplop` }] }),
 });
 
-// TwoFactorSetup is the setup's steps in a card, with a way to sign out
-// instead. Finishing, here or elsewhere, opens Security, which says
-// two-factor is on.
+/**
+ * TwoFactorSetup is the setup's steps in a card, with a way to sign out
+ * instead. Finishing, here or elsewhere, opens Security, which says
+ * two-factor is on.
+ */
 function TwoFactorSetup(): ReactElement {
   const { session } = Route.useRouteContext();
   const client = useQueryClient();

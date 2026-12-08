@@ -6,8 +6,10 @@ import {
   TooltipTrigger as TooltipTriggerPrimitive,
 } from "react-aria-components";
 
-// Where the arrow sits for each side of its trigger the tooltip opens on:
-// moved half out over the tooltip's edge, turned into a diamond's point.
+/**
+ * Where the arrow sits for each side of its trigger the tooltip opens on:
+ * moved half out over the tooltip's edge, turned into a diamond's point.
+ */
 const arrowTransform = {
   bottom: "translate(-50%, calc(50% + 2px)) rotate(45deg)",
   top: "translate(-50%, calc(-50% - 2px)) rotate(45deg)",
@@ -15,27 +17,31 @@ const arrowTransform = {
   right: "translate(calc(50% + 2px), -50%) rotate(45deg)",
 };
 
-// restMs is how long the pointer rests on a trigger before the first
-// tooltip shows (DESIGN.md "Motion").
+/**
+ * restMs is how long the pointer rests on a trigger before the first
+ * tooltip shows (DESIGN.md "Motion").
+ */
 export const restMs = 500;
 
-// TooltipTrigger pairs a React Aria button or link with its Tooltip. The
-// first tooltip shows after the pointer rests on its trigger for delay ms,
-// restMs by default; while one is showing, and for 500 ms after it closes,
-// the next shows at once. Keyboard focus shows it at once. It closes as
-// soon as the pointer or focus leaves, closeDelay 0 by default.
-//
-// DESIGN: amplop's copy differs from shadcn's: the trigger is a React Aria
-// button or link as is, without Focusable, since those take the trigger's
-// props themselves; React Aria's warm-up instead of shadcn's no delay, so
-// a pointer crossing the rail does not flash every icon's name; it opens
-// in 200 ms on DESIGN.md's easing; the arrow is placed by one transform;
-// React Aria's 500 ms close delay dropped, which left a tooltip up after its
-// button's hover had faded (its warm-up keeps its own 500 ms); no styling
-// for a kbd inside, since a shortcut is written in words
-// (DESIGN.md "Wording"). A tooltip holds no words found nowhere else:
-// inside a dialog or drawer it is outside the modal, so assistive
-// technology never reads it.
+/**
+ * TooltipTrigger pairs a React Aria button or link with its Tooltip. The
+ * first tooltip shows after the pointer rests on its trigger for delay ms,
+ * restMs by default; while one is showing, and for 500 ms after it closes,
+ * the next shows at once. Keyboard focus shows it at once. It closes as
+ * soon as the pointer or focus leaves, closeDelay 0 by default.
+ *
+ * DESIGN: amplop's copy differs from shadcn's: the trigger is a React Aria
+ * button or link as is, without Focusable, since those take the trigger's
+ * props themselves; React Aria's warm-up instead of shadcn's no delay, so
+ * a pointer crossing the rail does not flash every icon's name; it opens
+ * in 200 ms on DESIGN.md's easing; the arrow is placed by one transform;
+ * React Aria's 500 ms close delay dropped, which left a tooltip up after its
+ * button's hover had faded (its warm-up keeps its own 500 ms); no styling
+ * for a kbd inside, since a shortcut is written in words
+ * (DESIGN.md "Wording"). A tooltip holds no words found nowhere else:
+ * inside a dialog or drawer it is outside the modal, so assistive
+ * technology never reads it.
+ */
 function TooltipTrigger({
   delay = restMs,
   closeDelay = 0,
@@ -49,7 +55,9 @@ function TooltipTrigger({
   );
 }
 
-// Tooltip is the label a TooltipTrigger shows, e.g. an icon button's name.
+/**
+ * Tooltip is the label a TooltipTrigger shows, e.g. an icon button's name.
+ */
 function Tooltip({
   className,
   placement = "top",

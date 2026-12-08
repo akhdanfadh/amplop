@@ -11,23 +11,29 @@ import { waitFor } from "@/test/wait";
 const created = 201;
 const unauthorized = 401;
 
-// signedIn answers a sign-in with step: "complete", or "totp" when the
-// account needs its authenticator code next.
+/**
+ * signedIn answers a sign-in with step: "complete", or "totp" when the
+ * account needs its authenticator code next.
+ */
 function signedIn(step: SignInResult["step"]): Response {
   const result: SignInResult = { step };
   return data(result, created);
 }
 
-// refused answers a sign-in whose email or password is wrong.
+/**
+ * refused answers a sign-in whose email or password is wrong.
+ */
 function refused(): Response {
   return problem(unauthorized, "/api/v0/problems/invalid-credentials");
 }
 
-// show renders the form in Strict Mode, as the app runs in development, on
-// a page of its own (its "Forgot password?" is a router link), on a
-// visitor's server that holds a sign-in until answer.send is called with
-// its answer. It returns the callbacks, the answer, the server, the query
-// client, and the rendered screen.
+/**
+ * show renders the form in Strict Mode, as the app runs in development, on
+ * a page of its own (its "Forgot password?" is a router link), on a
+ * visitor's server that holds a sign-in until answer.send is called with
+ * its answer. It returns the callbacks, the answer, the server, the query
+ * client, and the rendered screen.
+ */
 async function show() {
   const server = fakeServer().install();
   const sent = held();
@@ -56,12 +62,16 @@ async function show() {
 const email = () => page.getByRole("textbox", { name: "Email address" });
 const password = () => page.getByLabelText("Password", { exact: true });
 
-// top returns where element's box starts, in CSS pixels from the viewport.
+/**
+ * top returns where element's box starts, in CSS pixels from the viewport.
+ */
 function top(element: Element): number {
   return element.getBoundingClientRect().top;
 }
 
-// signIn shows the form, fills it, and submits, as show returns.
+/**
+ * signIn shows the form, fills it, and submits, as show returns.
+ */
 async function signIn() {
   const shown = await show();
   await userEvent.type(email(), "ana@example.com");

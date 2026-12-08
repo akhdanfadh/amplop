@@ -3,13 +3,15 @@ import { cn } from "@/lib/cn";
 import { CheckboxButton, CheckboxField, type CheckboxFieldProps } from "react-aria-components";
 import { CheckIcon, MinusIcon } from "lucide-react";
 
-// Checkbox is a box and its label: children are the label, inside the
-// clickable row. Props go to React Aria's CheckboxField, whose hidden input
-// takes id and the aria-* props.
-//
-// DESIGN: aria-nova still ships React Aria's deprecated Checkbox, so this
-// builds on CheckboxField and CheckboxButton, which replace it
-// (react-aria-components 1.22).
+/**
+ * Checkbox is a box and its label: children are the label, inside the
+ * clickable row. Props go to React Aria's CheckboxField, whose hidden input
+ * takes id and the aria-* props.
+ *
+ * DESIGN: aria-nova still ships React Aria's deprecated Checkbox, so this
+ * builds on CheckboxField and CheckboxButton, which replace it
+ * (react-aria-components 1.22).
+ */
 function Checkbox({
   className,
   children,

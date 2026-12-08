@@ -7,12 +7,16 @@ import { Attachments, type Attachment } from "./attachments";
 import { HtmlBody } from "./html-body";
 import { MessageContentView, type MessageContent } from "./view";
 
-// loaded is content that has loaded with the bodies and attachments given.
+/**
+ * loaded is content that has loaded with the bodies and attachments given.
+ */
 function loaded(content: Partial<Extract<MessageContent, { status: "success" }>>): MessageContent {
   return { status: "success", bodies: [], remote: "none", attachments: [], ...content };
 }
 
-// frames returns the message's body frames.
+/**
+ * frames returns the message's body frames.
+ */
 function frames(): HTMLIFrameElement[] {
   return [...document.querySelectorAll("iframe")];
 }
@@ -150,7 +154,9 @@ describe("MessageContentView", () => {
   });
 });
 
-// part is attachment i, a PDF named filename, offered at an API path.
+/**
+ * part is attachment i, a PDF named filename, offered at an API path.
+ */
 function part(i: number, filename: string): Attachment {
   return {
     partId: `0.${i}`,
@@ -207,7 +213,9 @@ describe("Attachments", () => {
   });
 });
 
-// isCutAnywhere reports whether a part of link's shown name is cut.
+/**
+ * isCutAnywhere reports whether a part of link's shown name is cut.
+ */
 function isCutAnywhere(link: Element): boolean {
   const pieces = Array.from(link.querySelector("bdi")?.children ?? []);
   return pieces.some((piece) => piece.scrollWidth > piece.clientWidth);

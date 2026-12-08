@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { captureLinkSecret, forgetLinkSecret, linkSecret, secretIn } from "./link-secret";
 
-// openPage stubs window at url, with a history that records replacements.
+/**
+ * openPage stubs window at url, with a history that records replacements.
+ */
 function openPage(url: string) {
   const { pathname, search, hash } = new URL(url, "https://amplop.example");
   const history = { state: { key: "entry" }, replaceState: vi.fn<History["replaceState"]>() };

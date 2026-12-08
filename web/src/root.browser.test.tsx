@@ -16,9 +16,11 @@ import { showError } from "@/components/ui/toast";
 // oxlint-disable-next-line no-restricted-imports -- this tests the root route itself.
 import { Route as appRoot } from "@/routes/__root";
 
-// Page links to another page in the app, once adding to the history and
-// once replacing its entry, and to a place on the page, as the app's
-// links do.
+/**
+ * Page links to another page in the app, once adding to the history and
+ * once replacing its entry, and to a place on the page, as the app's
+ * links do.
+ */
 function Page() {
   return (
     <>
@@ -34,15 +36,19 @@ function Page() {
   );
 }
 
-// The app's root component in a root route of its own: the app's root
-// route also renders the HTML document, which a test page cannot hold.
-// It lives outside src/routes, which the router plugin reads.
+/**
+ * The app's root component in a root route of its own: the app's root
+ * route also renders the HTML document, which a test page cannot hold.
+ * It lives outside src/routes, which the router plugin reads.
+ */
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: appRoot.options.component,
 });
 
-// setup returns a router at /members, with a settings page, on the
-// browser's own history.
+/**
+ * setup returns a router at /members, with a settings page, on the
+ * browser's own history.
+ */
 function setup() {
   const members = createRoute({
     getParentRoute: () => rootRoute,

@@ -9,39 +9,55 @@ import {
 import type { LinkProps } from "react-aria-components";
 import { onAccountDataClear } from "@/api/account-data";
 
-// The views the sidebar lists, in its order (DESIGN.md "Sidebar"); each
-// is a place in the address, `/mail/<place>`.
+/**
+ * The views the sidebar lists, in its order (DESIGN.md "Sidebar"); each
+ * is a place in the address, `/mail/<place>`.
+ */
 export const viewPlaces = ["inbox", "starred", "sent", "all", "spam", "trash"] as const;
 export type ViewPlace = (typeof viewPlaces)[number];
 
-// Place is where a list's conversations are, as the address and the API
-// name it: a view, or a label's ID.
+/**
+ * Place is where a list's conversations are, as the address and the API
+ * name it: a view, or a label's ID.
+ */
 export type Place = ViewPlace | (string & {});
 
-// The address's place for a search's results, /mail/search: they have no
-// place of their own; the places searched are in the address's search
-// parameters (searchFilters).
+/**
+ * The address's place for a search's results, /mail/search: they have no
+ * place of their own; the places searched are in the address's search
+ * parameters (searchFilters).
+ */
 export const searchPlace = "search";
 
-// isViewPlace reports whether place, from the address, names a view.
+/**
+ * isViewPlace reports whether place, from the address, names a view.
+ */
 export function isViewPlace(place: string): place is ViewPlace {
   return (viewPlaces as readonly string[]).includes(place);
 }
 
-// A link React Aria opens in the app, e.g. a sidebar item's.
+/**
+ * A link React Aria opens in the app, e.g. a sidebar item's.
+ */
 export type AppHref = Exclude<NonNullable<LinkProps["href"]>, string>;
 
-// The page Back to mail opens until the member opens one in mail in this
-// tab, and again after the member changes.
+/**
+ * The page Back to mail opens until the member opens one in mail in this
+ * tab, and again after the member changes.
+ */
 const inbox: AppHref = linkOptions({ to: "/mail/$place", params: { place: "inbox" } });
 
-// The last page in mail, which settings' Back to mail returns to.
+/**
+ * The last page in mail, which settings' Back to mail returns to.
+ */
 let lastMailHref = inbox;
 
-// mailPage returns the page matches show at pathname as a link, if it is a
-// page in mail that has fully loaded, else undefined: the mail frame still
-// draws once the address has moved on, e.g. to settings, and a page still
-// loading or not found is no place to return to.
+/**
+ * mailPage returns the page matches show at pathname as a link, if it is a
+ * page in mail that has fully loaded, else undefined: the mail frame still
+ * draws once the address has moved on, e.g. to settings, and a page still
+ * loading or not found is no place to return to.
+ */
 export function mailPage(
   router: RegisteredRouter,
   matches: readonly MakeRouteMatchUnion[],
@@ -56,8 +72,10 @@ export function mailPage(
   return { to: router.routesById[last.routeId].to, params: last.params, search: last.search };
 }
 
-// useRememberMailPage keeps the page the mail frame shows for Back to
-// mail, as mailPage reads it.
+/**
+ * useRememberMailPage keeps the page the mail frame shows for Back to
+ * mail, as mailPage reads it.
+ */
 export function useRememberMailPage(): void {
   const router = useRouter();
   const page = useRouterState({
@@ -68,19 +86,25 @@ export function useRememberMailPage(): void {
   }, [page]);
 }
 
-// withoutEndSlash returns path without a closing slash, which an index
-// route's path has and the address may lack.
+/**
+ * withoutEndSlash returns path without a closing slash, which an index
+ * route's path has and the address may lack.
+ */
 function withoutEndSlash(path: string): string {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
-// rememberMailHref records href for Back to mail.
+/**
+ * rememberMailHref records href for Back to mail.
+ */
 export function rememberMailHref(href: AppHref): void {
   lastMailHref = href;
 }
 
-// forgetMailHref sends Back to mail to the Inbox again, e.g. when the
-// member signs out, so the next member never gets the last one's page.
+/**
+ * forgetMailHref sends Back to mail to the Inbox again, e.g. when the
+ * member signs out, so the next member never gets the last one's page.
+ */
 export function forgetMailHref(): void {
   lastMailHref = inbox;
 }
@@ -89,7 +113,9 @@ export function forgetMailHref(): void {
 // The module lives as long as the page, so it never stops listening.
 void onAccountDataClear(forgetMailHref);
 
-// mailHref returns the page Back to mail opens.
+/**
+ * mailHref returns the page Back to mail opens.
+ */
 export function mailHref(): AppHref {
   return lastMailHref;
 }

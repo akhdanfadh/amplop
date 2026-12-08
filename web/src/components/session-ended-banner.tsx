@@ -5,12 +5,16 @@ import { Banner } from "./banner";
 import { textLinkClass } from "./link-style";
 import { useKeptSignedOut } from "@/api/session-end";
 
-// The banner's landmark name.
+/**
+ * The banner's landmark name.
+ */
 export const signedOutLabel = "Signed out";
 
-// SignInAgain links to sign-in from a page whose session ended, with
-// children as its words: sign-in says the session ended and returns to
-// this page afterwards. A leave warning on the page asks first.
+/**
+ * SignInAgain links to sign-in from a page whose session ended, with
+ * children as its words: sign-in says the session ended and returns to
+ * this page afterwards. A leave warning on the page asks first.
+ */
 export function SignInAgain({
   className,
   children,
@@ -32,13 +36,15 @@ export function SignInAgain({
   );
 }
 
-// SessionEndedBanner says, while the session has ended on a page that
-// keeps work to copy (watchSessionEnd), that nothing here can be saved, with
-// a link to sign in again, and nothing otherwise. place says where it
-// stands: "frame" above the page, where the frame's other banners are, or
-// "window" in the compose window, which shows it while it covers the page
-// and the frame's is hidden under it; exactly one shows at a time.
-// covering says whether the compose window covers the page now.
+/**
+ * SessionEndedBanner says, while the session has ended on a page that
+ * keeps work to copy (watchSessionEnd), that nothing here can be saved, with
+ * a link to sign in again, and nothing otherwise. place says where it
+ * stands: "frame" above the page, where the frame's other banners are, or
+ * "window" in the compose window, which shows it while it covers the page
+ * and the frame's is hidden under it; exactly one shows at a time.
+ * covering says whether the compose window covers the page now.
+ */
 export function SessionEndedBanner({
   place,
   covering,

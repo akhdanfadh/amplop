@@ -14,14 +14,18 @@ const conflict = 409;
 const setupDoneType: ProblemType = "/api/v0/problems/setup-done";
 const setupFields = ["token", "email", "password", "confirmPassword"] as const;
 
-// setupDone reports whether err refused setup because it is already done.
+/**
+ * setupDone reports whether err refused setup because it is already done.
+ */
 function setupDone(err: ApiError): boolean {
   return err.status === conflict && err.problem?.type === setupDoneType;
 }
 
-// SetupForm creates the first administrator with the server's setup token.
-// onAttempt reports that a try started, which may complete setup even if
-// its answer is lost; onDone, that setup is complete, here or before.
+/**
+ * SetupForm creates the first administrator with the server's setup token.
+ * onAttempt reports that a try started, which may complete setup even if
+ * its answer is lost; onDone, that setup is complete, here or before.
+ */
 export function SetupForm({
   onAttempt,
   onDone,

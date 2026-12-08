@@ -12,9 +12,11 @@ export const Route = createFileRoute("/_auth/setup")({
   head: () => ({ meta: [{ title: "Set up amplop" }] }),
 });
 
-// Setup shows how to give the server a setup token, then the form that
-// creates the first administrator with it. SetupGate shows this page only
-// while setup is not done, and handles a first status read that fails.
+/**
+ * Setup shows how to give the server a setup token, then the form that
+ * creates the first administrator with it. SetupGate shows this page only
+ * while setup is not done, and handles a first status read that fails.
+ */
 function Setup(): ReactElement {
   const { status, attempt, complete } = useSetup();
   const current = status.data?.data.status;

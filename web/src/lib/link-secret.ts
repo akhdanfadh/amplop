@@ -12,23 +12,27 @@
 
 let kept: { path: string; secret: string } | undefined;
 
-// secretIn returns the secret= value of fragment, an address's text after
-// #, or "" when it holds none.
+/**
+ * secretIn returns the secret= value of fragment, an address's text after
+ * #, or "" when it holds none.
+ */
 export function secretIn(fragment: string): string {
   return new URLSearchParams(fragment).get("secret") ?? "";
 }
 
-// captureLinkSecret keeps the secret= value of the address's fragment,
-// with the path it opened, and replaces the current history entry with the same
-// address without the fragment. An address whose fragment holds no secret,
-// and the build's prerender, which has no window, are left alone.
-//
-// DESIGN: a secret is found by its name, not by its page, so no page an
-// emailed link opens can be left out, and a fragment without one, e.g. a
-// link to a part of a page, keeps its meaning. It is kept with the
-// address's path as written, so a link whose path differs from the page's,
-// e.g. with a trailing slash, finds no secret: the server writes each path
-// exactly, and amplop serves from the root.
+/**
+ * captureLinkSecret keeps the secret= value of the address's fragment,
+ * with the path it opened, and replaces the current history entry with the same
+ * address without the fragment. An address whose fragment holds no secret,
+ * and the build's prerender, which has no window, are left alone.
+ *
+ * DESIGN: a secret is found by its name, not by its page, so no page an
+ * emailed link opens can be left out, and a fragment without one, e.g. a
+ * link to a part of a page, keeps its meaning. It is kept with the
+ * address's path as written, so a link whose path differs from the page's,
+ * e.g. with a trailing slash, finds no secret: the server writes each path
+ * exactly, and amplop serves from the root.
+ */
 export function captureLinkSecret(): void {
   if (typeof window === "undefined") return;
   const { pathname, search, hash } = window.location;
@@ -39,14 +43,18 @@ export function captureLinkSecret(): void {
   window.history.replaceState(window.history.state, "", pathname + search);
 }
 
-// linkSecret returns the secret captureLinkSecret kept for path, or "" if
-// none, so one page never reads another page's secret.
+/**
+ * linkSecret returns the secret captureLinkSecret kept for path, or "" if
+ * none, so one page never reads another page's secret.
+ */
 export function linkSecret(path: string): string {
   return kept?.path === path ? kept.secret : "";
 }
 
-// forgetLinkSecret drops the kept secret, so a later visit to its page
-// without a link does not reuse it.
+/**
+ * forgetLinkSecret drops the kept secret, so a later visit to its page
+ * without a link does not reuse it.
+ */
 export function forgetLinkSecret(): void {
   kept = undefined;
 }

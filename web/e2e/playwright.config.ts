@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The built-app check (scripts/check-app.sh, `make check-app`), which
-// starts the stack and passes its address and setup token.
+/**
+ * The built-app check (scripts/check-app.sh, `make check-app`), which
+ * starts the stack and passes its address and setup token.
+ */
 export default defineConfig({
   testDir: ".",
   // A retry would hide a check that fails by chance, like any other test.

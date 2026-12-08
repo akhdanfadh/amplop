@@ -16,12 +16,16 @@ const created = 201;
 const noContent = 204;
 const unprocessable = 422;
 
-// The member's password, which starts a setup.
+/**
+ * The member's password, which starts a setup.
+ */
 export const password = "correct horse battery staple";
 
 const secret = "JBSWY3DPEHPK3PXP";
 
-// The backup codes every code check and replacement answers.
+/**
+ * The backup codes every code check and replacement answers.
+ */
 export const codes = [
   "AAAA-BBBB1",
   "AAAA-BBBB2",
@@ -35,7 +39,9 @@ export const codes = [
   "AAAA-BBBB0",
 ];
 
-// What Security says once two-factor authentication turned on.
+/**
+ * What Security says once two-factor authentication turned on.
+ */
 export const onNotice = "Two-factor authentication is on. Your other browsers are signed out.";
 
 const offStatus: TotpStatus = { status: "off", backupCodesLeft: 0, backupCodesWaiting: false };
@@ -66,27 +72,33 @@ const otherBrowser: ListedSessions["sessions"][number] = {
   current: false,
 };
 
-// waiting returns the answer that shows the backup codes, with token to
-// finish with.
+/**
+ * waiting returns the answer that shows the backup codes, with token to
+ * finish with.
+ */
 function waiting(token: string): WaitingBackupCodes {
   return { backupCodes: codes, token };
 }
 
-// TotpApi is a fake amplop whose member, ana@example.com, has the
-// two-factor status totp, which its writes change, and role, which the
-// session read answers: a test sets either to change it. server answers
-// the requests; a test adds a route of its own there, e.g. a refusal.
+/**
+ * TotpApi is a fake amplop whose member, ana@example.com, has the
+ * two-factor status totp, which its writes change, and role, which the
+ * session read answers: a test sets either to change it. server answers
+ * the requests; a test adds a route of its own there, e.g. a refusal.
+ */
 export type TotpApi = {
   server: Server;
   totp: TotpStatus;
   role: CurrentSession["role"];
 };
 
-// totpApi returns a TotpApi for a member with role whose two-factor
-// status is totp. Its server answers two-factor authentication's
-// operations, the session read, with a session that may only set
-// two-factor up while an administrator's is not on, the signed-in
-// browsers, and sign-out, which ends the session.
+/**
+ * totpApi returns a TotpApi for a member with role whose two-factor
+ * status is totp. Its server answers two-factor authentication's
+ * operations, the session read, with a session that may only set
+ * two-factor up while an administrator's is not on, the signed-in
+ * browsers, and sign-out, which ends the session.
+ */
 export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member"): TotpApi {
   const server = fakeServer({ ...memberSession, role });
   const api: TotpApi = { server, totp, role };
@@ -152,20 +164,26 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
   return api;
 }
 
-// off returns a TotpApi where two-factor authentication is off, for a
-// member with role.
+/**
+ * off returns a TotpApi where two-factor authentication is off, for a
+ * member with role.
+ */
 export function off(role?: CurrentSession["role"]): TotpApi {
   return totpApi(offStatus, role);
 }
 
-// on returns a TotpApi where two-factor authentication is on with ten
-// backup codes, for a member with role.
+/**
+ * on returns a TotpApi where two-factor authentication is on with ten
+ * backup codes, for a member with role.
+ */
 export function on(role?: CurrentSession["role"]): TotpApi {
   return totpApi(onStatus, role);
 }
 
-// sent returns the requests api's server got so far, in order, each as
-// "METHOD /path".
+/**
+ * sent returns the requests api's server got so far, in order, each as
+ * "METHOD /path".
+ */
 export function sent(api: TotpApi): string[] {
   return api.server.requests.map((asked) => `${asked.method} ${asked.url.pathname}`);
 }
@@ -173,9 +191,11 @@ export function sent(api: TotpApi): string[] {
 export const passwordField = () => page.getByLabelText("Password", { exact: true });
 export const codeField = () => page.getByRole("textbox", { name: "Authenticator code" });
 
-// endStepEntrance ends the entrance of the step now on screen, 200 ms of
-// sliding in (stepEnterClass), so the next press does not wait it out:
-// Playwright presses only what has stopped moving.
+/**
+ * endStepEntrance ends the entrance of the step now on screen, 200 ms of
+ * sliding in (stepEnterClass), so the next press does not wait it out:
+ * Playwright presses only what has stopped moving.
+ */
 function endStepEntrance(): void {
   for (const animation of document.getAnimations()) {
     if (animation instanceof CSSAnimation && animation.animationName === "enter")
@@ -183,7 +203,9 @@ function endStepEntrance(): void {
   }
 }
 
-// toQr enters the password on the setup's password step.
+/**
+ * toQr enters the password on the setup's password step.
+ */
 export async function toQr(): Promise<void> {
   await expect.element(passwordField()).toHaveFocus();
   await userEvent.fill(passwordField(), password);
@@ -192,7 +214,9 @@ export async function toQr(): Promise<void> {
   endStepEntrance();
 }
 
-// toCodes checks the first code on the QR step.
+/**
+ * toCodes checks the first code on the QR step.
+ */
 export async function toCodes(): Promise<void> {
   await userEvent.click(codeField());
   await userEvent.keyboard("123456");

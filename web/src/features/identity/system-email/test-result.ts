@@ -4,8 +4,10 @@ import { uncertainMessage, uncertainOutcome, userMessage } from "@/api/problem";
 
 type Reason = NonNullable<SystemEmailTestMessageResult["reason"]>;
 
-// Go names the step that failed, not its cause, so each message points at
-// the settings that step uses.
+/**
+ * Go names the step that failed, not its cause, so each message points at
+ * the settings that step uses.
+ */
 const failures: Record<Reason, string> = {
   connect: "Couldn't connect to the mail server. Check the host and port.",
   tls: "Couldn't set up an encrypted connection. Check the security setting and port.",
@@ -17,14 +19,18 @@ const failures: Record<Reason, string> = {
 const failed = "The test message failed. Check the settings and try again.";
 const lostResult = "We couldn't get the test result. Send another test to check the settings.";
 
-// testResultMessage words a test result received from Go.
+/**
+ * testResultMessage words a test result received from Go.
+ */
 export function testResultMessage(result: SystemEmailTestMessageResult, recipient: string): string {
   if (result.status === "accepted")
     return `The mail server accepted the test message. Check the inbox of ${recipient}.`;
   return (result.reason && failures[result.reason]) || failed;
 }
 
-// testErrorMessage words a failed test request.
+/**
+ * testErrorMessage words a failed test request.
+ */
 export function testErrorMessage(err: ApiError): string {
   if (!uncertainOutcome(err)) return userMessage(err);
   // A lost response may hide a sent message, but sending another only sends

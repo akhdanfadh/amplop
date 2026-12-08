@@ -30,12 +30,16 @@ import { systemEmailName } from "@/features/identity/system-email/text";
 const backToMail = "Back to mail";
 const thisAmplop = "This amplop";
 
-// A settings page, as the router names it.
+/**
+ * A settings page, as the router names it.
+ */
 type SettingsPath = Extract<NonNullable<ToOptions["to"]>, `/settings/${string}`>;
 
-// SettingsNav is the settings sidebar's content (DESIGN.md "Settings and
-// signed-out pages"): Back to mail, the member's own pages, then, for
-// administrators, "This amplop".
+/**
+ * SettingsNav is the settings sidebar's content (DESIGN.md "Settings and
+ * signed-out pages"): Back to mail, the member's own pages, then, for
+ * administrators, "This amplop".
+ */
 export function SettingsNav(): ReactElement {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { dismiss: closeDrawer } = useSidebar();

@@ -11,7 +11,9 @@ import { waitFor } from "@/test/wait";
 
 const unauthorized = 401;
 
-// challengeExpired answers a code with the attempt already expired.
+/**
+ * challengeExpired answers a code with the attempt already expired.
+ */
 function challengeExpired(): Response {
   return problem(unauthorized, "/api/v0/problems/sign-in-challenge-invalid", {
     title: "Sign in again",

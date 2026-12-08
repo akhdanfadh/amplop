@@ -13,16 +13,18 @@ import {
   type GridListProps as AriaGridListProps,
 } from "react-aria-components";
 
-// GridList is the message list (DESIGN.md "Components"): React Aria's
-// GridList inside its Virtualizer, so only the rows on screen are drawn,
-// each rowSize pixels tall, in its own scrolling box; a section's heading,
-// if the list has sections, is headingSize pixels tall. Rows navigate
-// through their href. Props go to React Aria's GridList.
-//
-// DESIGN: type-to-find is off: a row's text is a whole conversation, and
-// letter keys are left for app keyboard shortcuts. Selection toggles, so a
-// click opens a row until rows are picked
-// (https://react-aria.adobe.com/selection#selection-behavior).
+/**
+ * GridList is the message list (DESIGN.md "Components"): React Aria's
+ * GridList inside its Virtualizer, so only the rows on screen are drawn,
+ * each rowSize pixels tall, in its own scrolling box; a section's heading,
+ * if the list has sections, is headingSize pixels tall. Rows navigate
+ * through their href. Props go to React Aria's GridList.
+ *
+ * DESIGN: type-to-find is off: a row's text is a whole conversation, and
+ * letter keys are left for app keyboard shortcuts. Selection toggles, so a
+ * click opens a row until rows are picked
+ * (https://react-aria.adobe.com/selection#selection-behavior).
+ */
 function GridList<T extends object>({
   rowSize,
   headingSize,
@@ -58,14 +60,16 @@ function GridList<T extends object>({
   );
 }
 
-// GridListItem is one row: href opens it; hovered, it has the accent
-// surface; current, the row the page shows, e.g. the open conversation,
-// the selection surface, hovered or not, and aria-current="page"; focused
-// by the keyboard, the ring inside its edge, which the list's box would
-// clip outside.
-//
-// DESIGN: React Aria passes no aria-current through, so the row's own div
-// adds it, through the render prop React Aria documents for that.
+/**
+ * GridListItem is one row: href opens it; hovered, it has the accent
+ * surface; current, the row the page shows, e.g. the open conversation,
+ * the selection surface, hovered or not, and aria-current="page"; focused
+ * by the keyboard, the ring inside its edge, which the list's box would
+ * clip outside.
+ *
+ * DESIGN: React Aria passes no aria-current through, so the row's own div
+ * adds it, through the render prop React Aria documents for that.
+ */
 function GridListItem<T extends object>({
   className,
   current = false,
@@ -87,9 +91,11 @@ function GridListItem<T extends object>({
   );
 }
 
-// GridListLoadMore asks for more rows, by onLoadMore, as the member
-// scrolls near the end, and shows children while isLoading, centred in a
-// row's height.
+/**
+ * GridListLoadMore asks for more rows, by onLoadMore, as the member
+ * scrolls near the end, and shows children while isLoading, centred in a
+ * row's height.
+ */
 function GridListLoadMore({ className, ...props }: GridListLoadMoreItemProps) {
   return (
     <AriaGridListLoadMoreItem
@@ -102,11 +108,13 @@ function GridListLoadMore({ className, ...props }: GridListLoadMoreItemProps) {
   );
 }
 
-// GridListSectionHeader names the rows of the GridListSection it opens
-// (DESIGN.md "List sections"): a muted band, the sidebar's surface, with
-// the name in small text from the rows' edge, as tall as the list's
-// headingSize. React Aria names the section by it, and arrow keys pass it
-// by, from row to row.
+/**
+ * GridListSectionHeader names the rows of the GridListSection it opens
+ * (DESIGN.md "List sections"): a muted band, the sidebar's surface, with
+ * the name in small text from the rows' edge, as tall as the list's
+ * headingSize. React Aria names the section by it, and arrow keys pass it
+ * by, from row to row.
+ */
 function GridListSectionHeader({ children }: { children: string }) {
   return (
     <AriaGridListHeader
@@ -118,12 +126,14 @@ function GridListSectionHeader({ children }: { children: string }) {
   );
 }
 
-// GridListEnd closes a list that has nothing more to load with children,
-// e.g. where the copied mail ends, 12 px under the last row.
-//
-// DESIGN: it is React Aria's load-more row, shown: the only row a
-// virtualized GridList draws that is not an item, so the keyboard skips
-// it, it adds nothing to the row count, and it scrolls with the rows.
+/**
+ * GridListEnd closes a list that has nothing more to load with children,
+ * e.g. where the copied mail ends, 12 px under the last row.
+ *
+ * DESIGN: it is React Aria's load-more row, shown: the only row a
+ * virtualized GridList draws that is not an item, so the keyboard skips
+ * it, it adds nothing to the row count, and it scrolls with the rows.
+ */
 function GridListEnd({ className, children }: { className?: string; children: string }) {
   return (
     <AriaGridListLoadMoreItem

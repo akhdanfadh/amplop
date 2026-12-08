@@ -9,9 +9,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-// The words of one question before something is lost: the dialog's title
-// and description, its buttons for staying and for going on, and whether
-// going on loses something, which marks its button destructive.
+/**
+ * The words of one question before something is lost: the dialog's title
+ * and description, its buttons for staying and for going on, and whether
+ * going on loses something, which marks its button destructive.
+ */
 export type ChoiceText = {
   title: string;
   description: string;
@@ -20,9 +22,11 @@ export type ChoiceText = {
   leaveVariant: "destructive" | "default";
 };
 
-// ChoiceDialog asks text's question while isOpen, before something is
-// lost: onStay runs on its stay button or Escape, onLeave on its other
-// button, e.g. LeaveWarning's question before the member leaves a page.
+/**
+ * ChoiceDialog asks text's question while isOpen, before something is
+ * lost: onStay runs on its stay button or Escape, onLeave on its other
+ * button, e.g. LeaveWarning's question before the member leaves a page.
+ */
 export function ChoiceDialog({
   isOpen,
   text,

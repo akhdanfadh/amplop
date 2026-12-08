@@ -45,14 +45,16 @@ import {
   replyLeaveText,
 } from "./text";
 
-// ReplyEditor writes a reply to the message answeredId names and sends it
-// from one of accounts, the member's connected accounts; one whose
-// allowedActions lack send can't be chosen. mode names the editor;
-// initial is what it starts with; receiving is the account that holds the
-// answered message, named when it can't send. With edit, a reply Gmail
-// refused, it sends that reply again with the member's edits, from its own
-// account, a fixed row. onSent receives the saved reply, whose send goes
-// on in the background; onDiscard runs when the member discards it.
+/**
+ * ReplyEditor writes a reply to the message answeredId names and sends it
+ * from one of accounts, the member's connected accounts; one whose
+ * allowedActions lack send can't be chosen. mode names the editor;
+ * initial is what it starts with; receiving is the account that holds the
+ * answered message, named when it can't send. With edit, a reply Gmail
+ * refused, it sends that reply again with the member's edits, from its own
+ * account, a fixed row. onSent receives the saved reply, whose send goes
+ * on in the background; onDiscard runs when the member discards it.
+ */
 export function ReplyEditor({
   answeredId,
   mode,

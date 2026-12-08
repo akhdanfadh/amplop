@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { fullDate, headerDate, listDate } from "./dates";
 
-// A Thursday afternoon, in the browser's time zone.
+/**
+ * A Thursday afternoon, in the browser's time zone.
+ */
 const now = new Date(2026, 10, 12, 15, 30);
 
 describe("listDate", () => {

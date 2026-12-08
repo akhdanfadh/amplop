@@ -1,8 +1,10 @@
 import { defineConfig, defineTransformer } from "orval";
 
-// The transport reads JSON only. An operation whose success answers
-// something else, e.g. a message body for a frame or an attachment, is
-// loaded by the browser itself, never called, so it gets no function.
+/**
+ * The transport reads JSON only. An operation whose success answers
+ * something else, e.g. a message body for a frame or an attachment, is
+ * loaded by the browser itself, never called, so it gets no function.
+ */
 const jsonOperations = defineTransformer((spec) => {
   for (const [path, item] of Object.entries(spec.paths ?? {})) {
     if (item === undefined) {
@@ -30,9 +32,11 @@ const jsonOperations = defineTransformer((spec) => {
   return spec;
 });
 
-// `pnpm generate` writes one TypeScript function per API operation, a
-// TanStack Query hook for it, and the types they use with a Zod schema for
-// each, from the OpenAPI document that Go exports.
+/**
+ * `pnpm generate` writes one TypeScript function per API operation, a
+ * TanStack Query hook for it, and the types they use with a Zod schema for
+ * each, from the OpenAPI document that Go exports.
+ */
 export default defineConfig({
   amplop: {
     input: {

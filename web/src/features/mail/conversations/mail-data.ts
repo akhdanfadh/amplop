@@ -23,45 +23,63 @@ import { onAccountDataClear } from "@/api/account-data";
 import { viewPlaces, type Place } from "./places";
 import { viewFlags, type Flag } from "./rules";
 
-// Conversation is a list row as the API sends it, plus its date as a
-// number: lists sort by dateMs, then id.
-//
-// NOTE: the date's text cannot be the order: Go's RFC 3339 drops trailing
-// zero fractions ("...:00Z" beside "...:00.5Z"), so the strings do not sort
-// by time.
+/**
+ * Conversation is a list row as the API sends it, plus its date as a
+ * number: lists sort by dateMs, then id.
+ *
+ * NOTE: the date's text cannot be the order: Go's RFC 3339 drops trailing
+ * zero fractions ("...:00Z" beside "...:00.5Z"), so the strings do not sort
+ * by time.
+ */
 export type Conversation = ConversationRowOutput & { dateMs: number };
 
-// toConversation returns row with its date as a number.
+/**
+ * toConversation returns row with its date as a number.
+ */
 export function toConversation(row: ConversationRowOutput): Conversation {
   return { ...row, dateMs: Date.parse(row.date) };
 }
 
 const notFound = 404;
 
-// The flags the views filter on.
+/**
+ * The flags the views filter on.
+ */
 const viewFlagNames = new Set<string>(Object.values(viewFlags).flat());
 
-// isFlag reports whether name is a view's flag.
+/**
+ * isFlag reports whether name is a view's flag.
+ */
 function isFlag(name: string): name is Flag {
   return viewFlagNames.has(name);
 }
 
-// Scope is what one load asks the API for: a place, perhaps one account,
-// and the dates it covers.
+/**
+ * Scope is what one load asks the API for: a place, perhaps one account,
+ * and the dates it covers.
+ */
 export type Scope = {
   place: Place;
   account?: number;
-  // The newest date the load covers, and whether it is included.
+  /**
+   * The newest date the load covers, and whether it is included.
+   */
   upper?: { dateMs: number; inclusive: boolean };
-  // The oldest date the load covers, and whether it is included.
+  /**
+   * The oldest date the load covers, and whether it is included.
+   */
   lower?: { dateMs: number; inclusive: boolean };
-  // The one date the load covers: the rest of a date's ties.
+  /**
+   * The one date the load covers: the rest of a date's ties.
+   */
   dateMs?: number;
 };
 
-// parseScope returns the Scope of a load TanStack DB asks for: options'
-// where and its cursor's whereFrom, as placeWhere and the list's order
-// write them. It throws on anything else, which no list asks for.
+/**
+ * parseScope returns the Scope of a load TanStack DB asks for: options'
+ * where and its cursor's whereFrom, as placeWhere and the list's order
+ * write them. It throws on anything else, which no list asks for.
+ */
 export function parseScope(options: LoadSubsetOptions): Scope {
   const flags = new Set<Flag>();
   let label: string | undefined;
@@ -138,8 +156,10 @@ export function parseScope(options: LoadSubsetOptions): Scope {
   return { place, account, upper, lower, dateMs };
 }
 
-// checkOrder throws unless options sort as every list does: newest first,
-// then by ID.
+/**
+ * checkOrder throws unless options sort as every list does: newest first,
+ * then by ID.
+ */
 function checkOrder(options: LoadSubsetOptions): void {
   if (!options.orderBy) return;
   const order = parseOrderByExpression(options.orderBy)
@@ -150,31 +170,41 @@ function checkOrder(options: LoadSubsetOptions): void {
   }
 }
 
-// With a date as before, the highest ID takes in every conversation of
-// that date: before and beforeId together mean "older than, or of that
-// date with a lower ID". A date alone means older dates only.
+/**
+ * With a date as before, the highest ID takes in every conversation of
+ * that date: before and beforeId together mean "older than, or of that
+ * date with a lower ID". A date alone means older dates only.
+ */
 const highestId = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
-// How long a page's last date's ties stay ready for the load that asks for
-// them next (TanStack DB asks for one date's ties right after a page).
+/**
+ * How long a page's last date's ties stay ready for the load that asks for
+ * them next (TanStack DB asks for one date's ties right after a page).
+ */
 const tiesKeptMs = 5_000;
 
-// A date's ties a page found whole, for the load that asks for them next.
+/**
+ * A date's ties a page found whole, for the load that asks for them next.
+ */
 type Ties = { at: number; rows: Conversation[] };
 
-// A position in a list: after the conversation of this date and ID, or
-// after every one of its date without an ID.
+/**
+ * A position in a list: after the conversation of this date and ID, or
+ * after every one of its date without an ID.
+ */
 type Cursor = { dateMs: number; id?: string };
 
-// loadConversations returns the conversations a TanStack DB load asks for,
-// reading the API's pages of at most 100 until it has them all. ties holds
-// dates whose ties a page already read whole.
-//
-// DESIGN: TanStack DB loads an ordered window as a prefix, then pages
-// after the last date (cursor.whereFrom), plus each page's last date's
-// ties apart; each page asks for one row more than it needs, so the ties
-// of its last date are known whole when the extra row is older, and that
-// next load needs no request.
+/**
+ * loadConversations returns the conversations a TanStack DB load asks for,
+ * reading the API's pages of at most 100 until it has them all. ties holds
+ * dates whose ties a page already read whole.
+ *
+ * DESIGN: TanStack DB loads an ordered window as a prefix, then pages
+ * after the last date (cursor.whereFrom), plus each page's last date's
+ * ties apart; each page asks for one row more than it needs, so the ties
+ * of its last date are known whole when the extra row is older, and that
+ * next load needs no request.
+ */
 async function loadConversations(
   options: LoadSubsetOptions,
   ties: Map<string, Ties>,
@@ -257,8 +287,10 @@ async function loadConversations(
   return rows;
 }
 
-// outside reports whether conversation, read in order, is past scope's
-// oldest date.
+/**
+ * outside reports whether conversation, read in order, is past scope's
+ * oldest date.
+ */
 function outside(conversation: Conversation, scope: Scope): boolean {
   if (scope.dateMs !== undefined) return conversation.dateMs < scope.dateMs;
   if (!scope.lower) return false;
@@ -266,8 +298,10 @@ function outside(conversation: Conversation, scope: Scope): boolean {
   return conversation.dateMs < dateMs || (!inclusive && conversation.dateMs === dateMs);
 }
 
-// idOf returns the conversation ID a load asks for alone, as the reading
-// pane's query by ID writes it, or undefined for any other load.
+/**
+ * idOf returns the conversation ID a load asks for alone, as the reading
+ * pane's query by ID writes it, or undefined for any other load.
+ */
 export function idOf(options: LoadSubsetOptions): string | undefined {
   if (options.cursor) return undefined;
   const id = parseWhereExpression<string | null>(options.where, {
@@ -280,9 +314,11 @@ export function idOf(options: LoadSubsetOptions): string | undefined {
   return id ?? undefined;
 }
 
-// idsOf returns the conversation IDs a load asks for together, as a
-// search's results write them (inArray(c.id, ids)), or undefined for any
-// other load.
+/**
+ * idsOf returns the conversation IDs a load asks for together, as a
+ * search's results write them (inArray(c.id, ids)), or undefined for any
+ * other load.
+ */
 export function idsOf(options: LoadSubsetOptions): string[] | undefined {
   if (options.cursor) return undefined;
   const ids = parseWhereExpression<string[] | null>(options.where, {
@@ -300,26 +336,32 @@ export function idsOf(options: LoadSubsetOptions): string[] | undefined {
   return ids ?? undefined;
 }
 
-// Each collection's rows a search found, by ID, for its results' load.
+/**
+ * Each collection's rows a search found, by ID, for its results' load.
+ */
 const foundRows = new WeakMap<Conversations, Map<string, Conversation>>();
 
-// holdFound keeps rows, the conversations the open search found, for the
-// load of its results from conversations (idsOf), which reads no API: the
-// search already did. They replace an earlier search's.
+/**
+ * holdFound keeps rows, the conversations the open search found, for the
+ * load of its results from conversations (idsOf), which reads no API: the
+ * search already did. They replace an earlier search's.
+ */
 export function holdFound(conversations: Conversations, rows: readonly Conversation[]): void {
   foundRows.set(conversations, new Map(rows.map((row) => [row.id, row])));
 }
 
-// loadFound returns the rows of ids, each the collection's confirmed row,
-// held, when it has one, e.g. a list's or as an action's answer left it,
-// else as the search found it (holdFound).
-//
-// DESIGN: a search's results join the collection as the reading pane's row
-// does, a load the results' live query owns, so an action, Mark read
-// included, shows on them at once and every list agrees; the load ends
-// with the results, and rows no list holds leave with it. A direct write
-// would stay after the results end, unowned, and a list reaching it later
-// would keep it even once the server no longer listed it there.
+/**
+ * loadFound returns the rows of ids, each the collection's confirmed row,
+ * held, when it has one, e.g. a list's or as an action's answer left it,
+ * else as the search found it (holdFound).
+ *
+ * DESIGN: a search's results join the collection as the reading pane's row
+ * does, a load the results' live query owns, so an action, Mark read
+ * included, shows on them at once and every list agrees; the load ends
+ * with the results, and rows no list holds leave with it. A direct write
+ * would stay after the results end, unowned, and a list reaching it later
+ * would keep it even once the server no longer listed it there.
+ */
 function loadFound(
   ids: readonly string[],
   found: Map<string, Conversation> | undefined,
@@ -328,19 +370,21 @@ function loadFound(
   return ids.flatMap((id) => held?.(id) ?? found?.get(id) ?? []);
 }
 
-// loadOne returns conversation id as Get Conversation reads it through
-// client's cache, so the reading pane's own read of its messages serves;
-// none once the API says it is gone, and held, the collection's confirmed
-// row, if any, when it cannot be read.
-//
-// DESIGN: a fetch, not the cache's last answer: an answer read minutes
-// ago, e.g. as the member's pointer rested on the row, would overwrite the
-// list's newer row. Joining the route's read while it is still in flight,
-// it costs no request. A load's rows are the whole of its subset, and one
-// with none gives the row up, which removes it unless a list holds it
-// too, e.g. a conversation opened from a link: so a failed read keeps the
-// row, rather than giving the collection the error, which every list on
-// it would show; the pane says why from its own read, with Try again.
+/**
+ * loadOne returns conversation id as Get Conversation reads it through
+ * client's cache, so the reading pane's own read of its messages serves;
+ * none once the API says it is gone, and held, the collection's confirmed
+ * row, if any, when it cannot be read.
+ *
+ * DESIGN: a fetch, not the cache's last answer: an answer read minutes
+ * ago, e.g. as the member's pointer rested on the row, would overwrite the
+ * list's newer row. Joining the route's read while it is still in flight,
+ * it costs no request. A load's rows are the whole of its subset, and one
+ * with none gives the row up, which removes it unless a list holds it
+ * too, e.g. a conversation opened from a link: so a failed read keeps the
+ * row, rather than giving the collection the error, which every list on
+ * it would show; the pane says why from its own read, with Try again.
+ */
 async function loadOne(
   client: QueryClient,
   id: string,
@@ -355,8 +399,10 @@ async function loadOne(
   }
 }
 
-// WholePlaceRefused is the error of a load that asked for a whole place,
-// which loadConversations refuses.
+/**
+ * WholePlaceRefused is the error of a load that asked for a whole place,
+ * which loadConversations refuses.
+ */
 export class WholePlaceRefused extends Error {
   constructor() {
     super("A list asked for a whole place, which is never read at once.");
@@ -364,11 +410,15 @@ export class WholePlaceRefused extends Error {
   }
 }
 
-// The query key under which the conversations collection keeps its loads.
+/**
+ * The query key under which the conversations collection keeps its loads.
+ */
 const conversationsKey = ["mail", "conversations"];
 
-// How often each open list reads its newest page again, and the places
-// their unread counts.
+/**
+ * How often each open list reads its newest page again, and the places
+ * their unread counts.
+ */
 const newestEveryMs = 30_000;
 
 // How often mail is read again while a Check for new mail runs, and for
@@ -379,22 +429,28 @@ const newestEveryMs = 30_000;
 export const checkingEveryMs = 2_000;
 export const checkingForMs = 30_000;
 
-// PlaceCount is one account's place with its unread count, as List Places
-// gives it: a view, or a label with its own name and its parent label.
+/**
+ * PlaceCount is one account's place with its unread count, as List Places
+ * gives it: a view, or a label with its own name and its parent label.
+ */
 export type PlaceCount = PlaceCountOutput;
 
-// placeKey returns the key of an account's place in the places collection.
+/**
+ * placeKey returns the key of an account's place in the places collection.
+ */
 export function placeKey(accountId: number, place: string): string {
   return `${accountId} ${place}`;
 }
 
-// createConversations returns a conversations collection over client:
-// every list's rows, loaded as lists ask for them. id tells it from the
-// collections before it.
-//
-// DESIGN: no refetchInterval: it reads every loaded page again, 200
-// requests at row 5,000; amplop's own timer (createMail) reads only each
-// open list's newest page.
+/**
+ * createConversations returns a conversations collection over client:
+ * every list's rows, loaded as lists ask for them. id tells it from the
+ * collections before it.
+ *
+ * DESIGN: no refetchInterval: it reads every loaded page again, 200
+ * requests at row 5,000; amplop's own timer (createMail) reads only each
+ * open list's newest page.
+ */
 function createConversations(client: QueryClient, id: string) {
   const ties = new Map<string, Ties>();
   // Reads the collection's confirmed row by ID, and the rows searches
@@ -441,16 +497,20 @@ function createConversations(client: QueryClient, id: string) {
   return conversations;
 }
 
-// Conversations is the collection of one member's conversations.
+/**
+ * Conversations is the collection of one member's conversations.
+ */
 export type Conversations = ReturnType<typeof createConversations>;
 
-// createPlaceCounts returns the place counts collection over client: each
-// account's places with their unread counts, read whole. id tells it from
-// the collections before it.
-//
-// DESIGN: it shares List Places' query with the place route's loader, and
-// reads it again only when refreshMail does, so a page reads the places
-// once.
+/**
+ * createPlaceCounts returns the place counts collection over client: each
+ * account's places with their unread counts, read whole. id tells it from
+ * the collections before it.
+ *
+ * DESIGN: it shares List Places' query with the place route's loader, and
+ * reads it again only when refreshMail does, so a page reads the places
+ * once.
+ */
 function createPlaceCounts(client: QueryClient, id: string) {
   return createCollection(
     queryCollectionOptions({
@@ -470,14 +530,18 @@ function createPlaceCounts(client: QueryClient, id: string) {
   );
 }
 
-// PlaceCounts is the collection of one member's places with their unread
-// counts.
+/**
+ * PlaceCounts is the collection of one member's places with their unread
+ * counts.
+ */
 export type PlaceCounts = ReturnType<typeof createPlaceCounts>;
 
-// MailData is one member's mail on a client: conversations, which a failed
-// list replaces (restartMail); placeCounts, which the sidebar shows;
-// stop, which ends their refresh; and checking, which reads them often for
-// checkingForMs, as a Check for new mail starts.
+/**
+ * MailData is one member's mail on a client: conversations, which a failed
+ * list replaces (restartMail); placeCounts, which the sidebar shows;
+ * stop, which ends their refresh; and checking, which reads them often for
+ * checkingForMs, as a Check for new mail starts.
+ */
 export type MailData = {
   conversations: Conversations;
   placeCounts: PlaceCounts;
@@ -485,11 +549,13 @@ export type MailData = {
   checking: () => void;
 };
 
-// createMail returns client's mail data, number telling its collections
-// from those before them. Every newestEveryMs, when the tab shows
-// again, and back online, it reads each open list's newest page and the
-// places again (refreshMail), so a count and the rows it counts change
-// together.
+/**
+ * createMail returns client's mail data, number telling its collections
+ * from those before them. Every newestEveryMs, when the tab shows
+ * again, and back online, it reads each open list's newest page and the
+ * places again (refreshMail), so a count and the rows it counts change
+ * together.
+ */
 function createMail(client: QueryClient, number: number): MailData {
   const refresh = () => void refreshMail(client);
   // A hidden tab skips its refreshes; showing it again refreshes at once.
@@ -524,13 +590,15 @@ function createMail(client: QueryClient, number: number): MailData {
   };
 }
 
-// refreshMail reads again what the mail pages on client show: each open
-// list's newest page, the places' unread counts, and the accounts, whose
-// sync status the sidebar words; it settles when they have.
-//
-// DESIGN: it reads again and marks nothing out of date: only a write does
-// that, and a loader waits for a marked read (cachedRead), so a refresh
-// that marked the accounts would hold up the next visit, or fail it.
+/**
+ * refreshMail reads again what the mail pages on client show: each open
+ * list's newest page, the places' unread counts, and the accounts, whose
+ * sync status the sidebar words; it settles when they have.
+ *
+ * DESIGN: it reads again and marks nothing out of date: only a write does
+ * that, and a loader waits for a marked read (cachedRead), so a refresh
+ * that marked the accounts would hold up the next visit, or fail it.
+ */
 export async function refreshMail(client: QueryClient): Promise<void> {
   await Promise.all([
     refreshNewest(client),
@@ -539,12 +607,14 @@ export async function refreshMail(client: QueryClient): Promise<void> {
   ]);
 }
 
-// refreshNewest reads again, on client, the newest page of each list open
-// and the conversation open in the reading pane, with its messages, and
-// settles when they have; older pages stay as they are.
-//
-// DESIGN: the open conversation with the lists, so a row the pane holds
-// after its list let it go is as current as the list.
+/**
+ * refreshNewest reads again, on client, the newest page of each list open
+ * and the conversation open in the reading pane, with its messages, and
+ * settles when they have; older pages stay as they are.
+ *
+ * DESIGN: the open conversation with the lists, so a row the pane holds
+ * after its list let it go is as current as the list.
+ */
 export async function refreshNewest(client: QueryClient): Promise<void> {
   await client.refetchQueries({
     queryKey: conversationsKey,
@@ -563,13 +633,17 @@ export async function refreshNewest(client: QueryClient): Promise<void> {
 const mailByClient = new WeakMap<QueryClient, MailData>();
 let created = 0;
 
-// currentMail returns client's mail collections if any list has started
-// them, without starting them, e.g. for a lookup after sign-out.
+/**
+ * currentMail returns client's mail collections if any list has started
+ * them, without starting them, e.g. for a lookup after sign-out.
+ */
 export function currentMail(client: QueryClient): MailData | undefined {
   return mailByClient.get(client);
 }
 
-// mailData returns client's mail collections, creating them on first use.
+/**
+ * mailData returns client's mail collections, creating them on first use.
+ */
 export function mailData(client: QueryClient): MailData {
   let data = mailByClient.get(client);
   if (!data) {
@@ -582,10 +656,12 @@ export function mailData(client: QueryClient): MailData {
 
 let restarted = 0;
 
-// restartMail replaces client's conversations collection with an empty
-// one and drops its loads, e.g. after a list's first page failed, which
-// leaves the collection failed too. The lists on the old one end; the
-// places stay.
+/**
+ * restartMail replaces client's conversations collection with an empty
+ * one and drops its loads, e.g. after a list's first page failed, which
+ * leaves the collection failed too. The lists on the old one end; the
+ * places stay.
+ */
 export function restartMail(client: QueryClient): void {
   const data = mailByClient.get(client);
   client.removeQueries({ queryKey: conversationsKey });
@@ -596,8 +672,10 @@ export function restartMail(client: QueryClient): void {
   void failed.cleanup({ dependents: true });
 }
 
-// dropMail ends client's mail collections, if any: their refresh, and the
-// lists still open on them, e.g. as the session ends on a mail page.
+/**
+ * dropMail ends client's mail collections, if any: their refresh, and the
+ * lists still open on them, e.g. as the session ends on a mail page.
+ */
 function dropMail(client: QueryClient): void {
   const data = mailByClient.get(client);
   if (!data) return;

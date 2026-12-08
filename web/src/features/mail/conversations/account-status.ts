@@ -14,12 +14,16 @@ import {
   tokenUnreadableDetail,
 } from "./text";
 
-// AccountStatus is what the sidebar says of an account that needs a look
-// or is busy: its words and their tone and icon, and details on hover.
+/**
+ * AccountStatus is what the sidebar says of an account that needs a look
+ * or is busy: its words and their tone and icon, and details on hover.
+ */
 export type AccountStatus = { words: string; tone: Tone; icon: StatusIcon; detail: string };
 
-// accountStatus returns what the sidebar says of account, or undefined
-// while it is up to date, which says nothing (DESIGN.md "Status badges").
+/**
+ * accountStatus returns what the sidebar says of account, or undefined
+ * while it is up to date, which says nothing (DESIGN.md "Status badges").
+ */
 export function accountStatus(account: ListedAccount): AccountStatus | undefined {
   if (account.status !== "usable") {
     return {
@@ -51,9 +55,11 @@ export function accountStatus(account: ListedAccount): AccountStatus | undefined
   return undefined;
 }
 
-// accountDetail returns what an account's row says on hover or focus: its
-// name, when cut is true, then its status's words and details, which the
-// row shows as an icon alone; or "" when there is nothing more to say.
+/**
+ * accountDetail returns what an account's row says on hover or focus: its
+ * name, when cut is true, then its status's words and details, which the
+ * row shows as an icon alone; or "" when there is nothing more to say.
+ */
 export function accountDetail(
   name: string,
   cut: boolean,

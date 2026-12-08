@@ -25,7 +25,9 @@ const httpStatus = {
 };
 const email = "mail@example.com";
 
-// refusal returns the server's refusal with status and problem type.
+/**
+ * refusal returns the server's refusal with status and problem type.
+ */
 function refusal(status: number, type: string): ApiError {
   return new ApiError("http", {
     method: "POST",
@@ -34,7 +36,9 @@ function refusal(status: number, type: string): ApiError {
   });
 }
 
-// throttledAfter returns Check now's 429 with the Retry-After header wait.
+/**
+ * throttledAfter returns Check now's 429 with the Retry-After header wait.
+ */
 function throttledAfter(wait: string | undefined): ApiError {
   return new ApiError("http", {
     method: "POST",

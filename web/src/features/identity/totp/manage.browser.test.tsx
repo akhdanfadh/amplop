@@ -16,8 +16,10 @@ const notWaitingType = "/api/v0/problems/backup-codes-not-waiting";
 
 const backLink = () => page.getByRole("link", { name: "Back to Security" });
 
-// open renders the app at the two-factor page for api's member, and
-// returns the router.
+/**
+ * open renders the app at the two-factor page for api's member, and
+ * returns the router.
+ */
 async function open(api: TotpApi) {
   const router = await appRouter("/settings/security/two-factor", api.server);
   await render(<RouterProvider router={router} />);

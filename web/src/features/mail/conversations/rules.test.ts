@@ -16,7 +16,9 @@ import {
   type Request,
 } from "./rules";
 
-// act returns action as a request; a guess reads no IDs.
+/**
+ * act returns action as a request; a guess reads no IDs.
+ */
 const act = (action: Action): Request => ({ action, ids: [] });
 
 describe("guessChanges", () => {
@@ -145,12 +147,16 @@ describe("guess of a change", () => {
   });
 });
 
-// rowWith returns a conversation with changes.
+/**
+ * rowWith returns a conversation with changes.
+ */
 function rowWith(changes: Partial<ConversationRow>) {
   return toConversation(conversation(1, changes));
 }
 
-// The test conversations' account, which takes actions.
+/**
+ * The test conversations' account, which takes actions.
+ */
 const changers = new Set([1]);
 
 describe("actionsFor", () => {

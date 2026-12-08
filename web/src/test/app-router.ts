@@ -16,17 +16,19 @@ import { fakeServer } from "./server";
 // are typed as any route's, which lack shellComponent.
 Object.assign(routeTree.options, { shellComponent: AppShell });
 
-// appRouter returns the app's router (buildRouter), for a browser test,
-// at address, after it has loaded the page there, its guards' redirects
-// followed. server, which it installs, answers the app's requests; left
-// out, a visitor's server does, which knows no session. prepare gets the
-// router's query client before the first load, e.g. to seed the cache.
-// The client is router.options.context.queryClient; the setup ends its
-// data after the test (endQueryClients).
-//
-// It differs from the app's router in three ways: its history is in
-// memory, the root renders AppShell without the document (the NOTE
-// above), and a failed read is not tried again.
+/**
+ * appRouter returns the app's router (buildRouter), for a browser test,
+ * at address, after it has loaded the page there, its guards' redirects
+ * followed. server, which it installs, answers the app's requests; left
+ * out, a visitor's server does, which knows no session. prepare gets the
+ * router's query client before the first load, e.g. to seed the cache.
+ * The client is router.options.context.queryClient; the setup ends its
+ * data after the test (endQueryClients).
+ *
+ * It differs from the app's router in three ways: its history is in
+ * memory, the root renders AppShell without the document (the NOTE
+ * above), and a failed read is not tried again.
+ */
 export async function appRouter(
   address: string,
   server = fakeServer(),

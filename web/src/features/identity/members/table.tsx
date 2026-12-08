@@ -28,19 +28,25 @@ import {
 } from "./text";
 
 const unauthorized = 401;
-// The fades' size, Tailwind's 8 (w-8, h-8).
+/**
+ * The fades' size, Tailwind's 8 (w-8, h-8).
+ */
 const fadePx = 32;
 
-// The header stays at the top of the scroll box with its own bottom edge: a
-// table's borders belong to its rows, which scroll away under it.
+/**
+ * The header stays at the top of the scroll box with its own bottom edge: a
+ * table's borders belong to its rows, which scroll away under it.
+ */
 const stickyHeadClass =
   "sticky top-0 z-20 bg-background shadow-[inset_0_-1px_0_var(--color-border)]";
 
-// MemberTable lists every account and deactivates or reactivates members,
-// each change confirmed and held in a dialog until the server answers.
-// yourEmail is the signed-in account's address, marked You. The table
-// scrolls inside its own box, which fills the height its page leaves
-// (SettingsPage "fill").
+/**
+ * MemberTable lists every account and deactivates or reactivates members,
+ * each change confirmed and held in a dialog until the server answers.
+ * yourEmail is the signed-in account's address, marked You. The table
+ * scrolls inside its own box, which fills the height its page leaves
+ * (SettingsPage "fill").
+ */
 export function MemberTable({
   members,
   yourEmail,
@@ -233,10 +239,12 @@ export function MemberTable({
   );
 }
 
-// useScrollBox follows the scroll box ref holds as it scrolls and as it or
-// its table changes size: whether it scrolls at all, and whether content
-// lies beyond its right or bottom edge. It marks the box data-scrolled while its
-// columns are scrolled sideways, which shows the first column's edge.
+/**
+ * useScrollBox follows the scroll box ref holds as it scrolls and as it or
+ * its table changes size: whether it scrolls at all, and whether content
+ * lies beyond its right or bottom edge. It marks the box data-scrolled while its
+ * columns are scrolled sideways, which shows the first column's edge.
+ */
 function useScrollBox(ref: RefObject<HTMLDivElement | null>): {
   scrollable: boolean;
   moreRight: boolean;

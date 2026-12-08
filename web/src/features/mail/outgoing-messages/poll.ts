@@ -1,15 +1,21 @@
-// How often the Outbox is read again while a message in it is still being
-// sent: most sends end within seconds.
+/**
+ * How often the Outbox is read again while a message in it is still being
+ * sent: most sends end within seconds.
+ */
 export const sendPollMs = 2_000;
 
-// What pollWhile reads of a query: TanStack Query passes the whole query to
-// refetchInterval.
+/**
+ * What pollWhile reads of a query: TanStack Query passes the whole query to
+ * refetchInterval.
+ */
 type PolledQuery<T> = { state: { status: "pending" | "error" | "success"; data: T | undefined } };
 
-// pollWhile returns a refetchInterval that reads again every ms while busy
-// says the data still changes by itself. A failed read stops it, though the
-// data kept from before may look busy: repeating it would only repeat the
-// error, so the page's Try again restarts it.
+/**
+ * pollWhile returns a refetchInterval that reads again every ms while busy
+ * says the data still changes by itself. A failed read stops it, though the
+ * data kept from before may look busy: repeating it would only repeat the
+ * error, so the page's Try again restarts it.
+ */
 export function pollWhile<T>(
   ms: number,
   busy: (data: T) => boolean,

@@ -12,8 +12,10 @@ export const Route = createFileRoute("/_auth/_signed-out/forgot-password")({
   head: () => ({ meta: [{ title: "Reset your password - amplop" }] }),
 });
 
-// What the page shows: the form, first or again, or the answer for an
-// address.
+/**
+ * What the page shows: the form, first or again, or the answer for an
+ * address.
+ */
 type Shown =
   | { step: "form"; email: string; shown: "first" | "again" }
   | { step: "sent"; email: string };

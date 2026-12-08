@@ -9,23 +9,27 @@ import {
   type PopoverProps as PopoverPrimitiveProps,
 } from "react-aria-components";
 
-// PopoverTrigger pairs a React Aria button with the Popover it opens.
+/**
+ * PopoverTrigger pairs a React Aria button with the Popover it opens.
+ */
 function PopoverTrigger(props: DialogTriggerProps) {
   return <DialogTrigger {...props} />;
 }
 
-// Popover is a small dialog beside its trigger, named by aria-label, e.g.
-// "Member menu". children may be a function of close, which a link in it
-// calls so the popover closes as the page changes; close works only inside
-// a PopoverTrigger, which holds the open state.
-//
-// DESIGN: amplop's copy differs from shadcn's: the popover holds a dialog,
-// so it can mix links, buttons, and a toggle group, which a menu cannot;
-// it uses DESIGN.md's menu surface (popover shadow, hairline, about 10 px
-// radius), outlined in forced colours, which drop shadows, and opens in
-// 200 ms on its easing. Taller than the room React Aria gives it, e.g. the
-// date chooser on a short phone, it scrolls, so its last button stays in
-// reach.
+/**
+ * Popover is a small dialog beside its trigger, named by aria-label, e.g.
+ * "Member menu". children may be a function of close, which a link in it
+ * calls so the popover closes as the page changes; close works only inside
+ * a PopoverTrigger, which holds the open state.
+ *
+ * DESIGN: amplop's copy differs from shadcn's: the popover holds a dialog,
+ * so it can mix links, buttons, and a toggle group, which a menu cannot;
+ * it uses DESIGN.md's menu surface (popover shadow, hairline, about 10 px
+ * radius), outlined in forced colours, which drop shadows, and opens in
+ * 200 ms on its easing. Taller than the room React Aria gives it, e.g. the
+ * date chooser on a short phone, it scrolls, so its last button stays in
+ * reach.
+ */
 function Popover({
   className,
   placement = "bottom",
@@ -59,8 +63,10 @@ function Popover({
   );
 }
 
-// PopoverHeader holds a popover's title and description at its top, on
-// the rows' inset.
+/**
+ * PopoverHeader holds a popover's title and description at its top, on
+ * the rows' inset.
+ */
 function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -71,8 +77,10 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-// PopoverTitle is a popover's heading. The popover keeps its aria-label,
-// which names it for screen readers.
+/**
+ * PopoverTitle is a popover's heading. The popover keeps its aria-label,
+ * which names it for screen readers.
+ */
 function PopoverTitle({ className, ...props }: React.ComponentProps<typeof Heading>) {
   return <Heading data-slot="popover-title" className={cn("font-medium", className)} {...props} />;
 }

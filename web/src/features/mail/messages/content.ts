@@ -3,12 +3,16 @@ import type { MessageContentOutput } from "@/api/generated/model/messageContent.
 import type { Attachment } from "./attachments";
 import type { MessageBody, MessageContent } from "./view";
 
-// The API's own addresses, the only ones the message view links or frames.
+/**
+ * The API's own addresses, the only ones the message view links or frames.
+ */
 const apiPrefix = "/api/";
 
-// useMessageContent loads the content of the message with id, the API's
-// message ID, and returns it as the message view shows it. Try again
-// reads it once more.
+/**
+ * useMessageContent loads the content of the message with id, the API's
+ * message ID, and returns it as the message view shows it. Try again
+ * reads it once more.
+ */
 export function useMessageContent(id: string): MessageContent {
   // A message's content never changes, so it is never read again in the
   // background, e.g. when the window regains focus: each read would cost a
@@ -26,9 +30,11 @@ export function useMessageContent(id: string): MessageContent {
   return { status: "pending" };
 }
 
-// toContent returns content as the message view shows it. A body or file
-// whose address is not the API's is left out: the server names only its
-// own, so another would be a server bug, which no frame or link follows.
+/**
+ * toContent returns content as the message view shows it. A body or file
+ * whose address is not the API's is left out: the server names only its
+ * own, so another would be a server bug, which no frame or link follows.
+ */
 export function toContent(content: MessageContentOutput): MessageContent {
   return {
     status: "success",

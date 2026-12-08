@@ -36,36 +36,42 @@ import {
 import { OpenMessage, type MessageAccount } from "./open-message";
 import { ReadingPane } from "./reading-pane";
 
-// ConversationMessage is one message of a conversation, as Get
-// Conversation gives it: its header fields, a plain-text preview for its
-// folded row, whether it is unread, whether the account sent it, the
-// message it answers, and whether it is known to have attachments.
+/**
+ * ConversationMessage is one message of a conversation, as Get
+ * Conversation gives it: its header fields, a plain-text preview for its
+ * folded row, whether it is unread, whether the account sent it, the
+ * message it answers, and whether it is known to have attachments.
+ */
 export type ConversationMessage = ConversationMessageOutput;
 
-// ConversationAccount is the connected account a conversation belongs to:
-// its ID, its name as the app shows it, its address, and its colour.
+/**
+ * ConversationAccount is the connected account a conversation belongs to:
+ * its ID, its name as the app shows it, its address, and its colour.
+ */
 export type ConversationAccount = MessageAccount & { id: number };
 
-// ConversationView shows a conversation (DESIGN.md "Reading pane"): a
-// toolbar pinned to the top, which shows the subject once the title has
-// scrolled away; the title, account, and message count; then its messages,
-// oldest first. The newest and unread messages start open, each loading
-// its content; the others fold to one line, and the middle of a long
-// thread folds into "N more messages". Each open message offers Reply,
-// which opens the conversation's one reply editor right below it; after
-// the last message, Reply answers the newest, and a sent reply shows its
-// status. The view takes focus when it opens, so a screen reader starts at
-// its subject. It scrolls itself, so give it a height, and a key per
-// conversation, so the next starts afresh.
-//
-// messages is undefined until they are read; placeholder shows in their
-// place meanwhile, e.g. that they are loading or could not be read.
-//
-// The slots hold what other features build: back, the way back to the
-// list at the toolbar's start, where one pane shows at a time; actions,
-// the conversation's actions at its end; marks, where the conversation is,
-// under the account line; and messageActions, a message's other actions
-// in its header, after Reply.
+/**
+ * ConversationView shows a conversation (DESIGN.md "Reading pane"): a
+ * toolbar pinned to the top, which shows the subject once the title has
+ * scrolled away; the title, account, and message count; then its messages,
+ * oldest first. The newest and unread messages start open, each loading
+ * its content; the others fold to one line, and the middle of a long
+ * thread folds into "N more messages". Each open message offers Reply,
+ * which opens the conversation's one reply editor right below it; after
+ * the last message, Reply answers the newest, and a sent reply shows its
+ * status. The view takes focus when it opens, so a screen reader starts at
+ * its subject. It scrolls itself, so give it a height, and a key per
+ * conversation, so the next starts afresh.
+ *
+ * messages is undefined until they are read; placeholder shows in their
+ * place meanwhile, e.g. that they are loading or could not be read.
+ *
+ * The slots hold what other features build: back, the way back to the
+ * list at the toolbar's start, where one pane shows at a time; actions,
+ * the conversation's actions at its end; marks, where the conversation is,
+ * under the account line; and messageActions, a message's other actions
+ * in its header, after Reply.
+ */
 export function ConversationView(props: ConversationProps): ReactElement {
   return (
     <ReplyProvider>
@@ -86,8 +92,10 @@ type ConversationProps = {
   startAt?: string;
 };
 
-// Conversation is the view inside its reply editor's provider: the
-// reading pane, then the messages' thread once they are read.
+/**
+ * Conversation is the view inside its reply editor's provider: the
+ * reading pane, then the messages' thread once they are read.
+ */
 function Conversation({
   subject,
   account,
@@ -132,11 +140,13 @@ function Conversation({
   );
 }
 
-// Thread lists messages, folded as the view describes, each with the reply
-// editor's place below it, then Reply for the newest.
-//
-// DESIGN: its own component, mounted once the messages are read, so which
-// start open is decided from them, not from none.
+/**
+ * Thread lists messages, folded as the view describes, each with the reply
+ * editor's place below it, then Reply for the newest.
+ *
+ * DESIGN: its own component, mounted once the messages are read, so which
+ * start open is decided from them, not from none.
+ */
 function Thread({
   account,
   messages,
@@ -359,7 +369,9 @@ function Thread({
   );
 }
 
-// answered returns message as the reply editor takes it, from account.
+/**
+ * answered returns message as the reply editor takes it, from account.
+ */
 function answered(message: ConversationMessage, account: ConversationAccount): AnsweredMessage {
   return {
     id: message.id,
@@ -372,9 +384,11 @@ function answered(message: ConversationMessage, account: ConversationAccount): A
   };
 }
 
-// FoldedMessage is a message folded to its row: avatar, sender, preview,
-// and date, one line from 512 px of pane, two below. Pressing it opens the
-// message.
+/**
+ * FoldedMessage is a message folded to its row: avatar, sender, preview,
+ * and date, one line from 512 px of pane, two below. Pressing it opens the
+ * message.
+ */
 function FoldedMessage({
   message,
   account,
@@ -427,8 +441,10 @@ function FoldedMessage({
   );
 }
 
-// LoadedMessage is a conversation's message shown whole (OpenMessage),
-// loading its content. The other props go to OpenMessage.
+/**
+ * LoadedMessage is a conversation's message shown whole (OpenMessage),
+ * loading its content. The other props go to OpenMessage.
+ */
 function LoadedMessage({
   message,
   ...props

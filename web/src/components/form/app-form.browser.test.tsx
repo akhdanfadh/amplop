@@ -25,7 +25,9 @@ const Schema = z.object({
 });
 type Values = z.infer<typeof Schema>;
 
-// refusal returns the server's 422 refusing the email field with message.
+/**
+ * refusal returns the server's 422 refusing the email field with message.
+ */
 function refusal(message: string, location = "body.email"): ApiError {
   return new ApiError("http", {
     method: "POST",
@@ -34,10 +36,14 @@ function refusal(message: string, location = "body.email"): ApiError {
   });
 }
 
-// Send sends a form's values, as a request does.
+/**
+ * Send sends a form's values, as a request does.
+ */
 type Send = (value: Values) => Promise<void>;
 
-// pending returns a request that waits until resolve or reject is called.
+/**
+ * pending returns a request that waits until resolve or reject is called.
+ */
 function pending(): { promise: Promise<void>; resolve: () => void; reject: (err: Error) => void } {
   const settle: { done?: () => void; fail?: (err: Error) => void } = {};
   const promise = new Promise<void>((done, fail) => {
@@ -47,18 +53,24 @@ function pending(): { promise: Promise<void>; resolve: () => void; reject: (err:
   return { promise, resolve: () => settle.done?.(), reject: (err) => settle.fail?.(err) };
 }
 
-// broken fails as a fault in the form's own code, not a request.
+/**
+ * broken fails as a fault in the form's own code, not a request.
+ */
 function broken(): Promise<void> {
   return Promise.reject(new Error("A bug in the form."));
 }
 
-// refusingSecret fails as a refusal of an input the form does not render.
+/**
+ * refusingSecret fails as a refusal of an input the form does not render.
+ */
 function refusingSecret(): Promise<void> {
   return Promise.reject(refusal("Enter a valid value.", "body.secret"));
 }
 
-// TestForm sends its values with send through a mutation, as a form built
-// on the shared fields does, and calls onDone once an answer comes.
+/**
+ * TestForm sends its values with send through a mutation, as a form built
+ * on the shared fields does, and calls onDone once an answer comes.
+ */
 function TestForm({ send, onDone }: { send: Send; onDone: () => void }) {
   const mutation = useMutation<void, ApiError, Values>({ mutationFn: send, gcTime: 0 });
   const request = useFormRequest(mutation, fields);
@@ -96,8 +108,10 @@ function TestForm({ send, onDone }: { send: Send; onDone: () => void }) {
   );
 }
 
-// show renders TestForm sending with send in Strict Mode, as the app runs
-// in development, under a crash screen. It returns onDone and the screen.
+/**
+ * show renders TestForm sending with send in Strict Mode, as the app runs
+ * in development, under a crash screen. It returns onDone and the screen.
+ */
 async function show(send: Send) {
   const onDone = vi.fn<() => void>();
   const screen = await render(
@@ -112,7 +126,9 @@ async function show(send: Send) {
   return { onDone, screen };
 }
 
-// fill types a valid email address and password.
+/**
+ * fill types a valid email address and password.
+ */
 async function fill() {
   await userEvent.type(email(), "ana@example.com");
   await userEvent.type(password(), "secret");
@@ -122,8 +138,10 @@ const email = () => page.getByRole("textbox", { name: "Email address" });
 const password = () => page.getByLabelText("Password (optional)", { exact: true });
 const submit = () => page.getByRole("button", { name: /Send/ });
 
-// formElement returns the rendered `<form>`, to submit it as Enter in a
-// field does.
+/**
+ * formElement returns the rendered `<form>`, to submit it as Enter in a
+ * field does.
+ */
 function formElement(): HTMLFormElement {
   const element = page.getByRole("form", { name: "Test" }).element();
   if (!(element instanceof HTMLFormElement)) throw new Error("No form rendered.");
@@ -317,8 +335,10 @@ describe("a form request", () => {
 
 const CodeSchema = z.object({ code: z.string().length(6, { error: "Enter all 6 digits." }) });
 
-// CodeTestForm is a form with one code field, six digits, with an action
-// beside its label.
+/**
+ * CodeTestForm is a form with one code field, six digits, with an action
+ * beside its label.
+ */
 function CodeTestForm() {
   const form = useAppForm({
     defaultValues: { code: "" },
@@ -350,7 +370,9 @@ function CodeTestForm() {
 
 const code = () => page.getByRole("textbox", { name: "Authenticator code" });
 
-// top returns where element's box starts, in CSS pixels from the viewport.
+/**
+ * top returns where element's box starts, in CSS pixels from the viewport.
+ */
 function top(element: Element): number {
   return element.getBoundingClientRect().top;
 }
@@ -429,9 +451,11 @@ const modes = [
   { value: "none", label: "None", description: "Not encrypted." },
 ] as const;
 
-// ServerTestForm holds another service's settings in the text, choice, and
-// password kinds, with two submit buttons; send gets the values and which
-// button sent them.
+/**
+ * ServerTestForm holds another service's settings in the text, choice, and
+ * password kinds, with two submit buttons; send gets the values and which
+ * button sent them.
+ */
 function ServerTestForm({
   send,
 }: {
@@ -609,7 +633,9 @@ type MessageValues = z.infer<typeof MessageSchema>;
 const account: ListedAccount = listedAccount(7, "studio@example.com", 1);
 const addressRule = emailAddress(z.string());
 
-// MessageTestForm is a message editor's rows, sending with send.
+/**
+ * MessageTestForm is a message editor's rows, sending with send.
+ */
 function MessageTestForm({ send }: { send: (value: MessageValues) => Promise<void> }) {
   const mutation = useMutation<void, ApiError, MessageValues>({ mutationFn: send, gcTime: 0 });
   const request = useFormRequest(mutation, ["connectedAccountId", "to", "body"]);
@@ -705,8 +731,10 @@ describe("message editor rows", () => {
   });
 });
 
-// FolderForm is a form with one select field, Folder, over options that
-// nest, sending what was chosen to send.
+/**
+ * FolderForm is a form with one select field, Folder, over options that
+ * nest, sending what was chosen to send.
+ */
 function FolderForm({ send }: { send: (folder: string) => void }) {
   const form = useAppForm({
     defaultValues: { folder: "top" },

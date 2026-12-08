@@ -4,9 +4,11 @@ import { cn } from "@/lib/cn";
 // Content-Security-Policy refuses data: images, and <use> needs a file.
 import logoUrl from "./logo.svg?url&no-inline";
 
-// Logo draws amplop's logo from logo.svg in the theme's colours: the
-// icon in primary, the letters in logo-ink. A height class sizes it. The
-// drawing is hidden from screen readers, which read "amplop" instead.
+/**
+ * Logo draws amplop's logo from logo.svg in the theme's colours: the
+ * icon in primary, the letters in logo-ink. A height class sizes it. The
+ * drawing is hidden from screen readers, which read "amplop" instead.
+ */
 export function Logo({ className }: { className?: string }): ReactElement {
   return (
     <>

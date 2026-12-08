@@ -18,11 +18,13 @@ import { codeFormats, codePaste, codeSchema, type CodeKind } from "./code-schema
 const codeFields = ["code"] as const;
 const unauthorized = 401;
 
-// CodeForm finishes a sign-in with the code from the member's authenticator
-// app, or a backup code. onDone reports the session made; onEnded reports
-// a refusal that ends the sign-in attempt, after which only starting again
-// can continue; onRestart goes back to the password step. The challenge
-// stays in its HttpOnly cookie; this form only submits the proof.
+/**
+ * CodeForm finishes a sign-in with the code from the member's authenticator
+ * app, or a backup code. onDone reports the session made; onEnded reports
+ * a refusal that ends the sign-in attempt, after which only starting again
+ * can continue; onRestart goes back to the password step. The challenge
+ * stays in its HttpOnly cookie; this form only submits the proof.
+ */
 export function CodeForm({
   onDone,
   onEnded,

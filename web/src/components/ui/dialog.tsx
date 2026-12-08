@@ -60,17 +60,19 @@ function DialogOverlay({
   );
 }
 
-// Dialog is a short form over a dimmed page, e.g. New label (DESIGN.md
-// "Components"). Control it with isOpen and onOpenChange, or place it in a
-// DialogTrigger. Escape closes it; a press outside does not, unless
-// isDismissable, so a stray press keeps what the member typed. On close,
-// focus returns to where it was before.
-//
-// DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, radius,
-// padding, easing, and duration are the alert dialog's (AlertDialog),
-// so both read as one kind of surface; it centres in a scrolling overlay
-// rather than by a transform, so a tall one scrolls; no close button by
-// default, as its form has Cancel.
+/**
+ * Dialog is a short form over a dimmed page, e.g. New label (DESIGN.md
+ * "Components"). Control it with isOpen and onOpenChange, or place it in a
+ * DialogTrigger. Escape closes it; a press outside does not, unless
+ * isDismissable, so a stray press keeps what the member typed. On close,
+ * focus returns to where it was before.
+ *
+ * DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, radius,
+ * padding, easing, and duration are the alert dialog's (AlertDialog),
+ * so both read as one kind of surface; it centres in a scrolling overlay
+ * rather than by a transform, so a tall one scrolls; no close button by
+ * default, as its form has Cancel.
+ */
 function Dialog({
   className,
   children,
@@ -132,8 +134,10 @@ function DialogFooter({
   );
 }
 
-// DialogTitle names the dialog, as a dialog title (18/24, 600); React Aria
-// points the dialog's aria-labelledby at it.
+/**
+ * DialogTitle names the dialog, as a dialog title (18/24, 600); React Aria
+ * points the dialog's aria-labelledby at it.
+ */
 function DialogTitle({ className, ...props }: Omit<React.ComponentProps<typeof Heading>, "slot">) {
   return (
     <Heading

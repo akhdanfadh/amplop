@@ -3,13 +3,17 @@ import { Badge, type badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
 import type { VariantProps } from "class-variance-authority";
 
-// Tone is what a status asks of the member (DESIGN.md "Status badges"):
-// nothing, wait, nothing more, a look, or a fix.
+/**
+ * Tone is what a status asks of the member (DESIGN.md "Status badges"):
+ * nothing, wait, nothing more, a look, or a fix.
+ */
 export type Tone = "neutral" | "info" | "success" | "warning" | "destructive";
 
 type Variant = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
 
-// Neutral uses shadcn's secondary look: a fill and a hairline.
+/**
+ * Neutral uses shadcn's secondary look: a fill and a hairline.
+ */
 const variants: Record<Tone, Variant> = {
   neutral: "secondary",
   info: "info",
@@ -18,12 +22,16 @@ const variants: Record<Tone, Variant> = {
   destructive: "destructive",
 };
 
-// StatusIcon is an icon a status badge can show: a lucide icon or Spinner.
+/**
+ * StatusIcon is an icon a status badge can show: a lucide icon or Spinner.
+ */
 export type StatusIcon = ComponentType<{ className?: string }>;
 
-// StatusBadge shows a status as a colour, an icon, and a word: tone picks
-// the colour, icon is hidden from screen readers, and children is the word
-// they read.
+/**
+ * StatusBadge shows a status as a colour, an icon, and a word: tone picks
+ * the colour, icon is hidden from screen readers, and children is the word
+ * they read.
+ */
 export function StatusBadge({
   tone,
   icon: Icon,
@@ -41,7 +49,9 @@ export function StatusBadge({
   );
 }
 
-// The tint of each tone's mark, as its badge's (badgeVariants).
+/**
+ * The tint of each tone's mark, as its badge's (badgeVariants).
+ */
 const markTints: Record<Tone, string> = {
   neutral: "bg-secondary text-secondary-foreground",
   info: "bg-info/8 text-info dark:bg-info/12",
@@ -50,9 +60,11 @@ const markTints: Record<Tone, string> = {
   destructive: "bg-destructive/8 text-destructive dark:bg-destructive/12",
 };
 
-// StatusMark shows a status as its tone's tint in a 32 px circle around
-// icon, beside words that name it, e.g. the compose window's summary of a
-// sent message. It is hidden from screen readers; the words carry it.
+/**
+ * StatusMark shows a status as its tone's tint in a 32 px circle around
+ * icon, beside words that name it, e.g. the compose window's summary of a
+ * sent message. It is hidden from screen readers; the words carry it.
+ */
 export function StatusMark({ tone, icon: Icon }: { tone: Tone; icon: StatusIcon }): ReactElement {
   return (
     <span
@@ -64,9 +76,11 @@ export function StatusMark({ tone, icon: Icon }: { tone: Tone; icon: StatusIcon 
   );
 }
 
-// The text colour of each tone's word; each holds 4.5:1 or more on a
-// list's surfaces in both themes, hovered and selected (DESIGN.md "Status
-// badges").
+/**
+ * The text colour of each tone's word; each holds 4.5:1 or more on a
+ * list's surfaces in both themes, hovered and selected (DESIGN.md "Status
+ * badges").
+ */
 const wordColors: Record<Tone, string> = {
   neutral: "text-muted-foreground",
   info: "text-info",
@@ -75,10 +89,12 @@ const wordColors: Record<Tone, string> = {
   destructive: "text-destructive",
 };
 
-// StatusWord shows a status inline, as an icon and a word in its tone's
-// colour without the badge's pill, for a line of text that has no room
-// for one, e.g. a list row's (DESIGN.md "Status badges"). icon is hidden
-// from screen readers, and children is the word they read.
+/**
+ * StatusWord shows a status inline, as an icon and a word in its tone's
+ * colour without the badge's pill, for a line of text that has no room
+ * for one, e.g. a list row's (DESIGN.md "Status badges"). icon is hidden
+ * from screen readers, and children is the word they read.
+ */
 export function StatusWord({
   tone,
   icon: Icon,

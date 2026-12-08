@@ -82,13 +82,15 @@ const placeIcon: Record<ViewPlace, LucideIcon> = {
   trash: Trash2Icon,
 };
 
-// MailNav is the mail sidebar's content (DESIGN.md "Sidebar"): Compose;
-// the views, the Inbox with its unread count, and after Sent the Outbox
-// with how many of its messages are not sent yet; then the accounts, each
-// filtering every view, with its inbox's unread count, its status, and its
-// labels, and New label. The items of the open place and account filter
-// are marked. New label, and a label's Edit and Delete, open their dialog
-// over the page.
+/**
+ * MailNav is the mail sidebar's content (DESIGN.md "Sidebar"): Compose;
+ * the views, the Inbox with its unread count, and after Sent the Outbox
+ * with how many of its messages are not sent yet; then the accounts, each
+ * filtering every view, with its inbox's unread count, its status, and its
+ * labels, and New label. The items of the open place and account filter
+ * are marked. New label, and a label's Edit and Delete, open their dialog
+ * over the page.
+ */
 export function MailNav(): ReactElement {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { dismiss: closeDrawer } = useSidebar();
@@ -223,12 +225,16 @@ export function MailNav(): ReactElement {
   );
 }
 
-// LabelTask is what the member asked to do to their labels from the
-// sidebar: make one, or edit or delete one, as it was when asked.
+/**
+ * LabelTask is what the member asked to do to their labels from the
+ * sidebar: make one, or edit or delete one, as it was when asked.
+ */
 type LabelTask = { kind: "new" } | { kind: "edit" | "delete"; label: Label };
 
-// foldsTo returns the folds to open so label shows in the sidebar: its
-// account's, and each of its parents', found among labels by path.
+/**
+ * foldsTo returns the folds to open so label shows in the sidebar: its
+ * account's, and each of its parents', found among labels by path.
+ */
 function foldsTo(label: Label, labels: readonly Label[]): FoldKey[] {
   const keys: FoldKey[] = [accountFold(label.accountId)];
   const names = label.path.split("/");
@@ -240,9 +246,11 @@ function foldsTo(label: Label, labels: readonly Label[]): FoldKey[] {
   return keys;
 }
 
-// ComposeButton is the one blue button: it opens the compose window on a
-// new message, or brings back the one being written. onPress runs too,
-// e.g. to close the drawer.
+/**
+ * ComposeButton is the one blue button: it opens the compose window on a
+ * new message, or brings back the one being written. onPress runs too,
+ * e.g. to close the drawer.
+ */
 function ComposeButton({ onPress }: { onPress: () => void }): ReactElement {
   const { rail } = useSidebar();
   const compose = useCompose().store;
@@ -270,7 +278,9 @@ function ComposeButton({ onPress }: { onPress: () => void }): ReactElement {
   );
 }
 
-// The text colour of each status tone, as its badge's (badgeVariants).
+/**
+ * The text colour of each status tone, as its badge's (badgeVariants).
+ */
 const toneText: Record<Tone, string> = {
   neutral: "text-muted-foreground",
   info: "text-info",
@@ -279,16 +289,18 @@ const toneText: Record<Tone, string> = {
   destructive: "text-destructive",
 };
 
-// AccountsGroup lists All accounts, then each of accounts with its inbox's
-// unread count and status, its labels nested under it. place is the open
-// place, if any, and filter its account filter; pathname is the address.
-// Choosing an account keeps the open view, or a label of that account; a
-// label of another becomes the Inbox, as does All accounts on a label,
-// which opens only in its own account. failed says the accounts could not
-// be read, which it says with Try again, onRetry, pending while retrying;
-// the rail says it with one icon, which tries again. New label follows the
-// accounts while any account's labels can change, and each such account's
-// labels have a menu; both ask for what the member chose through onTask.
+/**
+ * AccountsGroup lists All accounts, then each of accounts with its inbox's
+ * unread count and status, its labels nested under it. place is the open
+ * place, if any, and filter its account filter; pathname is the address.
+ * Choosing an account keeps the open view, or a label of that account; a
+ * label of another becomes the Inbox, as does All accounts on a label,
+ * which opens only in its own account. failed says the accounts could not
+ * be read, which it says with Try again, onRetry, pending while retrying;
+ * the rail says it with one icon, which tries again. New label follows the
+ * accounts while any account's labels can change, and each such account's
+ * labels have a menu; both ask for what the member chose through onTask.
+ */
 function AccountsGroup({
   accounts,
   failed,
@@ -406,11 +418,13 @@ function AccountsGroup({
   );
 }
 
-// AccountItem is one account: its mark, name, status, and inbox's unread
-// count, filtering every view to it, with its labels under it, folded
-// behind the chevron at the row's end, each with its menu when onTask is
-// given. A name cut short is said in full on hover or focus, before the
-// status's details.
+/**
+ * AccountItem is one account: its mark, name, status, and inbox's unread
+ * count, filtering every view to it, with its labels under it, folded
+ * behind the chevron at the row's end, each with its menu when onTask is
+ * given. A name cut short is said in full on hover or focus, before the
+ * status's details.
+ */
 function AccountItem({
   account,
   unread,
@@ -529,9 +543,11 @@ function AccountItem({
   );
 }
 
-// FoldButton is the chevron, called name, at a row's end that folds or
-// unfolds the labels under the row; Disclosure gives it its expanded
-// state. className places it, e.g. a nested one back in its column.
+/**
+ * FoldButton is the chevron, called name, at a row's end that folds or
+ * unfolds the labels under the row; Disclosure gives it its expanded
+ * state. className places it, e.g. a nested one back in its column.
+ */
 function FoldButton({
   name,
   isExpanded,
@@ -554,10 +570,12 @@ function FoldButton({
   );
 }
 
-// LabelList lists labels, each with its unread count and its own labels
-// under it, nested is true for a list under a label. A label opens in its
-// account, accountId, its filter (DESIGN.md "Sidebar"); onTask, when given,
-// gives each its menu.
+/**
+ * LabelList lists labels, each with its unread count and its own labels
+ * under it, nested is true for a list under a label. A label opens in its
+ * account, accountId, its filter (DESIGN.md "Sidebar"); onTask, when given,
+ * gives each its menu.
+ */
 function LabelList({
   labels,
   accountId,
@@ -593,13 +611,15 @@ function LabelList({
   );
 }
 
-// LabelItem is one label: its name and unread count, opening it, with the
-// labels under it folded behind the chevron at the row's end, and its menu
-// of Edit and Delete when onTask is given (LabelActionsMenu). A name cut
-// short is said in full, with its parents', on hover or focus.
-//
-// DESIGN: no tag icon: every label would show the same one, and its place
-// under its account already says what it is; the name gets the room.
+/**
+ * LabelItem is one label: its name and unread count, opening it, with the
+ * labels under it folded behind the chevron at the row's end, and its menu
+ * of Edit and Delete when onTask is given (LabelActionsMenu). A name cut
+ * short is said in full, with its parents', on hover or focus.
+ *
+ * DESIGN: no tag icon: every label would show the same one, and its place
+ * under its account already says what it is; the name gets the room.
+ */
 function LabelItem({
   label,
   accountId,
@@ -698,11 +718,13 @@ function LabelItem({
   );
 }
 
-// useUnfoldOpenPlace unfolds the way to the place the page shows, place
-// filtered to the account filter: that account, and a label's account and
-// parent labels, so the open place is never folded away. It runs once
-// counts are read and again each time the place or filter changes, so
-// what the member folds afterwards stays folded.
+/**
+ * useUnfoldOpenPlace unfolds the way to the place the page shows, place
+ * filtered to the account filter: that account, and a label's account and
+ * parent labels, so the open place is never folded away. It runs once
+ * counts are read and again each time the place or filter changes, so
+ * what the member folds afterwards stays folded.
+ */
 function useUnfoldOpenPlace(
   place: string | undefined,
   filter: number | undefined,
@@ -732,10 +754,12 @@ function useUnfoldOpenPlace(
   }, [place, filter, counts]);
 }
 
-// useScrollToOpenPlace scrolls the open place's row in box into view, once
-// for each place and filter, at, as soon as the row shows: e.g. when the
-// drawer opens on a label far down, or once its path unfolds. counts and
-// unfolded are what can make the row show, so each change looks again.
+/**
+ * useScrollToOpenPlace scrolls the open place's row in box into view, once
+ * for each place and filter, at, as soon as the row shows: e.g. when the
+ * drawer opens on a label far down, or once its path unfolds. counts and
+ * unfolded are what can make the row show, so each change looks again.
+ */
 function useScrollToOpenPlace(
   box: RefObject<HTMLElement | null>,
   at: string,

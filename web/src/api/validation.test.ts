@@ -3,8 +3,10 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { NewSession, NewSystemEmailSettings } from "./generated/model";
 import { emailAddress, validationMessage } from "./validation";
 
-// System email settings hold one of each rule the contract uses: a
-// not-blank text, a length limit, a length range, and a bounded whole number.
+/**
+ * System email settings hold one of each rule the contract uses: a
+ * not-blank text, a length limit, a length range, and a bounded whole number.
+ */
 const valid = {
   fromAddress: "mail@example.com",
   fromName: "n",
@@ -17,7 +19,9 @@ beforeAll(() => {
   z.config({ customError: validationMessage });
 });
 
-// The messages Zod reports for value against schema.
+/**
+ * The messages Zod reports for value against schema.
+ */
 function messages(schema: z.ZodType, value: unknown) {
   return schema.safeParse(value).error?.issues.map((i) => i.message);
 }

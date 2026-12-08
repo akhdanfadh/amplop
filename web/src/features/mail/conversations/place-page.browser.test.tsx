@@ -5,8 +5,10 @@ import { mailApi } from "@/test/mail-api";
 import { stubRouter } from "@/test/stub-router";
 import { PlacePage } from "./place-page";
 
-// show renders the Inbox's page, with Page not found in its reading pane
-// when pane is "reader", opened as pane says, on an API with no mail.
+/**
+ * show renders the Inbox's page, with Page not found in its reading pane
+ * when pane is "reader", opened as pane says, on an API with no mail.
+ */
 async function show(pane: "list" | "reader") {
   mailApi([], []).server.install();
   await stubRouter(
@@ -21,7 +23,9 @@ async function show(pane: "list" | "reader") {
   );
 }
 
-// frame lets React render what an effect changed.
+/**
+ * frame lets React render what an effect changed.
+ */
 function frame(): Promise<void> {
   return new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),

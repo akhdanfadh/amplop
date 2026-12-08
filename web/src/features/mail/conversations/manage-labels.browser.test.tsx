@@ -14,13 +14,17 @@ const acme = "00000000-0000-4000-8000-0000000000d2";
 const hiring = "00000000-0000-4000-8000-0000000000d3";
 const family = "00000000-0000-4000-8000-0000000000d4";
 
-// label returns account's label place, named name under parent.
+/**
+ * label returns account's label place, named name under parent.
+ */
 function label(accountId: number, place: string, name: string, parent: string | null = null) {
   return { accountId, place, name, parent, unread: 0 } satisfies PlaceCount;
 }
 
-// The places of Work, account 1, and Home, account 2: their Inboxes, and
-// Work's Clients holding Acme, and Hiring; Home's Family.
+/**
+ * The places of Work, account 1, and Home, account 2: their Inboxes, and
+ * Work's Clients holding Acme, and Hiring; Home's Family.
+ */
 function places(): PlaceCount[] {
   return [
     { accountId: 1, place: "inbox", name: null, parent: null, unread: 0 },
@@ -32,7 +36,9 @@ function places(): PlaceCount[] {
   ];
 }
 
-// accounts returns Work and Home, both able to change their mail.
+/**
+ * accounts returns Work and Home, both able to change their mail.
+ */
 function accounts(): ListedAccount[] {
   return [
     { ...listedAccount(1, "ana@work.example"), name: "Work" },
@@ -42,8 +48,10 @@ function accounts(): ListedAccount[] {
 
 let api: MailApi;
 
-// open renders the app at address over rows, with accounts and places,
-// and returns its router.
+/**
+ * open renders the app at address over rows, with accounts and places,
+ * and returns its router.
+ */
 async function open(address: string, rows: ConversationRow[] = [], listed = accounts()) {
   api = mailApi(rows, listed);
   api.places = places();
@@ -52,36 +60,48 @@ async function open(address: string, rows: ConversationRow[] = [], listed = acco
   return router;
 }
 
-// nav returns the mail sidebar.
+/**
+ * nav returns the mail sidebar.
+ */
 function nav() {
   return page.getByRole("navigation", { name: "Mail" });
 }
 
-// placeOf returns the id of the label of account named name.
+/**
+ * placeOf returns the id of the label of account named name.
+ */
 function placeOf(accountId: number, name: string): string | undefined {
   return api.places.find((p) => p.accountId === accountId && p.name === name)?.place;
 }
 
-// labelAction opens the sidebar label at path's menu and chooses item.
+/**
+ * labelAction opens the sidebar label at path's menu and chooses item.
+ */
 async function labelAction(path: string, item: string) {
   await userEvent.click(nav().getByRole("button", { name: `Actions for ${path}` }));
   await userEvent.click(page.getByRole("menuitem", { name: item }));
 }
 
-// confirm presses the button named name in dialog from the keyboard: a
-// pointer's press just after the dialog opens is taken for a double
-// click's second, which the dialog ignores (AlertDialogAction).
+/**
+ * confirm presses the button named name in dialog from the keyboard: a
+ * pointer's press just after the dialog opens is taken for a double
+ * click's second, which the dialog ignores (AlertDialogAction).
+ */
 async function confirm(dialog: ReturnType<typeof page.getByRole>, name: string) {
   dialog.getByRole("button", { name }).element().focus();
   await userEvent.keyboard("{Enter}");
 }
 
-// toolbar returns the reading pane's toolbar.
+/**
+ * toolbar returns the reading pane's toolbar.
+ */
 function toolbar() {
   return page.getByRole("toolbar", { name: "Conversation actions" });
 }
 
-// picker opens the toolbar's More and the picker named name in it.
+/**
+ * picker opens the toolbar's More and the picker named name in it.
+ */
 async function picker(name: string) {
   await userEvent.click(toolbar().getByRole("button", { name: "More actions" }));
   await userEvent.click(page.getByRole("menuitem", { name: `${name}…` }));

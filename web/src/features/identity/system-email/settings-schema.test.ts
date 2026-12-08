@@ -15,7 +15,9 @@ const saved: SystemEmailSettings = {
 };
 const values = settingsValues(saved);
 
-// The paths and messages of the issues found in value, given saved settings.
+/**
+ * The paths and messages of the issues found in value, given saved settings.
+ */
 function issuesWith(settings: SystemEmailSettings | undefined, value: typeof values) {
   const result = settingsSchema(settings).safeParse(value, { error: validationMessage });
   return (result.error?.issues ?? []).map(({ path, message }) => ({ path, message }));

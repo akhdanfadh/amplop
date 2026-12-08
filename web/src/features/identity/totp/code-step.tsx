@@ -12,20 +12,24 @@ import type { EnrollmentCodeSchema } from "./schema";
 const codeFields = ["code"] as const;
 const authenticator = codeFormats.authenticator;
 
-// The part of a generated mutation hook's result the form sends with, e.g.
-// useCheckTOTPEnrollmentCode()'s.
+/**
+ * The part of a generated mutation hook's result the form sends with, e.g.
+ * useCheckTOTPEnrollmentCode()'s.
+ */
 type CodeMutation<TData> = {
   mutateAsync: (variables: { data: { code: string } }) => Promise<TData>;
   error: ApiError | null;
   reset: () => void;
 };
 
-// CodeStep asks for a code from the authenticator app and sends
-// it with mutation: onDone receives the answer, onRefused a failure, after
-// its field error, if any, shows. label names the form for a screen reader;
-// action and working are its button's words. focusOnShow puts focus in the
-// field when it appears, for a step the member asked for, e.g. Replace
-// backup codes. children follow the button, e.g. a way back.
+/**
+ * CodeStep asks for a code from the authenticator app and sends
+ * it with mutation: onDone receives the answer, onRefused a failure, after
+ * its field error, if any, shows. label names the form for a screen reader;
+ * action and working are its button's words. focusOnShow puts focus in the
+ * field when it appears, for a step the member asked for, e.g. Replace
+ * backup codes. children follow the button, e.g. a way back.
+ */
 export function CodeStep<TData>({
   label,
   action,

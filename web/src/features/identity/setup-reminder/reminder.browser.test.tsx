@@ -33,16 +33,22 @@ const settings: SystemEmailSettings = {
   testedAt: null,
 };
 
-// What the fake server says about system email: nothing saved, saved
-// without a passing test, tested, a fault, or no answer yet.
+/**
+ * What the fake server says about system email: nothing saved, saved
+ * without a passing test, tested, a fault, or no answer yet.
+ */
 type SystemEmail = "none" | "untested" | "tested" | "fault" | "waiting";
 let systemEmail: SystemEmail = "none";
 
-// Opened is the part of the session a test chooses.
+/**
+ * Opened is the part of the session a test chooses.
+ */
 type Opened = Pick<CurrentSession, "role" | "emailVerified">;
 
-// serve returns a server opened is signed in to, whose system email read
-// answers as systemEmail says at the time of the read.
+/**
+ * serve returns a server opened is signed in to, whose system email read
+ * answers as systemEmail says at the time of the read.
+ */
 function serve(opened: Opened): Server {
   const server = fakeServer({ ...memberSession, ...opened });
   // Never resolved: a read that has not answered.
@@ -58,9 +64,11 @@ function serve(opened: Opened): Server {
   return server;
 }
 
-// open shows SetupReminder alone at address for opened, whose session
-// the query client already holds, as the route guard leaves it. It
-// returns the query client and the server.
+/**
+ * open shows SetupReminder alone at address for opened, whose session
+ * the query client already holds, as the route guard leaves it. It
+ * returns the query client and the server.
+ */
 async function open(opened: Opened, { address = "/" }: { address?: string } = {}) {
   const server = serve(opened).install();
   const client = testQueryClient();
@@ -86,8 +94,10 @@ async function open(opened: Opened, { address = "/" }: { address?: string } = {}
   return { client, server };
 }
 
-// settled waits until the system email read has answered and React has
-// drawn what it says.
+/**
+ * settled waits until the system email read has answered and React has
+ * drawn what it says.
+ */
 async function settled(client: QueryClient): Promise<void> {
   await waitFor(() =>
     expect(client.getQueryState(getGetSystemEmailQueryKey())?.status).not.toBe("pending"),
@@ -97,8 +107,10 @@ async function settled(client: QueryClient): Promise<void> {
   );
 }
 
-// systemEmailReads counts the reads of the system email settings server
-// got.
+/**
+ * systemEmailReads counts the reads of the system email settings server
+ * got.
+ */
 function systemEmailReads(server: Server): number {
   return server.requests.filter((asked) => asked.url.pathname === "/api/v0/system-email").length;
 }
@@ -253,18 +265,22 @@ describe("SetupReminder", () => {
   });
 });
 
-// loadApp loads the app at the Security page, which reads nothing in its
-// loader, for opened, and returns the router, its query client, and the
-// server.
+/**
+ * loadApp loads the app at the Security page, which reads nothing in its
+ * loader, for opened, and returns the router, its query client, and the
+ * server.
+ */
 async function loadApp(opened: Opened) {
   const server = serve(opened);
   const router = await appRouter("/settings/security", server);
   return { router, client: router.options.context.queryClient, server };
 }
 
-// loadedAgain loads router's page again, as a visit to another signed-in
-// page runs the signed-in loader again, and returns "loaded" as soon as
-// that finishes, or "waiting" when the retried look gives up on it.
+/**
+ * loadedAgain loads router's page again, as a visit to another signed-in
+ * page runs the signed-in loader again, and returns "loaded" as soon as
+ * that finishes, or "waiting" when the retried look gives up on it.
+ */
 function loadedAgain(router: Awaited<ReturnType<typeof appRouter>>): Promise<string> {
   let loaded = false;
   void router.invalidate().then(() => {

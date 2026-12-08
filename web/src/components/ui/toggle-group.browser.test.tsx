@@ -9,9 +9,11 @@ import { Tooltip, TooltipTrigger, restMs } from "./tooltip";
 import { applyTheme, type Theme } from "@/lib/theme";
 import { fakeClock } from "@/test/clock";
 
-// ThemeChoice is a popover holding a three-way theme choice, as the member
-// menu is; its name differs from its button's, which React Aria would
-// otherwise borrow.
+/**
+ * ThemeChoice is a popover holding a three-way theme choice, as the member
+ * menu is; its name differs from its button's, which React Aria would
+ * otherwise borrow.
+ */
 function ThemeChoice() {
   const [theme, setTheme] = useState("system");
   return (
@@ -35,8 +37,10 @@ function ThemeChoice() {
   );
 }
 
-// Themes is a two-way theme choice with a tooltip on each icon, whose
-// pick switches the page's theme as the member menu's does.
+/**
+ * Themes is a two-way theme choice with a tooltip on each icon, whose
+ * pick switches the page's theme as the member menu's does.
+ */
 function Themes() {
   const [theme, setTheme] = useState<Theme>("light");
   return (

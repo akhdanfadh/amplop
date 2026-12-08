@@ -20,15 +20,17 @@ import { defaultViewport } from "./viewport";
 // any test draws, text has its final width from the first frame.
 await document.fonts.load('1em "IBM Plex Sans Variable"');
 
-// The page's own fetch, which Vitest puts back before each test, sends
-// nothing to the API: a request for it with no fake server installed
-// fails as a lost connection does.
-//
-// NOTE: work a test left running can still read once its fake server is
-// gone, e.g. a navigation whose loader, a chunk loaded on first use, had
-// yet to run. Through Vite's dev proxy that read would reach whatever
-// listens on the Go server's port, and a 401 from there would end the
-// session on the next test's page.
+/**
+ * The page's own fetch, which Vitest puts back before each test, sends
+ * nothing to the API: a request for it with no fake server installed
+ * fails as a lost connection does.
+ *
+ * NOTE: work a test left running can still read once its fake server is
+ * gone, e.g. a navigation whose loader, a chunk loaded on first use, had
+ * yet to run. Through Vite's dev proxy that read would reach whatever
+ * listens on the Go server's port, and a 401 from there would end the
+ * session on the next test's page.
+ */
 const pageFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);

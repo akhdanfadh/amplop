@@ -17,7 +17,9 @@ const valid: ComposeValues = {
   body: "Noon?",
 };
 
-// issues returns each refused field's messages.
+/**
+ * issues returns each refused field's messages.
+ */
 function issues(values: ComposeValues): Record<string, string[]> {
   const result = ComposeSchema.safeParse(values);
   if (result.success) return {};

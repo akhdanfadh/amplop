@@ -59,16 +59,18 @@ function SheetOverlay({
   );
 }
 
-// Sheet is a dialog that slides in from a side of the window, e.g. the
-// sidebar's drawer. Its width on the left or right comes from
-// --sheet-width, else 75% of the window up to 24rem.
-//
-// DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, easing,
-// and duration are DESIGN.md's dialog ones; it slides only where motion is
-// welcome; the title is a dialog title (18/24, 600). It stays on React
-// Aria's ModalOverlay: React Aria's own Sheet (react-aria-components 1.22)
-// adds swiping but is new and built on scroll-driven animations, which not
-// every browser has yet.
+/**
+ * Sheet is a dialog that slides in from a side of the window, e.g. the
+ * sidebar's drawer. Its width on the left or right comes from
+ * --sheet-width, else 75% of the window up to 24rem.
+ *
+ * DESIGN: amplop's copy differs from shadcn's: the scrim, shadow, easing,
+ * and duration are DESIGN.md's dialog ones; it slides only where motion is
+ * welcome; the title is a dialog title (18/24, 600). It stays on React
+ * Aria's ModalOverlay: React Aria's own Sheet (react-aria-components 1.22)
+ * adds swiping but is new and built on scroll-driven animations, which not
+ * every browser has yet.
+ */
 function Sheet({
   className,
   children,
@@ -113,8 +115,10 @@ function Sheet({
   );
 }
 
-// SheetContent is Sheet under the name shadcn's Radix sheets use, so code
-// written for those reads the same.
+/**
+ * SheetContent is Sheet under the name shadcn's Radix sheets use, so code
+ * written for those reads the same.
+ */
 function SheetContent(props: React.ComponentProps<typeof Sheet>) {
   return <Sheet {...props} />;
 }

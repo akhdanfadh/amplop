@@ -21,13 +21,15 @@ const recipientSchema = SystemEmailTestMessageRecipient.extend({
   recipient: emailAddress(SystemEmailTestMessageRecipient.shape.recipient),
 });
 
-// TestMessageForm sends a test message with the saved settings, absent
-// before the first save. recipient is the address to start with. editing
-// says the settings form is open: the test waits, since it would test the
-// saved settings, not the ones shown. savedAt is when a save last may have
-// replaced the settings, in milliseconds, which hides an older result.
-// sendRequests counts the times "Save and send test" asked for a test:
-// each new count sends one, as pressing Send test message would.
+/**
+ * TestMessageForm sends a test message with the saved settings, absent
+ * before the first save. recipient is the address to start with. editing
+ * says the settings form is open: the test waits, since it would test the
+ * saved settings, not the ones shown. savedAt is when a save last may have
+ * replaced the settings, in milliseconds, which hides an older result.
+ * sendRequests counts the times "Save and send test" asked for a test:
+ * each new count sends one, as pressing Send test message would.
+ */
 export function TestMessageForm({
   settings,
   recipient,
@@ -124,7 +126,9 @@ export function TestMessageForm({
   );
 }
 
-// TestedStatus says whether the saved settings have passed a test.
+/**
+ * TestedStatus says whether the saved settings have passed a test.
+ */
 function TestedStatus({ settings }: { settings: SystemEmailSettings | undefined }): ReactElement {
   if (!settings) return <>{testText.noSettings}</>;
   if (!settings.testedAt) return <>{testText.untested}</>;

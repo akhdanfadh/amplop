@@ -9,28 +9,38 @@ import { Button } from "./button";
 import { Sheet, SheetTitle } from "./sheet";
 import { closeAbout, closeToasts, showError, shownAbout, Toaster } from "./toast";
 
-// Counts the toasts on screen now, without waiting.
+/**
+ * Counts the toasts on screen now, without waiting.
+ */
 function toasts(): number {
   return page.getByRole("alertdialog").elements().length;
 }
 
-// region returns the toasts' region, which React Aria names by their count.
+/**
+ * region returns the toasts' region, which React Aria names by their count.
+ */
 function region() {
   return page.getByRole("region", { name: /notification/ });
 }
 
-// underToasts returns the height between the toasts' region and the
-// window's lower edge.
+/**
+ * underToasts returns the height between the toasts' region and the
+ * window's lower edge.
+ */
 function underToasts(): number {
   return window.innerHeight - region().element().getBoundingClientRect().bottom;
 }
 
-// toastSpace returns the space the toasts take, as Toaster sets it.
+/**
+ * toastSpace returns the space the toasts take, as Toaster sets it.
+ */
 function toastSpace(): string {
   return document.documentElement.style.getPropertyValue("--toast-space");
 }
 
-// Host has a button that opens a drawer, beside the toast region.
+/**
+ * Host has a button that opens a drawer, beside the toast region.
+ */
 function Host() {
   const [open, setOpen] = useState(false);
   return (
@@ -44,7 +54,9 @@ function Host() {
   );
 }
 
-// The fake clock of the running test.
+/**
+ * The fake clock of the running test.
+ */
 let clock: Clock;
 
 beforeEach(() => {

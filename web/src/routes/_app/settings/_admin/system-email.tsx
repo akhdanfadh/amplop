@@ -23,7 +23,9 @@ import {
 
 const unauthorized = 401;
 
-// systemEmailLoader reads what the page shows before it draws.
+/**
+ * systemEmailLoader reads what the page shows before it draws.
+ */
 export const systemEmailLoader = cachedLoader(getGetSystemEmailQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/system-email")({
@@ -32,8 +34,10 @@ export const Route = createFileRoute("/_app/settings/_admin/system-email")({
   head: () => ({ meta: [{ title: "System email - amplop" }] }),
 });
 
-// SystemEmail is the mail server amplop sends its own messages through: the
-// saved settings, a form to change them, and a test message.
+/**
+ * SystemEmail is the mail server amplop sends its own messages through: the
+ * saved settings, a form to change them, and a test message.
+ */
 function SystemEmail(): ReactElement {
   const { session } = Route.useRouteContext();
   const loaded = Route.useLoaderData();

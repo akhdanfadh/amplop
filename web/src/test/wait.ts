@@ -1,22 +1,26 @@
 import { vi } from "vite-plus/test";
 import { waitBudgetMs } from "./wait-budget";
 
-// waitFor runs check again until it stops throwing, within the browser
-// tests' wait budget (waitBudgetMs). It resolves once check passes and
-// rejects with check's last error when the budget runs out.
-//
-// DESIGN: check is synchronous. An expect.element inside a retried check
-// waits for the test's remaining time, so the check would never run
-// twice.
+/**
+ * waitFor runs check again until it stops throwing, within the browser
+ * tests' wait budget (waitBudgetMs). It resolves once check passes and
+ * rejects with check's last error when the budget runs out.
+ *
+ * DESIGN: check is synchronous. An expect.element inside a retried check
+ * waits for the test's remaining time, so the check would never run
+ * twice.
+ */
 export function waitFor(check: () => void): Promise<void> {
   return vi.waitFor(check, { timeout: waitBudgetMs });
 }
 
-// repeatUntil runs act, then reached, again until neither throws, within
-// the browser tests' wait budget, e.g. a key press until it has moved
-// focus where reached expects it. It resolves once reached passes and
-// rejects when the budget runs out: with the last error, or with a
-// timeout when act never settles.
+/**
+ * repeatUntil runs act, then reached, again until neither throws, within
+ * the browser tests' wait budget, e.g. a key press until it has moved
+ * focus where reached expects it. It resolves once reached passes and
+ * rejects when the budget runs out: with the last error, or with a
+ * timeout when act never settles.
+ */
 export function repeatUntil(act: () => Promise<void>, reached: () => void): Promise<void> {
   return vi.waitFor(
     async () => {
