@@ -20,7 +20,7 @@ const unauthorized = 401;
 /**
  * registrationLoader reads what the page shows before it draws.
  */
-export const registrationLoader = cachedLoader(getGetRegistrationSettingsQueryOptions);
+const registrationLoader = cachedLoader(getGetRegistrationSettingsQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/registration")({
   loader: registrationLoader,

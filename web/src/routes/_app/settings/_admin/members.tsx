@@ -19,7 +19,7 @@ const unauthorized = 401;
 /**
  * membersLoader reads what the page shows before it draws.
  */
-export const membersLoader = cachedLoader(getListMembersQueryOptions);
+const membersLoader = cachedLoader(getListMembersQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/members")({
   loader: membersLoader,

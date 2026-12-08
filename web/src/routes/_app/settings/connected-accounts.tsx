@@ -34,11 +34,7 @@ const unauthorized = 401;
  * answered after the other read's fault would show the failure view
  * instead of the signed-out one.
  */
-export async function connectedAccountsLoader({
-  context,
-}: {
-  context: { queryClient: QueryClient };
-}) {
+async function connectedAccountsLoader({ context }: { context: { queryClient: QueryClient } }) {
   const client = context.queryClient;
   const [list, providers] = await Promise.allSettled([
     cachedRead(client, getListConnectedAccountsQueryOptions()),

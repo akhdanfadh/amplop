@@ -26,7 +26,7 @@ const unauthorized = 401;
 /**
  * systemEmailLoader reads what the page shows before it draws.
  */
-export const systemEmailLoader = cachedLoader(getGetSystemEmailQueryOptions);
+const systemEmailLoader = cachedLoader(getGetSystemEmailQueryOptions);
 
 export const Route = createFileRoute("/_app/settings/_admin/system-email")({
   loader: systemEmailLoader,
