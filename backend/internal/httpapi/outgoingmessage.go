@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/access"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"
@@ -274,7 +275,7 @@ func registerOutgoingMessageSend(api huma.API, handler outgoingMessageHandler) {
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     outgoingMessageSendResponses(api),
@@ -413,7 +414,7 @@ func registerReplyToMessage(api huma.API, handler outgoingMessageHandler) {
 			"Its subject is the answered message's, cut at 500 characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. " +
 			"Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     replyResponses(api),
@@ -490,7 +491,7 @@ func registerOutgoingMessageList(api huma.API, handler outgoingMessageHandler) {
 		Summary:     "List Outgoing Messages",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListOutgoingMessages)
 }
@@ -524,7 +525,7 @@ func registerOutgoingMessageRead(api huma.API, handler outgoingMessageHandler) {
 		Summary:     "Get Outgoing Message",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Returns one of the signed-in account's outgoing messages with its body and status.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   outgoingMessageResponses(api),
 	}, handler.handleGetOutgoingMessage)
@@ -569,7 +570,7 @@ func registerSendAgain(api huma.API, handler outgoingMessageHandler) {
 			"With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. " +
 			"The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. " +
 			sendLimitDescription,
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     sendAgainResponses(api),
@@ -647,7 +648,7 @@ func registerOutgoingMessageDismissal(api huma.API, handler outgoingMessageHandl
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. " +
 			"It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.",
-		Metadata:   map[string]any{accessKey: session.AccessMember},
+		Metadata:   map[string]any{accessKey: access.Member},
 		Security:   []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:  dismissResponses(api),
 		Extensions: idempotent(),

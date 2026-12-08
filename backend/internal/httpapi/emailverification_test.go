@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/access"
 )
 
 // fakeEmailVerification records each call and answers with address and err.
@@ -208,11 +209,11 @@ func TestEmailVerificationOpenAPI(t *testing.T) {
 	for _, op := range []struct {
 		operation *huma.Operation
 		id        string
-		access    session.Access
+		access    access.Level
 		statuses  []string
 	}{
-		{doc.Paths["/account/email-verification"].Post, "requestEmailVerification", session.AccessMember, []string{"200", "401", "403", "409", "429", "500", "502", "503"}},
-		{doc.Paths["/email-verifications/redeem"].Post, "redeemEmailVerification", session.AccessPublic, []string{"200", "400", "403", "404", "408", "413", "415", "422", "429", "500", "503"}},
+		{doc.Paths["/account/email-verification"].Post, "requestEmailVerification", access.Member, []string{"200", "401", "403", "409", "429", "500", "502", "503"}},
+		{doc.Paths["/email-verifications/redeem"].Post, "redeemEmailVerification", access.Public, []string{"200", "400", "403", "404", "408", "413", "415", "422", "429", "500", "503"}},
 	} {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)

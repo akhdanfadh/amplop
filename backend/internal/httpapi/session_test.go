@@ -23,6 +23,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -138,13 +139,13 @@ func requestAuthenticated(api *API, method, path, body string) *httptest.Respons
 // member access, or an administrator who still needs TOTP, with enrollment
 // access.
 func memberSessions(role account.Role) *fakeSessions {
-	access := session.AccessMember
+	level := access.Member
 	if role == account.RoleAdmin {
-		access = session.AccessEnrollment
+		level = access.Enrollment
 	}
 	return &fakeSessions{identity: session.Identity{
 		User:   account.User{ID: 42, Email: "alice@example.com", Role: role},
-		Access: access, TOTPRequired: role == account.RoleAdmin,
+		Access: level, TOTPRequired: role == account.RoleAdmin,
 	}}
 }
 
@@ -381,7 +382,7 @@ func TestDeleteCurrentSession(t *testing.T) {
 	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
 			service := &fakeSessions{identity: session.Identity{
-				User: account.User{ID: 42, Role: role}, Access: session.AccessMember, TOTPRequired: role == account.RoleAdmin,
+				User: account.User{ID: 42, Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin,
 			}, reference: ref}
 			api := New(discard, Services{Session: service})
 			request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
@@ -435,7 +436,7 @@ func TestSignOutUnauthenticated(t *testing.T) {
 func TestSignOutDuplicateCookies(t *testing.T) {
 	ref := checkedReference(t)
 	service := &fakeSessions{identity: session.Identity{
-		User: account.User{ID: 42, Role: account.RoleMember}, Access: session.AccessMember,
+		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
 	}, reference: ref}
 	api := New(discard, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
@@ -458,7 +459,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	lost := errors.New("session storage unavailable")
 	service := &fakeSessions{identity: session.Identity{
-		User: account.User{ID: 42, Role: account.RoleMember}, Access: session.AccessMember,
+		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
 	}, signOutErr: lost}
 	api := New(logger, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
@@ -501,7 +502,7 @@ func TestSignOutOpenAPI(t *testing.T) {
 	require.NotNil(t, path.Delete)
 	op := path.Delete
 	assert.Equal(t, "deleteCurrentSession", op.OperationID)
-	assert.Equal(t, session.AccessEnrollment, op.Metadata[accessKey])
+	assert.Equal(t, access.Enrollment, op.Metadata[accessKey])
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
@@ -734,7 +735,7 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 	} {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
-		assert.Equal(t, session.AccessMember, c.op.Metadata[accessKey], c.id)
+		assert.Equal(t, access.Member, c.op.Metadata[accessKey], c.id)
 		assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, c.op.Security, c.id)
 		want := []string{"500", "503"}
 		for _, status := range c.statuses {

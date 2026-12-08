@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/access"
 )
 
 // ========================
@@ -84,7 +85,7 @@ func registerAccountSync(api huma.API, handler connectedAccountHandler) {
 		Description: "Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. " +
 			"A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. " +
 			"One request per account every 15 seconds. The account's allowedActions in the list says whether it can sync now.",
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusAccepted,
 		Responses:     responses,

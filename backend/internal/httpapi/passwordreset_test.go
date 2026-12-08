@@ -22,7 +22,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
 )
@@ -263,7 +263,7 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 		operation := item.Post
 		require.NotNil(t, operation, c.id)
 		assert.Equal(t, c.id, operation.OperationID)
-		assert.Equal(t, session.AccessPublic, operation.Metadata[accessKey], c.id)
+		assert.Equal(t, access.Public, operation.Metadata[accessKey], c.id)
 		assert.Empty(t, operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(operation.Responses)), c.id)
 	}

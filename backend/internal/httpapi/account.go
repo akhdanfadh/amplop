@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -56,7 +57,7 @@ type setupStatus struct {
 func registerSetupStatus(api huma.API, handler accountHandler) {
 	huma.Register(api, huma.Operation{
 		OperationID: "getSetupStatus",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 		Method:      http.MethodGet,
 		Path:        setupPath,
 		Summary:     "Get Setup Status",
@@ -125,7 +126,7 @@ type firstAdmin struct {
 func registerFirstAdmin(api huma.API, handler accountHandler) {
 	huma.Register(api, huma.Operation{
 		OperationID:   "createFirstAdmin",
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          setupPath,
 		Summary:       "Create First Administrator",

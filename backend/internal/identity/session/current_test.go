@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/access"
 )
 
 type currentStorage struct {
@@ -77,7 +78,7 @@ func TestCurrent(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, user, current.Identity.User)
-	assert.Equal(t, AccessEnrollment, current.Identity.Access, "an admin without TOTP may only set it up")
+	assert.Equal(t, access.Enrollment, current.Identity.Access, "an admin without TOTP may only set it up")
 	assert.True(t, current.Identity.TOTPRequired)
 	assert.NotZero(t, current.Session)
 	assert.Equal(t, issued.State.ID, current.Session.ID())
@@ -90,7 +91,7 @@ func TestCurrent(t *testing.T) {
 	current, err = service.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, user, current.Identity.User)
-	assert.Equal(t, AccessMember, current.Identity.Access)
+	assert.Equal(t, access.Member, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 	assert.Equal(t, 2, reads)
 	assert.Equal(t, clock.Now(), store.row.LastUsedAt)
@@ -214,13 +215,13 @@ func TestCurrentAccess(t *testing.T) {
 		role      account.Role
 		confirmed bool
 		verified  bool
-		access    Access
+		access    access.Level
 		required  bool
 	}{
-		{"admin off", account.RoleAdmin, false, false, AccessEnrollment, true},
-		{"admin on", account.RoleAdmin, true, true, AccessAdmin, false},
-		{"member off", account.RoleMember, false, true, AccessMember, false},
-		{"member on", account.RoleMember, true, false, AccessMember, false},
+		{"admin off", account.RoleAdmin, false, false, access.Enrollment, true},
+		{"admin on", account.RoleAdmin, true, true, access.Admin, false},
+		{"member off", account.RoleMember, false, true, access.Member, false},
+		{"member on", account.RoleMember, true, false, access.Member, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			issued := newSession(42, Device{}, maxLifetime, time.Now)

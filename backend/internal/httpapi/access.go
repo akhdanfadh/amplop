@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 // accessKey names the shared operation metadata entry for required access.
@@ -48,7 +49,7 @@ func withAccess(api huma.API, service sessionService) func(huma.Context, func(hu
 		}
 
 		identity := current.Identity
-		known := identity.Access >= session.AccessEnrollment && identity.Access <= session.AccessAdmin && knownRole(identity)
+		known := identity.Access >= access.Enrollment && identity.Access <= access.Admin && knownRole(identity)
 		// An administrator without two-factor authentication may only set it up.
 		if known && needsTOTP(op) && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
 			writeProblem(humagin.Unwrap(ctx), totpRequiredProblem())
@@ -64,10 +65,10 @@ func withAccess(api huma.API, service sessionService) func(huma.Context, func(hu
 
 // operationAccess returns op's required access level from its metadata.
 // Missing or invalid metadata requires admin access.
-func operationAccess(op *huma.Operation) session.Access {
-	level, ok := op.Metadata[accessKey].(session.Access)
-	if !ok || level < session.AccessPublic || level > session.AccessAdmin {
-		return session.AccessAdmin
+func operationAccess(op *huma.Operation) access.Level {
+	level, ok := op.Metadata[accessKey].(access.Level)
+	if !ok || level < access.Public || level > access.Admin {
+		return access.Admin
 	}
 	return level
 }
@@ -75,13 +76,13 @@ func operationAccess(op *huma.Operation) session.Access {
 // needsSession reports whether [withAccess] refuses a request to op without
 // a session.
 func needsSession(op *huma.Operation) bool {
-	return operationAccess(op) > session.AccessPublic
+	return operationAccess(op) > access.Public
 }
 
 // needsTOTP reports whether [withAccess] refuses an administrator without
 // confirmed two-factor authentication on op.
 func needsTOTP(op *huma.Operation) bool {
-	return operationAccess(op) > session.AccessEnrollment
+	return operationAccess(op) > access.Enrollment
 }
 
 // adminOnly reports whether [withAccess] refuses a member on op with
@@ -93,12 +94,12 @@ func needsTOTP(op *huma.Operation) bool {
 // with totp-required first, and a session of an unknown role fails the
 // session check before access is compared.
 func adminOnly(op *huma.Operation) bool {
-	return operationAccess(op) == session.AccessAdmin
+	return operationAccess(op) == access.Admin
 }
 
 // memberAllowed reports whether identity may use member operations.
 func memberAllowed(identity session.Identity) bool {
-	return identity.Access >= session.AccessMember && identity.Access <= session.AccessAdmin && knownRole(identity)
+	return identity.Access >= access.Member && identity.Access <= access.Admin && knownRole(identity)
 }
 
 // knownRole reports whether identity's role is one access checks know.

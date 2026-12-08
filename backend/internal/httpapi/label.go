@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/access"
 )
 
 const labelsPath = "/labels"
@@ -185,7 +186,7 @@ func registerLabelCreate(api huma.API, handler labelHandler) {
 		Tags:        []string{tagLabels},
 		Description: "Makes a label in one of the signed-in account's connected accounts, at its provider, and returns it as the provider saved it. " +
 			"amplop then lists the account's labels at the provider and saves them, as a sync does.",
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusCreated,
 		Responses:     responses,
@@ -233,7 +234,7 @@ func registerLabelEdit(api huma.API, handler labelHandler) {
 		Description: "Renames a label, moves it under another of its account's labels or to the top, or both, at its provider, and returns it as the provider saved it. " +
 			"The labels inside it follow, keeping their own names; its conversations stay in it. " +
 			"A provider may do it in steps: when one fails, the rest of the change is not made, and List Places shows the labels as the provider has them.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleEditLabel)
@@ -269,7 +270,7 @@ func registerLabelDelete(api huma.API, handler labelHandler) {
 		Tags:        []string{tagLabels},
 		Description: "Deletes a label and every label inside it at its provider, the deepest first, and never their mail: their conversations keep their other places and stay in All mail. " +
 			"A label already gone at the provider counts as deleted, so a delete that failed part way finishes when asked again.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleDeleteLabel)

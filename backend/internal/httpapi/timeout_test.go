@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/infra/logging"
+	"amplop/internal/util/access"
 )
 
 // A handler waiting on slow work sees its context end after the timeout.
@@ -54,7 +54,7 @@ func TestRequestTimeout(t *testing.T) {
 		var ok bool
 		huma.Register(a.api, huma.Operation{
 			OperationID: "getDeadline",
-			Metadata:    map[string]any{accessKey: session.AccessPublic},
+			Metadata:    map[string]any{accessKey: access.Public},
 			Method:      http.MethodGet,
 			Path:        "/deadline",
 		}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
@@ -85,7 +85,7 @@ func timeoutAPI(t *testing.T, d time.Duration, wait func(ctx context.Context) er
 	a := New(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil))), Services{RequestTimeout: d})
 	huma.Register(a.api, huma.Operation{
 		OperationID: "getWait",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 		Method:      http.MethodGet,
 		Path:        "/wait",
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {

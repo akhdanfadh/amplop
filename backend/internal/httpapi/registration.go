@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -68,7 +69,7 @@ func registerGetRegistration(api huma.API, handler registrationHandler) {
 		Summary:     "Get Registration Status",
 		Tags:        []string{tagRegistration},
 		Description: "Whether visitors can register.",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 	}, handler.handleGetRegistration)
 }
 
@@ -110,7 +111,7 @@ func registerRegistrationSettings(api huma.API, handler registrationHandler) {
 		Path:        registrationSettingsPath,
 		Summary:     "Get Registration Settings",
 		Tags:        []string{tagRegistration},
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetRegistrationSettings)
 }
@@ -156,7 +157,7 @@ func registerRegistrationSave(api huma.API, handler registrationHandler) {
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
 		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.",
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   registrationSaveResponses(api),
 	}, handler.handleSaveRegistration)
@@ -239,7 +240,7 @@ func registerRegistrationRequest(api huma.API, handler registrationHandler) {
 		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
 			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
 			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 		Middlewares: huma.Middlewares{withNoStore},
 		Responses:   registrationRequestResponses(api),
 	}, handler.handleRequestRegistrationLink)
@@ -321,7 +322,7 @@ func registerRegistrationComplete(api huma.API, handler registrationHandler) {
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
 			"Uses up every link sent to that email. Needs no session and signs no one in.",
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Middlewares:   huma.Middlewares{withNoStore},
 		DefaultStatus: http.StatusCreated,
 		Responses:     registrationCompleteResponses(api),

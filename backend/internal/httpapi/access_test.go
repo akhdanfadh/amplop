@@ -16,12 +16,13 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 func TestAccessGate(t *testing.T) {
-	member := session.Identity{User: account.User{ID: 42, Role: account.RoleMember}, Access: session.AccessMember}
-	adminPending := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: session.AccessEnrollment, TOTPRequired: true}
-	admin := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: session.AccessAdmin}
+	member := session.Identity{User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member}
+	adminPending := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}
+	admin := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Admin}
 	for _, c := range []struct {
 		name     string
 		level    any
@@ -31,22 +32,22 @@ func TestAccessGate(t *testing.T) {
 		code     int
 		typ      string
 	}{
-		{"public", session.AccessPublic, member, "", nil, http.StatusOK, ""},
-		{"no cookie", session.AccessMember, member, "", nil, http.StatusUnauthorized, "unauthenticated"},
-		{"expired", session.AccessMember, member, "expired-secret", session.ErrUnauthenticated, http.StatusUnauthorized, "unauthenticated"},
-		{"member", session.AccessMember, member, "test-secret", nil, http.StatusOK, ""},
-		{"pending admin", session.AccessEnrollment, adminPending, "test-secret", nil, http.StatusOK, ""},
-		{"member at enrollment level", session.AccessEnrollment, member, "test-secret", nil, http.StatusOK, ""},
-		{"pending admin as member", session.AccessMember, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"member as admin", session.AccessAdmin, member, "test-secret", nil, http.StatusForbidden, "forbidden"},
-		{"pending admin as admin", session.AccessAdmin, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"member cannot claim enrollment", session.AccessMember, session.Identity{User: member.User, Access: session.AccessEnrollment}, "test-secret", nil, http.StatusForbidden, "forbidden"},
-		{"admin", session.AccessAdmin, admin, "test-secret", nil, http.StatusOK, ""},
+		{"public", access.Public, member, "", nil, http.StatusOK, ""},
+		{"no cookie", access.Member, member, "", nil, http.StatusUnauthorized, "unauthenticated"},
+		{"expired", access.Member, member, "expired-secret", session.ErrUnauthenticated, http.StatusUnauthorized, "unauthenticated"},
+		{"member", access.Member, member, "test-secret", nil, http.StatusOK, ""},
+		{"pending admin", access.Enrollment, adminPending, "test-secret", nil, http.StatusOK, ""},
+		{"member at enrollment level", access.Enrollment, member, "test-secret", nil, http.StatusOK, ""},
+		{"pending admin as member", access.Member, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
+		{"member as admin", access.Admin, member, "test-secret", nil, http.StatusForbidden, "forbidden"},
+		{"pending admin as admin", access.Admin, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
+		{"member cannot claim enrollment", access.Member, session.Identity{User: member.User, Access: access.Enrollment}, "test-secret", nil, http.StatusForbidden, "forbidden"},
+		{"admin", access.Admin, admin, "test-secret", nil, http.StatusOK, ""},
 		{"omitted defaults admin", nil, adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
 		{"wrong metadata type", "public", adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"unknown level", session.Access(-1), adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
-		{"unknown high level", session.Access(99), member, "test-secret", nil, http.StatusForbidden, "forbidden"},
-		{"member cannot gain admin", session.AccessAdmin, session.Identity{User: member.User, Access: session.AccessAdmin}, "test-secret", nil, http.StatusForbidden, "forbidden"},
+		{"unknown level", access.Level(-1), adminPending, "test-secret", nil, http.StatusForbidden, "totp-required"},
+		{"unknown high level", access.Level(99), member, "test-secret", nil, http.StatusForbidden, "forbidden"},
+		{"member cannot gain admin", access.Admin, session.Identity{User: member.User, Access: access.Admin}, "test-secret", nil, http.StatusForbidden, "forbidden"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSessions{identity: c.identity, currentErr: c.err}
@@ -54,7 +55,7 @@ func TestAccessGate(t *testing.T) {
 			called := false
 			huma.Register(api.api, huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access", Metadata: map[string]any{accessKey: c.level}}, func(ctx context.Context, _ *struct{}) (*output[healthStatus], error) {
 				called = true
-				if c.level != session.AccessPublic {
+				if c.level != access.Public {
 					assert.Equal(t, c.identity, ctx.Value(sessionKey{}).(session.Authenticated).Identity)
 				}
 				return respondData(healthStatus{Status: "ok"}), nil
@@ -84,7 +85,7 @@ func TestAccessGate(t *testing.T) {
 			} else {
 				assert.Empty(t, response.Result().Cookies())
 			}
-			if c.level == session.AccessPublic || c.cookie == "" {
+			if c.level == access.Public || c.cookie == "" {
 				assert.Zero(t, service.currentCalls)
 			} else {
 				assert.Equal(t, 1, service.currentCalls)
@@ -98,7 +99,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 	api := New(discard, Services{Session: service})
 	for i, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
-			service.identity = session.Identity{User: account.User{ID: 42, Email: "admin@example.com", Role: role}, Access: session.AccessMember, TOTPRequired: role == account.RoleAdmin, EmailVerified: role == account.RoleMember}
+			service.identity = session.Identity{User: account.User{ID: 42, Email: "admin@example.com", Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin, EmailVerified: role == account.RoleMember}
 			request := httptest.NewRequest(http.MethodGet, "/api/v0/sessions/current", nil)
 			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
 			response := httptest.NewRecorder()
@@ -120,7 +121,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 func TestAccessBeforeValidation(t *testing.T) {
 	api := New(discard, Services{})
 	called := false
-	huma.Register(api.api, huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write", Metadata: map[string]any{accessKey: session.AccessMember}}, func(_ context.Context, _ *struct {
+	huma.Register(api.api, huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write", Metadata: map[string]any{accessKey: access.Member}}, func(_ context.Context, _ *struct {
 		Body struct {
 			Required string `json:"required"`
 		}
@@ -145,7 +146,7 @@ func TestAccessStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	service := &fakeSessions{currentErr: errors.New("session storage unavailable")}
 	api := New(logger, Services{Session: service})
-	huma.Register(api.api, huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read", Metadata: map[string]any{accessKey: session.AccessMember}}, func(context.Context, *struct{}) (*output[healthStatus], error) {
+	huma.Register(api.api, huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read", Metadata: map[string]any{accessKey: access.Member}}, func(context.Context, *struct{}) (*output[healthStatus], error) {
 		return respondData(healthStatus{Status: "ok"}), nil
 	})
 	request := httptest.NewRequest(http.MethodGet, "/api/v0/member-read", nil)
@@ -170,11 +171,11 @@ func TestAccessDeclarations(t *testing.T) {
 		doc.Paths["/sessions"].Post,
 	} {
 		require.NotNil(t, op)
-		assert.Equal(t, session.AccessPublic, op.Metadata[accessKey], op.OperationID)
+		assert.Equal(t, access.Public, op.Metadata[accessKey], op.OperationID)
 	}
 	current := doc.Paths["/sessions/current"].Get
 	require.NotNil(t, current)
-	assert.Equal(t, session.AccessEnrollment, current.Metadata[accessKey])
+	assert.Equal(t, access.Enrollment, current.Metadata[accessKey])
 	assert.Equal(t, "getCurrentSession", current.OperationID)
 	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, current.Security)
 	assert.NotNil(t, current.Responses[strconv.Itoa(http.StatusOK)])
@@ -200,12 +201,12 @@ func TestEnrollmentAccessDocumented(t *testing.T) {
 	var enrollment []string
 	for _, op := range operations(doc) {
 		examples := examplesAt(doc, op, http.StatusForbidden)
-		if operationAccess(op) > session.AccessEnrollment {
+		if operationAccess(op) > access.Enrollment {
 			assert.Equal(t, totpRequiredProblem(), examples["totpRequired"], op.OperationID)
 			continue
 		}
 		assert.NotContains(t, examples, "totpRequired", op.OperationID)
-		if operationAccess(op) == session.AccessEnrollment {
+		if operationAccess(op) == access.Enrollment {
 			enrollment = append(enrollment, op.OperationID)
 		}
 	}

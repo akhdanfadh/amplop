@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 // registerHealth adds the health operation.
@@ -28,7 +28,7 @@ type healthStatus struct {
 func registerGetHealth(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID:   "getHealth",
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodGet,
 		Path:          healthPath,
 		Summary:       "Check Health",

@@ -830,11 +830,11 @@ Session checks may refresh activity timestamps or delete expired session rows.
 Cross-site protection always allows these methods; use write methods for actions.
 
 Access checks use Huma middleware because it can read the matched operation's
-`Metadata["access"]`. Declare `session.AccessPublic` for public operations,
-`session.AccessEnrollment` for those an administrator still setting up
-two-factor authentication may use too (reading the session, signing out,
-the setup itself), `session.AccessMember` for any valid session, or
-`session.AccessAdmin` for administrators with confirmed TOTP. Missing or
+`Metadata["access"]`. Declare `access.Public` (`internal/util/access`) for
+public operations, `access.Enrollment` for those an administrator still
+setting up two-factor authentication may use too (reading the session,
+signing out, the setup itself), `access.Member` for any valid session, or
+`access.Admin` for administrators with confirmed TOTP. Missing or
 invalid metadata requires admin access. This metadata is shared endpoint
 configuration. Each request's context holds the checked session reference
 and user's identity.
@@ -1739,7 +1739,7 @@ operation answers 403 `totp-required`, and its session lives 15 minutes.
 Finishing enrollment replaces it with a full session. Members always
 receive member access and `totpRequired: false`, whether or not they enable
 TOTP. Operations declare their level in `accessKey` metadata
-(`session.AccessEnrollment`, `AccessMember`, `AccessAdmin`); missing
+(`access.Enrollment`, `access.Member`, `access.Admin`); missing
 metadata means admin.
 
 Identity reads the current account and factor through the session row in one
@@ -3794,8 +3794,9 @@ area they serve. The database code sits in each area,
   `emailaddress` (the address rule), `attemptlimit` (the window count),
   `randomsecret` (emailed link secrets and their hashes), `clientprefix`
   (which addresses count as one client), `encryption` (stored secrets
-  under a rotating key list), or `sensitive` (a secret that prints as a
-  placeholder and that encoders refuse).
+  under a rotating key list), `sensitive` (a secret that prints as a
+  placeholder and that encoders refuse), `access` (the four levels an
+  operation asks of its caller), or `memberid` (a member's ID).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)

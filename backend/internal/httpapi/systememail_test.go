@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -70,7 +71,7 @@ func systemEmailSettingsFixture() systememail.Settings {
 func adminSessions() *fakeSessions {
 	return &fakeSessions{identity: session.Identity{
 		User:   account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin},
-		Access: session.AccessAdmin,
+		Access: access.Admin,
 	}}
 }
 
@@ -338,8 +339,8 @@ func TestSystemEmailUnexpectedFailure(t *testing.T) {
 // Every operation needs admin access: members and administrators without
 // TOTP are refused before any service runs.
 func TestSystemEmailAccess(t *testing.T) {
-	member := &fakeSessions{identity: session.Identity{User: account.User{ID: 7, Role: account.RoleMember}, Access: session.AccessMember}}
-	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: session.AccessEnrollment, TOTPRequired: true}}
+	member := &fakeSessions{identity: session.Identity{User: account.User{ID: 7, Role: account.RoleMember}, Access: access.Member}}
+	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}}
 	for _, op := range []struct {
 		name, method, path, body string
 	}{
@@ -386,7 +387,7 @@ func TestSystemEmailOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, session.AccessAdmin, operation.Metadata[accessKey], op.id)
+		assert.Equal(t, access.Admin, operation.Metadata[accessKey], op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)

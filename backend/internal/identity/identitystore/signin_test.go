@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/util/access"
 )
 
 func TestStartSignInPersistence(t *testing.T) {
@@ -82,7 +83,7 @@ func TestSignInFirstAdminPersistence(t *testing.T) {
 	assert.Equal(t, now.Add(15*time.Minute), stored.ExpiresAt)
 	current, err := service.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, session.AccessEnrollment, current.Identity.Access)
+	assert.Equal(t, access.Enrollment, current.Identity.Access)
 
 	// Once the account is no longer an administrator, nothing is issued.
 	_, err = conn.Exec(t.Context(), "UPDATE users SET role = 'member' WHERE id = $1", user.ID)

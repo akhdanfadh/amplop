@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/access"
 )
 
 const (
@@ -93,7 +94,7 @@ func registerTOTPStatus(api huma.API, handler totpHandler) {
 		Path:        totpPath,
 		Summary:     "Get Two-Factor Status",
 		Tags:        []string{tagTwoFactor},
-		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:    map[string]any{accessKey: access.Enrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetTOTPStatus)
 }
@@ -187,7 +188,7 @@ func registerTOTPEnrollment(api huma.API, handler totpHandler) {
 		Tags:          []string{tagTwoFactor},
 		Description:   "Checks the password, then starts an enrollment, or returns the same secret for one started in the last 15 minutes. An older unfinished enrollment is replaced. Both answer 201. Wrong passwords count toward the sign-in limits.",
 		DefaultStatus: http.StatusCreated,
-		Metadata:      map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:      map[string]any{accessKey: access.Enrollment},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:     totpEnrollmentResponses(api),
 	}, handler.handleStartTOTPEnrollment)
@@ -253,7 +254,7 @@ func registerTOTPCancellation(api huma.API, handler totpHandler) {
 		Tags:          []string{tagTwoFactor},
 		Description:   "Removes an unfinished enrollment and any backup codes waiting. Repeating cancellation succeeds if no factor remains. Confirmed authenticators cannot be canceled; existing sessions stay signed in.",
 		DefaultStatus: http.StatusOK,
-		Metadata:      map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:      map[string]any{accessKey: access.Enrollment},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:     totpCancellationResponses(api),
 	}, handler.handleCancelTOTPEnrollment)
@@ -299,7 +300,7 @@ func registerTOTPCodeCheck(api huma.API, handler totpHandler) {
 		Summary:     "Check Two-Factor Enrollment Code",
 		Tags:        []string{tagTwoFactor},
 		Description: "Checks a code from the authenticator being set up, then returns ten backup codes and a one-time token. Two-factor authentication stays off until Finish Two-Factor Enrollment.",
-		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:    map[string]any{accessKey: access.Enrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   totpCodeCheckResponses(api),
 	}, handler.handleCheckTOTPEnrollmentCode)
@@ -382,7 +383,7 @@ func registerTOTPFinish(api huma.API, handler totpHandler) {
 		Summary:     "Finish Two-Factor Enrollment",
 		Tags:        []string{tagTwoFactor},
 		Description: "Call once the person has saved the backup codes. Turns two-factor authentication on, makes the codes active, ends all existing sessions, and issues a replacement session cookie. An administrator's 15-minute enrollment session becomes a full one.",
-		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:    map[string]any{accessKey: access.Enrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   totpFinishResponses(api),
 	}, handler.handleFinishTOTPEnrollment)
@@ -427,7 +428,7 @@ func registerWaitingBackupCodes(api huma.API, handler totpHandler) {
 		Summary:     "Show Waiting Backup Codes",
 		Tags:        []string{tagTwoFactor},
 		Description: "Checks the password, then returns an unfinished enrollment's backup codes, waiting to be saved, with a new one-time token that replaces the earlier one. Codes made by Replace Backup Codes are never shown again: once two-factor authentication is on, only a fresh authenticator code makes new ones. Wrong passwords count toward the sign-in limits.",
-		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:    map[string]any{accessKey: access.Enrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   waitingBackupCodesResponses(api),
 	}, handler.handleShowWaitingTOTPBackupCodes)
@@ -471,7 +472,7 @@ func registerBackupReplacement(api huma.API, handler totpHandler) {
 		Summary:     "Replace Backup Codes",
 		Tags:        []string{tagTwoFactor},
 		Description: "Requires a fresh authenticator code. Returns ten new backup codes and a one-time token, in this answer only: nothing shows them again. The old codes keep working until Finish Backup Code Replacement, within 15 minutes. Existing sessions stay signed in.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   backupReplacementResponses(api),
 	}, handler.handleReplaceTOTPBackupCodes)
@@ -540,7 +541,7 @@ func registerBackupReplacementFinish(api huma.API, handler totpHandler) {
 		Summary:     "Finish Backup Code Replacement",
 		Tags:        []string{tagTwoFactor},
 		Description: "Call once the person has saved the new backup codes. Makes them active and ends the old ones. Existing sessions stay signed in.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   backupReplacementFinishResponses(api),
 	}, handler.handleFinishTOTPBackupCodeReplacement)
@@ -589,7 +590,7 @@ func registerTOTPDisable(api huma.API, handler totpHandler) {
 		Tags:          []string{tagTwoFactor},
 		Description:   "Members only. Requires a fresh authenticator code or an unused backup code. Removes the authenticator and all backup codes; existing sessions stay signed in.",
 		DefaultStatus: http.StatusOK,
-		Metadata:      map[string]any{accessKey: session.AccessMember},
+		Metadata:      map[string]any{accessKey: access.Member},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:     totpDisableResponses(api),
 	}, handler.handleDisableTOTP)

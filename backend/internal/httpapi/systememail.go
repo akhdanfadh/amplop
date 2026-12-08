@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -66,7 +67,7 @@ func registerSystemEmailSettings(api huma.API, handler systemEmailHandler) {
 		Summary:     "Get System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "The instance's own sender, separate from members' mailboxes. The password is never returned.",
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetSystemEmail)
 }
@@ -119,7 +120,7 @@ func registerSystemEmailSave(api huma.API, handler systemEmailHandler) {
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   systemEmailSaveResponses(api),
 	}, handler.handleSaveSystemEmail)
@@ -217,7 +218,7 @@ func registerSystemEmailTestMessage(api huma.API, handler systemEmailHandler) {
 		Summary:     "Send Test Message",
 		Tags:        []string{tagSystemEmail},
 		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.",
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   testMessageResponses(api),
 	}, handler.handleSendTestMessage)

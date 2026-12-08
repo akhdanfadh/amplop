@@ -6,19 +6,8 @@ import (
 	"uuid"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/access"
 	"amplop/internal/util/randomsecret"
-)
-
-// Access is a request's allowed or required level.
-type Access int
-
-// The access levels, from the least privilege to the most.
-// AccessEnrollment allows only setting up two-factor authentication.
-const (
-	AccessPublic Access = iota
-	AccessEnrollment
-	AccessMember
-	AccessAdmin
 )
 
 // ErrUnauthenticated means no valid session identifies a current user.
@@ -30,7 +19,7 @@ var errInvalidRole = errors.New("invalid user role")
 // An administrator without confirmed TOTP has enrollment access.
 type Identity struct {
 	User          account.User
-	Access        Access
+	Access        access.Level
 	TOTPRequired  bool
 	EmailVerified bool
 }
@@ -105,12 +94,12 @@ func (s *Service) Current(ctx context.Context, secret string) (Authenticated, er
 	// Role alone is insufficient: an administrator without a confirmed
 	// factor may only set one up, because for an administrator the password
 	// alone must not open mail or administration.
-	identity := Identity{User: user, Access: AccessMember, EmailVerified: state.EmailVerified}
+	identity := Identity{User: user, Access: access.Member, EmailVerified: state.EmailVerified}
 	if user.Role == account.RoleAdmin {
 		identity.TOTPRequired = !state.TOTPConfirmed
-		identity.Access = AccessAdmin
+		identity.Access = access.Admin
 		if !state.TOTPConfirmed {
-			identity.Access = AccessEnrollment
+			identity.Access = access.Enrollment
 		}
 	}
 

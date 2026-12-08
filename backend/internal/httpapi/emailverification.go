@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/access"
 )
 
 type emailVerificationService interface {
@@ -53,7 +54,7 @@ func registerEmailVerificationRequest(api huma.API, handler emailVerificationHan
 		Tags:        []string{tagEmailVerification},
 		Description: "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. " +
 			"At most 3 links are sent in 15 minutes and 10 in 24 hours.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: emailVerificationRequestResponses(api),
 	}, handler.handleRequestEmailVerification)
@@ -140,7 +141,7 @@ func registerEmailVerificationRedeem(api huma.API, handler emailVerificationHand
 		Summary:     "Verify Email Address",
 		Tags:        []string{tagEmailVerification},
 		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 		Middlewares: huma.Middlewares{withNoStore},
 		Responses:   emailVerificationRedeemResponses(api),
 	}, handler.handleRedeemEmailVerification)

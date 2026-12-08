@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 )
 
@@ -610,7 +610,7 @@ func TestOutgoingMessagesOpenAPI(t *testing.T) {
 		require.NotNil(t, op, c.id)
 		assert.Equal(t, c.id, op.OperationID)
 		assert.Equal(t, []string{tagOutgoingMessages}, op.Tags)
-		assert.Equal(t, session.AccessMember, op.Metadata[accessKey])
+		assert.Equal(t, access.Member, op.Metadata[accessKey])
 		for _, status := range c.statuses {
 			assert.Contains(t, op.Responses, strconv.Itoa(status), c.id)
 		}

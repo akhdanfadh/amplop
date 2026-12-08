@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 	"amplop/internal/util/clientprefix"
 )
 
@@ -148,7 +148,7 @@ func testAPI() (*API, *testClock) {
 	api := newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read})
 	huma.Register(api.api, huma.Operation{
 		OperationID:   "createOtherTestWrite",
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          otherWritePath,
 		DefaultStatus: http.StatusCreated,

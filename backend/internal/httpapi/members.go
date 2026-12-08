@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 const membersPath = "/members"
@@ -142,7 +143,7 @@ func registerMemberList(api huma.API, handler membersHandler) {
 		Summary:     "List Members",
 		Tags:        []string{tagMembers},
 		Description: "Lists every account, administrators included, oldest first.",
-		Metadata:    map[string]any{accessKey: session.AccessAdmin},
+		Metadata:    map[string]any{accessKey: access.Admin},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListMembers)
 }
@@ -173,7 +174,7 @@ func registerMemberDeactivation(api huma.API, handler membersHandler) {
 		Description: "Ends the member's sessions and stops them from signing in until they are reactivated. " +
 			"Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. " +
 			"The change is recorded in the audit log.",
-		Metadata:  map[string]any{accessKey: session.AccessAdmin},
+		Metadata:  map[string]any{accessKey: access.Admin},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: memberChangeResponses(api),
 	}, handler.handleDeactivateMember)
@@ -202,7 +203,7 @@ func registerMemberReactivation(api huma.API, handler membersHandler) {
 		Tags:        []string{tagMembers},
 		Description: "Lets a deactivated member sign in again with their existing password and authenticator. " +
 			"Reactivating an active member changes nothing. The change is recorded in the audit log.",
-		Metadata:  map[string]any{accessKey: session.AccessAdmin},
+		Metadata:  map[string]any{accessKey: access.Admin},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: memberChangeResponses(api),
 	}, handler.handleReactivateMember)

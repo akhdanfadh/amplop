@@ -22,6 +22,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 )
 
@@ -117,7 +118,7 @@ func enrollingSessions() *fakeSessions {
 func confirmedSessions(role account.Role) *fakeSessions {
 	sessions := memberSessions(role)
 	if role == account.RoleAdmin {
-		sessions.identity.Access, sessions.identity.TOTPRequired = session.AccessAdmin, false
+		sessions.identity.Access, sessions.identity.TOTPRequired = access.Admin, false
 	}
 	return sessions
 }
@@ -726,19 +727,19 @@ func TestTOTPOpenAPI(t *testing.T) {
 	doc := New(discard, Services{}).api.OpenAPI()
 	for _, c := range []struct {
 		method, path, id string
-		access           session.Access
+		access           access.Level
 		statuses         []int
 		setsCookie       bool
 	}{
-		{http.MethodGet, "/totp", "getTOTPStatus", session.AccessEnrollment, []int{200, 401}, false},
-		{http.MethodPost, "/totp", "startTOTPEnrollment", session.AccessEnrollment, []int{201, 401, 409, 422, 429}, false},
-		{http.MethodPost, "/totp/enrollment/code", "checkTOTPEnrollmentCode", session.AccessEnrollment, []int{200, 401, 409, 422, 429}, false},
-		{http.MethodPost, "/totp/enrollment/finish", "finishTOTPEnrollment", session.AccessEnrollment, []int{200, 401, 409}, true},
-		{http.MethodPost, "/totp/backup-codes/waiting", "showWaitingTOTPBackupCodes", session.AccessEnrollment, []int{200, 401, 409, 422, 429}, false},
-		{http.MethodDelete, "/totp/enrollment", "cancelTOTPEnrollment", session.AccessEnrollment, []int{200, 401, 409}, false},
-		{http.MethodPost, "/totp/backup-codes", "replaceTOTPBackupCodes", session.AccessMember, []int{200, 401, 409, 422, 429}, false},
-		{http.MethodPost, "/totp/backup-codes/finish", "finishTOTPBackupCodeReplacement", session.AccessMember, []int{200, 401, 409}, false},
-		{http.MethodPost, "/totp/disable", "disableTOTP", session.AccessMember, []int{200, 401, 403, 409, 422, 429}, false},
+		{http.MethodGet, "/totp", "getTOTPStatus", access.Enrollment, []int{200, 401}, false},
+		{http.MethodPost, "/totp", "startTOTPEnrollment", access.Enrollment, []int{201, 401, 409, 422, 429}, false},
+		{http.MethodPost, "/totp/enrollment/code", "checkTOTPEnrollmentCode", access.Enrollment, []int{200, 401, 409, 422, 429}, false},
+		{http.MethodPost, "/totp/enrollment/finish", "finishTOTPEnrollment", access.Enrollment, []int{200, 401, 409}, true},
+		{http.MethodPost, "/totp/backup-codes/waiting", "showWaitingTOTPBackupCodes", access.Enrollment, []int{200, 401, 409, 422, 429}, false},
+		{http.MethodDelete, "/totp/enrollment", "cancelTOTPEnrollment", access.Enrollment, []int{200, 401, 409}, false},
+		{http.MethodPost, "/totp/backup-codes", "replaceTOTPBackupCodes", access.Member, []int{200, 401, 409, 422, 429}, false},
+		{http.MethodPost, "/totp/backup-codes/finish", "finishTOTPBackupCodeReplacement", access.Member, []int{200, 401, 409}, false},
+		{http.MethodPost, "/totp/disable", "disableTOTP", access.Member, []int{200, 401, 403, 409, 422, 429}, false},
 	} {
 		t.Run(c.id, func(t *testing.T) {
 			path := doc.Paths[c.path]

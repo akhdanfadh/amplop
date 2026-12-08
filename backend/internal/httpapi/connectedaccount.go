@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"uuid"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/access"
 )
 
 const (
@@ -209,7 +211,7 @@ func registerConnectedAccountList(api huma.API, handler connectedAccountHandler)
 		Summary:     "List Connected Accounts",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListConnectedAccounts)
 }
@@ -273,7 +275,7 @@ func registerAccountProviders(api huma.API, handler connectedAccountHandler) {
 		Summary:     "List Account Providers",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListAccountProviders)
 }
@@ -316,7 +318,7 @@ func registerGmailConnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts connecting a Gmail account: returns the address of Google's consent page. " +
 			"At most 5 connections or reconnections may be unfinished at once; each counts for 10 minutes unless finished.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: connectStartResponses(api),
 	}, handler.handleConnectGmail)
@@ -389,7 +391,7 @@ func registerAccountReconnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. " +
 			"The member must choose the same Google account there. Limits as for connecting.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleReconnectAccount)
@@ -465,7 +467,7 @@ func registerGoogleCallback(api huma.API, handler connectedAccountHandler) {
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 		DefaultStatus: http.StatusSeeOther,
 		// No parameter is refused: a refusal would show the member a
@@ -593,7 +595,7 @@ func registerAccountRename(api huma.API, handler connectedAccountHandler) {
 		Summary:     "Rename Account",
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Sets the name the web app shows for a connected account instead of its email, or clears it. Only amplop keeps the name; Google's account is unchanged.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   responses,
 	}, handler.handleRenameAccount)
@@ -646,7 +648,7 @@ func registerAccountDisconnect(api huma.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Deletes a connected account and everything amplop keeps for it. " +
 			"Afterwards amplop asks Google to end its permission, unless another member connected the same Google account.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleDisconnectAccount)

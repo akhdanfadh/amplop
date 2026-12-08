@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/access"
 )
 
 // bodyAPI adds a test operation that answers with [messageBody] of body
@@ -24,7 +24,7 @@ func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
 	a := New(discard, Services{})
 	huma.Register(a.api, huma.Operation{
 		OperationID: "getTestBody",
-		Metadata:    map[string]any{accessKey: session.AccessPublic, fetchDestKey: []string{fetchDestIframe}},
+		Metadata:    map[string]any{accessKey: access.Public, fetchDestKey: []string{fetchDestIframe}},
 		Method:      http.MethodGet,
 		Path:        "/test-body",
 	}, func(context.Context, *struct{}) (*huma.StreamResponse, error) {

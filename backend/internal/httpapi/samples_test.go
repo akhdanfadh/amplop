@@ -9,7 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 	"github.com/gin-gonic/gin"
 
-	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 // The sample operations' paths, one per kind of operation.
@@ -101,7 +101,7 @@ func sampleRejected() *problem {
 // parameter and their own 404, an administrator write with its own 422,
 // and a redirect that skips parameter checks.
 func registerSamples(api huma.API) {
-	public := map[string]any{accessKey: session.AccessPublic}
+	public := map[string]any{accessKey: access.Public}
 	security := []map[string][]string{{sessionSecuritySchemeName: {}}}
 	read := func(context.Context, *struct{}) (*output[healthStatus], error) {
 		return respondData(healthStatus{Status: "ok"}), nil
@@ -134,21 +134,21 @@ func registerSamples(api huma.API) {
 	}, write)
 	huma.Register(api, huma.Operation{
 		OperationID: "readEnrollmentSample", Method: http.MethodGet, Path: sampleEnrollmentPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: session.AccessEnrollment}, Security: security,
+		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Enrollment}, Security: security,
 	}, read)
 	huma.Register(api, huma.Operation{
 		OperationID: "readMemberSample", Method: http.MethodGet, Path: sampleMemberPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: session.AccessMember}, Security: security,
+		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Member}, Security: security,
 		Responses: sampleResponses(api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
 	}, item)
 	huma.Register(api, huma.Operation{
 		OperationID: "writeMemberSample", Method: http.MethodPatch, Path: sampleMemberPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: session.AccessMember}, Security: security,
+		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Member}, Security: security,
 		Responses: sampleResponses(api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
 	}, itemWrite)
 	huma.Register(api, huma.Operation{
 		OperationID: "writeAdminSample", Method: http.MethodPut, Path: sampleAdminPath,
-		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: session.AccessAdmin}, Security: security,
+		Tags: []string{sampleTag}, Metadata: map[string]any{accessKey: access.Admin}, Security: security,
 		Responses: sampleResponses(api, map[int]*problem{http.StatusUnprocessableEntity: sampleRejected()}),
 	}, write)
 	huma.Register(api, huma.Operation{

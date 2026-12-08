@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/access"
 )
 
 const (
@@ -188,7 +189,7 @@ func registerConversationList(api huma.API, handler conversationHandler) {
 		Description: "Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. " +
 			"A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. " +
 			"Messages in Spam or Trash count only there, and drafts nowhere.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: placeResponses(api),
 	}, handler.handleListConversations)
@@ -252,7 +253,7 @@ func registerNewConversationCount(api huma.API, handler conversationHandler) {
 		Summary:     "Count New Conversations",
 		Tags:        []string{tagConversations},
 		Description: "Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   placeResponses(api),
 	}, handler.handleCountNewConversations)
@@ -299,7 +300,7 @@ func registerPlaceList(api huma.API, handler conversationHandler) {
 		Tags:        []string{tagConversations},
 		Description: "Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. " +
 			"A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.",
-		Metadata: map[string]any{accessKey: session.AccessMember},
+		Metadata: map[string]any{accessKey: access.Member},
 		Security: []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListPlaces)
 }
@@ -389,7 +390,7 @@ func registerConversationRead(api huma.API, handler conversationHandler) {
 		Summary:     "Get Conversation",
 		Tags:        []string{tagConversations},
 		Description: "Returns one of the signed-in account's conversations with its messages' headers, without their bodies.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   responses,
 	}, handler.handleGetConversation)
@@ -498,7 +499,7 @@ func registerConversationAction(api huma.API, handler conversationHandler) {
 		Description: "Applies one action to the signed-in account's conversations at their provider, then returns them as the provider answered. " +
 			"Nothing changes in amplop that the provider did not accept: each conversation is changed or refused on its own, so one answer can hold both. " +
 			"Opening a conversation does not mark it read; send read.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleApplyConversationAction)
@@ -721,7 +722,7 @@ func registerConversationChanges(api huma.API, handler conversationHandler) {
 		Description: "Changes the signed-in account's conversations at their provider as asked, by none of the provider's own rules, e.g. an action's undo, then returns them as the provider answered, as Apply Conversation Action does. " +
 			"Each change adds its conversations to places and takes them out of others: the inbox, Spam, Trash, or the member's labels; Sent, All mail, and Starred follow. " +
 			"A provider whose messages sit in one folder each moves them: such a change removes one place and adds one.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleChangeConversations)

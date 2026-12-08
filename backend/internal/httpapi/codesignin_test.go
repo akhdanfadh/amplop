@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/access"
 )
 
 type fakeCodeSignIn struct {
@@ -145,7 +146,7 @@ func TestCodeSessionOpenAPI(t *testing.T) {
 	path := doc.Paths["/sessions/totp"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Post)
-	assert.Equal(t, session.AccessPublic, path.Post.Metadata[accessKey])
+	assert.Equal(t, access.Public, path.Post.Metadata[accessKey])
 	assert.Equal(t, []map[string][]string{{challengeSecuritySchemeName: {}}}, path.Post.Security)
 	assert.Empty(t, path.Post.Parameters, "the browser supplies the HttpOnly cookie automatically")
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])

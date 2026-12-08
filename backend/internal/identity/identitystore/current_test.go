@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/util/access"
 )
 
 func TestCurrentPersistence(t *testing.T) {
@@ -36,7 +37,7 @@ func TestCurrentPersistence(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, user, current.Identity.User)
-	assert.Equal(t, session.AccessEnrollment, current.Identity.Access)
+	assert.Equal(t, access.Enrollment, current.Identity.Access)
 	assert.True(t, current.Identity.TOTPRequired)
 	assert.Equal(t, now, readSession(t, db, tokenHash).LastUsedAt)
 	assert.Equal(t, now.Add(15*time.Minute), readSession(t, db, tokenHash).ExpiresAt, "an administrator without two-factor gets a short session")
@@ -48,7 +49,7 @@ func TestCurrentPersistence(t *testing.T) {
 	current, err = service.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, account.User{ID: user.ID, Email: "member@example.com", Role: account.RoleMember}, current.Identity.User)
-	assert.Equal(t, session.AccessMember, current.Identity.Access)
+	assert.Equal(t, access.Member, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 
 	// A member's session lives long enough to record its use an hour later.
@@ -116,7 +117,7 @@ func TestCurrentConfirmedAccess(t *testing.T) {
 	require.NoError(t, err)
 	current, err := f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, session.AccessAdmin, current.Identity.Access)
+	assert.Equal(t, access.Admin, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 
 	// The earlier check must not let a revoked password-only session gain access.
@@ -128,7 +129,7 @@ func TestCurrentConfirmedAccess(t *testing.T) {
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, session.AccessMember, current.Identity.Access)
+	assert.Equal(t, access.Member, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 
 	_, err = f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
@@ -137,13 +138,13 @@ func TestCurrentConfirmedAccess(t *testing.T) {
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, session.AccessEnrollment, current.Identity.Access)
+	assert.Equal(t, access.Enrollment, current.Identity.Access)
 	assert.True(t, current.Identity.TOTPRequired)
 
 	_, err = f.conn.Exec(t.Context(), "DELETE FROM user_totp WHERE user_id=$1", f.state.UserID)
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, session.AccessEnrollment, current.Identity.Access)
+	assert.Equal(t, access.Enrollment, current.Identity.Access)
 	assert.True(t, current.Identity.TOTPRequired)
 }

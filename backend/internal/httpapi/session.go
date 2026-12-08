@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -138,7 +139,7 @@ type sessionOutput struct {
 func registerSignIn(api huma.API, handler sessionHandler) {
 	huma.Register(api, huma.Operation{
 		OperationID:   "createSession",
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Method:        http.MethodPost,
 		Path:          sessionsPath,
 		Summary:       "Sign In",
@@ -249,7 +250,7 @@ func registerCodeSignIn(api huma.API, handler sessionHandler) {
 		Tags:          []string{tagSessions},
 		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
 		DefaultStatus: http.StatusCreated,
-		Metadata:      map[string]any{accessKey: session.AccessPublic},
+		Metadata:      map[string]any{accessKey: access.Public},
 		Security:      []map[string][]string{{challengeSecuritySchemeName: {}}},
 		Middlewares:   huma.Middlewares{withNoStore},
 		Responses:     codeSignInResponses(api),
@@ -346,7 +347,7 @@ func registerCurrentSession(api huma.API, handler sessionHandler) {
 		Summary:     "Get Current Session",
 		Tags:        []string{tagSessions},
 		Description: "Returns the signed-in account.",
-		Metadata:    map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:    map[string]any{accessKey: access.Enrollment},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleGetCurrentSession)
 }
@@ -379,7 +380,7 @@ func registerSignOut(api huma.API, handler sessionHandler) {
 		Tags:          []string{tagSessions},
 		Description:   "Ends the current session.",
 		DefaultStatus: http.StatusNoContent,
-		Metadata:      map[string]any{accessKey: session.AccessEnrollment},
+		Metadata:      map[string]any{accessKey: access.Enrollment},
 		Security:      []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleDeleteCurrentSession)
 }
@@ -421,7 +422,7 @@ func registerSessionList(api huma.API, handler sessionHandler) {
 		Summary:     "List Sessions",
 		Tags:        []string{tagSessions},
 		Description: "Lists the signed-in account's live sessions.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleListSessions)
 }
@@ -475,7 +476,7 @@ func registerSessionEnd(api huma.API, handler sessionHandler) {
 		Summary:     "End Session",
 		Tags:        []string{tagSessions},
 		Description: "Ends another session of the signed-in account. To end the current session, sign out instead.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses:   sessionEndResponses(api),
 	}, handler.handleDeleteSession)
@@ -529,7 +530,7 @@ func registerOtherSessionsEnd(api huma.API, handler sessionHandler) {
 		Summary:     "End Other Sessions",
 		Tags:        []string{tagSessions},
 		Description: "Ends every session of the signed-in account except the current one. The count excludes sessions that had already expired.",
-		Metadata:    map[string]any{accessKey: session.AccessMember},
+		Metadata:    map[string]any{accessKey: access.Member},
 		Security:    []map[string][]string{{sessionSecuritySchemeName: {}}},
 	}, handler.handleDeleteOtherSessions)
 }

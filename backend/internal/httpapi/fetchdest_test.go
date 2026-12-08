@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
+	"amplop/internal/util/access"
 )
 
 // fetchDestAPI adds test operations: one with the default destinations,
@@ -21,13 +21,13 @@ func fetchDestAPI() *API {
 	ok := func(context.Context, *struct{}) (*output[healthStatus], error) {
 		return respondData(healthStatus{Status: "ok"}), nil
 	}
-	public := map[string]any{accessKey: session.AccessPublic}
+	public := map[string]any{accessKey: access.Public}
 	huma.Register(a.api, huma.Operation{OperationID: "testDefault", Method: http.MethodGet, Path: "/test-default", Metadata: public}, ok)
 	huma.Register(a.api, huma.Operation{OperationID: "testRedirect", Method: http.MethodGet, Path: "/test-redirect", Tags: []string{tagRedirects}, Metadata: public}, ok)
 	huma.Register(a.api, huma.Operation{OperationID: "testFrame", Method: http.MethodGet, Path: "/test-frame", Metadata: map[string]any{
-		accessKey: session.AccessPublic, fetchDestKey: []string{fetchDestIframe},
+		accessKey: access.Public, fetchDestKey: []string{fetchDestIframe},
 	}}, ok)
-	huma.Register(a.api, huma.Operation{OperationID: "testMember", Method: http.MethodGet, Path: "/test-member", Metadata: map[string]any{accessKey: session.AccessMember}}, ok)
+	huma.Register(a.api, huma.Operation{OperationID: "testMember", Method: http.MethodGet, Path: "/test-member", Metadata: map[string]any{accessKey: access.Member}}, ok)
 	return a
 }
 

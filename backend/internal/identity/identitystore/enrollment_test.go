@@ -21,6 +21,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/access"
 )
 
 // RFC 6238's SHA-1 secret matches code 287082 at Unix second 59.
@@ -145,7 +146,7 @@ func TestTOTPFinishStorage(t *testing.T) {
 	current, err := f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, f.state.UserID, current.Identity.User.ID)
-	assert.Equal(t, session.AccessAdmin, current.Identity.Access)
+	assert.Equal(t, access.Admin, current.Identity.Access)
 	for _, hash := range [][sha256.Size]byte{f.state.TokenHash, f.other.TokenHash} {
 		err := f.db.UpdateSession(t.Context(), hash, func(session.State) (session.Change, error) {
 			t.Error("old session survived finishing")

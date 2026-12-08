@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/access"
 )
 
 // searchService searches members' mail, e.g. [search.Searcher].
@@ -194,7 +195,7 @@ func registerConversationSearch(api huma.API, handler searchHandler) {
 			"spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. " +
 			"The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. " +
 			"The signed-in account may have two searches running at once.",
-		Metadata:  map[string]any{accessKey: session.AccessMember},
+		Metadata:  map[string]any{accessKey: access.Member},
 		Security:  []map[string][]string{{sessionSecuritySchemeName: {}}},
 		Responses: responses,
 	}, handler.handleSearchConversations)

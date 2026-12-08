@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/session"
 	"amplop/internal/infra/logging"
+	"amplop/internal/util/access"
 )
 
 type failingInput struct {
@@ -42,7 +42,7 @@ func errorAPI(logger *slog.Logger) *API {
 	a := New(logger, Services{})
 	huma.Register(a.api, huma.Operation{
 		OperationID: "postFailing",
-		Metadata:    map[string]any{accessKey: session.AccessPublic},
+		Metadata:    map[string]any{accessKey: access.Public},
 		Method:      http.MethodPost,
 		Path:        "/failing",
 	}, func(_ context.Context, in *failingInput) (*struct{}, error) {
