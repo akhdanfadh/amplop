@@ -60,7 +60,7 @@ vendors:
 
 components:
   # The command, and the processes it runs, where server builds every
-  # Service and wires it into httpapi.
+  # Service and hands it to its area's HTTP operations and jobs.
   cmd:                 { in: cmd/amplop }
   server:              { in: internal/server }
 
@@ -114,20 +114,20 @@ components:
 
   # Each area's HTTP operations, on the HTTP kit.
   identityapi:         { in: internal/identity/identityapi }
+  mailapi:             { in: internal/mail/mailapi }
 
   # Each area's background jobs, on the job kit.
   identityjobs:        { in: internal/identity/identityjobs }
   mailjobs:            { in: internal/mail/mailjobs }
 
-  # The package that holds one layer for every feature.
-  httpapi:             { in: internal/infra/httpapi }
-
-  # Machinery that knows no feature: the settings, the job kit, the
-  # loggers, the database kit with its generated queries, and the built
-  # web app. Each package has its own entry, because each has its own
-  # importers and libraries. No entry in this group lists a feature.
+  # Machinery that knows no feature: the settings, the job kit, the HTTP
+  # kit, the loggers, the database kit with its generated queries, and
+  # the built web app. Each package has its own entry, because each has
+  # its own importers and libraries. No entry in this group lists a
+  # feature.
   config:              { in: internal/infra/config }
   dbosutil:            { in: internal/infra/dbosutil }
+  httpapi:             { in: internal/infra/httpapi }
   logging:             { in: internal/infra/logging }
   postgres:            { in: internal/infra/postgres }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
@@ -182,6 +182,7 @@ deps:
       - identityjobs
       - identitystore
       - mail-rules
+      - mailapi
       - mailjobs
       - mailstore
       - meilisearch
@@ -220,15 +221,14 @@ deps:
     mayDependOn: [identity-rules]
     canUse: [go-message, go-sasl, go-smtp]
 
-  # A layer package imports the rules packages it connects, and the
-  # library of its layer: HTTP, SQL or jobs.
-  httpapi:
-    mayDependOn: [identity-rules, logging, mail-rules, webapp]
-    canUse: [gin, huma, rate]
   # An area's HTTP package imports its own area's rules packages and the
-  # HTTP kit.
+  # HTTP kit, and of the HTTP libraries only Huma, whose operations it
+  # registers. Not Gin: the kit hands it what it needs of a request.
   identityapi:
     mayDependOn: [httpapi, identity-rules]
+    canUse: [huma]
+  mailapi:
+    mayDependOn: [httpapi, mail-rules]
     canUse: [huma]
   # An area's jobs package imports its own area's rules packages and the
   # job kit. Not its store: the store declares the interface, and server
@@ -254,6 +254,11 @@ deps:
   dbosutil:
     mayDependOn: [logging]
     canUse: [dbos-sdk, pgx]
+  # The HTTP kit imports no feature: identity's access check reaches it as
+  # a value of the kit's own Checker interface.
+  httpapi:
+    mayDependOn: [logging, webapp]
+    canUse: [gin, huma, rate]
   postgres:
     mayDependOn: [logging, postgres-sqlc]
     canUse: [dbos-sdk, goose, pgx]
@@ -283,6 +288,7 @@ deps:
       - httpapi
       - identity-rules
       - logging
+      - mailapi
       - meilisearch
       - postgres
       - postgrestest

@@ -69,7 +69,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 // newIdentityAPI returns the kit with identity's operations, which ask
 // services.
 func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi.API {
-	api := httpapi.New(logger, services.Checker(), httpapi.Services{})
+	api := httpapi.New(logger, services.Checker(), httpapi.Options{})
 	identityapi.Register(api, services)
 	return api
 }

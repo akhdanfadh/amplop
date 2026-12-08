@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/search"
 )
@@ -33,7 +34,7 @@ type searchHandler struct {
 
 // registerSearch adds searching, for requests that each get timeout to
 // finish.
-func registerSearch(api *API, logger *slog.Logger, searches searchService) {
+func registerSearch(api *httpapi.API, logger *slog.Logger, searches searchService) {
 	registerConversationSearch(api, searchHandler{
 		searches:   searches,
 		running:    newRunningSearches(maxRunningSearches),
@@ -47,8 +48,8 @@ func registerSearch(api *API, logger *slog.Logger, searches searchService) {
 // ========================
 
 const (
-	searchUnavailableType = ProblemPrefix + "search-unavailable"
-	searchesRunningType   = ProblemPrefix + "searches-running"
+	searchUnavailableType = httpapi.ProblemPrefix + "search-unavailable"
+	searchesRunningType   = httpapi.ProblemPrefix + "searches-running"
 )
 
 // searchUnavailableRetry is the Retry-After of a search the index did not
@@ -121,7 +122,7 @@ func (in *conversationSearchInput) Resolve(ctx huma.Context) []error {
 	for n, text := range query["place"] {
 		place, err := conversation.ParsePlace(text)
 		if err != nil {
-			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: SafeMessage(placeMessage)})
+			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: httpapi.SafeMessage(placeMessage)})
 			continue
 		}
 		in.places = append(in.places, place)
@@ -171,14 +172,14 @@ type conversationSearchPage struct {
 	Total   int                 `json:"total" minimum:"0" maximum:"1000" doc:"How many conversations match, over every page; 1000 means 1000 or more."`
 }
 
-func registerConversationSearch(api *API, handler searchHandler) {
+func registerConversationSearch(api *httpapi.API, handler searchHandler) {
 	responses := placeResponses(api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
 	tooMany := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	tooMany.Description = "The signed-in account already has as many searches running as it may; Retry-After says when to try again."
-	tooMany.Content[ProblemContentType].Example = searchesRunningProblem()
+	tooMany.Content[httpapi.ProblemContentType].Example = searchesRunningProblem()
 	unavailable := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	unavailable.Description = "The search index is not answering, e.g. while it restarts."
-	unavailable.Content[ProblemContentType].Example = searchUnavailableProblem()
+	unavailable.Content[httpapi.ProblemContentType].Example = searchUnavailableProblem()
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "searchConversations",
 		Method:      http.MethodGet,
@@ -203,8 +204,8 @@ type searchOutcome struct {
 	err  error
 }
 
-func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*Output[conversationSearchPage], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*httpapi.Output[conversationSearchPage], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 
 	// 1. Refuse a range nothing is in before taking a place, so the answer
 	// says what to correct rather than to wait.
@@ -215,7 +216,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 	// 2. Take one of the member's places, or refuse before asking the
 	// index anything.
 	if !h.running.take(memberID) {
-		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{RetryAfterHeader: {RetryAfterSeconds(runningSearchRetry)}})
+		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
 	}
 
 	// 3. Search apart from the request, giving the place back only when the
@@ -277,7 +278,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 			},
 		})
 	}
-	return Data(out), nil
+	return httpapi.Data(out), nil
 }
 
 // textMatchesOf returns spans, byte offsets in text, as UTF-16 offsets.
@@ -315,7 +316,7 @@ func searchProblem(err error) error {
 	case errors.Is(err, search.ErrBadRange):
 		return badRangeProblem()
 	case errors.Is(err, search.ErrUnavailable):
-		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{RetryAfterHeader: {RetryAfterSeconds(searchUnavailableRetry)}})
+		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(searchUnavailableRetry)}})
 	default:
 		return err
 	}
@@ -323,8 +324,8 @@ func searchProblem(err error) error {
 
 // badRangeProblem returns the 422 for a since not before before, on
 // before, the bound a member changes; its text names no parameter.
-func badRangeProblem() *Problem {
-	return InvalidInput(InputError{Location: "query.before", Message: "Choose an end after the start."})
+func badRangeProblem() *httpapi.Problem {
+	return httpapi.InvalidInput(httpapi.InputError{Location: "query.before", Message: "Choose an end after the start."})
 }
 
 // errSearchPanicked is a search that panicked, logged where it did.
@@ -332,14 +333,14 @@ var errSearchPanicked = errors.New("search panicked")
 
 // searchesRunningProblem returns the 429 for a search past
 // [maxRunningSearches]; the handler adds its Retry-After.
-func searchesRunningProblem() *Problem {
-	return NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
+func searchesRunningProblem() *httpapi.Problem {
+	return httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
 }
 
 // searchUnavailableProblem returns the 503 for a search the index did not
 // answer; [searchProblem] adds its Retry-After.
-func searchUnavailableProblem() *Problem {
-	return NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
+func searchUnavailableProblem() *httpapi.Problem {
+	return httpapi.NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }
 
 // runningSearches counts each member's running searches, in this process.

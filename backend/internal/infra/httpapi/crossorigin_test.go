@@ -97,7 +97,7 @@ func TestCrossOriginMethods(t *testing.T) {
 	for _, source := range []struct{ name, site string }{{"cross site", "cross-site"}, {"missing source", ""}} {
 		for _, c := range cases {
 			t.Run(source.name+"/"+c.method, func(t *testing.T) {
-				a := New(discard, nil, Services{})
+				a := New(discard, nil, Options{})
 				var called bool
 				a.router.Handle(c.method, "/test-cross-origin", func(ctx *gin.Context) {
 					called = true

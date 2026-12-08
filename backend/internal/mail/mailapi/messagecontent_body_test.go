@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -14,16 +14,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/messagecontent"
 )
 
 // bodyAPI adds a test operation that answers with [messageBody] of body
 // under remote, as a frame loads it.
-func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
-	a := New(discard, nil, Services{})
+func bodyAPI(body io.Reader, remote messagecontent.Remote) *httpapi.API {
+	a := newAPI(discard, nil, Services{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestBody",
-		Metadata:    map[string]any{FetchDestKey: []string{FetchDestIframe}},
+		Metadata:    map[string]any{httpapi.FetchDestKey: []string{httpapi.FetchDestIframe}},
 		Method:      http.MethodGet,
 		Path:        "/test-body",
 	}, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
@@ -39,7 +40,7 @@ func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
 // frameRequest returns a request for the test body as an iframe loads it.
 func frameRequest() *http.Request {
 	request := httptest.NewRequest(http.MethodGet, "/api/v0/test-body", nil)
-	request.Header.Set("Sec-Fetch-Dest", FetchDestIframe)
+	request.Header.Set("Sec-Fetch-Dest", httpapi.FetchDestIframe)
 	return request
 }
 
@@ -94,6 +95,6 @@ func TestMessageBodyReadError(t *testing.T) {
 		ServeHTTP(response, frameRequest())
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
+	assert.Equal(t, httpapi.ProblemContentType, response.Header().Get("Content-Type"))
 	assert.Equal(t, []string{"DENY"}, response.Header().Values("X-Frame-Options"))
 }

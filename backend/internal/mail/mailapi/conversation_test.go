@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 )
@@ -61,8 +62,8 @@ func (f *fakeConversations) Get(_ context.Context, userID int64, id uuid.UUID) (
 	return conversation.Detail{Conversation: f.rows[0], Messages: f.messages, ProviderURL: f.providerURL}, nil
 }
 
-func newConversationsAPI(conversations *fakeConversations) *API {
-	return New(discard, memberCheck, Services{Conversations: conversations})
+func newConversationsAPI(conversations *fakeConversations) *httpapi.API {
+	return newAPI(discard, memberCheck, Services{Conversations: conversations})
 }
 
 var (
@@ -308,19 +309,19 @@ func (f *fakeConversationActions) ApplyChanges(_ context.Context, userID int64, 
 	return f.applied, f.err
 }
 
-func newActionsAPI(actions *fakeConversationActions) *API {
+func newActionsAPI(actions *fakeConversationActions) *httpapi.API {
 	return newActionsCountsAPI(actions, &fakeConversations{})
 }
 
 // newActionsCountsAPI returns an API that applies actions with actions, as
 // [newActionsAPI] does, and reads places and conversations with
 // conversations.
-func newActionsCountsAPI(actions *fakeConversationActions, conversations *fakeConversations) *API {
+func newActionsCountsAPI(actions *fakeConversationActions, conversations *fakeConversations) *httpapi.API {
 	services := Services{Conversations: conversations}
 	if actions != nil {
 		services.ConversationActions = actions
 	}
-	return New(discard, memberCheck, services)
+	return newAPI(discard, memberCheck, services)
 }
 
 var goneID = uuid.MustParse("0b1b2c3d-0000-4000-8000-000000000002")
@@ -465,7 +466,7 @@ func TestChangeConversations(t *testing.T) {
 // The contract names the places a change takes, so a client learns which
 // views a change can name, e.g. which lists a move can leave, from it.
 func TestChangePlaceSchema(t *testing.T) {
-	doc := New(discard, nil, Services{}).document()
+	doc := document(t, newAPI(discard, nil, Services{}))
 
 	place := doc.Components.Schemas.Map()[changePlaceSchemaName]
 	add := doc.Components.Schemas.Map()["ConversationChange"].Properties["add"]

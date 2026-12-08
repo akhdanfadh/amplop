@@ -1551,7 +1551,7 @@ first); run it longer with `make fuzz-backend`, e.g.
 `make fuzz-backend FUZZTIME=1h`.
 
 The web app shows each HTML body in a sandboxed iframe that loads the
-body from its own URL; `httpapi`'s `messageBody` builds that response.
+body from its own URL; `mailapi`'s `messageBody` builds that response.
 It sanitizes the whole copy first, so a store that fails midway gets an
 error answer rather than a message cut short, then sends it as
 `text/html; charset=utf-8` with `Cache-Control: no-store` and a
@@ -3758,10 +3758,10 @@ rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
-those rules to the outside world. One of them holds one layer for every
-feature and sits outside the areas, `httpapi`; the others sit in the
-area they serve. The database code sits in each area,
-`identity/identitystore` and `mail/mailstore`, on the database kit
+those rules to the outside world, and each sits in the area it serves.
+The HTTP handlers sit in each area, `identity/identityapi` and
+`mail/mailapi`, on the HTTP kit `infra/httpapi`; so does the database
+code, `identity/identitystore` and `mail/mailstore`, on the database kit
 `infra/postgres`, and so do the background jobs,
 `identity/identityjobs` and `mail/mailjobs`, on the job kit
 `infra/dbosutil`.
@@ -3771,10 +3771,13 @@ area they serve. The database code sits in each area,
   rules, its `Service`, and a `Storage` interface listing what it needs
   saved. It reaches a server or a database only through interfaces it
   declares, so its tests need neither.
-- `httpapi` registers every feature's operations and holds the shared
-  middleware and error handling. For each feature it declares an
-  interface for what its operations call, e.g. `systemEmailService`, so its
-  tests answer with fixed results instead of running the feature's rules.
+- `identityapi` and `mailapi` register their area's operations, each on
+  the group of its access level, e.g. `api.Member()`. For each feature
+  they declare an interface for what its operations call, e.g.
+  `identityapi`'s `systemEmailService`, so their tests answer with fixed
+  results instead of running the feature's rules.
+- `httpapi`, the HTTP kit, knows no feature. Identity's session check
+  reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
   `DB`, and `mailstore` each mail feature's. A write that must save
   several features' data together is one `DB` method running one
@@ -3877,8 +3880,10 @@ area they serve. The database code sits in each area,
   DBOS's API takes. A jobs package never imports its area's store: the
   store declares the interface, and `server` hands it the client.
 - `server` runs amplop's two processes. `Serve` builds each feature's
-  `Service`, hands it to `httpapi` in `httpapi.Services`, loads
-  `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
+  `Service`, hands it to `identityapi.Services` or `mailapi.Services`,
+  loads `webapp`'s build for `ServeWebApp`, and serves the API; `Contract`
+  builds the same API with no services, for `amplop export` and the
+  server tests' spec; `RunWorker`
   fills each area's `Services` and runs the worker with the kit
   settings, waits and retries it is given, `DefaultJobs` in production.
   Each takes its settings, clock, logger, and listener as values.
@@ -3965,9 +3970,9 @@ resumes at the first step without one. The rules every job follows:
 - Steps call plain feature methods. The area's jobs package, e.g.
   `internal/mail/mailjobs`, declares a small interface for what it calls
   and a field for it in its `Services`, which `internal/server/worker.go`
-  fills, as `Serve` fills `httpapi.Services`. Its `Register` registers
-  the area's workflows and schedules, as `httpapi.New` registers every
-  operation.
+  fills, as `Serve` fills `mailapi.Services`. Its `Register` registers
+  the area's workflows and schedules, as `mailapi.Register` registers the
+  area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with

@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
@@ -22,12 +23,12 @@ var (
 
 // newLabelsAPI returns an API that changes labels with labels, or with no
 // Google client configured when labels is nil.
-func newLabelsAPI(labels *fakeLabels) *API {
+func newLabelsAPI(labels *fakeLabels) *httpapi.API {
 	services := Services{}
 	if labels != nil {
 		services.Labels = labels
 	}
-	return New(discard, memberCheck, services)
+	return newAPI(discard, memberCheck, services)
 }
 
 // Creating a label answers 201 with it as the provider saved it; a label
@@ -87,11 +88,11 @@ func TestLabelProblems(t *testing.T) {
 		"token unreadable":   {connectedaccount.ErrTokenUnreadable, http.StatusConflict, accountNeedsReconnectType, "", "", ""},
 		"provider busy":      {fmt.Errorf("%w: 429", mailsync.ErrProviderBusy), http.StatusServiceUnavailable, mailProviderBusyType, "", "", "30"},
 		"token endpoint":     {connectedaccount.ErrRefreshFailed, http.StatusServiceUnavailable, mailProviderBusyType, "", "", "30"},
-		"separator":          {&label.SeparatorError{Separator: "/"}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", `Can't contain "/".`, ""},
-		"too long":           {label.ErrNameTooLong, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameTooLongMessage, ""},
-		"reserved":           {label.ErrNameReserved, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameReservedMessage, ""},
-		"taken":              {label.ErrNameTaken, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameTakenMessage, ""},
-		"parent":             {label.ErrInvalidParent, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.parent", labelParentMessage, ""},
+		"separator":          {&label.SeparatorError{Separator: "/"}, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "body.name", `Can't contain "/".`, ""},
+		"too long":           {label.ErrNameTooLong, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "body.name", labelNameTooLongMessage, ""},
+		"reserved":           {label.ErrNameReserved, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "body.name", labelNameReservedMessage, ""},
+		"taken":              {label.ErrNameTaken, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "body.name", labelNameTakenMessage, ""},
+		"parent":             {label.ErrInvalidParent, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "body.parent", labelParentMessage, ""},
 		"unexpected failure": {fmt.Errorf("database down"), http.StatusInternalServerError, "", "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -104,7 +105,7 @@ func TestLabelProblems(t *testing.T) {
 			if c.problem != "" {
 				assert.Equal(t, c.problem, body["type"])
 			}
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 			if c.location != "" {
 				assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, body["errors"])
 			}

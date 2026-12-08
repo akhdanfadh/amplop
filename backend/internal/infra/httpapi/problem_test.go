@@ -10,7 +10,7 @@ import (
 )
 
 func TestProblemSchema(t *testing.T) {
-	a := New(discard, nil, Services{})
+	a := New(discard, nil, Options{})
 	// Inspect schema members; OpenAPI response examples also use "value".
 	doc, err := json.Marshal(a.document().Components.Schemas)
 	require.NoError(t, err)

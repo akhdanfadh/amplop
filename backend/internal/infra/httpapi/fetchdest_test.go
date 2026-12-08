@@ -15,7 +15,7 @@ import (
 // one tagged [TagRedirects], one listing an iframe, and one that needs a
 // session.
 func fetchDestAPI() *API {
-	a := New(discard, memberCheck, Services{})
+	a := New(discard, memberCheck, Options{})
 	ok := func(context.Context, *struct{}) (*Output[healthStatus], error) {
 		return Data(healthStatus{Status: "ok"}), nil
 	}

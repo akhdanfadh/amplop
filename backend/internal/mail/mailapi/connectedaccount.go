@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 )
@@ -37,7 +38,7 @@ const (
 // GoogleCallbackURL returns the address Google sends members back to for an
 // amplop served at publicURL, which the Google client registers.
 func GoogleCallbackURL(publicURL *url.URL) string {
-	return publicURL.JoinPath(Prefix, googleCallbackPath).String()
+	return publicURL.JoinPath(httpapi.Prefix, googleCallbackPath).String()
 }
 
 type connectedAccountService interface {
@@ -66,14 +67,14 @@ type connectedAccountHandler struct {
 	connections connectionService
 	providers   offeredProviders
 	syncs       syncService
-	// lookup is [API.Lookup], for the callback, which checks its session
-	// itself.
-	lookup func(ctx context.Context, secret string) (Caller, bool, error)
+	// lookup is the kit's [httpapi.API.Lookup], for the callback, which
+	// checks its session itself.
+	lookup func(ctx context.Context, secret string) (httpapi.Caller, bool, error)
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api *API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService, lookup func(context.Context, string) (Caller, bool, error)) {
-	handler := connectedAccountHandler{accounts: accounts, connections: connections, providers: providers, syncs: syncs, lookup: lookup, logger: logger}
+func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts connectedAccountService, connections connectionService, providers offeredProviders, syncs syncService) {
+	handler := connectedAccountHandler{accounts: accounts, connections: connections, providers: providers, syncs: syncs, lookup: api.Lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)
 	registerAccountSync(api, handler)
@@ -86,9 +87,9 @@ func registerConnectedAccounts(api *API, logger *slog.Logger, accounts connected
 }
 
 const (
-	gmailNotConfiguredType       = ProblemPrefix + "gmail-not-configured"
-	connectThrottledType         = ProblemPrefix + "connect-throttled"
-	connectedAccountNotFoundType = ProblemPrefix + "connected-account-not-found"
+	gmailNotConfiguredType       = httpapi.ProblemPrefix + "gmail-not-configured"
+	connectThrottledType         = httpapi.ProblemPrefix + "connect-throttled"
+	connectedAccountNotFoundType = httpapi.ProblemPrefix + "connected-account-not-found"
 )
 
 // connectedAccount is one of the member's connected accounts. Google's ID
@@ -131,10 +132,10 @@ func accountName(account connectedaccount.Account) *string {
 func connectedAccountProblem(err error) error {
 	switch {
 	case errors.Is(err, connectedaccount.ErrNotFound):
-		return NewProblem(http.StatusNotFound, connectedAccountNotFoundType, "Account not found", "The connected account does not exist.")
+		return httpapi.NewProblem(http.StatusNotFound, connectedAccountNotFoundType, "Account not found", "The connected account does not exist.")
 	// The member was deactivated after the session was checked.
 	case errors.Is(err, connectedaccount.ErrDeactivated):
-		return Unauthenticated()
+		return httpapi.Unauthenticated()
 	default:
 		return err
 	}
@@ -144,7 +145,7 @@ func connectedAccountProblem(err error) error {
 func accountNotFoundResponse(responses map[string]*huma.Response) {
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no connected account with this id."
-	notFound.Content[ProblemContentType].Example = connectedAccountProblem(connectedaccount.ErrNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = connectedAccountProblem(connectedaccount.ErrNotFound)
 }
 
 // ========================
@@ -203,7 +204,7 @@ func listedAccountOf(account connectedaccount.Account, report mailsync.Report, o
 	}
 }
 
-func registerConnectedAccountList(api *API, handler connectedAccountHandler) {
+func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listConnectedAccounts",
 		Method:      http.MethodGet,
@@ -214,8 +215,8 @@ func registerConnectedAccountList(api *API, handler connectedAccountHandler) {
 	}, handler.handleListConnectedAccounts)
 }
 
-func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*Output[connectedAccounts], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*httpapi.Output[connectedAccounts], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 
 	// 1. List the member's accounts, which says whose sync states may be
 	// read.
@@ -253,7 +254,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 		}
 		listed.Accounts = append(listed.Accounts, listedAccountOf(account, report, h.providers.offered(account.Provider)))
 	}
-	return Data(listed), nil
+	return httpapi.Data(listed), nil
 }
 
 // ========================
@@ -265,7 +266,7 @@ type accountProviders struct {
 	Offered []connectedaccount.Provider `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
-func registerAccountProviders(api *API, handler connectedAccountHandler) {
+func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listAccountProviders",
 		Method:      http.MethodGet,
@@ -276,12 +277,12 @@ func registerAccountProviders(api *API, handler connectedAccountHandler) {
 	}, handler.handleListAccountProviders)
 }
 
-func (h connectedAccountHandler) handleListAccountProviders(_ context.Context, _ *struct{}) (*Output[accountProviders], error) {
+func (h connectedAccountHandler) handleListAccountProviders(_ context.Context, _ *struct{}) (*httpapi.Output[accountProviders], error) {
 	providers := accountProviders{Offered: []connectedaccount.Provider{}}
 	if h.providers.offered(connectedaccount.ProviderGmail) {
 		providers.Offered = append(providers.Offered, connectedaccount.ProviderGmail)
 	}
-	return Data(providers), nil
+	return httpapi.Data(providers), nil
 }
 
 // offeredProviders says which providers an administrator set up a client
@@ -305,7 +306,7 @@ type authorization struct {
 	URL string `json:"url" format:"uri" doc:"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for 10 minutes, and only for this session."`
 }
 
-func registerGmailConnect(api *API, handler connectedAccountHandler) {
+func registerGmailConnect(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "connectGmail",
 		Method:      http.MethodPost,
@@ -318,47 +319,47 @@ func registerGmailConnect(api *API, handler connectedAccountHandler) {
 	}, handler.handleConnectGmail)
 }
 
-func (h connectedAccountHandler) handleConnectGmail(ctx context.Context, _ *struct{}) (*Output[authorization], error) {
+func (h connectedAccountHandler) handleConnectGmail(ctx context.Context, _ *struct{}) (*httpapi.Output[authorization], error) {
 	return h.start(ctx, 0)
 }
 
 // start begins the flow for the signed-in account; accountID is the
 // account to reconnect, or 0 for a new one.
-func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*Output[authorization], error) {
+func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*httpapi.Output[authorization], error) {
 	// Gmail is the only provider, so a reconnect's account is Gmail's too.
 	if !h.providers.offered(connectedaccount.ProviderGmail) {
 		return nil, connectStartProblem(errGmailNotConfigured)
 	}
-	caller := CallerFrom(ctx)
+	caller := httpapi.CallerFrom(ctx)
 	consentURL, err := h.connections.Start(ctx, caller.MemberID.Int64(), caller.SessionID, accountID)
 	if err != nil {
 		return nil, connectStartProblem(err)
 	}
-	return Data(authorization{URL: consentURL}), nil
+	return httpapi.Data(authorization{URL: consentURL}), nil
 }
 
 // errGmailNotConfigured means no Google client is configured.
 var errGmailNotConfigured = errors.New("gmail is not configured")
 
-func connectStartResponses(api *API) map[string]*huma.Response {
+func connectStartResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so Gmail is not offered."
-	conflict.Content[ProblemContentType].Example = connectStartProblem(errGmailNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = connectStartProblem(errGmailNotConfigured)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many connections are unfinished."
-	throttled.Content[ProblemContentType].Example = connectStartProblem(connectedaccount.ErrStartThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = connectStartProblem(connectedaccount.ErrStartThrottled)
 	return responses
 }
 
 func connectStartProblem(err error) error {
 	switch {
 	case errors.Is(err, errGmailNotConfigured):
-		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail can't be connected until an administrator sets up a Google client.")
+		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail can't be connected until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrStartThrottled):
-		return RetryAfter(NewProblem(http.StatusTooManyRequests, connectThrottledType, "Too many connections", "Too many Gmail connections were started recently."), err)
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, connectThrottledType, "Too many connections", "Too many Gmail connections were started recently."), err)
 	default:
 		return connectedAccountProblem(err)
 	}
@@ -372,7 +373,7 @@ type connectedAccountInput struct {
 	ID int64 `path:"id" minimum:"1" doc:"Connected account ID from the list."`
 }
 
-func registerAccountReconnect(api *API, handler connectedAccountHandler) {
+func registerAccountReconnect(api *httpapi.API, handler connectedAccountHandler) {
 	responses := connectStartResponses(api)
 	maps.Copy(responses, api.ProblemResponses(http.StatusNotFound))
 	accountNotFoundResponse(responses)
@@ -389,7 +390,7 @@ func registerAccountReconnect(api *API, handler connectedAccountHandler) {
 	}, handler.handleReconnectAccount)
 }
 
-func (h connectedAccountHandler) handleReconnectAccount(ctx context.Context, in *connectedAccountInput) (*Output[authorization], error) {
+func (h connectedAccountHandler) handleReconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[authorization], error) {
 	return h.start(ctx, in.ID)
 }
 
@@ -434,7 +435,7 @@ type googleCallbackInput struct {
 // Resolve reads the session cookie: the operation checks the session itself,
 // so a refused one still ends on the landing route.
 func (in *googleCallbackInput) Resolve(ctx huma.Context) []error {
-	in.secret = SessionSecret(ctx)
+	in.secret = httpapi.SessionSecret(ctx)
 	return nil
 }
 
@@ -444,20 +445,20 @@ type landing struct {
 	CacheControl string `header:"Cache-Control"`
 }
 
-func registerGoogleCallback(api *API, handler connectedAccountHandler) {
+func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "finishGoogleConnect",
 		Method:      http.MethodGet,
 		Path:        googleCallbackPath,
 		Summary:     "Finish Gmail Connection",
-		Tags:        []string{TagRedirects},
+		Tags:        []string{httpapi.TagRedirects},
 		Description: "Google sends the browser here after its consent page; clients never call it. " +
 			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
 			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, or the session is missing or ended; a request that is not a page load, or a failure on amplop's side, gets a problem instead. The state works once.",
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
-		Security:      []map[string][]string{{SessionScheme: {}}},
+		Security:      []map[string][]string{{httpapi.SessionScheme: {}}},
 		DefaultStatus: http.StatusSeeOther,
 		// No parameter is refused: a refusal would show the member a
 		// problem body where the landing route should open.
@@ -573,7 +574,7 @@ type renamedAccount struct {
 	Account connectedAccount `json:"account"`
 }
 
-func registerAccountRename(api *API, handler connectedAccountHandler) {
+func registerAccountRename(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
@@ -588,13 +589,13 @@ func registerAccountRename(api *API, handler connectedAccountHandler) {
 	}, handler.handleRenameAccount)
 }
 
-func (h connectedAccountHandler) handleRenameAccount(ctx context.Context, in *accountRenameInput) (*Output[renamedAccount], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h connectedAccountHandler) handleRenameAccount(ctx context.Context, in *accountRenameInput) (*httpapi.Output[renamedAccount], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	account, err := h.accounts.Rename(ctx, memberID, in.ID, in.Body.Name)
 	if err != nil {
 		return nil, accountRenameProblem(err)
 	}
-	return Data(renamedAccount{Account: connectedAccountOf(account)}), nil
+	return httpapi.Data(renamedAccount{Account: connectedAccountOf(account)}), nil
 }
 
 // accountRenameProblem maps the errors of renaming an account.
@@ -610,7 +611,7 @@ func accountRenameProblem(err error) error {
 	default:
 		return connectedAccountProblem(err)
 	}
-	return InvalidInput(InputError{Location: "body.name", Message: message})
+	return httpapi.InvalidInput(httpapi.InputError{Location: "body.name", Message: message})
 }
 
 // ========================
@@ -621,7 +622,7 @@ type disconnectedAccount struct {
 	Account connectedAccount `json:"account" doc:"The account as it was before disconnecting."`
 }
 
-func registerAccountDisconnect(api *API, handler connectedAccountHandler) {
+func registerAccountDisconnect(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound)
 	accountNotFoundResponse(responses)
 
@@ -637,11 +638,11 @@ func registerAccountDisconnect(api *API, handler connectedAccountHandler) {
 	}, handler.handleDisconnectAccount)
 }
 
-func (h connectedAccountHandler) handleDisconnectAccount(ctx context.Context, in *connectedAccountInput) (*Output[disconnectedAccount], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h connectedAccountHandler) handleDisconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[disconnectedAccount], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	account, err := h.accounts.Disconnect(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, connectedAccountProblem(err)
 	}
-	return Data(disconnectedAccount{Account: connectedAccountOf(account)}), nil
+	return httpapi.Data(disconnectedAccount{Account: connectedAccountOf(account)}), nil
 }

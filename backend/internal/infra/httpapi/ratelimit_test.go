@@ -117,7 +117,7 @@ const otherWritePath = "/test/other-writes"
 // moves.
 func testAPI() (*API, *testClock) {
 	clock := &testClock{now: time.Now()}
-	api := newTestWriteAPIWith(discard, &testWrites{}, Services{Now: clock.read})
+	api := newTestWriteAPIWith(discard, &testWrites{}, Options{Now: clock.read})
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createOtherTestWrite",
 		Method:        http.MethodPost,

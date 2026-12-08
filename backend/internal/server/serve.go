@@ -39,6 +39,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailapi"
 	"amplop/internal/mail/mailjobs"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
@@ -122,35 +123,33 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		Throttle:                throttle,
 		Now:                     now,
 	}
-	services := httpapi.Services{
+	mail := mailapi.Services{
 		ConnectedAccounts: connectedAccounts,
 		OutgoingMessages:  outgoingmessage.NewService(mailDB, connectedAccounts, now),
 		Syncs:             mailsync.NewService(mailDB, mailJobs, now),
 		Conversations:     conversation.NewService(mailDB, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.
-		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), mailDB),
-		Now:            now,
-		RequestTimeout: cfg.RequestTimeout,
+		Search: search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), mailDB),
 	}
 	// Without the bucket check of the worker's s3.Open: a store that is
 	// down then stops no one signing in, only reading message content.
 	content := s3.New(s3Settings(cfg.S3))
-	services.MessageContent = messagecontent.NewReader(content, mailDB, nil)
+	mail.MessageContent = messagecontent.NewReader(content, mailDB, nil)
 	if cfg.Google != nil {
 		// Only when configured, so the interface stays nil and Gmail is not
 		// offered otherwise.
 		client := googleClient(cfg.Google, cfg.PublicURL, now)
-		services.Connections = connectedaccount.NewConnections(mailDB, connectedAccounts, client, now)
+		mail.Connections = connectedaccount.NewConnections(mailDB, connectedAccounts, client, now)
 		// Content a member opens before the worker stored it is fetched in
 		// the request, at this process's own Gmail pace.
 		access := connectedaccount.NewAccess(mailDB, cfg.Encryption, client, now)
 		fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
-		services.MessageContent = messagecontent.NewReader(content, mailDB, fetcher)
-		services.ConversationActions = conversation.NewActionService(mailDB, access, client, logger)
-		services.Labels = label.NewService(mailDB, access, client, logger)
+		mail.MessageContent = messagecontent.NewReader(content, mailDB, fetcher)
+		mail.ConversationActions = conversation.NewActionService(mailDB, access, client, logger)
+		mail.Labels = label.NewService(mailDB, access, client, logger)
 	}
-	api := newAPI(logger, identity, services)
+	api := newAPI(logger, identity, mail, httpapi.Options{Now: now, RequestTimeout: cfg.RequestTimeout})
 	if err := api.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("configure trusted proxies: %w", err)
 	}
@@ -176,7 +175,7 @@ func googleClient(settings *config.Google, publicURL *url.URL, now func() time.T
 	return google.New(google.Settings{
 		ClientID:     settings.ClientID,
 		ClientSecret: settings.ClientSecret.Reveal(),
-		RedirectURL:  httpapi.GoogleCallbackURL(publicURL),
+		RedirectURL:  mailapi.GoogleCallbackURL(publicURL),
 		BaseURL:      settings.BaseURL,
 	}, now)
 }

@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -82,13 +83,13 @@ func (c closeNoter) Close() error {
 }
 
 // contentAPI returns the API reading contents for a signed-in member.
-func contentAPI(contents *fakeContents) *API {
-	return New(discard, memberCheck, Services{MessageContent: contents})
+func contentAPI(contents *fakeContents) *httpapi.API {
+	return newAPI(discard, memberCheck, Services{MessageContent: contents})
 }
 
 // requestLoaded returns the answer to a GET of path as the browser loads
 // it as dest.
-func requestLoaded(api *API, path, dest string) *httptest.ResponseRecorder {
+func requestLoaded(api *httpapi.API, path, dest string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodGet, "/api/v0"+path, nil)
 	request.Header.Set("Sec-Fetch-Dest", dest)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
@@ -167,7 +168,7 @@ func TestGetMessageContentRefused(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			assert.Contains(t, response.Body.String(), `"type":"`+c.typ+`"`)
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 		})
 	}
 }
@@ -182,7 +183,7 @@ func TestGetMessageBody(t *testing.T) {
 	api := contentAPI(contents)
 	path := "/messages/" + contentMessage.String() + "/bodies/0.1.2"
 
-	response := requestLoaded(api, path, FetchDestIframe)
+	response := requestLoaded(api, path, httpapi.FetchDestIframe)
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.Equal(t, []int{1, 2}, contents.path)
@@ -191,7 +192,7 @@ func TestGetMessageBody(t *testing.T) {
 	assert.NotContains(t, response.Body.String(), "tracker.example")
 	assert.Contains(t, response.Header().Get("Content-Security-Policy"), bodyImagesBlocked)
 
-	response = requestLoaded(api, path+"?remote=allowed", FetchDestIframe)
+	response = requestLoaded(api, path+"?remote=allowed", httpapi.FetchDestIframe)
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), "tracker.example")
@@ -202,7 +203,7 @@ func TestGetMessageBody(t *testing.T) {
 func TestGetMessageBodyNotFramed(t *testing.T) {
 	api := contentAPI(&fakeContents{body: "<p>Hi</p>"})
 
-	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0", FetchDestImage)
+	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0", httpapi.FetchDestImage)
 
 	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 }
@@ -210,7 +211,7 @@ func TestGetMessageBodyNotFramed(t *testing.T) {
 func TestGetMessageBodyNotFound(t *testing.T) {
 	api := contentAPI(&fakeContents{err: messagecontent.ErrPartNotFound})
 
-	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0.3", FetchDestIframe)
+	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0.3", httpapi.FetchDestIframe)
 
 	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), messagePartNotFoundType)
@@ -223,7 +224,7 @@ func TestGetMessagePartBadPlace(t *testing.T) {
 			contents := &fakeContents{content: "x"}
 			api := contentAPI(contents)
 
-			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/"+place, FetchDestImage)
+			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/"+place, httpapi.FetchDestImage)
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			assert.Zero(t, contents.userID, "not asked")
@@ -274,7 +275,7 @@ func TestGetMessagePart(t *testing.T) {
 			contents := &fakeContents{part: c.part, content: "bytes"}
 			api := contentAPI(contents)
 
-			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/0.4", FetchDestImage)
+			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/0.4", httpapi.FetchDestImage)
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.Equal(t, "bytes", response.Body.String())
@@ -293,10 +294,10 @@ func TestGetMessagePart(t *testing.T) {
 func TestGetMessagePartFetchDest(t *testing.T) {
 	part := messagecontent.Part{MediaType: "application/pdf", Kind: messagecontent.KindAttachment}
 	for dest, status := range map[string]int{
-		FetchDestImage:    http.StatusOK,
-		FetchDestDocument: http.StatusOK,
-		FetchDestEmpty:    http.StatusOK,
-		FetchDestIframe:   http.StatusForbidden,
+		httpapi.FetchDestImage:    http.StatusOK,
+		httpapi.FetchDestDocument: http.StatusOK,
+		httpapi.FetchDestEmpty:    http.StatusOK,
+		httpapi.FetchDestIframe:   http.StatusForbidden,
 	} {
 		api := contentAPI(&fakeContents{part: part})
 
@@ -336,8 +337,8 @@ func TestGetMessagePartDeep(t *testing.T) {
 	path := make([]int, 999)
 	urls := messageURLs{id: contentMessage}
 	for _, c := range []struct{ url, dest string }{
-		{urls.part(path), FetchDestImage},
-		{urls.body(path, messagecontent.RemoteBlocked), FetchDestIframe},
+		{urls.part(path), httpapi.FetchDestImage},
+		{urls.body(path, messagecontent.RemoteBlocked), httpapi.FetchDestIframe},
 	} {
 		contents := &fakeContents{part: messagecontent.Part{MediaType: "image/png"}, body: "<p>Hi</p>"}
 

@@ -65,8 +65,12 @@ the area you change before editing it:
 - A transaction that writes runs at READ COMMITTED and takes its locks in
   the order the package comment of `internal/infra/postgres` gives, never
   going back up; a lock that fits no rank is added to that list first.
-- Names: middleware `with<Thing>`, feature registration `register<Feature>`,
-  operation registration `register<Operation>`, handlers `handle<Operation>`.
+- Names: middleware `with<Thing>`, an area's registration `Register`,
+  feature registration `register<Feature>`, operation registration
+  `register<Operation>`, handlers `handle<Operation>`. An operation is
+  registered on its access level's group, e.g. `api.Member()`; identity's
+  handlers read the checked session with `currentFrom`, mail's read the
+  caller with `httpapi.CallerFrom`.
   One noun per concept across file, function, and test: `requestlog.go`,
   `withRequestLog`, `TestRequestLog`.
 - One verb per kind of test: `Validate` holds input to a rule and returns

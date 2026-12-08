@@ -1,4 +1,6 @@
-// Package httpapi registers amplop's HTTP operations.
+// Package httpapi is the HTTP kit each area registers its operations on:
+// the router, a group per access level with its access check, the shared
+// middleware, and the problems and answers every operation uses.
 package httpapi
 
 import (
@@ -31,40 +33,21 @@ type API struct {
 	router  *gin.Engine
 	api     huma.API
 	checker Checker
-	// refusals are the checker's refusals, from [API.AddRefusal].
+	// refusals are from [API.AddRefusal].
 	refusals []sharedProblem
-	// timeout bounds each request's work.
-	timeout time.Duration
+	timeout  time.Duration
 	// accessText and inputExample are the overview's additions, from
 	// [API.DescribeAccess] and [API.DescribeInputExample].
 	accessText   string
 	inputExample string
-	// groups holds each level's group of operations.
-	groups map[access.Level]huma.API
+	groups       map[access.Level]huma.API
 	// closeOnce runs [API.close] once; closed is true from its start.
 	closeOnce func()
 	closed    atomic.Bool
 }
 
-// Services holds what each feature's operations call. Fields may be nil
-// when no request is served, e.g. to export OpenAPI: registering an
-// operation calls none of them.
-type Services struct {
-	ConnectedAccounts connectedAccountService
-	// Connections is nil when no Google client is configured, and Gmail is
-	// then not offered.
-	Connections      connectionService
-	OutgoingMessages outgoingMessageService
-	Syncs            syncService
-	MessageContent   messageContentService
-	Conversations    conversationService
-	// ConversationActions is nil when no Google client is configured, and
-	// actions then refuse with a 409.
-	ConversationActions conversationActionService
-	Search              searchService
-	// Labels is nil when no Google client is configured, and label changes
-	// then refuse with a 409.
-	Labels labelService
+// Options holds the kit's own settings. The zero value is amplop's.
+type Options struct {
 	// Now is the clock httpapi counts rate limits by. Nil is [time.Now].
 	Now func() time.Time
 	// RequestTimeout bounds each request's work, e.g. its database queries;
@@ -73,14 +56,14 @@ type Services struct {
 	RequestTimeout time.Duration
 }
 
-// New registers operations; logger receives one line per request. Build it
-// with [logging.New] so lines logged with a request's context carry its
-// request_id. checker decides who may call an operation that needs a
-// session.
-// Register all operations before the first [API.Handler] or [API.OpenAPI]
-// call, which ends registration.
-func New(logger *slog.Logger, checker Checker, services Services) *API {
-	timeout := services.RequestTimeout
+// New returns the kit with its own operation, the health check. logger
+// receives one line per request: build it with [logging.New], so lines
+// logged with a request's context carry its request_id. checker decides
+// who may call an operation that needs a session. Register every
+// operation before the first [API.Handler] or [API.OpenAPI] call, which
+// ends registration: a registration after it panics.
+func New(logger *slog.Logger, checker Checker, options Options) *API {
+	timeout := options.RequestTimeout
 	if timeout <= 0 {
 		timeout = requestTimeout
 	}
@@ -138,7 +121,7 @@ func New(logger *slog.Logger, checker Checker, services Services) *API {
 	}}
 
 	api = humagin.NewWithGroup(router, group, config)
-	now := services.Now
+	now := options.Now
 	if now == nil {
 		now = time.Now
 	}
@@ -154,14 +137,6 @@ func New(logger *slog.Logger, checker Checker, services Services) *API {
 	a.addSessionScheme()
 
 	registerHealth(a)
-	// Gmail's client is set up exactly when Gmail connections are.
-	providers := offeredProviders{gmail: services.Connections != nil}
-	registerConnectedAccounts(a, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, a.Lookup)
-	registerOutgoingMessages(a, services.OutgoingMessages, providers)
-	registerMessageContent(a, services.MessageContent)
-	registerConversations(a, logger, services.Conversations, services.ConversationActions)
-	registerSearch(a, logger, services.Search)
-	registerLabels(a, services.Labels)
 
 	return a
 }

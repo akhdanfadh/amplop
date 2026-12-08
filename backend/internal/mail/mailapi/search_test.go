@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
@@ -58,8 +59,8 @@ func (f *fakeSearches) Search(ctx context.Context, owner int64, request search.R
 
 // searchAPI returns the API searching with searches for a signed-in
 // member.
-func searchAPI(searches *fakeSearches) *API {
-	return New(discard, memberCheck, Services{Search: searches})
+func searchAPI(searches *fakeSearches) *httpapi.API {
+	return newAPI(discard, memberCheck, Services{Search: searches})
 }
 
 // A search answers each result as a list row shows it, with the message it
@@ -358,7 +359,7 @@ func TestSearchConversationsProblems(t *testing.T) {
 		if c.problem != "" {
 			assert.Contains(t, response.Body.String(), c.problem, name)
 		}
-		assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader), name)
+		assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader), name)
 	}
 }
 
@@ -382,7 +383,7 @@ func TestSearchConversationsRunning(t *testing.T) {
 	after := requestAuthenticated(api, http.MethodGet, "/conversations/search?q=a", "")
 
 	assert.Equal(t, http.StatusTooManyRequests, third.Code)
-	assert.Equal(t, "1", third.Header().Get(RetryAfterHeader))
+	assert.Equal(t, "1", third.Header().Get(httpapi.RetryAfterHeader))
 	assert.Contains(t, third.Body.String(), searchesRunningType)
 	for code := range codes {
 		assert.Equal(t, http.StatusOK, code)
@@ -453,7 +454,7 @@ func TestRunningSearches(t *testing.T) {
 // The page and total limits in the contract are the most matches a search
 // counts.
 func TestSearchConversationsBounds(t *testing.T) {
-	doc := searchAPI(&fakeSearches{}).document()
+	doc := document(t, searchAPI(&fakeSearches{}))
 	operation := doc.Paths["/conversations/search"].Get
 	var page *huma.Param
 	for _, p := range operation.Parameters {

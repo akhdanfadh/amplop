@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -19,17 +18,13 @@ import (
 )
 
 // fakeChecker answers every session cookie with caller, or refuses
-// with err. asked, when set, receives the cookie's value.
+// with err.
 type fakeChecker struct {
 	caller Caller
 	err    error
-	asked  *string
 }
 
-func (c fakeChecker) Check(ctx context.Context, secret string, _ access.Level) (Caller, context.Context, error) {
-	if c.asked != nil {
-		*c.asked = secret
-	}
+func (c fakeChecker) Check(ctx context.Context, _ string, _ access.Level) (Caller, context.Context, error) {
 	return c.caller, ctx, c.err
 }
 
@@ -39,20 +34,6 @@ var memberCheck = fakeChecker{caller: Caller{MemberID: memberid.From(42)}}
 // jsonContentType is the media type of a JSON request body.
 const jsonContentType = "application/json"
 
-// requestAuthenticated sends a signed-in request with a same-origin write
-// source, and body as JSON unless it is empty.
-func requestAuthenticated(api *API, method, path, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(method, "/api/v0"+path, strings.NewReader(body))
-	request.Header.Set("Origin", "http://"+request.Host)
-	if body != "" {
-		request.Header.Set("Content-Type", jsonContentType)
-	}
-	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
-	response := httptest.NewRecorder()
-	api.Handler().ServeHTTP(response, request)
-	return response
-}
-
 // An operation outside every group would run without the access check, so
 // the closing pass refuses it. Registration ends at the first Handler call.
 func TestAccessNoLevel(t *testing.T) {
@@ -61,7 +42,7 @@ func TestAccessNoLevel(t *testing.T) {
 	}
 
 	t.Run("outside every group", func(t *testing.T) {
-		api := New(discard, nil, Services{})
+		api := New(discard, nil, Options{})
 		huma.Register(api.api, huma.Operation{OperationID: "testUngrouped", Method: http.MethodGet, Path: "/test-ungrouped"}, ok)
 		const refusal = "httpapi: no access level, registered outside every group: testUngrouped"
 		assert.PanicsWithValue(t, refusal, func() { api.Handler() })
@@ -72,7 +53,7 @@ func TestAccessNoLevel(t *testing.T) {
 	})
 
 	t.Run("after Handler", func(t *testing.T) {
-		api := New(discard, nil, Services{})
+		api := New(discard, nil, Options{})
 		api.Handler()
 		assert.PanicsWithValue(t, "httpapi: testLate registered after the API was served or exported", func() {
 			huma.Register(api.Member(), huma.Operation{OperationID: "testLate", Method: http.MethodGet, Path: "/test-late"}, ok)
@@ -81,7 +62,7 @@ func TestAccessNoLevel(t *testing.T) {
 }
 
 func TestAccessBeforeValidation(t *testing.T) {
-	api := New(discard, nil, Services{})
+	api := New(discard, nil, Options{})
 	called := false
 	huma.Register(api.Member(), huma.Operation{OperationID: "testProtectedWrite", Method: http.MethodPost, Path: "/protected-write"}, func(_ context.Context, _ *struct {
 		Body struct {
@@ -106,7 +87,7 @@ func TestAccessBeforeValidation(t *testing.T) {
 func TestAccessStorageFailure(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	api := New(logger, fakeChecker{err: errors.New("session storage unavailable")}, Services{})
+	api := New(logger, fakeChecker{err: errors.New("session storage unavailable")}, Options{})
 	huma.Register(api.Member(), huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read"}, func(context.Context, *struct{}) (*Output[healthStatus], error) {
 		return Data(healthStatus{Status: "ok"}), nil
 	})

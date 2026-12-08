@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 )
@@ -19,8 +20,8 @@ import (
 // ========================
 
 const (
-	accountNeedsReconnectType = ProblemPrefix + "account-needs-reconnect"
-	syncThrottledType         = ProblemPrefix + "sync-throttled"
+	accountNeedsReconnectType = httpapi.ProblemPrefix + "account-needs-reconnect"
+	syncThrottledType         = httpapi.ProblemPrefix + "sync-throttled"
 )
 
 // accountSync is where a connected account's sync stands, as raw fields the
@@ -59,20 +60,20 @@ func accountSyncOf(report mailsync.Report) accountSync {
 	return sync
 }
 
-func registerAccountSync(api *API, handler connectedAccountHandler) {
+func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
 	accountNotFoundResponse(responses)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
-	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: accountSyncProblem(connectedaccount.ErrNeedsReconnect)},
 		"gmailNotConfigured": {Value: accountSyncProblem(errGmailNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "The account's sync was requested in the last 15 seconds."
-	throttled.Content[ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "syncConnectedAccount",
@@ -88,7 +89,7 @@ func registerAccountSync(api *API, handler connectedAccountHandler) {
 	}, handler.handleSyncAccount)
 }
 
-func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*Output[accountSync], error) {
+func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[accountSync], error) {
 	// 1. Refuse before the request is saved: without the client no worker
 	// syncs Gmail, so an accepted request would wait forever. Gmail is the
 	// only provider, so the account is Gmail's.
@@ -97,12 +98,12 @@ func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *conn
 	}
 
 	// 2. Save the request and start the sync.
-	memberID := CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	report, err := h.syncs.Request(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, accountSyncProblem(err)
 	}
-	return Data(accountSyncOf(report)), nil
+	return httpapi.Data(accountSyncOf(report)), nil
 }
 
 func accountSyncProblem(err error) error {
@@ -110,11 +111,11 @@ func accountSyncProblem(err error) error {
 	case errors.Is(err, mailsync.ErrNotFound):
 		return connectedAccountProblem(connectedaccount.ErrNotFound)
 	case errors.Is(err, errGmailNotConfigured):
-		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
+		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect):
-		return NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")
+		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")
 	case errors.Is(err, mailsync.ErrRequestThrottled):
-		return RetryAfter(NewProblem(http.StatusTooManyRequests, syncThrottledType, "Sync requested recently", "This account's sync was requested moments ago."), err)
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, syncThrottledType, "Sync requested recently", "This account's sync was requested moments ago."), err)
 	default:
 		return connectedAccountProblem(err)
 	}

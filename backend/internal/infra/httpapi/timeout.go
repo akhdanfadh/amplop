@@ -11,7 +11,7 @@ import (
 )
 
 // requestTimeout bounds each request's work, e.g. its database queries,
-// unless [Services.RequestTimeout] gives another. It stays below serve's
+// unless [Options.RequestTimeout] gives another. It stays below serve's
 // 30s WriteTimeout, so a request that runs out still has time to write its
 // answer.
 const requestTimeout = 10 * time.Second

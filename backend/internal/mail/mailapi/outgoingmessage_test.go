@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
-	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 )
 
@@ -95,7 +95,7 @@ const lunchRequest = `{"connectedAccountId":3,"to":["Ann@example.com"],"cc":[],"
 
 // requestSend sends body to Send Message with key as its Idempotency-Key,
 // or none when key is empty.
-func requestSend(api *API, key, body string) *httptest.ResponseRecorder {
+func requestSend(api *httpapi.API, key, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/outgoing-messages", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", "application/json")
@@ -108,8 +108,8 @@ func requestSend(api *API, key, body string) *httptest.ResponseRecorder {
 	return response
 }
 
-func newOutgoingMessagesAPI(messages *fakeOutgoingMessages) *API {
-	return New(discard, memberCheck, Services{OutgoingMessages: messages, Connections: &fakeConnections{}})
+func newOutgoingMessagesAPI(messages *fakeOutgoingMessages) *httpapi.API {
+	return newAPI(discard, memberCheck, Services{OutgoingMessages: messages, Connections: &fakeConnections{}})
 }
 
 // ========================
@@ -153,7 +153,7 @@ func TestSendMessageKeyForms(t *testing.T) {
 // The contract's pattern accepts exactly what the handler parses, so a client
 // that checks the contract sends no key the server refuses.
 func TestIdempotencyKeyPattern(t *testing.T) {
-	doc := New(discard, nil, Services{}).document()
+	doc := document(t, newAPI(discard, nil, Services{}))
 	var pattern *regexp.Regexp
 	for _, param := range doc.Paths[outgoingMessagesPath].Post.Parameters {
 		if param.Name == "Idempotency-Key" {
@@ -195,7 +195,7 @@ func TestSendMessageInvalid(t *testing.T) {
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 			assert.Zero(t, messages.calls)
 		})
@@ -216,18 +216,18 @@ func TestSendMessageRefused(t *testing.T) {
 		{"token unreadable", outgoingmessage.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, "", nil},
 		{"throttled", throttled, http.StatusTooManyRequests, sendThrottledType, "90", nil},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType, "", nil},
-		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, unauthenticatedType, "", nil},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, "", nil},
+		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.connectedAccountId", "message": "Choose one of your connected accounts."}},
-		{"no recipients", outgoingmessage.ErrNoRecipients, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"no recipients", outgoingmessage.ErrNoRecipients, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.to", "message": "Add at least one recipient."}},
-		{"recipient", &outgoingmessage.RecipientError{Field: outgoingmessage.FieldBcc, Index: 4}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"recipient", &outgoingmessage.RecipientError{Field: outgoingmessage.FieldBcc, Index: 4}, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.bcc[4]", "message": "Enter an email address, like name@example.com."}},
-		{"too many", &outgoingmessage.TooManyRecipientsError{Field: outgoingmessage.FieldTo}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"too many", &outgoingmessage.TooManyRecipientsError{Field: outgoingmessage.FieldTo}, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.to", "message": "Use at most 100 items."}},
-		{"subject", outgoingmessage.ErrSubjectInvalid, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"subject", outgoingmessage.ErrSubjectInvalid, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.subject", "message": "Enter a subject without line breaks or other control characters."}},
-		{"body", outgoingmessage.ErrBodyInvalid, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
+		{"body", outgoingmessage.ErrBodyInvalid, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.body", "message": "Enter text without NUL characters."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -238,7 +238,7 @@ func TestSendMessageRefused(t *testing.T) {
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
 			assert.Equal(t, c.typ, problem["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 			if c.input != nil {
 				assert.Equal(t, []any{c.input}, problem["errors"])
 			}
@@ -289,7 +289,7 @@ func TestListOutgoingMessages(t *testing.T) {
 func TestListOutgoingMessagesWithoutGmail(t *testing.T) {
 	failed := lunch
 	failed.Status, failed.Failure = outgoingmessage.StatusFailed, outgoingmessage.FailureGaveUp
-	api := New(discard, memberCheck, Services{OutgoingMessages: &fakeOutgoingMessages{messages: []outgoingmessage.Message{failed}}})
+	api := newAPI(discard, memberCheck, Services{OutgoingMessages: &fakeOutgoingMessages{messages: []outgoingmessage.Message{failed}}})
 
 	response := requestAuthenticated(api, http.MethodGet, "/outgoing-messages", "")
 
@@ -398,7 +398,7 @@ func TestSendMessageAgainRefused(t *testing.T) {
 		{"token unreadable", outgoingmessage.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, ""},
 		{"not found", outgoingmessage.ErrNotFound, http.StatusNotFound, outgoingMessageNotFoundType, ""},
 		{"throttled", throttled, http.StatusTooManyRequests, sendThrottledType, "90"},
-		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, unauthenticatedType, ""},
+		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := newOutgoingMessagesAPI(&fakeOutgoingMessages{err: c.err})
@@ -407,7 +407,7 @@ func TestSendMessageAgainRefused(t *testing.T) {
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 		})
 	}
 }
@@ -422,10 +422,10 @@ func TestDismissOutgoingMessage(t *testing.T) {
 	failed := lunch
 	dismissedAt := lunchCreated.Add(time.Hour)
 	failed.Status, failed.Failure, failed.DismissedAt = outgoingmessage.StatusFailed, outgoingmessage.FailureRefused, &dismissedAt
-	for name, api := range map[string]func(*fakeOutgoingMessages) *API{
+	for name, api := range map[string]func(*fakeOutgoingMessages) *httpapi.API{
 		"Gmail set up": newOutgoingMessagesAPI,
-		"Gmail not set up": func(messages *fakeOutgoingMessages) *API {
-			return New(discard, memberCheck, Services{OutgoingMessages: messages})
+		"Gmail not set up": func(messages *fakeOutgoingMessages) *httpapi.API {
+			return newAPI(discard, memberCheck, Services{OutgoingMessages: messages})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -475,7 +475,7 @@ const replyRequest = `{"connectedAccountId":3,"to":["Ann@example.com"],"cc":[],"
 
 // requestReply sends body to Reply to Message for answeredMessageID with
 // key as its Idempotency-Key.
-func requestReply(api *API, key, body string) *httptest.ResponseRecorder {
+func requestReply(api *httpapi.API, key, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/messages/"+answeredMessageID.String()+"/replies", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", "application/json")
@@ -527,7 +527,7 @@ func TestReplyToMessageInvalid(t *testing.T) {
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+"validation-error", problem["type"])
 			errors, ok := problem["errors"].([]any)
 			require.True(t, ok)
 			require.Len(t, errors, 1)
@@ -549,7 +549,7 @@ func TestReplyToMessageRefused(t *testing.T) {
 		{"answered message not found", outgoingmessage.ErrAnsweredNotFound, http.StatusNotFound, messageNotFoundType},
 		{"needs reconnect", outgoingmessage.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error"},
+		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error"},
 		{"throttled", &attemptlimit.Error{Err: outgoingmessage.ErrThrottled, Wait: time.Minute}, http.StatusTooManyRequests, sendThrottledType},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -568,17 +568,21 @@ func TestReplyToMessageRefused(t *testing.T) {
 func TestSendRefusedWithoutGoogleClient(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		send func(api *API) *httptest.ResponseRecorder
+		send func(api *httpapi.API) *httptest.ResponseRecorder
 	}{
-		{"send", func(api *API) *httptest.ResponseRecorder { return requestSend(api, lunchKey.String(), lunchRequest) }},
-		{"reply", func(api *API) *httptest.ResponseRecorder { return requestReply(api, lunchKey.String(), replyRequest) }},
-		{"send again", func(api *API) *httptest.ResponseRecorder {
+		{"send", func(api *httpapi.API) *httptest.ResponseRecorder {
+			return requestSend(api, lunchKey.String(), lunchRequest)
+		}},
+		{"reply", func(api *httpapi.API) *httptest.ResponseRecorder {
+			return requestReply(api, lunchKey.String(), replyRequest)
+		}},
+		{"send again", func(api *httpapi.API) *httptest.ResponseRecorder {
 			return requestAuthenticated(api, http.MethodPost, "/outgoing-messages/"+lunchID.String()+"/send-again", "")
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			messages := &fakeOutgoingMessages{message: lunch}
-			api := New(discard, memberCheck, Services{OutgoingMessages: messages})
+			api := newAPI(discard, memberCheck, Services{OutgoingMessages: messages})
 
 			response := c.send(api)
 
@@ -592,7 +596,7 @@ func TestSendRefusedWithoutGoogleClient(t *testing.T) {
 // Every outgoing message operation is member level, and the documented
 // problems carry the types the web compares.
 func TestOutgoingMessagesOpenAPI(t *testing.T) {
-	doc := New(discard, nil, Services{}).document()
+	doc := document(t, newAPI(discard, nil, Services{}))
 	for _, c := range []struct {
 		operation *huma.Operation
 		id        string
@@ -609,7 +613,7 @@ func TestOutgoingMessagesOpenAPI(t *testing.T) {
 		require.NotNil(t, op, c.id)
 		assert.Equal(t, c.id, op.OperationID)
 		assert.Equal(t, []string{tagOutgoingMessages}, op.Tags)
-		assert.Equal(t, access.Member, operationAccess(op))
+		assert.Equal(t, []map[string][]string{{httpapi.SessionScheme: {}}}, op.Security)
 		for _, status := range c.statuses {
 			assert.Contains(t, op.Responses, strconv.Itoa(status), c.id)
 		}
@@ -623,7 +627,7 @@ func TestOutgoingMessagesOpenAPI(t *testing.T) {
 		assert.Equal(t, []any{"send-again", "dismiss"}, schema.Properties["allowedActions"].Items.Enum, name)
 	}
 
-	types := problemTypes(doc, nil)
+	types := doc.Components.Schemas.Map()["ProblemType"].Enum
 	for _, typ := range []string{outgoingMessageNotFoundType, sendingAccountNeedsReconnectType, gmailNotConfiguredType, notSendableAgainType, notDismissibleType, idempotencyKeyReusedType, sendThrottledType, messageNotFoundType} {
 		assert.Contains(t, types, typ)
 	}

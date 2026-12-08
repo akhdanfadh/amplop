@@ -38,7 +38,7 @@ var (
 
 // errorAPI adds a test operation that fails on request.
 func errorAPI(logger *slog.Logger) *API {
-	a := New(logger, nil, Services{})
+	a := New(logger, nil, Options{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "postFailing",
 		Method:      http.MethodPost,

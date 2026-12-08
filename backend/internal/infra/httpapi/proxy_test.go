@@ -12,7 +12,7 @@ import (
 
 // Direct clients cannot choose their address through forwarding headers.
 func TestProxyDefault(t *testing.T) {
-	a := New(discard, nil, Services{})
+	a := New(discard, nil, Options{})
 	a.router.GET("/client-ip", func(ctx *gin.Context) {
 		ctx.String(http.StatusOK, ctx.ClientIP())
 	})
@@ -84,7 +84,7 @@ func TestProxy(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a := New(discard, nil, Services{})
+			a := New(discard, nil, Options{})
 			if c.proxies != nil {
 				require.NoError(t, a.SetTrustedProxies(c.proxies))
 			}

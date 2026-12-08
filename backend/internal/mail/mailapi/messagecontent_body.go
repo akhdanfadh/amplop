@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"bytes"
@@ -30,7 +30,8 @@ const (
 	bodyPolicy = bodySandbox + "; default-src 'none'; style-src 'unsafe-inline'; " +
 		"form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 	// Inline images are part URLs on amplop's own origin. 'self' also
-	// matches other API paths; [withFetchDest] refuses those as images.
+	// matches other API paths; the kit's fetch destination check refuses
+	// those as images.
 	bodyImagesBlocked = "; img-src 'self'"
 	// Remote images are the http and https URLs the sanitizer kept.
 	bodyImagesAllowed = "; img-src 'self' http: https:"
@@ -39,7 +40,7 @@ const (
 // messageBody returns the response that sends html, a stored HTML part, as the
 // sanitized document the message view shows in its iframe, under policy. It
 // returns the error that stopped reading html. The operation that returns it
-// lists [FetchDestIframe] under [FetchDestKey].
+// lists [httpapi.FetchDestIframe] under [httpapi.FetchDestKey].
 //
 // DESIGN: the body has a URL of its own rather than the iframe's srcdoc: a
 // srcdoc document takes the web app's policy, which refuses the message's

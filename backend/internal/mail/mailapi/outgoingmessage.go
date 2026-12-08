@@ -1,4 +1,4 @@
-package httpapi
+package mailapi
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 )
@@ -18,13 +19,13 @@ import (
 const outgoingMessagesPath = "/outgoing-messages"
 
 const (
-	outgoingMessageNotFoundType      = ProblemPrefix + "outgoing-message-not-found"
-	sendingAccountNeedsReconnectType = ProblemPrefix + "sending-account-needs-reconnect"
-	notSendableAgainType             = ProblemPrefix + "not-sendable-again"
-	sentAgainOtherwiseType           = ProblemPrefix + "sent-again-otherwise"
-	notDismissibleType               = ProblemPrefix + "not-dismissible"
-	idempotencyKeyReusedType         = ProblemPrefix + "idempotency-key-reused"
-	sendThrottledType                = ProblemPrefix + "send-throttled"
+	outgoingMessageNotFoundType      = httpapi.ProblemPrefix + "outgoing-message-not-found"
+	sendingAccountNeedsReconnectType = httpapi.ProblemPrefix + "sending-account-needs-reconnect"
+	notSendableAgainType             = httpapi.ProblemPrefix + "not-sendable-again"
+	sentAgainOtherwiseType           = httpapi.ProblemPrefix + "sent-again-otherwise"
+	notDismissibleType               = httpapi.ProblemPrefix + "not-dismissible"
+	idempotencyKeyReusedType         = httpapi.ProblemPrefix + "idempotency-key-reused"
+	sendThrottledType                = httpapi.ProblemPrefix + "send-throttled"
 )
 
 // sendLimitDescription states the member's send limit, which
@@ -45,7 +46,7 @@ type outgoingMessageHandler struct {
 	providers offeredProviders
 }
 
-func registerOutgoingMessages(api *API, service outgoingMessageService, providers offeredProviders) {
+func registerOutgoingMessages(api *httpapi.API, service outgoingMessageService, providers offeredProviders) {
 	handler := outgoingMessageHandler{service: service, providers: providers}
 
 	registerOutgoingMessageSend(api, handler)
@@ -162,19 +163,19 @@ func outgoingMessageOf(message outgoingmessage.Message, offered bool) outgoingMe
 func outgoingMessageProblem(err error) error {
 	switch {
 	case errors.Is(err, outgoingmessage.ErrNotFound):
-		return NewProblem(http.StatusNotFound, outgoingMessageNotFoundType, "Message not found", "The message does not exist.")
+		return httpapi.NewProblem(http.StatusNotFound, outgoingMessageNotFoundType, "Message not found", "The message does not exist.")
 	case errors.Is(err, outgoingmessage.ErrNeedsReconnect):
-		return NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting the sending account's permission. Reconnect it to send.")
+		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting the sending account's permission. Reconnect it to send.")
 	// The same type: either way the member reconnects the account.
 	case errors.Is(err, outgoingmessage.ErrTokenUnreadable):
-		return NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "amplop can't open the permission it saved for the sending account. Reconnect it to send.")
+		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "amplop can't open the permission it saved for the sending account. Reconnect it to send.")
 	case errors.Is(err, errGmailNotConfigured):
-		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't send until an administrator sets up a Google client.")
+		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't send until an administrator sets up a Google client.")
 	case errors.Is(err, outgoingmessage.ErrThrottled):
-		return RetryAfter(NewProblem(http.StatusTooManyRequests, sendThrottledType, "Too many messages", "Too many messages were sent recently."), err)
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, sendThrottledType, "Too many messages", "Too many messages were sent recently."), err)
 	// The member was deactivated after the session was checked.
 	case errors.Is(err, outgoingmessage.ErrDeactivated):
-		return Unauthenticated()
+		return httpapi.Unauthenticated()
 	default:
 		return err
 	}
@@ -182,11 +183,11 @@ func outgoingMessageProblem(err error) error {
 
 // outgoingMessageResponses documents the failures of an operation on one
 // message.
-func outgoingMessageResponses(api *API, statuses ...int) map[string]*huma.Response {
+func outgoingMessageResponses(api *httpapi.API, statuses ...int) map[string]*huma.Response {
 	responses := api.ProblemResponses(append([]int{http.StatusNotFound}, statuses...)...)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no outgoing message with this id."
-	notFound.Content[ProblemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrNotFound)
 	return responses
 }
 
@@ -195,7 +196,7 @@ func sendResponses(responses map[string]*huma.Response) {
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. " +
 		"Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now."
-	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: outgoingMessageProblem(outgoingmessage.ErrNeedsReconnect)},
 		"tokenUnreadable":    {Value: outgoingMessageProblem(outgoingmessage.ErrTokenUnreadable)},
 		"gmailNotConfigured": {Value: outgoingMessageProblem(errGmailNotConfigured)},
@@ -203,7 +204,7 @@ func sendResponses(responses map[string]*huma.Response) {
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many messages were sent recently."
-	throttled.Content[ProblemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrThrottled)
 }
 
 // offered reports whether the sending accounts' provider's client is set
@@ -247,7 +248,7 @@ type IdempotencyKeyInput = idempotencyKeyInput
 func (in idempotencyKeyInput) parseKey() (uuid.UUID, error) {
 	key, err := parseIdempotencyKey(in.IdempotencyKey)
 	if err != nil {
-		return uuid.UUID{}, InvalidInput(InputError{Location: "header.Idempotency-Key", Message: "Enter a valid value."})
+		return uuid.UUID{}, httpapi.InvalidInput(httpapi.InputError{Location: "header.Idempotency-Key", Message: "Enter a valid value."})
 	}
 	return key, nil
 }
@@ -262,7 +263,7 @@ type newOutgoingMessage struct {
 	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerOutgoingMessageSend(api *API, handler outgoingMessageHandler) {
+func registerOutgoingMessageSend(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "sendMessage",
 		Method:      http.MethodPost,
@@ -273,11 +274,11 @@ func registerOutgoingMessageSend(api *API, handler outgoingMessageHandler) {
 			sendLimitDescription,
 		DefaultStatus: http.StatusCreated,
 		Responses:     outgoingMessageSendResponses(api),
-		Extensions:    Idempotent(),
+		Extensions:    httpapi.Idempotent(),
 	}, handler.handleSendMessage)
 }
 
-func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgoingMessageSendInput) (*Output[outgoingMessage], error) {
+func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgoingMessageSendInput) (*httpapi.Output[outgoingMessage], error) {
 	key, err := in.parseKey()
 	if err != nil {
 		return nil, err
@@ -288,7 +289,7 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	}
 
 	// 2. Save the message, which a background job sends.
-	memberID := CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	message, err := h.service.Create(ctx, memberID, outgoingmessage.Draft{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
@@ -303,7 +304,7 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	if err != nil {
 		return nil, outgoingMessageSendProblem(err)
 	}
-	return Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
 }
 
 // parseIdempotencyKey returns the UUID in an Idempotency-Key header value:
@@ -331,13 +332,13 @@ var (
 	errKeyForm         = errors.New("idempotency key is not a hyphenated UUID")
 )
 
-func outgoingMessageSendResponses(api *API) map[string]*huma.Response {
+func outgoingMessageSendResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request."
-	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"noRecipients":     {Value: outgoingMessageSendProblem(outgoingmessage.ErrNoRecipients)},
 		"noAccount":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrAccountNotFound)},
 		"keyReused":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrKeyReused)},
@@ -348,31 +349,31 @@ func outgoingMessageSendResponses(api *API) map[string]*huma.Response {
 
 // outgoingMessageSendProblem maps the errors of sending a new message.
 func outgoingMessageSendProblem(err error) error {
-	var input InputError
+	var input httpapi.InputError
 	switch {
 	case errors.Is(err, outgoingmessage.ErrKeyReused):
-		return NewProblem(http.StatusUnprocessableEntity, idempotencyKeyReusedType, "Idempotency key reused", "This Idempotency-Key was used for another request. Use a new key for a new message.")
+		return httpapi.NewProblem(http.StatusUnprocessableEntity, idempotencyKeyReusedType, "Idempotency key reused", "This Idempotency-Key was used for another request. Use a new key for a new message.")
 	case errors.Is(err, outgoingmessage.ErrAccountNotFound):
-		input = InputError{Location: "body.connectedAccountId", Message: "Choose one of your connected accounts."}
+		input = httpapi.InputError{Location: "body.connectedAccountId", Message: "Choose one of your connected accounts."}
 	case errors.Is(err, outgoingmessage.ErrNoRecipients):
-		input = InputError{Location: "body.to", Message: "Add at least one recipient."}
+		input = httpapi.InputError{Location: "body.to", Message: "Add at least one recipient."}
 	case errors.Is(err, outgoingmessage.ErrSubjectInvalid):
-		input = InputError{Location: "body.subject", Message: "Enter a subject without line breaks or other control characters."}
+		input = httpapi.InputError{Location: "body.subject", Message: "Enter a subject without line breaks or other control characters."}
 	case errors.Is(err, outgoingmessage.ErrBodyInvalid):
-		input = InputError{Location: "body.body", Message: "Enter text without NUL characters."}
+		input = httpapi.InputError{Location: "body.body", Message: "Enter text without NUL characters."}
 	default:
 		if recipient, ok := errors.AsType[*outgoingmessage.RecipientError](err); ok {
-			return InvalidEmail("body." + string(recipient.Field) + "[" + strconv.Itoa(recipient.Index) + "]")
+			return httpapi.InvalidEmail("body." + string(recipient.Field) + "[" + strconv.Itoa(recipient.Index) + "]")
 		}
 		if count, ok := errors.AsType[*outgoingmessage.TooManyRecipientsError](err); ok {
 			// Huma's own maxItems failure reads the same, so the response
 			// does not depend on which check refused the list.
-			input = InputError{Location: "body." + string(count.Field), Message: MaxItemsMessage(outgoingmessage.MaxRecipients)}
+			input = httpapi.InputError{Location: "body." + string(count.Field), Message: httpapi.MaxItemsMessage(outgoingmessage.MaxRecipients)}
 			break
 		}
 		return outgoingMessageProblem(err)
 	}
-	return InvalidInput(input)
+	return httpapi.InvalidInput(input)
 }
 
 // ========================
@@ -395,7 +396,7 @@ type newReply struct {
 	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerReplyToMessage(api *API, handler outgoingMessageHandler) {
+func registerReplyToMessage(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "replyToMessage",
 		Method:      http.MethodPost,
@@ -408,11 +409,11 @@ func registerReplyToMessage(api *API, handler outgoingMessageHandler) {
 			sendLimitDescription,
 		DefaultStatus: http.StatusCreated,
 		Responses:     replyResponses(api),
-		Extensions:    Idempotent(),
+		Extensions:    httpapi.Idempotent(),
 	}, handler.handleReplyToMessage)
 }
 
-func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *replyInput) (*Output[outgoingMessage], error) {
+func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *replyInput) (*httpapi.Output[outgoingMessage], error) {
 	key, err := in.parseKey()
 	if err != nil {
 		return nil, err
@@ -423,7 +424,7 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	}
 
 	// 2. Save the reply, which a background job sends.
-	memberID := CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	message, err := h.service.Reply(ctx, memberID, outgoingmessage.Reply{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
@@ -436,20 +437,20 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	if err != nil {
 		return nil, replyProblem(err)
 	}
-	return Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
 }
 
-func replyResponses(api *API) map[string]*huma.Response {
+func replyResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no message with this id, e.g. a sync deleted it."
-	notFound.Content[ProblemContentType].Example = replyProblem(outgoingmessage.ErrAnsweredNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = replyProblem(outgoingmessage.ErrAnsweredNotFound)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request."
-	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"noRecipients": {Value: replyProblem(outgoingmessage.ErrNoRecipients)},
 		"noAccount":    {Value: replyProblem(outgoingmessage.ErrAccountNotFound)},
 		"keyReused":    {Value: replyProblem(outgoingmessage.ErrKeyReused)},
@@ -473,7 +474,7 @@ type outgoingMessages struct {
 	Messages []outgoingMessageSummary `json:"messages" nullable:"false" doc:"The newest 50, newest first."`
 }
 
-func registerOutgoingMessageList(api *API, handler outgoingMessageHandler) {
+func registerOutgoingMessageList(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "listOutgoingMessages",
 		Method:      http.MethodGet,
@@ -484,8 +485,8 @@ func registerOutgoingMessageList(api *API, handler outgoingMessageHandler) {
 	}, handler.handleListOutgoingMessages)
 }
 
-func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, _ *struct{}) (*Output[outgoingMessages], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, _ *struct{}) (*httpapi.Output[outgoingMessages], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	messages, err := h.service.List(ctx, memberID)
 	if err != nil {
 		return nil, err
@@ -494,7 +495,7 @@ func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, 
 	for _, message := range messages {
 		listed.Messages = append(listed.Messages, outgoingMessageSummaryOf(message, h.offered()))
 	}
-	return Data(listed), nil
+	return httpapi.Data(listed), nil
 }
 
 // ========================
@@ -505,7 +506,7 @@ type outgoingMessageInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"Outgoing message ID."`
 }
 
-func registerOutgoingMessageRead(api *API, handler outgoingMessageHandler) {
+func registerOutgoingMessageRead(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getOutgoingMessage",
 		Method:      http.MethodGet,
@@ -517,13 +518,13 @@ func registerOutgoingMessageRead(api *API, handler outgoingMessageHandler) {
 	}, handler.handleGetOutgoingMessage)
 }
 
-func (h outgoingMessageHandler) handleGetOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*Output[outgoingMessage], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h outgoingMessageHandler) handleGetOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*httpapi.Output[outgoingMessage], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	message, err := h.service.Get(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, outgoingMessageProblem(err)
 	}
-	return Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
 }
 
 // ========================
@@ -545,7 +546,7 @@ type messageEdits struct {
 	Body    string   `json:"body" maxLength:"100000" doc:"Plain text."`
 }
 
-func registerSendAgain(api *API, handler outgoingMessageHandler) {
+func registerSendAgain(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "sendMessageAgain",
 		Method:      http.MethodPost,
@@ -558,11 +559,11 @@ func registerSendAgain(api *API, handler outgoingMessageHandler) {
 			sendLimitDescription,
 		DefaultStatus: http.StatusCreated,
 		Responses:     sendAgainResponses(api),
-		Extensions:    Idempotent(),
+		Extensions:    httpapi.Idempotent(),
 	}, handler.handleSendMessageAgain)
 }
 
-func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *sendAgainInput) (*Output[outgoingMessage], error) {
+func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *sendAgainInput) (*httpapi.Output[outgoingMessage], error) {
 	// 1. Refuse before the copy is saved (refuseUnoffered).
 	if err := h.refuseUnoffered(); err != nil {
 		return nil, err
@@ -573,15 +574,15 @@ func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *
 	if in.Body != nil {
 		edits = &outgoingmessage.Content{To: in.Body.To, Cc: in.Body.Cc, Bcc: in.Body.Bcc, Subject: in.Body.Subject, Body: in.Body.Body}
 	}
-	memberID := CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	message, err := h.service.SendAgain(ctx, memberID, in.ID, edits)
 	if err != nil {
 		return nil, sendAgainProblem(err)
 	}
-	return Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
 }
 
-func sendAgainResponses(api *API) map[string]*huma.Response {
+func sendAgainResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := outgoingMessageResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests)
 	sendResponses(responses)
 
@@ -589,12 +590,12 @@ func sendAgainResponses(api *API) map[string]*huma.Response {
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description += " Or the message is waiting, sending, or sent, so only a failed or unknown one is sent again. " +
 		"Or it was already sent again with other content than the body's; sentAgainAs names that copy."
-	conflict.Content[ProblemContentType].Examples["notSendableAgain"] = &huma.Example{Value: sendAgainProblem(outgoingmessage.ErrNotSendableAgain)}
-	conflict.Content[ProblemContentType].Examples["sentAgainOtherwise"] = &huma.Example{Value: sendAgainProblem(outgoingmessage.ErrSentAgainOtherwise)}
+	conflict.Content[httpapi.ProblemContentType].Examples["notSendableAgain"] = &huma.Example{Value: sendAgainProblem(outgoingmessage.ErrNotSendableAgain)}
+	conflict.Content[httpapi.ProblemContentType].Examples["sentAgainOtherwise"] = &huma.Example{Value: sendAgainProblem(outgoingmessage.ErrSentAgainOtherwise)}
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The body's inputs are invalid, or change a reply's subject."
-	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"noRecipients":     {Value: sendAgainProblem(outgoingmessage.ErrNoRecipients)},
 		"replySubject":     {Value: sendAgainProblem(outgoingmessage.ErrReplySubject)},
 		"invalidRecipient": {Value: sendAgainProblem(&outgoingmessage.RecipientError{Field: outgoingmessage.FieldTo, Index: 0})},
@@ -607,11 +608,11 @@ func sendAgainResponses(api *API) map[string]*huma.Response {
 func sendAgainProblem(err error) error {
 	switch {
 	case errors.Is(err, outgoingmessage.ErrNotSendableAgain):
-		return NewProblem(http.StatusConflict, notSendableAgainType, "Message not sendable again", "Only a failed message, or one whose outcome is unknown, can be sent again.")
+		return httpapi.NewProblem(http.StatusConflict, notSendableAgainType, "Message not sendable again", "Only a failed message, or one whose outcome is unknown, can be sent again.")
 	case errors.Is(err, outgoingmessage.ErrSentAgainOtherwise):
-		return NewProblem(http.StatusConflict, sentAgainOtherwiseType, "Message sent again otherwise", "This message was already sent again with other content. Its sentAgainAs names that copy.")
+		return httpapi.NewProblem(http.StatusConflict, sentAgainOtherwiseType, "Message sent again otherwise", "This message was already sent again with other content. Its sentAgainAs names that copy.")
 	case errors.Is(err, outgoingmessage.ErrReplySubject):
-		return InvalidInput(InputError{Location: "body.subject", Message: "A reply keeps the subject of the message it answers."})
+		return httpapi.InvalidInput(httpapi.InputError{Location: "body.subject", Message: "A reply keeps the subject of the message it answers."})
 	default:
 		return outgoingMessageSendProblem(err)
 	}
@@ -621,7 +622,7 @@ func sendAgainProblem(err error) error {
 // Dismiss outgoing message
 // ========================
 
-func registerOutgoingMessageDismissal(api *API, handler outgoingMessageHandler) {
+func registerOutgoingMessageDismissal(api *httpapi.API, handler outgoingMessageHandler) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "dismissOutgoingMessage",
 		Method:      http.MethodPost,
@@ -631,31 +632,31 @@ func registerOutgoingMessageDismissal(api *API, handler outgoingMessageHandler) 
 		Description: "Marks a failed or unknown message dismissed, so it is no longer outstanding: the member gave up on it, or found it in the account's Sent folder. " +
 			"It keeps its status and can still be sent again. Dismissing a message already dismissed or sent again returns it unchanged, as it already needs nothing more. Nothing is sent, so Gmail need not be set up.",
 		Responses:  dismissResponses(api),
-		Extensions: Idempotent(),
+		Extensions: httpapi.Idempotent(),
 	}, handler.handleDismissOutgoingMessage)
 }
 
-func (h outgoingMessageHandler) handleDismissOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*Output[outgoingMessage], error) {
-	memberID := CallerFrom(ctx).MemberID.Int64()
+func (h outgoingMessageHandler) handleDismissOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*httpapi.Output[outgoingMessage], error) {
+	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	message, err := h.service.Dismiss(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, dismissProblem(err)
 	}
-	return Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
 }
 
-func dismissResponses(api *API) map[string]*huma.Response {
+func dismissResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := outgoingMessageResponses(api, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The message is waiting, sending, or sent, so it never needed dismissing."
-	conflict.Content[ProblemContentType].Example = dismissProblem(outgoingmessage.ErrNotDismissible)
+	conflict.Content[httpapi.ProblemContentType].Example = dismissProblem(outgoingmessage.ErrNotDismissible)
 	return responses
 }
 
 // dismissProblem maps the errors of dismissing a message.
 func dismissProblem(err error) error {
 	if errors.Is(err, outgoingmessage.ErrNotDismissible) {
-		return NewProblem(http.StatusConflict, notDismissibleType, "Message not dismissible", "Only a failed message, or one whose outcome is unknown, can be dismissed.")
+		return httpapi.NewProblem(http.StatusConflict, notDismissibleType, "Message not dismissible", "Only a failed message, or one whose outcome is unknown, can be dismissed.")
 	}
 	return outgoingMessageProblem(err)
 }

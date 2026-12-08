@@ -25,7 +25,7 @@ var sessionCookieName = httpapi.SessionCookie("", 0).Name
 
 // newAPI returns the kit with identity's operations, which ask services.
 func newAPI(logger *slog.Logger, services Services) *httpapi.API {
-	api := httpapi.New(logger, services.Checker(), httpapi.Services{Now: services.Now})
+	api := httpapi.New(logger, services.Checker(), httpapi.Options{Now: services.Now})
 	Register(api, services)
 	return api
 }

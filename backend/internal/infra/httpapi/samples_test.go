@@ -4,12 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"sync"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humagin"
-	"github.com/gin-gonic/gin"
 
 	"amplop/internal/util/access"
 )
@@ -119,9 +115,9 @@ func sampleShared() []sharedProblem {
 
 // registerSamples adds one operation of each kind the closing pass
 // documents differently: a public read, a public write with its own 401,
-// 403 and 429 (as sign-in has), an enrollment read, a member read and write with a path
-// parameter and their own 404, an administrator write with its own 422,
-// and a redirect that skips parameter checks.
+// 403 and 429 (as sign-in has), an enrollment read, a member read and
+// write with a path parameter and their own 404, an administrator write
+// with its own 422, and a redirect that skips parameter checks.
 func registerSamples(api *API) {
 	read := func(context.Context, *struct{}) (*Output[healthStatus], error) {
 		return Data(healthStatus{Status: "ok"}), nil
@@ -180,17 +176,12 @@ func registerSamples(api *API) {
 	})
 }
 
-// sampleDoc returns the OpenAPI document of an API that holds only the
-// sample operations, on its groups, with the refusals of
-// [addSampleRefusals], after the closing pass.
+// sampleDoc returns the OpenAPI document of the kit holding the sample
+// operations, with the refusals of [addSampleRefusals], after the
+// closing pass.
 func sampleDoc() *huma.OpenAPI {
-	configureErrors()
-	config := huma.DefaultConfig(schemaTitle, schemaVersion)
-	config.OpenAPI.Tags = []*huma.Tag{{Name: sampleTag, Description: "Operations of each kind, for tests."}}
-	a := &API{api: humagin.New(gin.New(), config)}
-	a.closeOnce = sync.OnceFunc(a.close)
-	a.addGroups(newRateLimiter(time.Now))
-
+	a := New(discard, nil, Options{})
+	a.AddTag(sampleTag, "Operations of each kind, for tests.")
 	registerSamples(a)
 	addSampleRefusals(a)
 	return a.document()

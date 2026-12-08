@@ -16,7 +16,7 @@ import (
 )
 
 // Services holds the mail operations the area's jobs call; package server
-// fills it, as it fills httpapi.Services. A nil field leaves its part of a
+// fills it, as it fills mailapi.Services. A nil field leaves its part of a
 // workflow out, e.g. in tests.
 type Services struct {
 	ConnectStateCleanup expired
