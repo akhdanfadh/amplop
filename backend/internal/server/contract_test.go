@@ -1,9 +1,12 @@
 package server_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"maps"
 	"mime"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -178,4 +181,208 @@ func TestWords(t *testing.T) {
 	} {
 		assert.Equal(t, want, words(name), name)
 	}
+}
+
+// Every operation lists exactly one declared tag, and every declared tag
+// groups at least one operation.
+func TestTags(t *testing.T) {
+	spec := servertest.Spec(t)
+	declared := make([]string, 0, len(spec.Tags))
+	for _, tag := range spec.Tags {
+		assert.NotEmpty(t, tag.Description, tag.Name)
+		declared = append(declared, tag.Name)
+	}
+
+	used := map[string]bool{}
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			require.Len(t, op.Tags, 1, "%s (%s %s)", op.OperationID, method, path)
+			assert.Contains(t, declared, op.Tags[0], "%s (%s %s)", op.OperationID, method, path)
+			used[op.Tags[0]] = true
+		}
+	}
+	for _, name := range declared {
+		assert.True(t, used[name], "tag %q groups no operation", name)
+	}
+}
+
+// titleSmallWords stay lowercase inside a title, as Chicago style has
+// articles, conjunctions, and short prepositions. A particle such as "In"
+// in "Sign In" is not one.
+var titleSmallWords = []string{"a", "an", "the", "and", "but", "or", "nor", "for", "of", "to", "with", "at", "by"}
+
+// Every summary is a Title Case title of at most five words, e.g. "Sign In
+// with Code"; what an operation does in detail goes in its description.
+func TestOperationSummaries(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			words := strings.Fields(op.Summary)
+			require.NotEmpty(t, words, op.OperationID)
+			assert.LessOrEqual(t, len(words), 5, op.Summary)
+			// Hyphenated parts follow the same rule, e.g. "State-of-the-Art".
+			parts := strings.FieldsFunc(op.Summary, func(r rune) bool { return r == ' ' || r == '-' })
+			for i, part := range parts {
+				if i > 0 && i < len(parts)-1 && slices.Contains(titleSmallWords, strings.ToLower(part)) {
+					assert.Equal(t, strings.ToLower(part), part, "%q in %q", part, op.Summary)
+					continue
+				}
+				assert.True(t, unicode.IsUpper([]rune(part)[0]), "%q in %q", part, op.Summary)
+			}
+		}
+	}
+}
+
+// The comparison with the last release (scripts/check-api.sh) reports
+// nothing for a removal after a past x-sunset date or from an operation
+// marked x-stability-level draft or alpha, so the contract carries neither
+// extension.
+func TestCompatibilityBlindSpots(t *testing.T) {
+	exported, err := json.Marshal(servertest.Spec(t))
+	require.NoError(t, err)
+	var contract any
+	require.NoError(t, json.Unmarshal(exported, &contract))
+
+	var walk func(node any)
+	walk = func(node any) {
+		switch node := node.(type) {
+		case map[string]any:
+			for key, value := range node {
+				assert.NotContains(t, []string{"x-sunset", "x-stability-level"}, key)
+				walk(value)
+			}
+		case []any:
+			for _, value := range node {
+				walk(value)
+			}
+		}
+	}
+	walk(contract)
+}
+
+// shownProblem is a Problem Details example the contract shows, and where.
+type shownProblem struct {
+	// where names the operation and status, or the shared example.
+	where string
+	value any
+	// shared marks an example under components/examples, or an
+	// operation's reference to one.
+	shared bool
+}
+
+// shownProblems returns every Problem Details example in spec: each
+// operation's, at each status, its references to shared ones followed,
+// and each shared one under components/examples.
+func shownProblems(spec *openapi3.T) []shownProblem {
+	var shown []shownProblem
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			for status, response := range op.Responses.Map() {
+				if response.Value == nil {
+					continue
+				}
+				media := response.Value.Content.Get(problemContentType)
+				if media == nil {
+					continue
+				}
+				where := fmt.Sprintf("%s (%s %s) at %s", op.OperationID, method, path, status)
+				if media.Example != nil {
+					shown = append(shown, shownProblem{where: where, value: media.Example})
+				}
+				for name, example := range media.Examples {
+					// A response under components/responses is shared, as is
+					// every example it refers to.
+					shared := response.Ref != "" || example.Ref != ""
+					shown = append(shown, shownProblem{where: where + ", " + name, value: example.Value.Value, shared: shared})
+				}
+			}
+		}
+	}
+	for name, example := range spec.Components.Examples {
+		shown = append(shown, shownProblem{where: "components/examples/" + name, value: example.Value.Value, shared: true})
+	}
+	return shown
+}
+
+// problemContentType is the media type of every error amplop sends (RFC
+// 9457).
+const problemContentType = "application/problem+json"
+
+// An operation documents only its own problems: a shared one it repeats
+// would sit beside the reference the shared problem's rule adds.
+func TestSharedProblemsNotRepeated(t *testing.T) {
+	shown := shownProblems(servertest.Spec(t))
+
+	var shared []any
+	for _, s := range shown {
+		if s.shared {
+			shared = append(shared, s.value)
+		}
+	}
+	require.NotEmpty(t, shared, "the contract has no shared problem: the test reads it wrongly")
+	for _, own := range shown {
+		if own.shared {
+			continue
+		}
+		for _, value := range shared {
+			assert.False(t, reflect.DeepEqual(value, own.value), "%s repeats a shared problem", own.where)
+		}
+	}
+}
+
+// Every Problem Details example is a problem whose type the contract
+// lists in ProblemType: an example of another shape would leave its type
+// out of the list silently.
+func TestProblemExamples(t *testing.T) {
+	spec := servertest.Spec(t)
+	problemSchema := spec.Components.Schemas["Problem"]
+	typeList := spec.Components.Schemas["ProblemType"]
+	require.NotNil(t, problemSchema)
+	require.NotNil(t, typeList)
+
+	shown := shownProblems(spec)
+
+	require.NotEmpty(t, shown)
+	for _, s := range shown {
+		require.NoError(t, problemSchema.Value.VisitJSON(s.value), s.where)
+		typ := s.value.(map[string]any)["type"]
+		assert.Contains(t, typeList.Value.Enum, typ, s.where)
+	}
+}
+
+// Each problem type has one status and one title wherever it is shown,
+// in an example or in the API overview's Problem types table, so the
+// table's row describes every use.
+func TestProblemTypeTitles(t *testing.T) {
+	spec := servertest.Spec(t)
+	type statusTitle struct {
+		status string
+		title  string
+	}
+	first := map[string]statusTitle{}
+	see := func(where, typ string, seen statusTitle) {
+		if want, ok := first[typ]; ok {
+			assert.Equal(t, want, seen, "%s shows %s", where, typ)
+			return
+		}
+		first[typ] = seen
+	}
+
+	for _, s := range shownProblems(spec) {
+		problem := s.value.(map[string]any)
+		see(s.where, problem["type"].(string), statusTitle{fmt.Sprint(problem["status"]), problem["title"].(string)})
+	}
+	rows := 0
+	for line := range strings.Lines(spec.Info.Description) {
+		// A row reads "| `type` | status | title | answered by |".
+		if !strings.HasPrefix(line, "| `/") {
+			continue
+		}
+		cells := strings.Split(line, " | ")
+		require.Len(t, cells, 4, line)
+		rows++
+		see("the Problem types table", strings.Trim(cells[0], "| `"), statusTitle{cells[1], cells[2]})
+	}
+	assert.NotZero(t, rows, "the API overview has no Problem types table: the test reads it wrongly")
 }

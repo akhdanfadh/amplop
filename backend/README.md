@@ -3634,7 +3634,8 @@ server and worker on a PostgreSQL database of the test's own. It lives
 in `internal/server/apitests`: one file per feature, and one per part of
 the kit for the kit's own tests. Every test there calls `t.Parallel()`
 itself, so the package's tests run side by side, and the package's
-`TestMain` calls `servertest.Main`.
+`TestMain` calls `servertest.Main`. A rule on the whole exported contract
+needs no server and sits in `internal/server/contract_test.go`.
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies

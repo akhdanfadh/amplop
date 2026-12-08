@@ -3,7 +3,6 @@ package httpapi
 import (
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,30 +110,6 @@ func TestSharedResponses(t *testing.T) {
 	own, ok := examples["signInThrottled"].Value.(*problem)
 	require.True(t, ok, "an operation's own example is named after its type")
 	assert.Equal(t, signInThrottledType, own.Type)
-}
-
-// An operation documents only its own problems: a shared one it repeats
-// would sit beside the reference the shared problem's rule adds.
-func TestSharedProblemsNotRepeated(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
-
-	for _, op := range operations(doc) {
-		for status, response := range op.Responses {
-			media := response.Content[problemContentType]
-			if media == nil {
-				continue
-			}
-			own := []any{media.Example}
-			for _, example := range media.Examples {
-				own = append(own, example.Value)
-			}
-			for _, example := range own {
-				for _, s := range sharedProblems() {
-					assert.False(t, reflect.DeepEqual(s.problem, example), "%s repeats %s at %s", op.OperationID, s.problem.Type, status)
-				}
-			}
-		}
-	}
 }
 
 // Huma refuses a parameter that does not parse even when an operation

@@ -36,36 +36,6 @@ func TestProblemTypes(t *testing.T) {
 	}
 }
 
-// Every Problem Details example is a *problem, which the list reads, or a
-// reference to a shared one, which the list reads from sharedProblems;
-// another value would leave its type out silently.
-func TestProblemExamples(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
-
-	var examples []any
-	for _, op := range operations(doc) {
-		for _, response := range op.Responses {
-			if media := response.Content[problemContentType]; media != nil {
-				if media.Example != nil {
-					examples = append(examples, media.Example)
-				}
-				for _, example := range media.Examples {
-					if example.Ref != "" {
-						assert.Contains(t, doc.Components.Examples, strings.TrimPrefix(example.Ref, "#/components/examples/"), op.OperationID)
-						continue
-					}
-					examples = append(examples, example.Value)
-				}
-			}
-		}
-	}
-
-	require.NotEmpty(t, examples)
-	for _, example := range examples {
-		assert.IsType(t, &problem{}, example)
-	}
-}
-
 // Problem.type is any URI reference and links the list of known types,
 // which the exported document keeps.
 func TestProblemTypeField(t *testing.T) {
@@ -107,26 +77,4 @@ func TestProblemTypesTable(t *testing.T) {
 	assert.Contains(t, doc.Info.Description, "| `"+serviceBusyType+"` | 503 | Service busy | Every operation |")
 	assert.Contains(t, doc.Info.Description, "| `"+tooManyRequestsType+"` | 429 | Too many requests | Writes that need no session |")
 	assert.Contains(t, doc.Info.Description, "| `"+setupDoneType+"` | 409 | Setup complete | Setup |")
-}
-
-// Each problem type has one status and one title wherever it is shown, so
-// the table's row describes every use.
-func TestProblemTypeTitles(t *testing.T) {
-	doc := New(discard, Services{}).api.OpenAPI()
-	first := map[string]*problem{}
-	var shown []*problem
-	for _, s := range sharedProblems() {
-		shown = append(shown, s.problem)
-	}
-	for _, example := range problemExamples(doc) {
-		shown = append(shown, example.problem)
-	}
-	for _, p := range shown {
-		if seen, ok := first[p.Type]; ok {
-			assert.Equal(t, seen.Status, p.Status, p.Type)
-			assert.Equal(t, seen.Title, p.Title, p.Type)
-			continue
-		}
-		first[p.Type] = p
-	}
 }

@@ -54,7 +54,7 @@ fi
 # each with its reason; oasdiff refuses comments and blank lines in it, so
 # it reads a copy without them.
 # A removal after an x-sunset date, which oasdiff reports not at all, is
-# held by a test of the contract (backend/internal/httpapi,
+# held by a test of the contract (backend/internal/server,
 # TestCompatibilityBlindSpots).
 # api/accepted-changes.md names the flagged changes accepted, each with
 # its reason.
