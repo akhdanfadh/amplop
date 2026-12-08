@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -102,7 +102,7 @@ func (f *fakeSends) GiveUp(context.Context, uuid.UUID) (outgoingmessage.Status, 
 
 // sendWorker launches a worker with id on url sending with sends, waiting
 // and retrying as jobs says.
-func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Jobs) *dbosutil.Worker {
+func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Waits) *dbosutil.Worker {
 	t.Helper()
 	worker, err := newWorker(url, id, Services{OutgoingMessages: sends}, jobs, discard)
 	require.NoError(t, err)
@@ -123,7 +123,7 @@ func enqueueSend(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[outg
 
 func TestOutgoingMessage(t *testing.T) {
 	sends := newFakeSends()
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultJobs())
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultWaits())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -139,7 +139,7 @@ func TestOutgoingMessage(t *testing.T) {
 func TestOutgoingMessageEnded(t *testing.T) {
 	sends := newFakeSends()
 	sends.prepared = outgoingmessage.Preparation{Status: outgoingmessage.StatusFailed}
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultJobs())
+	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultWaits())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 
 	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
@@ -152,7 +152,7 @@ func TestOutgoingMessageEnded(t *testing.T) {
 // An unanswered send is checked from the position noted before it, after
 // the delay, and never sent again.
 func TestOutgoingMessageUnanswered(t *testing.T) {
-	jobs := DefaultJobs()
+	jobs := DefaultWaits()
 	jobs.CheckDelay = time.Millisecond
 	sends := newFakeSends()
 	sends.sent = outgoingmessage.StatusSending
@@ -186,7 +186,7 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.step, func(t *testing.T) {
-			jobs := DefaultJobs()
+			jobs := DefaultWaits()
 			jobs.SendRetries = quick(jobs.SendRetries)
 			jobs.CheckRetries = quick(jobs.CheckRetries)
 			jobs.CheckDelay = time.Millisecond
@@ -208,7 +208,7 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 // Giving up that keeps failing, e.g. with the database down, is tried again
 // after a wait until it is saved, so the message never stays waiting.
 func TestOutgoingGiveUpFails(t *testing.T) {
-	jobs := DefaultJobs()
+	jobs := DefaultWaits()
 	jobs.SendRetries = quick(jobs.SendRetries)
 	jobs.GiveUpDelay = time.Millisecond
 	sends := newFakeSends()
@@ -228,7 +228,7 @@ func TestOutgoingGiveUpFails(t *testing.T) {
 // worker with its ID resumes at the check, never sending again.
 func TestOutgoingMessageResume(t *testing.T) {
 	// Given a worker stopped while the check of an unanswered send runs.
-	jobs := DefaultJobs()
+	jobs := DefaultWaits()
 	jobs.CheckDelay = time.Millisecond
 	url := postgrestest.Migrated(t)
 	sends := newFakeSends()
@@ -262,10 +262,10 @@ func TestOutgoingMessageResume(t *testing.T) {
 // minutes; giving up that keeps failing waits 15 minutes between rounds, as
 // the backend README promises.
 func TestSendRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultJobs().SendRetries)
-	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultJobs().CheckRetries)
-	assert.Equal(t, 2*time.Minute, DefaultJobs().CheckDelay)
-	assert.Equal(t, 15*time.Minute, DefaultJobs().GiveUpDelay)
+	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultWaits().SendRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultWaits().CheckRetries)
+	assert.Equal(t, 2*time.Minute, DefaultWaits().CheckDelay)
+	assert.Equal(t, 15*time.Minute, DefaultWaits().GiveUpDelay)
 }
 
 // A save that fails at commit, after the job was saved in its transaction,

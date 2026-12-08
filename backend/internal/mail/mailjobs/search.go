@@ -1,13 +1,15 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
+	"time"
 	"uuid"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/search"
@@ -265,4 +267,81 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 		logger.WarnContext(ctx, "search member rebuild failed", "user_id", input.OwnerUserID, "err", err)
 	}
 	return rebuilt, err
+}
+
+// EnqueueSearchIndexing saves, in tx, the search indexing workflow for
+// member owner's messages with ids on the search queue, in owner's
+// partition, so it commits or rolls back with tx. Cancelling ctx stops its
+// statements. It returns DBOS's error, after which tx is aborted and must
+// roll back.
+func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
+	input := SearchIndexingInput{OwnerUserID: owner, MessageIDs: ids}
+	_, err := dbos.Enqueue[int](c.client.DBOS(), searchQueue, searchIndexingWorkflow, input,
+		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
+	return err
+}
+
+// EnqueueSearchAccountRemoval saves, in tx, the search account removal
+// workflow for member owner's account accountID on the search queue, in
+// owner's partition, so it commits or rolls back with tx. Cancelling ctx
+// stops its statements. It returns DBOS's error, after which tx is aborted
+// and must roll back.
+func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error {
+	input := SearchAccountRemovalInput{OwnerUserID: owner, AccountID: accountID}
+	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), searchQueue, searchAccountRemovalWorkflow, input,
+		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
+	return err
+}
+
+// RebuildSearch asks the worker to rebuild every member's search index, on
+// the queue searchRebuildQueue, and waits until the rebuild ends, for at
+// most timeout and until ctx ends. It returns what the rebuild did, or its
+// error, which names the members whose rebuild failed. When it stops
+// waiting first, the rebuild goes on in the worker, and it returns an
+// error saying so; when it stops while still queueing it, the rebuild runs
+// only if the queueing had been saved.
+func (c *Client) RebuildSearch(ctx context.Context, timeout time.Duration) (SearchRebuildOutput, error) {
+	// Every step runs with a copy of DBOS's context that timeout and ctx's
+	// end cancel, as in SyncScheduleSucceeded.
+	scoped, release, err := c.client.Scoped(ctx, timeout)
+	if err != nil {
+		return SearchRebuildOutput{}, err
+	}
+	defer release()
+
+	// 1. Queue the rebuild in a transaction of the client's own, which
+	// scoped's end stops even while a lock elsewhere holds the insert.
+	handle, err := c.enqueueRebuild(scoped)
+	if err != nil && scoped.Err() != nil {
+		return SearchRebuildOutput{}, fmt.Errorf("stopped queueing the search rebuild, which runs only if it was saved: %w", err)
+	}
+	if err != nil {
+		return SearchRebuildOutput{}, err
+	}
+
+	// 2. Wait for it.
+	output, err := handle.GetResult()
+	if err != nil && scoped.Err() != nil {
+		return SearchRebuildOutput{}, fmt.Errorf("stopped waiting for search rebuild %s, which goes on in the worker: %w", handle.GetWorkflowID(), err)
+	}
+	return output, err
+}
+
+// enqueueRebuild saves a rebuild of every member on searchRebuildQueue, in
+// a transaction on a connection of its own, all with ctx, and returns its
+// handle, which waits with ctx. It returns the connection's, the
+// transaction's, or DBOS's error, after which nothing is saved unless the
+// commit itself was cut short.
+func (c *Client) enqueueRebuild(ctx dbos.Context) (dbos.WorkflowHandle[SearchRebuildOutput], error) {
+	var handle dbos.WorkflowHandle[SearchRebuildOutput]
+	err := c.client.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		handle, err = dbos.Enqueue[SearchRebuildOutput](ctx, searchRebuildQueue, searchRebuildWorkflow, struct{}{},
+			dbosutil.InTx(ctx, tx)...)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("queue the search rebuild: %w", err)
+	}
+	return handle, nil
 }

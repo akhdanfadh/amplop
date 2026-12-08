@@ -26,7 +26,7 @@ func New(pool *pgxpool.Pool, jobs Jobs) *DB {
 
 // Jobs saves the mail area's background jobs in a transaction of [DB]'s,
 // so each commits or rolls back with the change that needs it, e.g.
-// internal/dbos's Client.
+// mailjobs.Client.
 type Jobs interface {
 	// EnqueueAccountRemoval saves, in tx, the workflow that finishes the
 	// account removal removalID: it revokes the kept refresh token at Google.

@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -101,7 +101,7 @@ func cleanupWorker(t *testing.T, url string, services Services) *dbosutil.Worker
 	// A run firing on its own during a test would race with triggerCleanup.
 	worker, err := dbosutil.NewWorker(url, "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
 	require.NoError(t, err)
-	require.NoError(t, Register(worker, services, DefaultJobs(), discard))
+	require.NoError(t, Register(worker, services, DefaultWaits(), discard))
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	return worker

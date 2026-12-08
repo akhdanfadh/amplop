@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"time"
 
-	"amplop/internal/dbos"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
@@ -22,6 +21,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailjobs"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -52,12 +52,12 @@ const prepareSearchTimeout = time.Minute
 type Jobs struct {
 	Kit      dbosutil.Settings
 	Identity identityjobs.Waits
-	Waits    dbos.Jobs
+	Mail     mailjobs.Waits
 }
 
 // DefaultJobs returns amplop's settings, waits, and retries.
 func DefaultJobs() Jobs {
-	return Jobs{Kit: dbosutil.DefaultSettings(), Identity: identityjobs.DefaultWaits(), Waits: dbos.DefaultJobs()}
+	return Jobs{Kit: dbosutil.DefaultSettings(), Identity: identityjobs.DefaultWaits(), Mail: mailjobs.DefaultWaits()}
 }
 
 // RunWorker runs background work with the settings in cfg until ctx is
@@ -110,8 +110,8 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	jobsClient := dbos.NewClient(client)
-	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, jobsClient)
+	mailJobs := mailjobs.NewClient(client)
+	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, mailJobs)
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.
@@ -126,14 +126,14 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		PasswordResetLinks:          passwordreset.NewLinks(identityDB, mailer, cfg.PublicURL, now),
 		PasswordChangedNotices:      passwordreset.NewNotices(identityDB, mailer, cfg.PublicURL),
 	}
-	services := dbos.Services{
+	mailServices := mailjobs.Services{
 		ConnectStateCleanup:   connectedaccount.NewStateCleanup(mailDB, now),
 		MessageContent:        content,
 		MessageContentCleanup: messagecontent.NewCleanup(content, mailDB, now),
 	}
 	indexer := search.NewIndexer(index, mailDB, messagecontent.NewTexts(content, mailDB))
-	services.SearchIndex = indexer
-	services.SearchRebuild = search.NewRebuild(index, mailDB, indexer)
+	mailServices.SearchIndex = indexer
+	mailServices.SearchRebuild = search.NewRebuild(index, mailDB, indexer)
 	if cfg.Google != nil {
 		// Only when configured, so the interface stays nil: removals saved
 		// while a client was configured then wait for one. Revoking and
@@ -143,20 +143,20 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 			ClientSecret: cfg.Google.ClientSecret.Reveal(),
 			BaseURL:      cfg.Google.BaseURL,
 		}, now)
-		services.AccountRemovals = connectedaccount.NewRemovals(mailDB, cfg.Encryption, client)
+		mailServices.AccountRemovals = connectedaccount.NewRemovals(mailDB, cfg.Encryption, client)
 		access := connectedaccount.NewAccess(mailDB, cfg.Encryption, client, now)
-		services.OutgoingMessages = outgoingmessage.NewSending(mailDB, access, client, now)
-		services.FullSyncs = mailsync.NewFullSync(mailDB, client, access, now)
-		services.Polls = mailsync.NewPoll(mailDB, client, access, now)
-		services.SyncSchedule = mailsync.NewSchedule(mailDB, client, access, now)
-		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
+		mailServices.OutgoingMessages = outgoingmessage.NewSending(mailDB, access, client, now)
+		mailServices.FullSyncs = mailsync.NewFullSync(mailDB, client, access, now)
+		mailServices.Polls = mailsync.NewPoll(mailDB, client, access, now)
+		mailServices.SyncSchedule = mailsync.NewSchedule(mailDB, client, access, now)
+		mailServices.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
 	}
 	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, jobs.Kit, logger)
 	if err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
-	if err := registerJobs(w, identityServices, services, jobs, logger); err != nil {
+	if err := registerJobs(w, identityServices, mailServices, jobs, logger); err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown(), client.Close())
 	}
@@ -189,11 +189,11 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 
 // registerJobs registers each area's jobs on w, with services and the
 // waits in jobs, logging to logger, and returns the first area's error.
-func registerJobs(w *dbosutil.Worker, identity identityjobs.Services, mail dbos.Services, jobs Jobs, logger *slog.Logger) error {
+func registerJobs(w *dbosutil.Worker, identity identityjobs.Services, mail mailjobs.Services, jobs Jobs, logger *slog.Logger) error {
 	if err := identityjobs.Register(w, identity, jobs.Identity, logger); err != nil {
 		return err
 	}
-	return dbos.Register(w, mail, jobs.Waits, logger)
+	return mailjobs.Register(w, mail, jobs.Mail, logger)
 }
 
 // workerHealth returns a handler answering every request with 200 and no

@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/mailsync"
@@ -518,3 +519,75 @@ func endFullSync(ctx dbos.Context, syncs fullSyncs, accountID int64, run mailsyn
 		return mailsync.StatusFailed, errors.Join(fmt.Errorf("%w: full: %s", errSyncFailed, failure), err)
 	}
 }
+
+// EnqueueSync saves, in a savepoint of tx, the sync workflow for the
+// connected account with accountID on the Google queue, so it commits or
+// rolls back with tx. Cancelling ctx stops its statements. It reports
+// false, saving nothing and leaving tx usable, when the account's sync is
+// already queued or running. It returns DBOS's other errors, after which
+// tx is aborted and must roll back.
+//
+// DESIGN: DBOS refuses its return-existing policy inside a caller's
+// transaction, and a duplicate fails the insert, which aborts the
+// transaction it ran in; the savepoint confines that to the enqueue.
+func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (bool, error) {
+	// 1. Open the savepoint before DBOS's insert, which a duplicate fails.
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	// 2. Enqueue in it.
+	input := SyncInput{AccountID: accountID}
+	_, err = dbos.Enqueue[SyncOutput](c.client.DBOS(), googleQueue, syncWorkflow, input,
+		append(dbosutil.InTx(ctx, savepoint), dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)))...)
+
+	// 3. Undo only the savepoint on a duplicate, which leaves tx usable.
+	if errors.Is(err, dbos.ErrQueueDeduplicated) {
+		return false, savepoint.Rollback(ctx)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, savepoint.Commit(ctx)
+}
+
+// SyncScheduleSucceeded reports whether a run of the minute's sync
+// schedule succeeded that was created in the window of length within
+// ending now. It stops when ctx ends, and returns DBOS's error, joined with
+// ctx's when ctx ended first.
+func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error) {
+	// The read takes a copy of DBOS's context that ctx's end cancels: a
+	// stalled read must not outlive the request.
+	scoped, release, err := c.client.Scoped(ctx, scheduleReadTimeout)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+
+	// DBOS dates its runs by PostgreSQL's clock, a real one, so the window
+	// counts by real time too, not by the clock amplop's services are
+	// given.
+	runs, err := dbos.ListWorkflows(scoped,
+		dbos.WithFilterScheduleName(syncSchedule),
+		dbos.WithFilterStatus(dbos.WorkflowStatusSuccess),
+		dbos.WithFilterCreatedAfter(time.Now().Add(-within)),
+		dbos.WithFilterLimit(1),
+		dbos.WithFilterLoadInput(false),
+		dbos.WithFilterLoadOutput(false),
+	)
+	// The cancel above makes DBOS report a cancellation, so ctx's own
+	// error goes with it: a request past its deadline then answers 503.
+	if err != nil && ctx.Err() != nil {
+		return false, errors.Join(ctx.Err(), err)
+	}
+	if err != nil {
+		return false, err
+	}
+	return len(runs) > 0, nil
+}
+
+// scheduleReadTimeout bounds [Client.SyncScheduleSucceeded] when its
+// caller sets no shorter deadline, amplop's choice: under a request's
+// 10-second work limit.
+const scheduleReadTimeout = 5 * time.Second

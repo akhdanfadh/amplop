@@ -16,8 +16,8 @@ allow:
   deepScan: false
 
 # Only the code that ships: a test may import what its package may not,
-# e.g. dbos's tests save through the areas' database packages, and
-# google's start the Google emulator.
+# e.g. a jobs package's tests save through their area's database
+# package, and google's start the Google emulator.
 excludeFiles:
   - _test\.go$
 
@@ -114,10 +114,9 @@ components:
 
   # Each area's background jobs, on the job kit.
   identityjobs:        { in: internal/identity/identityjobs }
+  mailjobs:            { in: internal/mail/mailjobs }
 
-  # The two packages that hold one layer for every feature, until each
-  # is split by area.
-  dbos:                { in: internal/dbos }
+  # The package that holds one layer for every feature.
   httpapi:             { in: internal/httpapi }
 
   # Machinery that knows no feature: the settings, the job kit, the
@@ -160,20 +159,19 @@ deps:
   cmd:
     mayDependOn:
       - config
-      - dbos
       - dbosutil
       - httpapi
       - identity-rules
       - identityjobs
       - identitystore
       - logging
+      - mailjobs
       - postgres
       - server
     canUse: [term]
   server:
     mayDependOn:
       - config
-      - dbos
       - dbosutil
       - google
       - httpapi
@@ -181,6 +179,7 @@ deps:
       - identityjobs
       - identitystore
       - mail-rules
+      - mailjobs
       - mailstore
       - meilisearch
       - postgres
@@ -220,9 +219,6 @@ deps:
 
   # A layer package imports the rules packages it connects, and the
   # library of its layer: HTTP, SQL or jobs.
-  dbos:
-    mayDependOn: [dbosutil, identity-rules, mail-rules]
-    canUse: [dbos-sdk, pgx]
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
     canUse: [gin, huma, rate]
@@ -231,6 +227,9 @@ deps:
   # hands the jobs package's client to it.
   identityjobs:
     mayDependOn: [dbosutil, identity-rules]
+    canUse: [dbos-sdk, pgx]
+  mailjobs:
+    mayDependOn: [dbosutil, mail-rules]
     canUse: [dbos-sdk, pgx]
   # An area's database package imports its own area's rules packages,
   # its own generated queries and the database kit.
@@ -271,7 +270,6 @@ deps:
   servertest:
     mayDependOn:
       - config
-      - dbos
       - dbosutil
       - googleemulator
       - httpapi

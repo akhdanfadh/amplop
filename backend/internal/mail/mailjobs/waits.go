@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"time"
@@ -6,9 +6,9 @@ import (
 	"amplop/internal/infra/dbosutil"
 )
 
-// Jobs holds how long the worker's jobs wait and how they retry their
-// steps. [DefaultJobs] returns amplop's values; a test shortens them.
-type Jobs struct {
+// Waits holds how long the mail area's jobs wait and how they retry their
+// steps. [DefaultWaits] returns amplop's values; a test shortens them.
+type Waits struct {
 	// CheckDelay is how long the send job waits after an unanswered send
 	// before looking for the message in Sent.
 	CheckDelay time.Duration
@@ -32,10 +32,10 @@ type Jobs struct {
 	SyncRetries dbosutil.Retries
 }
 
-// DefaultJobs returns amplop's waits and retry policies. Like every policy
-// here, each holds for one run of a worker.
-func DefaultJobs() Jobs {
-	return Jobs{
+// DefaultWaits returns amplop's waits and retry policies. Like every
+// policy here, each holds for one run of a worker.
+func DefaultWaits() Waits {
+	return Waits{
 		// Long enough for a request Gmail is still working on to land in
 		// Sent first. Google promises no bound; this is amplop's choice.
 		CheckDelay: 2 * time.Minute,

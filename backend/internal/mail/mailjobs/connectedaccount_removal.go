@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
@@ -73,4 +74,15 @@ func runAccountRemoval(ctx dbos.Context, removals accountRemovals, input Account
 		return struct{}{}, removals.Discard(stepCtx, input.RemovalID)
 	}, append(retries.Options(), dbos.WithStepName("discard token"))...)
 	return "", errors.Join(err, discardErr)
+}
+
+// EnqueueAccountRemoval saves, in tx, the account removal workflow for the
+// removal with removalID on the Google queue, so it commits or rolls
+// back with tx. Cancelling ctx stops its statements. It returns DBOS's
+// error, after which tx is aborted and must roll back.
+func (c *Client) EnqueueAccountRemoval(ctx context.Context, tx pgx.Tx, removalID int64) error {
+	input := AccountRemovalInput{RemovalID: removalID}
+	_, err := dbos.Enqueue[connectedaccount.RevokeOutcome](c.client.DBOS(), googleQueue, accountRemovalWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
+	return err
 }

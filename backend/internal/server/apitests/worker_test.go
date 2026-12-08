@@ -141,8 +141,9 @@ func TestWorkerCrashAndResume(t *testing.T) {
 }
 
 // The worker counts by the test's clock: the password reset attempts'
-// cleanup, fired by the test while its schedule stays paused, deletes a reset request's attempt
-// only once the clock has moved past the time attempts are kept.
+// cleanup, fired by the test while its schedule stays paused, deletes a
+// reset request's attempt only once the clock has moved past the time
+// attempts are kept.
 func TestWorkerClock(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})

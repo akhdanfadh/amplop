@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/messagecontent"
@@ -104,5 +105,29 @@ func runAccountContentDeletion(ctx dbos.Context, store contentStore, input Accou
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "account content deletion failed", "account_id", input.AccountID, "err", err)
 	}
+	return err
+}
+
+// EnqueueContentDeletion saves, in tx, the content deletion workflow for
+// the blobs with blobIDs of the account with accountID on the content
+// queue, so it commits or rolls back with tx. Cancelling ctx stops its
+// statements. It returns DBOS's error, after which tx is aborted and must
+// roll back.
+func (c *Client) EnqueueContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64, blobIDs []uuid.UUID) error {
+	input := ContentDeletionInput{AccountID: accountID, BlobIDs: blobIDs}
+	_, err := dbos.Enqueue[int](c.client.DBOS(), contentQueue, contentDeletionWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
+	return err
+}
+
+// EnqueueAccountContentDeletion saves, in tx, the workflow that deletes
+// all content of the disconnected account with accountID on the content
+// queue, so it commits or rolls back with tx. Cancelling ctx stops its
+// statements. It returns DBOS's error, after which tx is aborted and must
+// roll back.
+func (c *Client) EnqueueAccountContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64) error {
+	input := AccountContentDeletionInput{AccountID: accountID}
+	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), contentQueue, accountContentDeletionWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }

@@ -68,11 +68,11 @@ func TestCleanupSchedule(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	rows := &expiredRows{}
-	require.NoError(t, worker.AddCleanup("hourly-rows", rows.DeleteExpired, Hourly))
-	require.NoError(t, worker.AddCleanup("daily-rows", rows.DeleteExpired, Daily))
+	require.NoError(t, worker.AddCleanup("rows-hourly", rows.DeleteExpired, Hourly))
+	require.NoError(t, worker.AddCleanup("rows-daily", rows.DeleteExpired, Daily))
 
 	crons := map[string]string{}
-	for _, name := range []string{"amplop.cleanup.hourly-rows", "amplop.cleanup.daily-rows"} {
+	for _, name := range []string{"amplop.cleanup.rows-hourly", "amplop.cleanup.rows-daily"} {
 		schedule, err := dbos.GetSchedule(worker.ctx, name)
 		require.NoError(t, err)
 		assert.Equal(t, "UTC", schedule.CronTimezone, name)
@@ -81,8 +81,8 @@ func TestCleanupSchedule(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]string{
-		"amplop.cleanup.hourly-rows": "0 0 * * * *",
-		"amplop.cleanup.daily-rows":  "0 0 2 * * *",
+		"amplop.cleanup.rows-hourly": "0 0 * * * *",
+		"amplop.cleanup.rows-daily":  "0 0 2 * * *",
 	}, crons)
 }
 

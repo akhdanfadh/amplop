@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"time"
 
-	"amplop/internal/dbos"
 	"amplop/internal/httpapi"
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
@@ -39,6 +38,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/label"
+	"amplop/internal/mail/mailjobs"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -78,8 +78,8 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
 	defer func() { err = errors.Join(err, client.Close()) }()
-	jobs := dbos.NewClient(client)
-	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, jobs)
+	mailJobs := mailjobs.NewClient(client)
+	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, mailJobs)
 
 	// 3. Warn when setup is done but its token is still configured.
 	setups := setup.NewService(identityDB, cfg.SetupToken.Reveal(), now)
@@ -121,7 +121,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		Throttle:                throttle,
 		ConnectedAccounts:       connectedAccounts,
 		OutgoingMessages:        outgoingmessage.NewService(mailDB, connectedAccounts, now),
-		Syncs:                   mailsync.NewService(mailDB, jobs, now),
+		Syncs:                   mailsync.NewService(mailDB, mailJobs, now),
 		Conversations:           conversation.NewService(mailDB, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.

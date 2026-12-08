@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"context"
@@ -84,7 +84,7 @@ func (f *fakeBodies) recorded() (checks int, fetches []int64) {
 // the test triggers them.
 func bodiesWorker(t *testing.T, url string, bodies bodyFetches, due dueSyncs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultJobs(), discard)
+	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
 	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))
@@ -186,7 +186,7 @@ func bodyRuns(t *testing.T, worker *dbosutil.Worker) []string {
 // sync schedule; a worker without Google deletes the schedule.
 func TestMessageBodiesSchedule(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	first, err := newWorker(url, "worker", Services{MessageBodies: &fakeBodies{}}, DefaultJobs(), discard)
+	first, err := newWorker(url, "worker", Services{MessageBodies: &fakeBodies{}}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	schedule, err := dbos.GetSchedule(first.Context(), messageBodiesSchedule)
 	require.NoError(t, err)
@@ -195,7 +195,7 @@ func TestMessageBodiesSchedule(t *testing.T) {
 	assert.Equal(t, messageBodiesScheduleWorkflow, schedule.WorkflowName)
 	require.NoError(t, first.Shutdown())
 
-	second, err := newWorker(url, "worker", Services{}, DefaultJobs(), discard)
+	second, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 	_, err = dbos.GetSchedule(second.Context(), messageBodiesSchedule)

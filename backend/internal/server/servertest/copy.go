@@ -536,12 +536,12 @@ func appendCause(err, cause error) error {
 // the queue at a worker's first start, and keeps it at later ones.
 func testJobs() server.Jobs {
 	jobs := server.DefaultJobs()
-	jobs.Waits.CheckDelay = 100 * time.Millisecond
-	jobs.Waits.GiveUpDelay = 100 * time.Millisecond
+	jobs.Mail.CheckDelay = 100 * time.Millisecond
+	jobs.Mail.GiveUpDelay = 100 * time.Millisecond
 	for _, retries := range []*dbosutil.Retries{
 		&jobs.Identity.LinkRetries, &jobs.Identity.NoticeRetries, &jobs.Identity.ListRetries,
-		&jobs.Waits.SendRetries, &jobs.Waits.CheckRetries,
-		&jobs.Waits.RevokeRetries, &jobs.Waits.ContentRetries, &jobs.Waits.SearchRetries, &jobs.Waits.SyncRetries,
+		&jobs.Mail.SendRetries, &jobs.Mail.CheckRetries,
+		&jobs.Mail.RevokeRetries, &jobs.Mail.ContentRetries, &jobs.Mail.SearchRetries, &jobs.Mail.SyncRetries,
 	} {
 		retries.Base = 10 * time.Millisecond
 		retries.Ceiling = 50 * time.Millisecond

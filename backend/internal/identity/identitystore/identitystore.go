@@ -25,7 +25,7 @@ func New(pool *pgxpool.Pool, jobs Jobs) *DB {
 
 // Jobs saves the identity area's background jobs in a transaction of
 // [DB]'s, so each commits or rolls back with the change that needs it,
-// e.g. internal/dbos's Client.
+// e.g. identityjobs.Client.
 type Jobs interface {
 	// EnqueuePasswordResetLink saves, in tx, the workflow that sends a reset
 	// link for the request with attemptID to the account with userID, if it

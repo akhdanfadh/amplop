@@ -58,9 +58,9 @@ halfway, runs in a separate process, `amplop worker`, on
 finished **step**, so a stopped workflow resumes where it left off.
 `serve` runs no workflows; it saves one with the change that needs it,
 e.g. a [password reset link](#password-reset-link) with its request,
-through a DBOS client (`dbos.Client`), so it too needs the workflow
-tables `migrate` creates. DBOS keeps its workflow state in PostgreSQL, so
-amplop runs no message broker.
+through its area's jobs client, e.g. `identityjobs.Client`, so it too
+needs the workflow tables `migrate` creates. DBOS keeps its workflow
+state in PostgreSQL, so amplop runs no message broker.
 
 `make dev` runs the worker beside `serve`, restarting it when a Go file
 changes; `make dev-worker` runs only the worker, and `make backend-worker`
@@ -207,9 +207,10 @@ administrator's password; see [Administrator recovery](#administrator-recovery).
 Someone with the server can run recovery, so the other administrators
 learn of it even if the recovered one's mailbox is no longer theirs.
 `recover-admin` saves it in the recovery's own transaction, through a
-DBOS client (`dbos.Client`) that runs no workflows, so a worker that is
-down sends it once it starts. Its input is the recovered administrator's
-ID and the time of the recovery, which the emails state. Its steps:
+jobs client (`identityjobs.Client`) that runs no workflows, so a worker
+that is down sends it once it starts. Its input is the recovered
+administrator's ID and the time of the recovery, which the emails state.
+Its steps:
 
 1. `list administrators` lists the IDs of the active administrators.
    DBOS records the list, so a resumed run sends to the same people. A
@@ -460,7 +461,7 @@ of an account while one is queued or running (its deduplication ID,
 `sync-<account ID>`), so a poll and a full sync of one account never run
 at once. [Connecting](#connecting) an account saves its sync state,
 `waiting`, and its first sync, in the transaction that saves the account.
-The enqueue runs in a savepoint (`dbos.Client.EnqueueSync`): DBOS refuses
+The enqueue runs in a savepoint (`mailjobs.Client.EnqueueSync`): DBOS refuses
 its return-existing policy inside a caller's transaction, and its
 duplicate would abort the whole transaction, so a sync already queued or
 running rolls back only the savepoint and keeps its place.
@@ -2489,7 +2490,7 @@ or `reconnect`. The handler composes
 depends on `connectedaccount`; an account disconnected between the two
 reads is left out. `syncStopped` is true when no run of
 `amplop.sync.minutely` succeeded in the last 5 minutes, which the server
-asks DBOS (`dbos.Client.SyncScheduleSucceeded`): no worker runs, a worker
+asks DBOS (`mailjobs.Client.SyncScheduleSucceeded`): no worker runs, a worker
 runs without the Google settings, or its runs fail. Google's `sub` stays
 on the server. Another member's account is answered as not found
 everywhere, 404 `connected-account-not-found`, like a missing one.
@@ -3754,11 +3755,13 @@ rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
 verification, password reset, system email) and `mail/` (connected
 mailboxes and what is in them). One package per technology connects
-those rules to the outside world. Two of them hold one layer for every
-feature and sit outside the areas, `httpapi` and `dbos`; the others sit
-in the area they serve. The database code sits in each area,
+those rules to the outside world. One of them holds one layer for every
+feature and sits outside the areas, `httpapi`; the others sit in the
+area they serve. The database code sits in each area,
 `identity/identitystore` and `mail/mailstore`, on the database kit
-`infra/postgres`.
+`infra/postgres`, and so do the background jobs,
+`identity/identityjobs` and `mail/mailjobs`, on the job kit
+`infra/dbosutil`.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3857,21 +3860,23 @@ in the area they serve. The database code sits in each area,
   build's layout, not the web app's code. `httpapi` declares a `webApp`
   interface and sends it the reads outside `/api`, keeping the API's 404
   and 405 for the rest, so its tests use a fake.
-- `dbos` is the technology package for [Background work](#background-work):
-  `dbos.Register` registers its workflows, queues and schedules on the
-  job kit's worker. Its steps call features through
-  interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
-  with `emailverification.Cleanup`. Its `Client` saves workflows inside
-  a storage transaction, from `recover-admin`, `serve`, or a worker's own
-  steps: it implements `identitystore.Jobs` and `mailstore.Jobs`, and
-  they meet on pgx's `pgx.Tx`, which DBOS's API takes. The DBOS SDK's
-  package is also named `dbos`.
+- `identityjobs` and `mailjobs` are each area's technology package for
+  [Background work](#background-work): `Register` registers the area's
+  workflows, queues and cleanups on the job kit's worker. Their steps
+  call features through interfaces each declares, in its `Services`,
+  which `server` fills, e.g. with `emailverification.Cleanup`. Each
+  `Client` saves workflows inside a storage transaction, from
+  `recover-admin`, `serve`, or a worker's own steps:
+  `identityjobs.Client` implements `identitystore.Jobs`, and
+  `mailjobs.Client` `mailstore.Jobs`. They meet on pgx's `pgx.Tx`, which
+  DBOS's API takes. A jobs package never imports its area's store: the
+  store declares the interface, and `server` hands it the client.
 - `server` runs amplop's two processes. `Serve` builds each feature's
   `Service`, hands it to `httpapi` in `httpapi.Services`, loads
   `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
-  fills `dbos.Services` and runs the worker with the kit settings, waits
-  and retries it is given, `server.DefaultJobs` in production. Each
-  takes its settings, clock, logger, and listener as values.
+  fills each area's `Services` and runs the worker with the kit
+  settings, waits and retries it is given, `DefaultJobs` in production.
+  Each takes its settings, clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
@@ -3949,17 +3954,23 @@ resumes at the first step without one. The rules every job follows:
   a row it already added. Where it cannot be, e.g. an email, decide
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
-- Steps call plain feature methods. `internal/dbos` declares a small
-  interface for what it calls and a field for it in `dbos.Services`, which
-  `internal/server/worker.go` fills, as `Serve` fills `httpapi.Services`.
-  `dbos.Register` registers every workflow and schedule, as
-  `httpapi.New` registers every operation.
+- Steps call plain feature methods. The area's jobs package, e.g.
+  `internal/mail/mailjobs`, declares a small interface for what it calls
+  and a field for it in its `Services`, which `internal/server/worker.go`
+  fills, as `Serve` fills `httpapi.Services`. Its `Register` registers
+  the area's workflows and schedules, as `httpapi.New` registers every
+  operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
   `dbos.WithWorkflowName`, keep step names, and add steps at the end. A run
   an older release started resumes on the new code, and DBOS fails a step
   whose name differs from the one it recorded at that position.
+- A workflow name DBOS has recorded stays registered when its job is
+  retired, as `dbosutil.Worker.AddCleanup`'s comment explains. A retired
+  schedule is removed by name with `Worker.RemoveSchedule` at every start,
+  never as "every schedule this worker does not know": during an upgrade
+  an older worker would delete a newer one's.
 - Inputs and outputs are saved as JSON in the database and kept with the
   run. Give a workflow IDs, and facts that are not personal data and
   will not change, e.g. when the recovery happened; let its steps read
@@ -3977,43 +3988,50 @@ rows of a new table, as password reset's links and attempts were added:
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. `internal/dbos`: a field in `Services`, and its entry in
-   `registerCleanup` in `cleanup.go`, with a name that stays fixed and
-   an interval, hourly or daily, with the reason for it.
+3. The area's jobs package: a field in `Services`, and one `AddCleanup`
+   call in the feature's file, called from `Register`, as
+   `identityjobs/emailverification.go` has, with a name that stays fixed
+   and an interval, hourly or daily, with the reason for it.
 4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
-For a new scheduled job, follow `internal/dbos/cleanup.go`: register the
-workflow under a fixed name, called from `NewWorker`, define its
-`ScheduleSpec` beside its name and cron, and pass it to
-`Worker.AddSchedule`, which pauses it in server tests so it fires only
-when a test fires it by name.
+For a new scheduled job, follow the sync schedule in
+`internal/mail/mailjobs/mailsync.go`: register the workflow under a fixed
+name, called from `Register`, define its `ScheduleSpec` beside its name
+and cron, and pass it to `Worker.AddSchedule`, which pauses it in server
+tests so it fires only when a test fires it by name. Without its service
+the job removes its schedule with `Worker.RemoveSchedule`, as the sync
+does without Google settings.
 
 For a job that runs once per request, follow the recovery notice
-(`internal/identity/recovery/notice.go`, `internal/dbos/recoverynotice.go`):
+(`internal/identity/recovery/notice.go`,
+`internal/identity/identityjobs/recovery_notice.go`):
 
 1. The feature: a type whose methods are the steps, each returning a
    value DBOS can save as JSON, e.g. the IDs a later step works through.
    Return an error only for a failure worth retrying; end the job with an
    outcome value for one that is not.
-2. `internal/dbos`: an input struct holding IDs and no personal data,
-   the workflow registered under a fixed name with each step's retry
-   policy, and a field in `Services` for the feature's type. A job that sends amplop's
-   email runs on `amplop.email`, one that calls Google in the background on
-   `amplop.google`, and one a member waits for on Gmail, a send, on
-   `amplop.google-send` (`queue.go`), so it never waits behind long
-   background runs; another kind of job adds its own queue there.
+2. The area's jobs package: an input struct holding IDs and no personal
+   data, the workflow registered under a fixed name with each step's
+   retry policy, then `Worker.Listen` with the queue its runs use, and a
+   field in `Services` for the feature's type. A job that sends amplop's
+   email runs on `amplop.email` (`identityjobs.go`), one that calls Google
+   in the background on `amplop.google`, and one a member waits for on
+   Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
+   waits behind long background runs; another kind of job adds its own
+   queue there.
 3. `internal/server/worker.go`: set that field.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
-   package's `Jobs` interface with the transaction, which the area's jobs
-   client, e.g. `identityjobs.Client`, implements with `dbos.Enqueue` and
-   the options `dbosutil.InTx` returns, as `UpdateRecovery` and `EnqueueRecoveryNotice` do. `InTx`
-   makes cancelling the caller stop the enqueue; DBOS alone would not.
-   The feature never sees the transaction or DBOS. A test makes the
-   change fail at commit and checks that no workflow was saved.
+   package's `Jobs` interface with the transaction, which the jobs
+   package's `Client` implements with `dbos.Enqueue` and the options
+   `dbosutil.InTx` returns, as `UpdateRecovery` and
+   `EnqueueRecoveryNotice` do. `InTx` makes cancelling the caller stop
+   the enqueue; DBOS alone would not. The feature never sees the
+   transaction or DBOS. A test makes the change fail at commit and checks
+   that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its test fake
@@ -4072,7 +4090,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 
 Build `Access` in `internal/server/worker.go` only when a Google client is
 configured, as `connectedaccount.Removals` is, so the job's field in
-`dbos.Services` stays nil otherwise: a nil `*Access` stored in it would
+`mailjobs.Services` stays nil otherwise: a nil `*Access` stored in it would
 pass the worker's nil check.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,

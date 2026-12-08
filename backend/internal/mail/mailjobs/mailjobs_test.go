@@ -1,4 +1,4 @@
-package dbos
+package mailjobs
 
 import (
 	"testing"
@@ -16,7 +16,7 @@ import (
 func queueWorker(t *testing.T, url string) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := newWorker(url, "worker", Services{}, DefaultJobs(), discard)
+	worker, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -27,7 +27,7 @@ func queueWorker(t *testing.T, url string) *dbosutil.Worker {
 func TestListenedQueues(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	listened := func(services Services) []string {
-		worker, err := newWorker(url, "worker", services, DefaultJobs(), discard)
+		worker, err := newWorker(url, "worker", services, DefaultWaits(), discard)
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 		return dbos.ListenedQueues(worker.Context())
