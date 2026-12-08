@@ -61,6 +61,7 @@ func (w *Worker) registerSearch(index searchIndex) {
 		return struct{}{}, runSearchAccountRemoval(ctx, index, input, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, removal, dbos.WithWorkflowName(searchAccountRemovalWorkflow))
+	w.Listen(searchQueue)
 }
 
 // runSearchIndexing brings input's messages up to date in the index, one step
@@ -173,6 +174,7 @@ func (w *Worker) registerSearchRebuild(rebuild searchRebuild) error {
 		return runSearchRebuild(ctx, rebuild, w.jobs.SearchRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, all, dbos.WithWorkflowName(searchRebuildWorkflow))
+	w.Listen(searchRebuildQueue)
 	scheduled := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (SearchRebuildOutput, error) {
 		return runSearchRebuild(ctx, rebuild, w.jobs.SearchRetries, w.logger)
 	}

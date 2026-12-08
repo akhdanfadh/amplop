@@ -73,12 +73,22 @@ func TestQueuePoll(t *testing.T) {
 // A worker takes runs only from the queues whose workflows it runs: without
 // Google settings, sends stay queued for a worker that has them.
 func TestListenedQueues(t *testing.T) {
-	assert.Equal(t, []string{emailQueue}, listenedQueues(Services{}))
-	assert.Equal(t, []string{emailQueue, googleQueue, googleSendQueue},
-		listenedQueues(Services{AccountRemovals: &fakeRemovals{}, OutgoingMessages: newFakeSends()}))
-	assert.Equal(t, []string{emailQueue, contentQueue}, listenedQueues(Services{MessageContent: &fakeContent{}}))
-	assert.Equal(t, []string{emailQueue, googleQueue}, listenedQueues(Services{MessageBodies: &fakeBodies{}}))
-	assert.Equal(t, []string{emailQueue, searchQueue}, listenedQueues(Services{SearchIndex: &fakeSearch{}}))
-	assert.Equal(t, []string{emailQueue, searchQueue, searchRebuildQueue},
-		listenedQueues(Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}))
+	url := postgrestest.Migrated(t)
+	listened := func(services Services) []string {
+		worker, err := NewWorker(url, "worker", services, DefaultJobs(), discard)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+		return dbos.ListenedQueues(worker.ctx)
+	}
+
+	assert.Equal(t, []string{noQueue}, listened(Services{}))
+	assert.Equal(t, []string{emailQueue}, listened(Services{PasswordResetLinks: &fakeLinks{}}))
+	assert.Equal(t, []string{googleQueue, googleSendQueue},
+		listened(Services{AccountRemovals: &fakeRemovals{}, OutgoingMessages: newFakeSends()}))
+	assert.Equal(t, []string{contentQueue}, listened(Services{MessageContent: &fakeContent{}}))
+	assert.Equal(t, []string{googleQueue}, listened(Services{MessageBodies: &fakeBodies{}}))
+	assert.Equal(t, []string{searchQueue}, listened(Services{SearchIndex: &fakeSearch{}}))
+	assert.Equal(t, []string{searchRebuildQueue}, listened(Services{SearchRebuild: &fakeRebuild{}}))
+	assert.Equal(t, []string{searchQueue, searchRebuildQueue},
+		listened(Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}))
 }

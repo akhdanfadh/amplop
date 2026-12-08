@@ -98,6 +98,8 @@ type Worker struct {
 	// cleanups holds each added cleanup's batch by name, for the cleanup
 	// workflow's runs.
 	cleanups map[string]Batch
+	// listened holds the queues [Worker.Listen] added, in order.
+	listened []string
 }
 
 // NewWorker opens DBOS on the database at url as the executor id, without
@@ -144,8 +146,11 @@ func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger
 		return nil, err
 	}
 
-	// 4. Register every workflow and queue, which DBOS needs before Launch.
+	// 4. Listen to no queue until a registration adds its own.
 	w := &Worker{ctx: dbosCtx, jobs: jobs, logger: logger, cleanups: map[string]Batch{}}
+	dbos.ListenQueues(w.ctx, noQueue)
+
+	// 5. Register every workflow and queue, which DBOS needs before Launch.
 	if err := w.registerCleanup(services); err != nil {
 		return nil, errors.Join(fmt.Errorf("schedule cleanup: %w", err), w.Shutdown())
 	}
@@ -176,36 +181,7 @@ func NewWorker(url, id string, services Services, jobs Jobs, logger *slog.Logger
 	w.registerSync(services.FullSyncs, services.Polls)
 	w.registerMessageBodies(services.MessageBodies)
 	w.registerSearch(services.SearchIndex)
-
-	// 5. Listen only to the queues whose workflows this worker runs. DBOS
-	// listens to every queue by default and claims a run before finding its
-	// workflow unregistered; the run then waits for this executor, so a
-	// worker with Google settings could not take it.
-	dbos.ListenQueues(w.ctx, listenedQueues(services)...)
 	return w, nil
-}
-
-// listenedQueues returns the queues a worker calling services takes runs
-// from: each Google queue, the content queue, and the search queues, only
-// when it runs that queue's workflows.
-func listenedQueues(services Services) []string {
-	queues := []string{emailQueue}
-	if services.AccountRemovals != nil || services.FullSyncs != nil || services.Polls != nil || services.MessageBodies != nil {
-		queues = append(queues, googleQueue)
-	}
-	if services.OutgoingMessages != nil {
-		queues = append(queues, googleSendQueue)
-	}
-	if services.MessageContent != nil {
-		queues = append(queues, contentQueue)
-	}
-	if services.SearchIndex != nil {
-		queues = append(queues, searchQueue)
-	}
-	if services.SearchRebuild != nil {
-		queues = append(queues, searchRebuildQueue)
-	}
-	return queues
 }
 
 // AddSchedule saves spec, and pauses it when [Jobs.PauseSchedules] is set.

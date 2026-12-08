@@ -56,6 +56,7 @@ func (w *Worker) registerRecoveryNotice(notices recoveryNotices) {
 		return runRecoveryNotice(ctx, notices, input, w.jobs, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(recoveryNoticeWorkflow))
+	w.Listen(emailQueue)
 }
 
 // runRecoveryNotice lists the active administrators, then sends each the

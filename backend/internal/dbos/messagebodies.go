@@ -86,6 +86,7 @@ func (w *Worker) registerMessageBodies(bodies bodyFetches) {
 		return runMessageBodies(ctx, bodies, input, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(messageBodiesWorkflow))
+	w.Listen(googleQueue)
 }
 
 // runMessageBodies fetches account input.AccountID's due bodies, a batch

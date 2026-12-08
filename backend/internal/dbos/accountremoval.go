@@ -40,6 +40,7 @@ func (w *Worker) registerAccountRemoval(removals accountRemovals) {
 		return runAccountRemoval(ctx, removals, input, w.jobs.RevokeRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(accountRemovalWorkflow))
+	w.Listen(googleQueue)
 }
 
 // runAccountRemoval revokes input's token, retrying each step as retries

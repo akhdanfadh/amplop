@@ -1,6 +1,10 @@
 package dbos
 
-import "github.com/dbos-inc/dbos-transact-golang/dbos"
+import (
+	"slices"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+)
 
 // Queues group workflows that share a limit. Enqueuers name them, so they
 // are fixed like the workflows' names.
@@ -31,7 +35,31 @@ const (
 	// that amplop search rebuild asks for. Each waits for the members'
 	// rebuilds on searchQueue, so it cannot run in a member's partition.
 	searchRebuildQueue = "amplop.search-rebuild"
+
+	// noQueue is a name no queue has. A worker listens to it alone until
+	// it listens to a queue of its own.
+	//
+	// NOTE: DBOS reads an empty listen set as every queue: "calling with no
+	// names clears the filter, restoring the default of listening to every
+	// queue" (dbos.ListenQueues).
+	noQueue = "amplop.no-queue"
 )
+
+// Listen makes the worker take runs from queue too. The function that
+// registers a workflow calls it right after, with the queue the
+// workflow's runs use, so a worker takes runs only from the queues whose
+// workflows it runs.
+//
+// NOTE: DBOS v1.8.0 claims a run before finding its workflow unregistered,
+// and the run then waits for this executor, so a worker that registers
+// the workflow could not take it. DBOS documents neither, and no test
+// checks it on an upgrade.
+func (w *Worker) Listen(queue string) {
+	if !slices.Contains(w.listened, queue) {
+		w.listened = append(w.listened, queue)
+	}
+	dbos.ListenQueues(w.ctx, w.listened...)
+}
 
 // registerSearchQueue registers [searchQueue], partitioned by member with
 // one run at a time in each partition, polled as [Jobs.QueuePoll] says,

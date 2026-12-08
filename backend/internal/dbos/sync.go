@@ -99,6 +99,7 @@ func (w *Worker) registerSync(full fullSyncs, polls polls) {
 		return runSync(ctx, full, polls, input, w.jobs.SyncRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(syncWorkflow))
+	w.Listen(googleQueue)
 }
 
 // registerSyncSchedule registers the workflow that starts the sync runs due

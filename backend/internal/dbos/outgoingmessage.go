@@ -47,6 +47,7 @@ func (w *Worker) registerOutgoingMessage(messages outgoingMessages) {
 		return runOutgoingMessage(ctx, messages, input, w.jobs, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(outgoingMessageWorkflow))
+	w.Listen(googleSendQueue)
 }
 
 // runOutgoingMessage sends input's message, waiting and retrying as jobs

@@ -46,6 +46,7 @@ func (w *Worker) registerContentDeletion(store contentStore) {
 		return runContentDeletion(ctx, store, input, w.jobs.ContentRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(contentDeletionWorkflow))
+	w.Listen(contentQueue)
 }
 
 // runContentDeletion deletes input's content from store, retrying as retries
@@ -87,6 +88,7 @@ func (w *Worker) registerAccountContentDeletion(store contentStore) {
 		return struct{}{}, runAccountContentDeletion(ctx, store, input, w.jobs.ContentRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(accountContentDeletionWorkflow))
+	w.Listen(contentQueue)
 }
 
 // runAccountContentDeletion deletes all of input's account's content from

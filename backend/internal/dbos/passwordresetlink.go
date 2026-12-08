@@ -38,6 +38,7 @@ func (w *Worker) registerPasswordResetLink(links passwordResetLinks) {
 		return runPasswordResetLink(ctx, links, input, w.jobs.LinkRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(passwordResetLinkWorkflow))
+	w.Listen(emailQueue)
 }
 
 // runPasswordResetLink sends the link input's request asked for, if its

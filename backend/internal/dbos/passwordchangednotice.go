@@ -39,6 +39,7 @@ func (w *Worker) registerPasswordChangedNotice(notices passwordChangedNotices) {
 		return runPasswordChangedNotice(ctx, notices, input, w.jobs.NoticeRetries, w.logger)
 	}
 	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(passwordChangedNoticeWorkflow))
+	w.Listen(emailQueue)
 }
 
 // runPasswordChangedNotice sends the notice of input's change, retrying as
