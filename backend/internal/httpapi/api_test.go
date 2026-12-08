@@ -78,7 +78,7 @@ func TestAPIDuplicateFields(t *testing.T) {
 				writes := &testWrites{}
 				var logs bytes.Buffer
 				logger := slog.New(slog.NewTextHandler(&logs, nil))
-				request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(c.body))
+				request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(c.body))
 				request.Header.Set("Origin", "http://"+request.Host)
 				request.Header.Set("Content-Type", contentType)
 				response := httptest.NewRecorder()
@@ -87,7 +87,7 @@ func TestAPIDuplicateFields(t *testing.T) {
 
 				require.Equal(t, c.status, response.Code, response.Body.String())
 				assert.Empty(t, writes.added)
-				assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+				assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 				body := decodeJSON(t, response.Body.Bytes())
 				assert.InDelta(t, c.status, body["status"], 0)
 				for _, secret := range []string{"private-first", "private-second"} {

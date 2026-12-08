@@ -17,7 +17,7 @@ import (
 const requestTimeout = 10 * time.Second
 
 // serviceBusyType is the problem of a request that timed out.
-const serviceBusyType = problemPrefix + "service-busy"
+const serviceBusyType = ProblemPrefix + "service-busy"
 
 // withTimeout cancels a request's context after d. The server's
 // WriteTimeout only stops writing; without this, a slow query would keep
@@ -35,8 +35,8 @@ func withTimeout(d time.Duration) gin.HandlerFunc {
 }
 
 // serviceBusyProblem returns the 503 for a request that timed out.
-func serviceBusyProblem() *problem {
-	return newProblem(http.StatusServiceUnavailable, serviceBusyType, "Service busy", "The server is busy and could not finish the request in time.")
+func serviceBusyProblem() *Problem {
+	return NewProblem(http.StatusServiceUnavailable, serviceBusyType, "Service busy", "The server is busy and could not finish the request in time.")
 }
 
 // requestTimedOut reports whether the deadline of the request with ctx caused
@@ -62,12 +62,12 @@ func requestTimedOut(ctx context.Context, errs []error) bool {
 const clientClosedStatus = 499
 
 // clientClosedType is the problem of a request whose client left.
-const clientClosedType = problemPrefix + "client-closed-request"
+const clientClosedType = ProblemPrefix + "client-closed-request"
 
 // clientClosedProblem returns the problem of a request whose client left,
 // which the request log shows and a client rarely receives.
-func clientClosedProblem() *problem {
-	return newProblem(clientClosedStatus, clientClosedType, "Client closed request", "The client closed the request before it was answered.")
+func clientClosedProblem() *Problem {
+	return NewProblem(clientClosedStatus, clientClosedType, "Client closed request", "The client closed the request before it was answered.")
 }
 
 // clientClosed reports whether ctx, a request's, was cancelled, which in

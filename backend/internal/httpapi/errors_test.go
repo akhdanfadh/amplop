@@ -50,9 +50,9 @@ func errorAPI(logger *slog.Logger) *API {
 		case "explicit":
 			return nil, huma.Error500InternalServerError("storage failed", errors.New("pq: password authentication failed"))
 		case "missing":
-			return nil, newProblem(http.StatusNotFound, problemPrefix+"not-found", "Not found", "The counter was not found.")
+			return nil, NewProblem(http.StatusNotFound, ProblemPrefix+"not-found", "Not found", "The counter was not found.")
 		case "nil client":
-			return nil, newProblem(http.StatusConflict, problemPrefix+"counter-changed", "Counter changed", "The counter changed.")
+			return nil, NewProblem(http.StatusConflict, ProblemPrefix+"counter-changed", "Counter changed", "The counter changed.")
 		case "nil server":
 			return nil, huma.Error500InternalServerError("storage failed", nil)
 		case "shared server":
@@ -60,9 +60,9 @@ func errorAPI(logger *slog.Logger) *API {
 		case "shared client":
 			return nil, sharedClient
 		case "unavailable":
-			return nil, huma.ErrorWithHeaders(newProblem(http.StatusServiceUnavailable, problemPrefix+"service-unavailable", "Service unavailable", "Maintenance is in progress. Try again later."), http.Header{"Retry-After": {"5"}})
+			return nil, huma.ErrorWithHeaders(NewProblem(http.StatusServiceUnavailable, ProblemPrefix+"service-unavailable", "Service unavailable", "Maintenance is in progress. Try again later."), http.Header{"Retry-After": {"5"}})
 		case "conflict":
-			return nil, newProblem(http.StatusConflict, problemPrefix+"name-conflict", "Name conflict", "Choose another name.", inputError{Location: "body.note", Message: "This name is already used."})
+			return nil, NewProblem(http.StatusConflict, ProblemPrefix+"name-conflict", "Name conflict", "Choose another name.", InputError{Location: "body.note", Message: "This name is already used."})
 		case "format":
 			return nil, huma.Error406NotAcceptable("private format diagnostic")
 		}
@@ -257,7 +257,7 @@ func TestInputStatuses(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(c.body))
+			request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(c.body))
 			request.Header.Set("Origin", "http://"+request.Host)
 			request.Header.Set("Content-Type", c.contentType)
 			if c.name == "timeout" {
@@ -295,7 +295,7 @@ func TestConcurrentErrors(t *testing.T) {
 		group.Go(func() {
 			for _, api := range []*API{a, local} {
 				for range requestsPerAPI {
-					request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(`{}`))
+					request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(`{}`))
 					request.RemoteAddr = client
 					request.Header.Set("Origin", "http://"+request.Host)
 					response := httptest.NewRecorder()
@@ -310,14 +310,14 @@ func TestConcurrentErrors(t *testing.T) {
 }
 
 func TestErrorNegotiation(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(`{}`))
+	request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(`{}`))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Accept", "text/html")
 	response := httptest.NewRecorder()
 	newTestWriteAPI(discard, &testWrites{}).Handler().ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
-	assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+	assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 	body := decodeJSON(t, response.Body.Bytes())
 	assert.InDelta(t, http.StatusUnprocessableEntity, body["status"], 0)
 	assert.NotNil(t, body["type"])
@@ -342,7 +342,7 @@ func TestErrorConstructor(t *testing.T) {
 
 	// Given, in the child: Huma builds errors with another constructor.
 	huma.NewError = func(status int, message string, _ ...error) huma.StatusError {
-		return newProblem(status, "/alternate-error", "Alternate error", message)
+		return NewProblem(status, "/alternate-error", "Alternate error", message)
 	}
 
 	// When a handler returns an unexpected error.

@@ -150,7 +150,7 @@ func TestSaveRegistrationNotTested(t *testing.T) {
 
 	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"system-email-not-tested", problem["type"])
+	assert.Equal(t, ProblemPrefix+"system-email-not-tested", problem["type"])
 	assert.Equal(t, "Save the system email settings and send a test message that passes before opening registration.", problem["detail"])
 }
 
@@ -213,7 +213,7 @@ func TestRegistrationUnexpectedFailure(t *testing.T) {
 // postPublic posts body to path with a same-origin write source and no
 // session.
 func postPublic(api *API, path, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(http.MethodPost, apiPrefix+path, strings.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, Prefix+path, strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", jsonContentType)
 
@@ -333,8 +333,8 @@ func TestRequestRegistrationLinkProblems(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+c.typ, body["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 			assert.Equal(t, c.location, inputLocation(body))
 			// The mail server's reply stays out of the response.
 			assert.NotContains(t, response.Body.String(), "kate")
@@ -395,7 +395,7 @@ func TestCompleteRegistrationProblems(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+c.typ, body["type"])
+			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -447,10 +447,10 @@ func TestRegistrationLinksOpenAPI(t *testing.T) {
 		assert.Empty(t, c.operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(c.operation.Responses)), c.id)
 	}
-	conflicts := doc.Paths[registrationRedeemPath].Post.Responses["409"].Content[problemContentType].Examples
+	conflicts := doc.Paths[registrationRedeemPath].Post.Responses["409"].Content[ProblemContentType].Examples
 	assert.Contains(t, conflicts, "closed")
 	assert.Contains(t, conflicts, "accountExists")
-	assert.Contains(t, doc.Paths[registrationRedeemPath].Post.Responses["422"].Content[problemContentType].Examples, "emailMismatch")
+	assert.Contains(t, doc.Paths[registrationRedeemPath].Post.Responses["422"].Content[ProblemContentType].Examples, "emailMismatch")
 	assert.True(t, doc.Components.Schemas.Map()["NewMember"].Properties["secret"].WriteOnly)
 }
 

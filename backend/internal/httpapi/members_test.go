@@ -135,7 +135,7 @@ func TestChangeMemberRefused(t *testing.T) {
 				response := requestAuthenticated(api, http.MethodPost, "/members/7/"+action, "")
 
 				require.Equal(t, c.status, response.Code, response.Body.String())
-				assert.Equal(t, problemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 			})
 		}
 	}
@@ -210,7 +210,7 @@ func TestMembersAccess(t *testing.T) {
 				response := requestAuthenticated(api, op.method, op.path, "")
 
 				require.Equal(t, c.code, response.Code, response.Body.String())
-				assert.Equal(t, problemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 				assert.Zero(t, service.calls)
 			})
 		}
@@ -240,8 +240,8 @@ func TestMembersOpenAPI(t *testing.T) {
 		assert.ElementsMatch(t, op.statuses, statuses, op.id)
 	}
 	responses := doc.Paths["/members/{id}/deactivate"].Post.Responses
-	assert.Equal(t, problemPrefix+"member-not-found", responses["404"].Content[problemContentType].Example.(*problem).Type)
-	assert.Equal(t, problemPrefix+"member-is-administrator", responses["409"].Content[problemContentType].Example.(*problem).Type)
+	assert.Equal(t, ProblemPrefix+"member-not-found", responses["404"].Content[ProblemContentType].Example.(*Problem).Type)
+	assert.Equal(t, ProblemPrefix+"member-is-administrator", responses["409"].Content[ProblemContentType].Example.(*Problem).Type)
 	member := doc.Components.Schemas.Map()["Member"]
 	require.NotNil(t, member)
 	assert.ElementsMatch(t, []string{"id", "email", "role", "joinedAt", "emailVerified", "totpEnabled", "deactivatedAt", "allowedActions"}, member.Required)

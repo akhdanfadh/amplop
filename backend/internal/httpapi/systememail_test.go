@@ -215,7 +215,7 @@ func TestSaveSystemEmailInvalid(t *testing.T) {
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			assert.Zero(t, service.calls)
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 		})
 	}
@@ -243,7 +243,7 @@ func TestSaveSystemEmailRejected(t *testing.T) {
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 		})
 	}
@@ -295,7 +295,7 @@ func TestSendSystemEmailTestMessageRejectedRecipient(t *testing.T) {
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"validation-error", problem["type"])
+	assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.recipient", "message": "Enter an email address, like name@example.com."}}, problem["errors"])
 }
 
@@ -306,7 +306,7 @@ func TestSendSystemEmailTestMessageNotConfigured(t *testing.T) {
 
 	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"system-email-not-configured", problem["type"])
+	assert.Equal(t, ProblemPrefix+"system-email-not-configured", problem["type"])
 	assert.Equal(t, "Save the system email settings before sending a test message.", problem["detail"])
 }
 
@@ -365,7 +365,7 @@ func TestSystemEmailAccess(t *testing.T) {
 				response := requestAuthenticated(api, op.method, op.path, op.body)
 
 				require.Equal(t, c.code, response.Code, response.Body.String())
-				assert.Equal(t, problemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 				assert.Zero(t, settings.calls)
 				assert.Zero(t, messages.calls)
 			})

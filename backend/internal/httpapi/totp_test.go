@@ -240,7 +240,7 @@ func TestStartTOTPProblems(t *testing.T) {
 				assertFieldHoldsDetail(t, response.Body.Bytes(), "body.password")
 			}
 			if c.problem == "sign-in-throttled" {
-				assert.NotEmpty(t, response.Header().Get(retryAfterHeader))
+				assert.NotEmpty(t, response.Header().Get(RetryAfterHeader))
 			}
 		})
 	}
@@ -748,7 +748,7 @@ func TestTOTPOpenAPI(t *testing.T) {
 			require.NotNil(t, op)
 			assert.Equal(t, c.id, op.OperationID)
 			assert.Equal(t, c.access, operationAccess(op))
-			assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
+			assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, op.Security)
 			for _, status := range c.statuses {
 				require.NotNil(t, op.Responses[strconv.Itoa(status)], "status %d", status)
 			}

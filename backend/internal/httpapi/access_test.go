@@ -50,13 +50,13 @@ func TestAccessGate(t *testing.T) {
 			service := &fakeSessions{identity: c.identity, currentErr: c.err}
 			api := New(discard, Services{Session: service})
 			called := false
-			huma.Register(api.groups[c.level], huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access"}, func(ctx context.Context, _ *struct{}) (*output[healthStatus], error) {
+			huma.Register(api.groups[c.level], huma.Operation{OperationID: "testAccess", Method: http.MethodGet, Path: "/test-access"}, func(ctx context.Context, _ *struct{}) (*Output[healthStatus], error) {
 				called = true
 				if c.level != access.Public {
 					assert.Equal(t, c.identity, currentFrom(ctx).Identity)
 					assert.Equal(t, Caller{MemberID: memberid.From(42)}, CallerFrom(ctx))
 				}
-				return respondData(healthStatus{Status: "ok"}), nil
+				return Data(healthStatus{Status: "ok"}), nil
 			})
 			request := httptest.NewRequest(http.MethodGet, "/api/v0/test-access", nil)
 			if c.cookie != "" {
@@ -69,8 +69,8 @@ func TestAccessGate(t *testing.T) {
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.code == http.StatusOK, called)
 			if c.typ != "" {
-				assert.Equal(t, problemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-				assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 			}
 			if c.code == http.StatusUnauthorized {
 				cookies := response.Result().Cookies()
@@ -95,8 +95,8 @@ func TestAccessGate(t *testing.T) {
 // An operation outside every group would run without the access check, so
 // the closing pass refuses it. Registration ends at the first Handler call.
 func TestAccessNoLevel(t *testing.T) {
-	ok := func(context.Context, *struct{}) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	ok := func(context.Context, *struct{}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	}
 
 	t.Run("outside every group", func(t *testing.T) {
@@ -150,9 +150,9 @@ func TestAccessBeforeValidation(t *testing.T) {
 		Body struct {
 			Required string `json:"required"`
 		}
-	}) (*output[healthStatus], error) {
+	}) (*Output[healthStatus], error) {
 		called = true
-		return respondData(healthStatus{Status: "ok"}), nil
+		return Data(healthStatus{Status: "ok"}), nil
 	})
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/protected-write", bytes.NewBufferString("{"))
 	request.Header.Set("Origin", "http://"+request.Host)
@@ -162,7 +162,7 @@ func TestAccessBeforeValidation(t *testing.T) {
 	api.Handler().ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusUnauthorized, response.Code)
-	assert.Equal(t, problemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.False(t, called)
 }
 
@@ -171,8 +171,8 @@ func TestAccessStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	service := &fakeSessions{currentErr: errors.New("session storage unavailable")}
 	api := New(logger, Services{Session: service})
-	huma.Register(api.Member(), huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read"}, func(context.Context, *struct{}) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	huma.Register(api.Member(), huma.Operation{OperationID: "testMemberRead", Method: http.MethodGet, Path: "/member-read"}, func(context.Context, *struct{}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	})
 	request := httptest.NewRequest(http.MethodGet, "/api/v0/member-read", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
@@ -181,7 +181,7 @@ func TestAccessStorageFailure(t *testing.T) {
 	api.Handler().ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.Equal(t, problemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, ProblemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.Empty(t, response.Result().Cookies(), "keep the cookie so the request can be retried")
 	assert.Contains(t, logs.String(), "session storage unavailable")
 	assert.NotContains(t, logs.String(), "private-cookie-secret")
@@ -202,10 +202,10 @@ func TestAccessDeclarations(t *testing.T) {
 	require.NotNil(t, current)
 	assert.Equal(t, access.Enrollment, operationAccess(current))
 	assert.Equal(t, "getCurrentSession", current.OperationID)
-	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, current.Security)
+	assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, current.Security)
 	assert.NotNil(t, current.Responses[strconv.Itoa(http.StatusOK)])
-	assert.Equal(t, unauthenticatedProblem(), examplesAt(doc, current, http.StatusUnauthorized)["unauthenticated"])
-	scheme := doc.Components.SecuritySchemes[sessionSecuritySchemeName]
+	assert.Equal(t, Unauthenticated(), examplesAt(doc, current, http.StatusUnauthorized)["unauthenticated"])
+	scheme := doc.Components.SecuritySchemes[SessionScheme]
 	require.NotNil(t, scheme)
 	assert.Equal(t, "cookie", scheme.In)
 	assert.Equal(t, "apiKey", scheme.Type)

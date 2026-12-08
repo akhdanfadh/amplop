@@ -18,7 +18,7 @@ func TestCrossOriginRejectsWrite(t *testing.T) {
 	writes := &testWrites{}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(`{"note":"private-note","amount":3,"highlighted":false}`))
+	request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(`{"note":"private-note","amount":3,"highlighted":false}`))
 	request.Header.Set("Content-Type", jsonContentType)
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	request.Header.Set("Origin", "https://private-origin.example")
@@ -28,7 +28,7 @@ func TestCrossOriginRejectsWrite(t *testing.T) {
 
 	require.Equal(t, http.StatusForbidden, response.Code)
 	assert.Empty(t, writes.added)
-	assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+	assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 	assert.NotEmpty(t, response.Header().Get(requestIDHeader))
 	assert.Contains(t, response.Header().Get("Vary"), "Sec-Fetch-Site")
 	assert.Contains(t, response.Header().Get("Vary"), "Origin")
@@ -62,7 +62,7 @@ func TestCrossOrigin(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			writes := &testWrites{}
-			request := httptest.NewRequest(http.MethodPost, "http://amplop.example"+apiPrefix+testWritePath, strings.NewReader(`{"note":"hello","amount":3,"highlighted":false}`))
+			request := httptest.NewRequest(http.MethodPost, "http://amplop.example"+Prefix+testWritePath, strings.NewReader(`{"note":"hello","amount":3,"highlighted":false}`))
 			request.Header.Set("Content-Type", jsonContentType)
 			request.Header.Set("Sec-Fetch-Site", c.site)
 			request.Header.Set("Origin", c.origin)

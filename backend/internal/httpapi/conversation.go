@@ -20,7 +20,7 @@ import (
 const (
 	conversationsPath = "/conversations"
 
-	labelNotFoundType = problemPrefix + "label-not-found"
+	labelNotFoundType = ProblemPrefix + "label-not-found"
 )
 
 // conversationService reads the member's conversations.
@@ -124,9 +124,7 @@ const placeMessage = "Choose a view or one of your labels."
 func placeOf(text string) (conversation.Place, error) {
 	place, err := conversation.ParsePlace(text)
 	if err != nil {
-		invalid := requestProblem(http.StatusUnprocessableEntity)
-		invalid.Errors = []inputError{{Location: "query.place", Message: placeMessage}}
-		return conversation.Place{}, invalid
+		return conversation.Place{}, InvalidInput(InputError{Location: "query.place", Message: placeMessage})
 	}
 	return place, nil
 }
@@ -145,13 +143,13 @@ func placeProblem(err error) error {
 
 // placeResponses documents the failures of an operation on places, and
 // those of more statuses.
-func placeResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	responses := problemResponses(api, append([]int{http.StatusNotFound}, statuses...)...)
+func placeResponses(api *API, statuses ...int) map[string]*huma.Response {
+	responses := api.ProblemResponses(append([]int{http.StatusNotFound}, statuses...)...)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no label with the place's id, or no connected account with the account filter's id."
 	// OpenAPI allows example or examples, not both (3.1, Media Type Object).
-	notFound.Content[problemContentType].Example = nil
-	notFound.Content[problemContentType].Examples = map[string]*huma.Example{
+	notFound.Content[ProblemContentType].Example = nil
+	notFound.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"label":   {Value: placeProblem(conversation.ErrLabelNotFound)},
 		"account": {Value: placeProblem(conversation.ErrAccountNotFound)},
 	}
@@ -187,11 +185,11 @@ func registerConversationList(api *API, handler conversationHandler) {
 		Description: "Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. " +
 			"A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. " +
 			"Messages in Spam or Trash count only there, and drafts nowhere.",
-		Responses: placeResponses(api.api),
+		Responses: placeResponses(api),
 	}, handler.handleListConversations)
 }
 
-func (h conversationHandler) handleListConversations(ctx context.Context, in *conversationListInput) (*output[conversationPage], error) {
+func (h conversationHandler) handleListConversations(ctx context.Context, in *conversationListInput) (*Output[conversationPage], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 	place, err := placeOf(in.Place)
 	if err != nil {
@@ -216,15 +214,13 @@ func (h conversationHandler) handleListConversations(ctx context.Context, in *co
 	for _, row := range rows {
 		page.Conversations = append(page.Conversations, conversationRowOf(row))
 	}
-	return respondData(page), nil
+	return Data(page), nil
 }
 
 // cursorProblem returns the 422 for a beforeId sent without before, at
 // location.
 func cursorProblem(location string) error {
-	invalid := requestProblem(http.StatusUnprocessableEntity)
-	invalid.Errors = []inputError{{Location: location, Message: "Send beforeId with before."}}
-	return invalid
+	return InvalidInput(InputError{Location: location, Message: "Send beforeId with before."})
 }
 
 // ========================
@@ -249,11 +245,11 @@ func registerNewConversationCount(api *API, handler conversationHandler) {
 		Summary:     "Count New Conversations",
 		Tags:        []string{tagConversations},
 		Description: "Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.",
-		Responses:   placeResponses(api.api),
+		Responses:   placeResponses(api),
 	}, handler.handleCountNewConversations)
 }
 
-func (h conversationHandler) handleCountNewConversations(ctx context.Context, in *newConversationCountInput) (*output[newConversationCount], error) {
+func (h conversationHandler) handleCountNewConversations(ctx context.Context, in *newConversationCountInput) (*Output[newConversationCount], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 	place, err := placeOf(in.Place)
 	if err != nil {
@@ -263,7 +259,7 @@ func (h conversationHandler) handleCountNewConversations(ctx context.Context, in
 	if err != nil {
 		return nil, placeProblem(err)
 	}
-	return respondData(newConversationCount{Count: count}), nil
+	return Data(newConversationCount{Count: count}), nil
 }
 
 // ========================
@@ -297,13 +293,13 @@ func registerPlaceList(api *API, handler conversationHandler) {
 	}, handler.handleListPlaces)
 }
 
-func (h conversationHandler) handleListPlaces(ctx context.Context, _ *struct{}) (*output[places], error) {
+func (h conversationHandler) handleListPlaces(ctx context.Context, _ *struct{}) (*Output[places], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 	counts, err := h.conversations.Places(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}
-	return respondData(places{Places: placeCountsOf(counts)}), nil
+	return Data(places{Places: placeCountsOf(counts)}), nil
 }
 
 // placeCountsOf returns counts as List Places answers them.
@@ -327,12 +323,12 @@ func placeCountsOf(counts []conversation.PlaceCount) []placeCount {
 // Conversation read
 // ========================
 
-const conversationNotFoundType = problemPrefix + "conversation-not-found"
+const conversationNotFoundType = ProblemPrefix + "conversation-not-found"
 
 // conversationReadProblem maps the errors of reading one conversation.
 func conversationReadProblem(err error) error {
 	if errors.Is(err, conversation.ErrNotFound) {
-		return newProblem(http.StatusNotFound, conversationNotFoundType, "Conversation not found", "The conversation does not exist. It may have been deleted.")
+		return NewProblem(http.StatusNotFound, conversationNotFoundType, "Conversation not found", "The conversation does not exist. It may have been deleted.")
 	}
 	return err
 }
@@ -370,10 +366,10 @@ type conversationDetail struct {
 }
 
 func registerConversationRead(api *API, handler conversationHandler) {
-	responses := problemResponses(api.api, http.StatusNotFound)
+	responses := api.ProblemResponses(http.StatusNotFound)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no conversation with this id."
-	notFound.Content[problemContentType].Example = conversationReadProblem(conversation.ErrNotFound)
+	notFound.Content[ProblemContentType].Example = conversationReadProblem(conversation.ErrNotFound)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getConversation",
@@ -386,7 +382,7 @@ func registerConversationRead(api *API, handler conversationHandler) {
 	}, handler.handleGetConversation)
 }
 
-func (h conversationHandler) handleGetConversation(ctx context.Context, in *conversationInput) (*output[conversationDetail], error) {
+func (h conversationHandler) handleGetConversation(ctx context.Context, in *conversationInput) (*Output[conversationDetail], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 	read, err := h.conversations.Get(ctx, memberID, in.ID)
 	if err != nil {
@@ -420,7 +416,7 @@ func (h conversationHandler) handleGetConversation(ctx context.Context, in *conv
 			Attachments: m.Attachments,
 		})
 	}
-	return respondData(detail), nil
+	return Data(detail), nil
 }
 
 // ========================
@@ -469,16 +465,16 @@ type conversationActionResult struct {
 // conversationActionProblem maps the errors of applying an action.
 func conversationActionProblem(err error) error {
 	if errors.Is(err, errGmailNotConfigured) {
-		return newProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Conversations can't be changed until an administrator sets up a Google client.")
+		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Conversations can't be changed until an administrator sets up a Google client.")
 	}
 	return err
 }
 
 func registerConversationAction(api *API, handler conversationHandler) {
-	responses := problemResponses(api.api, http.StatusConflict)
+	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)
+	conflict.Content[ProblemContentType].Example = conversationActionProblem(errGmailNotConfigured)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "applyConversationAction",
@@ -493,7 +489,7 @@ func registerConversationAction(api *API, handler conversationHandler) {
 	}, handler.handleApplyConversationAction)
 }
 
-func (h conversationHandler) handleApplyConversationAction(ctx context.Context, in *conversationActionInput) (*output[conversationActionResult], error) {
+func (h conversationHandler) handleApplyConversationAction(ctx context.Context, in *conversationActionInput) (*Output[conversationActionResult], error) {
 	if h.actions == nil {
 		return nil, conversationActionProblem(errGmailNotConfigured)
 	}
@@ -507,7 +503,7 @@ func (h conversationHandler) handleApplyConversationAction(ctx context.Context, 
 
 // respondApplied returns applied as userID's answer, with the unread
 // counts after it.
-func (h conversationHandler) respondApplied(ctx context.Context, userID int64, applied conversation.Applied) *output[conversationActionResult] {
+func (h conversationHandler) respondApplied(ctx context.Context, userID int64, applied conversation.Applied) *Output[conversationActionResult] {
 	result := conversationActionResult{
 		Conversations: make([]conversationRow, 0, len(applied.Conversations)),
 		Refused:       make([]refusedConversation, 0, len(applied.Refused)),
@@ -527,11 +523,11 @@ func (h conversationHandler) respondApplied(ctx context.Context, userID int64, a
 	counts, err := h.conversations.Places(ctx, userID)
 	if err != nil {
 		h.logger.WarnContext(ctx, "place counts after a conversation change failed", "err", err)
-		return respondData(result)
+		return Data(result)
 	}
 	listed := placeCountsOf(counts)
 	result.Places = &listed
-	return respondData(result)
+	return Data(result)
 }
 
 // ========================
@@ -617,7 +613,7 @@ func conversationChangeOf(change conversation.Change) conversationChange {
 // parseChanges parses body's changes, or returns a 422 naming each field
 // that is not one.
 func parseChanges(body conversationChangesBody) ([]conversation.Change, error) {
-	var errs []inputError
+	var errs []InputError
 	places := func(location string, texts []changePlace) []conversation.Place {
 		parsed := make([]conversation.Place, 0, len(texts))
 		for j, text := range texts {
@@ -626,7 +622,7 @@ func parseChanges(body conversationChangesBody) ([]conversation.Change, error) {
 			// the service's own rule, asked of this place alone, so the
 			// error points at it.
 			if err != nil || errors.Is(conversation.ValidateChange(conversation.Change{Add: []conversation.Place{place}}), conversation.ErrUnchangeablePlace) {
-				errs = append(errs, inputError{Location: fmt.Sprintf("%s[%d]", location, j), Message: "Choose inbox, spam, trash, or one of your labels."})
+				errs = append(errs, InputError{Location: fmt.Sprintf("%s[%d]", location, j), Message: "Choose inbox, spam, trash, or one of your labels."})
 				continue
 			}
 			parsed = append(parsed, place)
@@ -659,13 +655,13 @@ func parseChanges(body conversationChangesBody) ([]conversation.Change, error) {
 		switch err := conversation.ValidateChange(change); {
 		case len(change.Add) < len(in.Add) || len(change.Remove) < len(in.Remove):
 		case errors.Is(err, conversation.ErrEmptyChange):
-			errs = append(errs, inputError{Location: location, Message: "Change at least one place or mark."})
+			errs = append(errs, InputError{Location: location, Message: "Change at least one place or mark."})
 		case errors.Is(err, conversation.ErrPlaceTwice):
-			errs = append(errs, inputError{Location: location, Message: "Name each place once, to add or to remove."})
+			errs = append(errs, InputError{Location: location, Message: "Name each place once, to add or to remove."})
 		}
 		for _, id := range in.IDs {
 			if seen[id] {
-				errs = append(errs, inputError{Location: location + ".ids", Message: "Name each conversation in one change only."})
+				errs = append(errs, InputError{Location: location + ".ids", Message: "Name each conversation in one change only."})
 				break
 			}
 			seen[id] = true
@@ -674,12 +670,10 @@ func parseChanges(body conversationChangesBody) ([]conversation.Change, error) {
 		changes = append(changes, change)
 	}
 	if total > conversation.MaxActionIDs {
-		errs = append(errs, inputError{Location: "body.changes", Message: fmt.Sprintf("Change at most %d conversations at once.", conversation.MaxActionIDs)})
+		errs = append(errs, InputError{Location: "body.changes", Message: fmt.Sprintf("Change at most %d conversations at once.", conversation.MaxActionIDs)})
 	}
 	if len(errs) > 0 {
-		invalid := requestProblem(http.StatusUnprocessableEntity)
-		invalid.Errors = errs
-		return nil, invalid
+		return nil, InvalidInput(errs...)
 	}
 	return changes, nil
 }
@@ -693,13 +687,13 @@ func conversationChangesProblem(err error) error {
 }
 
 func registerConversationChanges(api *API, handler conversationHandler) {
-	responses := problemResponses(api.api, http.StatusNotFound, http.StatusConflict)
+	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[problemContentType].Example = conversationActionProblem(errGmailNotConfigured)
+	conflict.Content[ProblemContentType].Example = conversationActionProblem(errGmailNotConfigured)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "A label is not one of the member's in a conversation's account, e.g. deleted since."
-	notFound.Content[problemContentType].Example = placeProblem(conversation.ErrLabelNotFound)
+	notFound.Content[ProblemContentType].Example = placeProblem(conversation.ErrLabelNotFound)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "changeConversations",
@@ -714,7 +708,7 @@ func registerConversationChanges(api *API, handler conversationHandler) {
 	}, handler.handleChangeConversations)
 }
 
-func (h conversationHandler) handleChangeConversations(ctx context.Context, in *conversationChangesInput) (*output[conversationActionResult], error) {
+func (h conversationHandler) handleChangeConversations(ctx context.Context, in *conversationChangesInput) (*Output[conversationActionResult], error) {
 	if h.actions == nil {
 		return nil, conversationActionProblem(errGmailNotConfigured)
 	}

@@ -174,7 +174,7 @@ func TestSetupRejectedEmail(t *testing.T) {
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	body := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"validation-error", body["type"])
+	assert.Equal(t, ProblemPrefix+"validation-error", body["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.email", "message": "Enter an email address, like name@example.com."}}, body["errors"])
 }
 
@@ -199,7 +199,7 @@ func TestSetupProblems(t *testing.T) {
 			response := postSetup(slog.New(slog.NewTextHandler(&logs, nil)), accounts, setupBody(t, fields))
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
-			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 			body := decodeJSON(t, response.Body.Bytes())
 			assert.Equal(t, c.typ, body["type"])
 			assert.Nil(t, body["errors"])
@@ -503,12 +503,12 @@ func TestSetupOpenAPI(t *testing.T) {
 	require.NotNil(t, invalid)
 	assert.Equal(t, setupTokenInvalidType, invalid.Type)
 
-	conflict := path.Post.Responses[strconv.Itoa(http.StatusConflict)].Content[problemContentType]
+	conflict := path.Post.Responses[strconv.Itoa(http.StatusConflict)].Content[ProblemContentType]
 	require.NotNil(t, conflict)
 	for name, typ := range map[string]string{"setupDone": setupDoneType, "setupUnconfigured": setupUnconfiguredType} {
 		example := conflict.Examples[name]
 		require.NotNil(t, example, name)
-		p, ok := example.Value.(*problem)
+		p, ok := example.Value.(*Problem)
 		require.True(t, ok)
 		assert.Equal(t, typ, p.Type)
 	}

@@ -152,5 +152,5 @@ func TestCodeSessionOpenAPI(t *testing.T) {
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])
 	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
 	require.NotNil(t, deactivated)
-	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
+	assert.Equal(t, ProblemPrefix+"account-deactivated", deactivated.Type)
 }

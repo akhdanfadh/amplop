@@ -42,5 +42,5 @@ func TestLinkEmailMismatchProblem(t *testing.T) {
 	problem := linkEmailMismatchProblem()
 
 	assert.Equal(t, http.StatusUnprocessableEntity, problem.Status)
-	assert.Equal(t, []inputError{{Location: "body.email", Message: "Enter the email address this link was sent to."}}, problem.Errors)
+	assert.Equal(t, []InputError{{Location: "body.email", Message: "Enter the email address this link was sent to."}}, problem.Errors)
 }

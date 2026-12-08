@@ -19,8 +19,8 @@ import (
 // ========================
 
 const (
-	accountNeedsReconnectType = problemPrefix + "account-needs-reconnect"
-	syncThrottledType         = problemPrefix + "sync-throttled"
+	accountNeedsReconnectType = ProblemPrefix + "account-needs-reconnect"
+	syncThrottledType         = ProblemPrefix + "sync-throttled"
 )
 
 // accountSync is where a connected account's sync stands, as raw fields the
@@ -60,19 +60,19 @@ func accountSyncOf(report mailsync.Report) accountSync {
 }
 
 func registerAccountSync(api *API, handler connectedAccountHandler) {
-	responses := problemResponses(api.api, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
+	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests)
 	accountNotFoundResponse(responses)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
-	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: accountSyncProblem(connectedaccount.ErrNeedsReconnect)},
 		"gmailNotConfigured": {Value: accountSyncProblem(errGmailNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "The account's sync was requested in the last 15 seconds."
-	throttled.Content[problemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
+	throttled.Content[ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "syncConnectedAccount",
@@ -88,7 +88,7 @@ func registerAccountSync(api *API, handler connectedAccountHandler) {
 	}, handler.handleSyncAccount)
 }
 
-func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*output[accountSync], error) {
+func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*Output[accountSync], error) {
 	// 1. Refuse before the request is saved: without the client no worker
 	// syncs Gmail, so an accepted request would wait forever. Gmail is the
 	// only provider, so the account is Gmail's.
@@ -102,7 +102,7 @@ func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *conn
 	if err != nil {
 		return nil, accountSyncProblem(err)
 	}
-	return respondData(accountSyncOf(report)), nil
+	return Data(accountSyncOf(report)), nil
 }
 
 func accountSyncProblem(err error) error {
@@ -110,11 +110,11 @@ func accountSyncProblem(err error) error {
 	case errors.Is(err, mailsync.ErrNotFound):
 		return connectedAccountProblem(connectedaccount.ErrNotFound)
 	case errors.Is(err, errGmailNotConfigured):
-		return newProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
+		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect):
-		return newProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")
+		return NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")
 	case errors.Is(err, mailsync.ErrRequestThrottled):
-		return retryAfterProblem(newProblem(http.StatusTooManyRequests, syncThrottledType, "Sync requested recently", "This account's sync was requested moments ago."), err)
+		return RetryAfter(NewProblem(http.StatusTooManyRequests, syncThrottledType, "Sync requested recently", "This account's sync was requested moments ago."), err)
 	default:
 		return connectedAccountProblem(err)
 	}

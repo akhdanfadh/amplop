@@ -30,6 +30,14 @@ func (a *API) addGroups(limiter *rateLimiter) {
 	}
 }
 
+// requireOpen panics once registration has closed: what it adds, named
+// what, would miss the closing pass.
+func (a *API) requireOpen(what string) {
+	if a.closed.Load() {
+		panic("httpapi: " + what + " added after the API was served or exported")
+	}
+}
+
 // stamp gives op level, and a session's security requirement when level
 // needs one. It panics once registration has closed.
 func (a *API) stamp(op *huma.Operation, level access.Level) {
@@ -45,7 +53,7 @@ func (a *API) stamp(op *huma.Operation, level access.Level) {
 	}
 	op.Metadata[accessKey] = levelStamp{level: level}
 	if level != access.Public {
-		op.Security = []map[string][]string{{sessionSecuritySchemeName: {}}}
+		op.Security = []map[string][]string{{SessionScheme: {}}}
 	}
 }
 

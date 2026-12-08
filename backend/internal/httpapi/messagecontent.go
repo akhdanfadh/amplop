@@ -13,7 +13,6 @@ import (
 	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
@@ -23,10 +22,10 @@ import (
 const (
 	messagesPath = "/messages"
 
-	messageNotFoundType     = problemPrefix + "message-not-found"
-	messagePartNotFoundType = problemPrefix + "message-part-not-found"
-	messageUnreadableType   = problemPrefix + "message-unreadable"
-	mailProviderBusyType    = problemPrefix + "mail-provider-busy"
+	messageNotFoundType     = ProblemPrefix + "message-not-found"
+	messagePartNotFoundType = ProblemPrefix + "message-part-not-found"
+	messageUnreadableType   = ProblemPrefix + "message-unreadable"
+	mailProviderBusyType    = ProblemPrefix + "mail-provider-busy"
 )
 
 // providerBusyRetry is the Retry-After of a request the mail provider
@@ -75,7 +74,7 @@ func registerMessageContent(api *API, contents messageContentService) {
 // have. The content operations and Reply to Message share it, so the
 // type has one meaning, title, and detail.
 func messageNotFound() error {
-	return newProblem(http.StatusNotFound, messageNotFoundType, "Message not found", "The message does not exist. It may have been deleted.")
+	return NewProblem(http.StatusNotFound, messageNotFoundType, "Message not found", "The message does not exist. It may have been deleted.")
 }
 
 // messageContentProblem maps the errors of reading a message's content.
@@ -86,15 +85,15 @@ func messageContentProblem(err error) error {
 		errors.Is(err, connectedaccount.ErrNotFound):
 		return messageNotFound()
 	case errors.Is(err, messagecontent.ErrPartNotFound):
-		return newProblem(http.StatusNotFound, messagePartNotFoundType, "Part not found", "The message has no such part to show.")
+		return NewProblem(http.StatusNotFound, messagePartNotFoundType, "Part not found", "The message has no such part to show.")
 	case errors.Is(err, messagecontent.ErrTooLarge), errors.Is(err, messagecontent.ErrUnreadable),
 		errors.Is(err, messagecontent.ErrTooManyParts):
-		return newProblem(http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
+		return NewProblem(http.StatusBadGateway, messageUnreadableType, "Message can't be shown", "This message can't be read from its mail provider.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
-		return newProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The message's account no longer opens. Reconnect it to load the message.")
+		return NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The message's account no longer opens. Reconnect it to load the message.")
 	case errors.Is(err, mailsync.ErrProviderBusy), errors.Is(err, connectedaccount.ErrRefreshFailed),
 		errors.Is(err, connectedaccount.ErrCredentialChanged):
-		return huma.ErrorWithHeaders(mailProviderBusyProblem(), http.Header{retryAfterHeader: {retryAfterSeconds(providerBusyRetry)}})
+		return huma.ErrorWithHeaders(mailProviderBusyProblem(), http.Header{RetryAfterHeader: {RetryAfterSeconds(providerBusyRetry)}})
 	default:
 		return err
 	}
@@ -102,15 +101,15 @@ func messageContentProblem(err error) error {
 
 // mailProviderBusyProblem returns the 503 for a mail provider that refuses
 // requests for now; [messageContentProblem] adds its Retry-After.
-func mailProviderBusyProblem() *problem {
-	return newProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The message's mail provider is not answering right now. Try again shortly.")
+func mailProviderBusyProblem() *Problem {
+	return NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The message's mail provider is not answering right now. Try again shortly.")
 }
 
 // messageContentResponses returns the problem responses of an operation
 // that reads a message's content, fetching it from its provider first
 // when it is not stored, with notFound as the 404's example.
-func messageContentResponses(api huma.API, notFound error) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable)
+func messageContentResponses(api *API, notFound error) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable)
 	examples := map[int]struct {
 		description string
 		example     error
@@ -123,7 +122,7 @@ func messageContentResponses(api huma.API, notFound error) map[string]*huma.Resp
 	for status, example := range examples {
 		response := responses[strconv.Itoa(status)]
 		response.Description = example.description
-		response.Content[problemContentType].Example = example.example
+		response.Content[ProblemContentType].Example = example.example
 	}
 	return responses
 }
@@ -173,7 +172,7 @@ type messageURLs struct {
 }
 
 func (u messageURLs) base() string {
-	return apiPrefix + messagesPath + "/" + u.id.String()
+	return Prefix + messagesPath + "/" + u.id.String()
 }
 
 // body returns the URL of the HTML body at path.
@@ -227,11 +226,11 @@ func registerMessageContentRead(api *API, handler messageContentHandler) {
 		Tags:        []string{tagMessages},
 		Description: "Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. " +
 			"Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.",
-		Responses: messageContentResponses(api.api, messagecontent.ErrMessageNotFound),
+		Responses: messageContentResponses(api, messagecontent.ErrMessageNotFound),
 	}, handler.handleGetMessageContent)
 }
 
-func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *messageInput) (*output[messageContent], error) {
+func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *messageInput) (*Output[messageContent], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 	urls := messageURLs{id: in.ID}
 	view, err := h.contents.View(ctx, memberID, in.ID, urls.part)
@@ -266,7 +265,7 @@ func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *
 			URL:       urls.part(download.Path),
 		})
 	}
-	return respondData(content), nil
+	return Data(content), nil
 }
 
 // ========================
@@ -284,7 +283,7 @@ type messageBodyInput struct {
 }
 
 func registerMessageBodyRead(api *API, handler messageContentHandler) {
-	responses := messageContentResponses(api.api, messagecontent.ErrPartNotFound)
+	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else.",
 		Content:     map[string]*huma.MediaType{"text/html": {Schema: &huma.Schema{Type: huma.TypeString}}},
@@ -298,7 +297,7 @@ func registerMessageBodyRead(api *API, handler messageContentHandler) {
 		Description: "Returns an HTML body of one of the signed-in account's messages as a document for a frame on amplop's own pages; its url in the message's content names it. " +
 			"Only a frame loads it.",
 		Metadata: map[string]any{
-			fetchDestKey: []string{fetchDestIframe},
+			FetchDestKey: []string{FetchDestIframe},
 		},
 		Responses: responses,
 	}, handler.handleGetMessageBody)
@@ -325,7 +324,7 @@ func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *mes
 // ========================
 
 func registerMessagePartRead(api *API, handler messageContentHandler) {
-	responses := messageContentResponses(api.api, messagecontent.ErrPartNotFound)
+	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of.",
 		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
@@ -342,7 +341,7 @@ func registerMessagePartRead(api *API, handler messageContentHandler) {
 			// An image in a body's frame, a part opened in a tab, and a
 			// download link and the web app's own calls, which both send
 			// empty (measured in Chromium 158).
-			fetchDestKey: []string{fetchDestImage, fetchDestDocument, fetchDestEmpty},
+			FetchDestKey: []string{FetchDestImage, FetchDestDocument, FetchDestEmpty},
 		},
 		Responses: responses,
 	}, handler.handleGetMessagePart)
@@ -377,7 +376,7 @@ func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *mes
 		// A large part to a slow client outlasts the server's write limit.
 		// A server without write deadlines, e.g. in tests, has nothing to
 		// extend.
-		_ = http.NewResponseController(humagin.Unwrap(ctx).Writer).SetWriteDeadline(time.Now().Add(partSendTime))
+		SetWriteDeadline(ctx, time.Now().Add(partSendTime))
 		ctx.SetStatus(http.StatusOK)
 		// The answer has begun, so its status can no longer change: cutting
 		// it off is how a browser learns the file is incomplete, rather than

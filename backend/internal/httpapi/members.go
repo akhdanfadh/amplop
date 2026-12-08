@@ -16,8 +16,8 @@ import (
 const membersPath = "/members"
 
 const (
-	memberNotFoundType        = problemPrefix + "member-not-found"
-	memberIsAdministratorType = problemPrefix + "member-is-administrator"
+	memberNotFoundType        = ProblemPrefix + "member-not-found"
+	memberIsAdministratorType = ProblemPrefix + "member-is-administrator"
 )
 
 type membersService interface {
@@ -95,16 +95,16 @@ type changedMember struct {
 
 // memberChangeResponses returns the responses deactivation and reactivation
 // document beyond success.
-func memberChangeResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+func memberChangeResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "No account has this ID."
-	notFound.Content[problemContentType].Example = memberChangeProblem(account.ErrUserNotFound)
+	notFound.Content[ProblemContentType].Example = memberChangeProblem(account.ErrUserNotFound)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The account is an administrator's. Administrators can't be deactivated or reactivated."
-	conflict.Content[problemContentType].Example = memberChangeProblem(members.ErrAdminTarget)
+	conflict.Content[ProblemContentType].Example = memberChangeProblem(members.ErrAdminTarget)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The ID is not a positive whole number."
@@ -117,9 +117,9 @@ func memberChangeResponses(api huma.API) map[string]*huma.Response {
 func memberChangeProblem(err error) error {
 	switch {
 	case errors.Is(err, account.ErrUserNotFound):
-		return newProblem(http.StatusNotFound, memberNotFoundType, "Member not found", "This account doesn't exist.")
+		return NewProblem(http.StatusNotFound, memberNotFoundType, "Member not found", "This account doesn't exist.")
 	case errors.Is(err, members.ErrAdminTarget):
-		return newProblem(http.StatusConflict, memberIsAdministratorType, "Member is an administrator", "Administrators can't be deactivated or reactivated.")
+		return NewProblem(http.StatusConflict, memberIsAdministratorType, "Member is an administrator", "Administrators can't be deactivated or reactivated.")
 	default:
 		return err
 	}
@@ -144,7 +144,7 @@ func registerMemberList(api *API, handler membersHandler) {
 	}, handler.handleListMembers)
 }
 
-func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*output[listedMembers], error) {
+func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*Output[listedMembers], error) {
 	accounts, err := h.service.List(ctx)
 	if err != nil {
 		return nil, err
@@ -153,7 +153,7 @@ func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*ou
 	for _, m := range accounts {
 		listed.Members = append(listed.Members, memberOf(m))
 	}
-	return respondData(listed), nil
+	return Data(listed), nil
 }
 
 // ========================
@@ -170,18 +170,18 @@ func registerMemberDeactivation(api *API, handler membersHandler) {
 		Description: "Ends the member's sessions and stops them from signing in until they are reactivated. " +
 			"Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. " +
 			"The change is recorded in the audit log.",
-		Responses: memberChangeResponses(api.api),
+		Responses: memberChangeResponses(api),
 	}, handler.handleDeactivateMember)
 }
 
-func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*output[changedMember], error) {
+func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Deactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
-	return respondData(changedMember{Member: memberOf(changed)}), nil
+	return Data(changedMember{Member: memberOf(changed)}), nil
 }
 
 // ========================
@@ -197,16 +197,16 @@ func registerMemberReactivation(api *API, handler membersHandler) {
 		Tags:        []string{tagMembers},
 		Description: "Lets a deactivated member sign in again with their existing password and authenticator. " +
 			"Reactivating an active member changes nothing. The change is recorded in the audit log.",
-		Responses: memberChangeResponses(api.api),
+		Responses: memberChangeResponses(api),
 	}, handler.handleReactivateMember)
 }
 
-func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*output[changedMember], error) {
+func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Reactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
-	return respondData(changedMember{Member: memberOf(changed)}), nil
+	return Data(changedMember{Member: memberOf(changed)}), nil
 }

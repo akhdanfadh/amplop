@@ -152,8 +152,8 @@ func TestRequestPasswordResetLinkProblems(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+c.typ, body["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -194,7 +194,7 @@ func TestRedeemPasswordResetLinkProblems(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+c.typ, body["type"])
+			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -271,7 +271,7 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 	accepted := doc.Paths[passwordResetLinksPath].Post.Responses["202"]
 	require.NotNil(t, accepted.Content["application/json"])
 	assert.True(t, doc.Components.Schemas.Map()["NewPasswordFromLink"].Properties["secret"].WriteOnly)
-	assert.Contains(t, doc.Paths[passwordResetRedeemPath].Post.Responses["422"].Content[problemContentType].Examples, "emailMismatch")
+	assert.Contains(t, doc.Paths[passwordResetRedeemPath].Post.Responses["422"].Content[ProblemContentType].Examples, "emailMismatch")
 }
 
 // headersBut returns response's headers without name, which differs per

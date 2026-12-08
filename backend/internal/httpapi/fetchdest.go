@@ -8,31 +8,32 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
 )
 
-// fetchDestKey names the operation metadata entry listing the fetch
-// destinations an operation answers, as []string, in place of
-// [defaultFetchDests].
-const fetchDestKey = "fetchDest"
+// FetchDestKey names the operation metadata entry listing the fetch
+// destinations an operation answers, as []string, in place of the
+// default: a fetch() call, or a page load for an operation tagged
+// [TagRedirects].
+const FetchDestKey = "fetchDest"
 
 // The Sec-Fetch-Dest values amplop's operations answer (Fetch Metadata
 // Request Headers, 2.2): what the browser loads the response as.
 const (
 	// A fetch() call, as the web app's client makes.
-	fetchDestEmpty = "empty"
+	FetchDestEmpty = "empty"
 	// A page opened in a tab, e.g. a site sending the browser back.
-	fetchDestDocument = "document"
+	FetchDestDocument = "document"
 	// A page shown in a frame, e.g. a message body in the message view.
-	fetchDestIframe = "iframe"
+	FetchDestIframe = "iframe"
 	// An image, e.g. a message's inline part.
-	fetchDestImage = "image"
+	FetchDestImage = "image"
 )
 
 // defaultFetchDests are what an operation answers when its metadata lists
-// none: the web app's own calls. An operation tagged [tagRedirects] is a
+// none: the web app's own calls. An operation tagged [TagRedirects] is a
 // page another site sends the browser to, so it answers
 // [redirectFetchDests] instead.
 var (
-	defaultFetchDests  = []string{fetchDestEmpty}
-	redirectFetchDests = []string{fetchDestDocument}
+	defaultFetchDests  = []string{FetchDestEmpty}
+	redirectFetchDests = []string{FetchDestDocument}
 )
 
 // withFetchDest refuses a browser request whose Sec-Fetch-Dest the
@@ -59,10 +60,10 @@ func withFetchDest() func(huma.Context, func(huma.Context)) {
 
 // fetchDests returns the fetch destinations op answers.
 func fetchDests(op *huma.Operation) []string {
-	if dests, ok := op.Metadata[fetchDestKey].([]string); ok {
+	if dests, ok := op.Metadata[FetchDestKey].([]string); ok {
 		return dests
 	}
-	if slices.Contains(op.Tags, tagRedirects) {
+	if slices.Contains(op.Tags, TagRedirects) {
 		return redirectFetchDests
 	}
 	return defaultFetchDests
@@ -70,7 +71,7 @@ func fetchDests(op *huma.Operation) []string {
 
 // fetchDestProblem returns the 403 for a browser request that loads an
 // operation as something it does not answer, e.g. as an image.
-func fetchDestProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"fetch-destination-refused",
+func fetchDestProblem() *Problem {
+	return NewProblem(http.StatusForbidden, ProblemPrefix+"fetch-destination-refused",
 		"Request kind refused", "This address does not answer this kind of browser request.")
 }

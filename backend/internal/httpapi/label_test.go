@@ -88,11 +88,11 @@ func TestLabelProblems(t *testing.T) {
 		"token unreadable":   {connectedaccount.ErrTokenUnreadable, http.StatusConflict, accountNeedsReconnectType, "", "", ""},
 		"provider busy":      {fmt.Errorf("%w: 429", mailsync.ErrProviderBusy), http.StatusServiceUnavailable, mailProviderBusyType, "", "", "30"},
 		"token endpoint":     {connectedaccount.ErrRefreshFailed, http.StatusServiceUnavailable, mailProviderBusyType, "", "", "30"},
-		"separator":          {&label.SeparatorError{Separator: "/"}, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "body.name", `Can't contain "/".`, ""},
-		"too long":           {label.ErrNameTooLong, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "body.name", labelNameTooLongMessage, ""},
-		"reserved":           {label.ErrNameReserved, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "body.name", labelNameReservedMessage, ""},
-		"taken":              {label.ErrNameTaken, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "body.name", labelNameTakenMessage, ""},
-		"parent":             {label.ErrInvalidParent, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "body.parent", labelParentMessage, ""},
+		"separator":          {&label.SeparatorError{Separator: "/"}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", `Can't contain "/".`, ""},
+		"too long":           {label.ErrNameTooLong, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameTooLongMessage, ""},
+		"reserved":           {label.ErrNameReserved, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameReservedMessage, ""},
+		"taken":              {label.ErrNameTaken, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.name", labelNameTakenMessage, ""},
+		"parent":             {label.ErrInvalidParent, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "body.parent", labelParentMessage, ""},
 		"unexpected failure": {fmt.Errorf("database down"), http.StatusInternalServerError, "", "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -105,7 +105,7 @@ func TestLabelProblems(t *testing.T) {
 			if c.problem != "" {
 				assert.Equal(t, c.problem, body["type"])
 			}
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 			if c.location != "" {
 				assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, body["errors"])
 			}

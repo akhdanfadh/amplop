@@ -163,8 +163,8 @@ func TestRetryAfter(t *testing.T) {
 			response := c.send()
 
 			require.Equal(t, http.StatusTooManyRequests, response.Code, response.Body.String())
-			assert.Equal(t, problemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, "91", response.Header().Get(retryAfterHeader))
+			assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+			assert.Equal(t, "91", response.Header().Get(RetryAfterHeader))
 		})
 	}
 }
@@ -182,18 +182,18 @@ func TestRetryAfterSeconds(t *testing.T) {
 		{24*time.Hour - time.Second, 86399},
 	} {
 		t.Run(c.wait.String(), func(t *testing.T) {
-			err := retryAfterProblem(requestProblem(http.StatusTooManyRequests), &attemptlimit.Error{Err: session.ErrThrottled, Wait: c.wait})
+			err := RetryAfter(requestProblem(http.StatusTooManyRequests), &attemptlimit.Error{Err: session.ErrThrottled, Wait: c.wait})
 
 			headers, ok := errors.AsType[huma.HeadersError](err)
 			require.True(t, ok)
-			assert.Equal(t, []string{strconv.Itoa(c.want)}, headers.GetHeaders().Values(retryAfterHeader))
+			assert.Equal(t, []string{strconv.Itoa(c.want)}, headers.GetHeaders().Values(RetryAfterHeader))
 		})
 	}
 }
 
 // An error without a wait gets no header.
 func TestRetryAfterMissing(t *testing.T) {
-	err := retryAfterProblem(requestProblem(http.StatusTooManyRequests), session.ErrThrottled)
+	err := RetryAfter(requestProblem(http.StatusTooManyRequests), session.ErrThrottled)
 
 	_, headers := errors.AsType[huma.HeadersError](err)
 	assert.False(t, headers)

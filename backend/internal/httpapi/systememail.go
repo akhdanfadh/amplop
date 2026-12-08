@@ -68,15 +68,15 @@ func registerSystemEmailSettings(api *API, handler systemEmailHandler) {
 	}, handler.handleGetSystemEmail)
 }
 
-func (h systemEmailHandler) handleGetSystemEmail(ctx context.Context, _ *struct{}) (*output[systemEmail], error) {
+func (h systemEmailHandler) handleGetSystemEmail(ctx context.Context, _ *struct{}) (*Output[systemEmail], error) {
 	settings, err := h.service.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if settings == nil {
-		return respondData(systemEmail{}), nil
+		return Data(systemEmail{}), nil
 	}
-	return respondData(systemEmail{Settings: systemEmailSettingsOf(*settings)}), nil
+	return Data(systemEmail{Settings: systemEmailSettingsOf(*settings)}), nil
 }
 
 func systemEmailSettingsOf(settings systememail.Settings) *systemEmailSettings {
@@ -116,11 +116,11 @@ func registerSystemEmailSave(api *API, handler systemEmailHandler) {
 		Summary:     "Save System Email Settings",
 		Tags:        []string{tagSystemEmail},
 		Description: "Replaces the saved settings. Saving clears the tested time until a test message passes. The save is recorded in the audit log, without setting values.",
-		Responses:   systemEmailSaveResponses(api.api),
+		Responses:   systemEmailSaveResponses(api),
 	}, handler.handleSaveSystemEmail)
 }
 
-func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*output[systemEmail], error) {
+func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struct{ Body newSystemEmailSettings }) (*Output[systemEmail], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
@@ -139,14 +139,14 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 	if err != nil {
 		return nil, systemEmailSaveProblem(err)
 	}
-	return respondData(systemEmail{Settings: systemEmailSettingsOf(saved)}), nil
+	return Data(systemEmail{Settings: systemEmailSettingsOf(saved)}), nil
 }
 
-func systemEmailSaveResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusUnprocessableEntity)
+func systemEmailSaveResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusUnprocessableEntity)
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid or do not fit together."
-	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"cleartextUsername":       {Value: systemEmailSaveProblem(systememail.ErrCleartextUsername)},
 		"passwordWithoutUsername": {Value: systemEmailSaveProblem(systememail.ErrPasswordWithoutUsername)},
 		"passwordRequired":        {Value: systemEmailSaveProblem(systememail.ErrPasswordRequired)},
@@ -155,37 +155,35 @@ func systemEmailSaveResponses(api huma.API) map[string]*huma.Response {
 }
 
 func systemEmailSaveProblem(err error) error {
-	var input inputError
+	var input InputError
 	switch {
 	case errors.Is(err, systememail.ErrCleartextUsername):
-		input = inputError{Location: "body.security", Message: "Choose TLS or STARTTLS to sign in with a username."}
+		input = InputError{Location: "body.security", Message: "Choose TLS or STARTTLS to sign in with a username."}
 	case errors.Is(err, systememail.ErrPasswordWithoutUsername):
-		input = inputError{Location: "body.username", Message: "Enter the username for this password."}
+		input = InputError{Location: "body.username", Message: "Enter the username for this password."}
 	case errors.Is(err, systememail.ErrPasswordRequired):
-		input = inputError{Location: "body.password", Message: "Enter the password for this server and username."}
+		input = InputError{Location: "body.password", Message: "Enter the password for this server and username."}
 	case errors.Is(err, systememail.ErrInvalidHost):
-		input = inputError{Location: "body.host", Message: "Enter a host name without control characters."}
+		input = InputError{Location: "body.host", Message: "Enter a host name without control characters."}
 	case errors.Is(err, systememail.ErrInvalidUsername):
-		input = inputError{Location: "body.username", Message: "Enter a username without control characters."}
+		input = InputError{Location: "body.username", Message: "Enter a username without control characters."}
 	case errors.Is(err, systememail.ErrInvalidPassword):
-		input = inputError{Location: "body.password", Message: "Enter a password of at most 255 bytes, without control characters."}
+		input = InputError{Location: "body.password", Message: "Enter a password of at most 255 bytes, without control characters."}
 	case errors.Is(err, systememail.ErrInvalidFromName):
-		input = inputError{Location: "body.fromName", Message: "Enter a name without control characters."}
+		input = InputError{Location: "body.fromName", Message: "Enter a name without control characters."}
 	case errors.Is(err, emailaddress.ErrInvalid):
-		return invalidEmailProblem("body.fromAddress")
+		return InvalidEmail("body.fromAddress")
 	default:
 		return err
 	}
-	invalid := requestProblem(http.StatusUnprocessableEntity)
-	invalid.Errors = []inputError{input}
-	return invalid
+	return InvalidInput(input)
 }
 
 // ========================
 // Test message
 // ========================
 
-const systemEmailNotConfiguredType = problemPrefix + "system-email-not-configured"
+const systemEmailNotConfiguredType = ProblemPrefix + "system-email-not-configured"
 
 type systemEmailTestMessageRecipient struct {
 	Recipient string `json:"recipient" format:"idn-email" maxLength:"254" doc:"Where to send the test message. Letters A to Z are sent in lowercase."`
@@ -212,29 +210,29 @@ func registerSystemEmailTestMessage(api *API, handler systemEmailHandler) {
 		Summary:     "Send Test Message",
 		Tags:        []string{tagSystemEmail},
 		Description: "Sends a test message with the saved settings. A server or network refusal is a failed result, not an error. A pass records the tested time; a failure clears it. Test messages are not audited.",
-		Responses:   testMessageResponses(api.api),
+		Responses:   testMessageResponses(api),
 	}, handler.handleSendTestMessage)
 }
 
 func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
-}) (*output[systemEmailTestMessageResult], error) {
+}) (*Output[systemEmailTestMessageResult], error) {
 	result, err := h.testMessages.Send(ctx, in.Body.Recipient)
 	if err != nil {
 		return nil, testMessageProblem(err)
 	}
 	if !result.Accepted {
-		return respondData(systemEmailTestMessageResult{Status: testMessageFailed, Reason: result.Reason}), nil
+		return Data(systemEmailTestMessageResult{Status: testMessageFailed, Reason: result.Reason}), nil
 	}
-	return respondData(systemEmailTestMessageResult{Status: testMessageAccepted}), nil
+	return Data(systemEmailTestMessageResult{Status: testMessageAccepted}), nil
 }
 
-func testMessageResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity)
+func testMessageResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No system email settings are saved."
-	conflict.Content[problemContentType].Example = testMessageProblem(systememail.ErrNotConfigured)
+	conflict.Content[ProblemContentType].Example = testMessageProblem(systememail.ErrNotConfigured)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The recipient is missing or not a single email address."
@@ -243,10 +241,10 @@ func testMessageResponses(api huma.API) map[string]*huma.Response {
 
 func testMessageProblem(err error) error {
 	if errors.Is(err, emailaddress.ErrInvalid) {
-		return invalidEmailProblem("body.recipient")
+		return InvalidEmail("body.recipient")
 	}
 	if errors.Is(err, systememail.ErrNotConfigured) {
-		return newProblem(http.StatusConflict, systemEmailNotConfiguredType, "System email not configured", "Save the system email settings before sending a test message.")
+		return NewProblem(http.StatusConflict, systemEmailNotConfiguredType, "System email not configured", "Save the system email settings before sending a test message.")
 	}
 	return err
 }

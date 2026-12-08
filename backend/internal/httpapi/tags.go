@@ -18,7 +18,7 @@ const (
 	tagMessages          = "Messages"
 	tagConversations     = "Conversations"
 	tagLabels            = "Labels"
-	tagRedirects         = "Redirects"
+	TagRedirects         = "Redirects"
 	tagHealth            = "Health"
 )
 
@@ -39,7 +39,7 @@ func apiTags() []*huma.Tag {
 		{Name: tagLabels, Description: "Create, rename, move, and delete the signed-in account's labels."},
 		{Name: tagMessages, Description: "Read the signed-in account's messages: their bodies, images, and attachments."},
 		{Name: tagOutgoingMessages, Description: "Send messages from the signed-in account's connected accounts, follow their status, and send a failed one again."},
-		{Name: tagRedirects, Description: "Addresses another site sends the browser to, e.g. Google after its consent page. Clients never call them; the web app's generated client leaves them out."},
+		{Name: TagRedirects, Description: "Addresses another site sends the browser to, e.g. Google after its consent page. Clients never call them; the web app's generated client leaves them out."},
 		{Name: tagHealth, Description: "Whether the process answers requests."},
 	}
 }

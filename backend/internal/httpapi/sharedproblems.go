@@ -16,7 +16,7 @@ import (
 // handler: a middleware's refusal, Huma's while it reads the request, or
 // the one [configureErrors] makes of a handler's unexpected error.
 type sharedProblem struct {
-	problem *problem
+	problem *Problem
 	// listed reports whether a request to op can be answered with the
 	// problem. It calls the same check the sender makes: the middleware's,
 	// e.g. [withAccess]'s, or, for a problem Huma sends while reading the
@@ -39,7 +39,7 @@ func sharedProblems(refusals []sharedProblem) []sharedProblem {
 	shared := []sharedProblem{
 		{requestProblem(http.StatusBadRequest), readsBody,
 			"The body is missing or cannot be read as JSON.", "Operations with a body"},
-		{unauthenticatedProblem(), needsSession,
+		{Unauthenticated(), needsSession,
 			unauthenticatedDescription, "Operations that need a session"},
 	}
 	shared = append(shared, refusals...)
@@ -71,8 +71,10 @@ func sharedProblems(refusals []sharedProblem) []sharedProblem {
 // AddRefusal documents p, a refusal of the [Checker], on every operation
 // at one of the levels listedAt: summary says when it is sent, and
 // answeredBy which operations list it, in the API overview's Problem types
-// table. Call it before serving requests or exporting the document.
-func (a *API) AddRefusal(p *problem, listedAt []access.Level, summary, answeredBy string) {
+// table. Call it before the first [API.Handler] or [API.OpenAPI] call: a
+// call after it panics.
+func (a *API) AddRefusal(p *Problem, listedAt []access.Level, summary, answeredBy string) {
+	a.requireOpen(p.Type)
 	listed := func(op *huma.Operation) bool { return slices.Contains(listedAt, operationAccess(op)) }
 	a.refusals = append(a.refusals, sharedProblem{p, listed, summary, answeredBy})
 }
@@ -109,8 +111,8 @@ func mayRefuseInput(op *huma.Operation) bool {
 
 // exampleName names a problem's example after its type, e.g.
 // crossOriginRequest for cross-origin-request.
-func exampleName(p *problem) string {
-	words := strings.Split(strings.TrimPrefix(p.Type, problemPrefix), "-")
+func exampleName(p *Problem) string {
+	words := strings.Split(strings.TrimPrefix(p.Type, ProblemPrefix), "-")
 	for i := 1; i < len(words); i++ {
 		words[i] = upperFirst(words[i])
 	}
@@ -119,7 +121,7 @@ func exampleName(p *problem) string {
 
 // responseName names the shared response of a problem after its type, e.g.
 // InternalError for internal-error.
-func responseName(p *problem) string {
+func responseName(p *Problem) string {
 	return upperFirst(exampleName(p))
 }
 
@@ -205,7 +207,7 @@ func sharedResponse(api huma.API, s sharedProblem) *huma.Response {
 		status := strconv.Itoa(s.problem.Status)
 		response := problemResponses(api, s.problem.Status)[status]
 		response.Description = s.summary
-		response.Content[problemContentType].Examples = map[string]*huma.Example{
+		response.Content[ProblemContentType].Examples = map[string]*huma.Example{
 			exampleName(s.problem): sharedExample(api, s),
 		}
 		components[name] = response
@@ -228,7 +230,7 @@ func sharedExample(api huma.API, s sharedProblem) *huma.Example {
 // at their status, as an example beside op's own. An own example set alone
 // moves among the examples, named after its type.
 func addSharedExamples(api huma.API, op *huma.Operation, response *huma.Response, problems []sharedProblem) {
-	media := response.Content[problemContentType]
+	media := response.Content[ProblemContentType]
 	if media == nil {
 		panic(fmt.Sprintf("httpapi: %s answers %d with no problem, which shared problems answer too", op.OperationID, problems[0].problem.Status))
 	}
@@ -236,7 +238,7 @@ func addSharedExamples(api huma.API, op *huma.Operation, response *huma.Response
 		media.Examples = map[string]*huma.Example{}
 	}
 	if media.Example != nil {
-		p, ok := media.Example.(*problem)
+		p, ok := media.Example.(*Problem)
 		if !ok {
 			panic(fmt.Sprintf("httpapi: %s's example of status %d is no problem", op.OperationID, problems[0].problem.Status))
 		}

@@ -89,7 +89,7 @@ func TestSyncAccountRefused(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			assert.Equal(t, c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 		})
 	}
 }

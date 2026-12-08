@@ -44,9 +44,9 @@ func TestContractData(t *testing.T) {
 					require.NotNil(t, media.Schema, "%s (%s %s) answers %s with no schema", op.OperationID, method, path, status)
 					schema := media.Schema.Value
 					assert.Equal(t, []string{"data"}, slices.Sorted(maps.Keys(schema.Properties)),
-						"%s (%s %s) answers %s with a body that is not data alone: return it with respondData", op.OperationID, method, path, status)
+						"%s (%s %s) answers %s with a body that is not data alone: return it with httpapi.Data", op.OperationID, method, path, status)
 					assert.Equal(t, []string{"data"}, schema.Required,
-						"%s (%s %s) answers %s with a body that does not require data: return it with respondData", op.OperationID, method, path, status)
+						"%s (%s %s) answers %s with a body that does not require data: return it with httpapi.Data", op.OperationID, method, path, status)
 				}
 			}
 		}

@@ -29,13 +29,13 @@ const sampleTag = "Samples"
 
 // The sample operations' own problem types.
 const (
-	sampleRefusedType   = problemPrefix + "sample-refused"
-	sampleWrongType     = problemPrefix + "sample-wrong"
-	sampleThrottledType = problemPrefix + "sample-throttled"
-	sampleNotFoundType  = problemPrefix + "sample-not-found"
-	sampleRejectedType  = problemPrefix + "sample-rejected"
-	sampleAdminOnlyType = problemPrefix + "sample-admin-only"
-	sampleEnrollType    = problemPrefix + "sample-enroll"
+	sampleRefusedType   = ProblemPrefix + "sample-refused"
+	sampleWrongType     = ProblemPrefix + "sample-wrong"
+	sampleThrottledType = ProblemPrefix + "sample-throttled"
+	sampleNotFoundType  = ProblemPrefix + "sample-not-found"
+	sampleRejectedType  = ProblemPrefix + "sample-rejected"
+	sampleAdminOnlyType = ProblemPrefix + "sample-admin-only"
+	sampleEnrollType    = ProblemPrefix + "sample-enroll"
 )
 
 // sampleBody is the body of each sample write.
@@ -62,7 +62,7 @@ type sampleLanding struct {
 
 // sampleResponses returns a problem response at each status in
 // examples, described by its example's detail and showing that example.
-func sampleResponses(api huma.API, examples map[int]*problem) map[string]*huma.Response {
+func sampleResponses(api huma.API, examples map[int]*Problem) map[string]*huma.Response {
 	var statuses []int
 	for status := range examples {
 		statuses = append(statuses, status)
@@ -71,41 +71,41 @@ func sampleResponses(api huma.API, examples map[int]*problem) map[string]*huma.R
 	for status, example := range examples {
 		response := responses[strconv.Itoa(status)]
 		response.Description = example.Detail
-		response.Content[problemContentType].Example = example
+		response.Content[ProblemContentType].Example = example
 	}
 	return responses
 }
 
 // sampleWrong, sampleRefused, sampleThrottled, sampleNotFound and
 // sampleRejected are the samples' own problems.
-func sampleRefused() *problem {
-	return newProblem(http.StatusForbidden, sampleRefusedType, "Sample refused", "The sample refuses this.")
+func sampleRefused() *Problem {
+	return NewProblem(http.StatusForbidden, sampleRefusedType, "Sample refused", "The sample refuses this.")
 }
 
-func sampleWrong() *problem {
-	return newProblem(http.StatusUnauthorized, sampleWrongType, "Sample wrong", "The sample secret is wrong.")
+func sampleWrong() *Problem {
+	return NewProblem(http.StatusUnauthorized, sampleWrongType, "Sample wrong", "The sample secret is wrong.")
 }
 
-func sampleThrottled() *problem {
-	return newProblem(http.StatusTooManyRequests, sampleThrottledType, "Sample throttled", "Too many sample attempts.")
+func sampleThrottled() *Problem {
+	return NewProblem(http.StatusTooManyRequests, sampleThrottledType, "Sample throttled", "Too many sample attempts.")
 }
 
-func sampleNotFound() *problem {
-	return newProblem(http.StatusNotFound, sampleNotFoundType, "Sample not found", "No such sample item.")
+func sampleNotFound() *Problem {
+	return NewProblem(http.StatusNotFound, sampleNotFoundType, "Sample not found", "No such sample item.")
 }
 
-func sampleRejected() *problem {
-	return newProblem(http.StatusUnprocessableEntity, sampleRejectedType, "Sample rejected", "The sample rejects this name.",
-		inputError{Location: "body.name", Message: "Enter another name."})
+func sampleRejected() *Problem {
+	return NewProblem(http.StatusUnprocessableEntity, sampleRejectedType, "Sample rejected", "The sample rejects this name.",
+		InputError{Location: "body.name", Message: "Enter another name."})
 }
 
 // addSampleRefusals adds two sample refusals of an access check to a:
 // one on administrator operations, one on member and administrator
 // operations.
 func addSampleRefusals(a *API) {
-	a.AddRefusal(newProblem(http.StatusForbidden, sampleAdminOnlyType, "Sample administrators only", "Only an administrator may."),
+	a.AddRefusal(NewProblem(http.StatusForbidden, sampleAdminOnlyType, "Sample administrators only", "Only an administrator may."),
 		[]access.Level{access.Admin}, "The sample caller is no administrator.", "Sample administrator operations")
-	a.AddRefusal(newProblem(http.StatusForbidden, sampleEnrollType, "Sample enrollment", "Enroll first."),
+	a.AddRefusal(NewProblem(http.StatusForbidden, sampleEnrollType, "Sample enrollment", "Enroll first."),
 		[]access.Level{access.Member, access.Admin}, "The sample caller has not enrolled.", "Sample member operations")
 }
 
@@ -123,20 +123,20 @@ func sampleShared() []sharedProblem {
 // parameter and their own 404, an administrator write with its own 422,
 // and a redirect that skips parameter checks.
 func registerSamples(api *API) {
-	read := func(context.Context, *struct{}) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	read := func(context.Context, *struct{}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	}
-	item := func(context.Context, *sampleItem) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	item := func(context.Context, *sampleItem) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	}
 	itemWrite := func(context.Context, *struct {
 		sampleItem
 		Body sampleBody
-	}) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	}) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	}
-	write := func(context.Context, *struct{ Body sampleBody }) (*output[healthStatus], error) {
-		return respondData(healthStatus{Status: "ok"}), nil
+	write := func(context.Context, *struct{ Body sampleBody }) (*Output[healthStatus], error) {
+		return Data(healthStatus{Status: "ok"}), nil
 	}
 
 	huma.Register(api.Public(), huma.Operation{
@@ -146,7 +146,7 @@ func registerSamples(api *API) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "writePublicSample", Method: http.MethodPost, Path: samplePublicWritePath,
 		Tags: []string{sampleTag}, DefaultStatus: http.StatusCreated,
-		Responses: sampleResponses(api.api, map[int]*problem{
+		Responses: sampleResponses(api.api, map[int]*Problem{
 			http.StatusUnauthorized:    sampleWrong(),
 			http.StatusForbidden:       sampleRefused(),
 			http.StatusTooManyRequests: sampleThrottled(),
@@ -159,21 +159,21 @@ func registerSamples(api *API) {
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "readMemberSample", Method: http.MethodGet, Path: sampleMemberPath,
 		Tags:      []string{sampleTag},
-		Responses: sampleResponses(api.api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusNotFound: sampleNotFound()}),
 	}, item)
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "writeMemberSample", Method: http.MethodPatch, Path: sampleMemberPath,
 		Tags:      []string{sampleTag},
-		Responses: sampleResponses(api.api, map[int]*problem{http.StatusNotFound: sampleNotFound()}),
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusNotFound: sampleNotFound()}),
 	}, itemWrite)
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "writeAdminSample", Method: http.MethodPut, Path: sampleAdminPath,
 		Tags:      []string{sampleTag},
-		Responses: sampleResponses(api.api, map[int]*problem{http.StatusUnprocessableEntity: sampleRejected()}),
+		Responses: sampleResponses(api.api, map[int]*Problem{http.StatusUnprocessableEntity: sampleRejected()}),
 	}, write)
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "redirectSample", Method: http.MethodGet, Path: sampleRedirectPath,
-		Tags:          []string{tagRedirects},
+		Tags:          []string{TagRedirects},
 		DefaultStatus: http.StatusSeeOther, SkipValidateParams: true,
 	}, func(context.Context, *sampleRedirect) (*sampleLanding, error) {
 		return &sampleLanding{Location: "/"}, nil

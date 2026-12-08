@@ -251,7 +251,7 @@ func TestCreateSessionErrors(t *testing.T) {
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 			assert.Empty(t, response.Result().Cookies())
 			assert.NotContains(t, response.Body.String(), lost.Error())
 			for _, secret := range []string{"Admin@Example.COM", "a long sign-in password", "old-browser-secret"} {
@@ -270,7 +270,7 @@ func TestCreateSessionRejectedEmail(t *testing.T) {
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	body := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"validation-error", body["type"])
+	assert.Equal(t, ProblemPrefix+"validation-error", body["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.email", "message": "Enter an email address, like name@example.com."}}, body["errors"])
 	assert.Empty(t, response.Result().Cookies())
 }
@@ -344,7 +344,7 @@ func TestSessionOpenAPI(t *testing.T) {
 	}
 	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
 	require.NotNil(t, deactivated)
-	assert.Equal(t, problemPrefix+"account-deactivated", deactivated.Type)
+	assert.Equal(t, ProblemPrefix+"account-deactivated", deactivated.Type)
 	result := doc.Components.Schemas.Map()["SignInResult"]
 	require.NotNil(t, result)
 	require.NotNil(t, result.Properties["step"])
@@ -426,7 +426,7 @@ func TestSignOutUnauthenticated(t *testing.T) {
 			api.Handler().ServeHTTP(response, request)
 
 			require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
-			assert.Equal(t, problemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
+			assert.Equal(t, ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
 			assert.Zero(t, service.signOutCalls)
 			assertSessionCookieCleared(t, response, true)
 		})
@@ -470,7 +470,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 	api.Handler().ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
-	assert.Equal(t, problemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, ProblemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.Empty(t, response.Result().Cookies(), "keep the cookie so deletion can be retried")
 	assert.NotContains(t, response.Body.String(), lost.Error())
 	assert.NotContains(t, response.Body.String(), "private-cookie-secret")
@@ -503,7 +503,7 @@ func TestSignOutOpenAPI(t *testing.T) {
 	op := path.Delete
 	assert.Equal(t, "deleteCurrentSession", op.OperationID)
 	assert.Equal(t, access.Enrollment, operationAccess(op))
-	assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, op.Security)
+	assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
 	require.NotNil(t, noContent)
@@ -703,8 +703,8 @@ func TestSessionListAndEndErrors(t *testing.T) {
 			typ    string
 		}{
 			// The session ended or expired after the access check.
-			{"stale", session.ErrUnauthenticated, http.StatusUnauthorized, problemPrefix + "unauthenticated"},
-			{"unexpected", errors.New("connection lost"), http.StatusInternalServerError, problemPrefix + "internal-error"},
+			{"stale", session.ErrUnauthenticated, http.StatusUnauthorized, ProblemPrefix + "unauthenticated"},
+			{"unexpected", errors.New("connection lost"), http.StatusInternalServerError, ProblemPrefix + "internal-error"},
 		} {
 			t.Run(r.method+" "+r.path+" "+c.name, func(t *testing.T) {
 				service := memberSessions(account.RoleMember)
@@ -736,7 +736,7 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
 		assert.Equal(t, access.Member, operationAccess(c.op), c.id)
-		assert.Equal(t, []map[string][]string{{sessionSecuritySchemeName: {}}}, c.op.Security, c.id)
+		assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, c.op.Security, c.id)
 		want := []string{"500", "503"}
 		for _, status := range c.statuses {
 			want = append(want, strconv.Itoa(status))

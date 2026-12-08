@@ -168,7 +168,7 @@ func TestGetMessageContentRefused(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			assert.Contains(t, response.Body.String(), `"type":"`+c.typ+`"`)
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 		})
 	}
 }
@@ -183,7 +183,7 @@ func TestGetMessageBody(t *testing.T) {
 	api := contentAPI(contents)
 	path := "/messages/" + contentMessage.String() + "/bodies/0.1.2"
 
-	response := requestLoaded(api, path, fetchDestIframe)
+	response := requestLoaded(api, path, FetchDestIframe)
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.Equal(t, []int{1, 2}, contents.path)
@@ -192,7 +192,7 @@ func TestGetMessageBody(t *testing.T) {
 	assert.NotContains(t, response.Body.String(), "tracker.example")
 	assert.Contains(t, response.Header().Get("Content-Security-Policy"), bodyImagesBlocked)
 
-	response = requestLoaded(api, path+"?remote=allowed", fetchDestIframe)
+	response = requestLoaded(api, path+"?remote=allowed", FetchDestIframe)
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), "tracker.example")
@@ -203,7 +203,7 @@ func TestGetMessageBody(t *testing.T) {
 func TestGetMessageBodyNotFramed(t *testing.T) {
 	api := contentAPI(&fakeContents{body: "<p>Hi</p>"})
 
-	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0", fetchDestImage)
+	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0", FetchDestImage)
 
 	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 }
@@ -211,7 +211,7 @@ func TestGetMessageBodyNotFramed(t *testing.T) {
 func TestGetMessageBodyNotFound(t *testing.T) {
 	api := contentAPI(&fakeContents{err: messagecontent.ErrPartNotFound})
 
-	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0.3", fetchDestIframe)
+	response := requestLoaded(api, "/messages/"+contentMessage.String()+"/bodies/0.3", FetchDestIframe)
 
 	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), messagePartNotFoundType)
@@ -224,7 +224,7 @@ func TestGetMessagePartBadPlace(t *testing.T) {
 			contents := &fakeContents{content: "x"}
 			api := contentAPI(contents)
 
-			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/"+place, fetchDestImage)
+			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/"+place, FetchDestImage)
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			assert.Zero(t, contents.userID, "not asked")
@@ -275,7 +275,7 @@ func TestGetMessagePart(t *testing.T) {
 			contents := &fakeContents{part: c.part, content: "bytes"}
 			api := contentAPI(contents)
 
-			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/0.4", fetchDestImage)
+			response := requestLoaded(api, "/messages/"+contentMessage.String()+"/parts/0.4", FetchDestImage)
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.Equal(t, "bytes", response.Body.String())
@@ -294,10 +294,10 @@ func TestGetMessagePart(t *testing.T) {
 func TestGetMessagePartFetchDest(t *testing.T) {
 	part := messagecontent.Part{MediaType: "application/pdf", Kind: messagecontent.KindAttachment}
 	for dest, status := range map[string]int{
-		fetchDestImage:    http.StatusOK,
-		fetchDestDocument: http.StatusOK,
-		fetchDestEmpty:    http.StatusOK,
-		fetchDestIframe:   http.StatusForbidden,
+		FetchDestImage:    http.StatusOK,
+		FetchDestDocument: http.StatusOK,
+		FetchDestEmpty:    http.StatusOK,
+		FetchDestIframe:   http.StatusForbidden,
 	} {
 		api := contentAPI(&fakeContents{part: part})
 
@@ -337,8 +337,8 @@ func TestGetMessagePartDeep(t *testing.T) {
 	path := make([]int, 999)
 	urls := messageURLs{id: contentMessage}
 	for _, c := range []struct{ url, dest string }{
-		{urls.part(path), fetchDestImage},
-		{urls.body(path, messagecontent.RemoteBlocked), fetchDestIframe},
+		{urls.part(path), FetchDestImage},
+		{urls.body(path, messagecontent.RemoteBlocked), FetchDestIframe},
 	} {
 		contents := &fakeContents{part: messagecontent.Part{MediaType: "image/png"}, body: "<p>Hi</p>"}
 

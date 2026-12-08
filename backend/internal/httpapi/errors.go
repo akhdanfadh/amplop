@@ -11,25 +11,31 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// problemResponses returns a Problem Details response for each of an
+// ProblemResponses returns a Problem Details response for each of an
 // operation's own statuses, the ones its handler answers, described by
 // the status's name until the operation describes it. A 429 or 503 also
-// documents Retry-After. [documentSharedProblems] adds the statuses sent
-// from outside the handler.
+// documents Retry-After. The closing pass adds the statuses sent from
+// outside the handler.
 //
 // NOTE: never set [huma.Operation.Errors]: once it lists anything, Huma
 // adds a 500, and a 422 for an operation with a body or path parameters,
 // and writes a bare response for each status listed, replacing the
 // response this helper set for it.
+func (a *API) ProblemResponses(statuses ...int) map[string]*huma.Response {
+	return problemResponses(a.api, statuses...)
+}
+
+// problemResponses is [API.ProblemResponses] for the closing pass, which
+// holds the Huma API.
 func problemResponses(api huma.API, statuses ...int) map[string]*huma.Response {
-	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[problem](), true, "")
+	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[Problem](), true, "")
 	responses := map[string]*huma.Response{}
 	for _, status := range statuses {
 		responses[strconv.Itoa(status)] = &huma.Response{Description: http.StatusText(status)}
 	}
 	// A 429 is a refused attempt, which says when to retry.
 	if throttled, ok := responses[strconv.Itoa(http.StatusTooManyRequests)]; ok {
-		throttled.Headers = map[string]*huma.Param{retryAfterHeader: {
+		throttled.Headers = map[string]*huma.Param{RetryAfterHeader: {
 			Description: "Seconds until one more attempt fits every limit, rounded up.",
 			Required:    true,
 			Schema:      &huma.Schema{Type: huma.TypeInteger, Minimum: new(1.0)},
@@ -37,7 +43,7 @@ func problemResponses(api huma.API, statuses ...int) map[string]*huma.Response {
 	}
 	// So is a 503, which says when to try again.
 	if busy, ok := responses[strconv.Itoa(http.StatusServiceUnavailable)]; ok {
-		busy.Headers = map[string]*huma.Param{retryAfterHeader: {
+		busy.Headers = map[string]*huma.Param{RetryAfterHeader: {
 			Description: "Seconds to wait before trying again.",
 			Required:    true,
 			Schema:      &huma.Schema{Type: huma.TypeInteger, Minimum: new(1.0)},
@@ -45,7 +51,7 @@ func problemResponses(api huma.API, statuses ...int) map[string]*huma.Response {
 	}
 	for _, response := range responses {
 		response.Content = map[string]*huma.MediaType{
-			problemContentType: {Schema: schema},
+			ProblemContentType: {Schema: schema},
 		}
 	}
 
@@ -117,7 +123,7 @@ func errorDetails(errs []error) []*huma.ErrorDetail {
 // that timed out answers [serviceBusyProblem] with Retry-After, and one
 // whose client left is logged as such, not as an unexpected error.
 func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value any, timeout time.Duration) any {
-	p, ok := value.(*problem)
+	p, ok := value.(*Problem)
 	if !ok {
 		// A helper may have created this error before New installed the hooks.
 		raw, legacy := value.(*huma.ErrorModel)
@@ -131,12 +137,12 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 	// browser, is cleared like one it refused. Huma sends the headers after
 	// this hook runs.
 	if p.Type == unauthenticatedType {
-		cleared := sessionCookie("", -1)
+		cleared := SessionCookie("", -1)
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	if p.timedOut {
 		logCause(ctx, logger, p.raw, slog.LevelWarn, "request timed out")
-		ctx.SetHeader(retryAfterHeader, retryAfterSeconds(timeout))
+		ctx.SetHeader(RetryAfterHeader, RetryAfterSeconds(timeout))
 		return p
 	}
 	if p.clientGone {
@@ -155,7 +161,7 @@ func normalizeError(logger *slog.Logger, api huma.API, ctx huma.Context, value a
 	}
 
 	// Build public input details without Huma's rejected values or raw text.
-	seen := map[inputError]struct{}{}
+	seen := map[InputError]struct{}{}
 	for _, detail := range p.raw.Errors {
 		if detail == nil || detail.Location == "" {
 			continue

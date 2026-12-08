@@ -88,7 +88,7 @@ func TestRequestEmailVerificationSignedOut(t *testing.T) {
 	response := sendSessionRequest(api, http.MethodPost, "/account/email-verification")
 
 	require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
-	assert.Equal(t, problemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.Zero(t, service.calls)
 }
 
@@ -118,7 +118,7 @@ func TestRequestEmailVerificationRefused(t *testing.T) {
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+c.typ, problem["type"])
+			assert.Equal(t, ProblemPrefix+c.typ, problem["type"])
 			assert.Equal(t, c.detail, problem["detail"])
 			assert.NotContains(t, response.Body.String(), "private reply")
 			assertSessionCookieCleared(t, response, c.typ == "unauthenticated")
@@ -153,7 +153,7 @@ func TestRedeemEmailVerificationInvalid(t *testing.T) {
 
 	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, problemPrefix+"email-verification-link-invalid", problem["type"])
+	assert.Equal(t, ProblemPrefix+"email-verification-link-invalid", problem["type"])
 	assert.Equal(t, "This link has expired, was already used, or is not valid. Ask for a new one.", problem["detail"])
 }
 
@@ -226,7 +226,7 @@ func TestEmailVerificationOpenAPI(t *testing.T) {
 		assert.ElementsMatch(t, op.statuses, statuses, op.id)
 	}
 	assert.Empty(t, doc.Paths["/email-verifications/redeem"].Post.Security, "redeem needs no session")
-	conflicts := doc.Paths["/account/email-verification"].Post.Responses["409"].Content[problemContentType].Examples
+	conflicts := doc.Paths["/account/email-verification"].Post.Responses["409"].Content[ProblemContentType].Examples
 	assert.Contains(t, conflicts, "alreadyVerified")
 	assert.Contains(t, conflicts, "notConfigured")
 	schemas := doc.Components.Schemas.Map()

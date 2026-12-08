@@ -72,80 +72,78 @@ const (
 
 // labelProblem maps the errors of changing a label.
 func labelProblem(err error) error {
-	var input inputError
+	var input InputError
 	switch {
 	case errors.Is(err, label.ErrNotFound):
 		return labelNotFoundProblem()
 	case errors.Is(err, connectedaccount.ErrNotFound), errors.Is(err, connectedaccount.ErrDeactivated):
 		return connectedAccountProblem(err)
 	case errors.Is(err, errGmailNotConfigured):
-		return newProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
+		return NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
-		return newProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
+		return NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
 	case errors.Is(err, mailsync.ErrProviderBusy), errors.Is(err, connectedaccount.ErrRefreshFailed),
 		errors.Is(err, connectedaccount.ErrCredentialChanged):
-		busy := newProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
-		return huma.ErrorWithHeaders(busy, http.Header{retryAfterHeader: {retryAfterSeconds(providerBusyRetry)}})
+		busy := NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
+		return huma.ErrorWithHeaders(busy, http.Header{RetryAfterHeader: {RetryAfterSeconds(providerBusyRetry)}})
 	// Huma's own pattern check refuses it first, in the same words.
 	case errors.Is(err, label.ErrNameBlank):
-		input = inputError{Location: "body.name", Message: "Enter a valid value."}
+		input = InputError{Location: "body.name", Message: "Enter a valid value."}
 	case errors.Is(err, label.ErrNameTooLong):
-		input = inputError{Location: "body.name", Message: labelNameTooLongMessage}
+		input = InputError{Location: "body.name", Message: labelNameTooLongMessage}
 	case errors.Is(err, label.ErrNameReserved):
-		input = inputError{Location: "body.name", Message: labelNameReservedMessage}
+		input = InputError{Location: "body.name", Message: labelNameReservedMessage}
 	case errors.Is(err, label.ErrNameTaken):
-		input = inputError{Location: "body.name", Message: labelNameTakenMessage}
+		input = InputError{Location: "body.name", Message: labelNameTakenMessage}
 	case errors.Is(err, label.ErrInvalidParent):
-		input = inputError{Location: "body.parent", Message: labelParentMessage}
+		input = InputError{Location: "body.parent", Message: labelParentMessage}
 	default:
 		separator, ok := errors.AsType[*label.SeparatorError](err)
 		if !ok {
 			return err
 		}
-		input = inputError{Location: "body.name", Message: fmt.Sprintf("Can't contain %q.", separator.Separator)}
+		input = InputError{Location: "body.name", Message: fmt.Sprintf("Can't contain %q.", separator.Separator)}
 	}
-	invalid := requestProblem(http.StatusUnprocessableEntity)
-	invalid.Errors = []inputError{input}
-	return invalid
+	return InvalidInput(input)
 }
 
 // labelNotFoundProblem returns the problem for a label the member does not
 // have. Reading a place's conversations and changing a label share it, so
 // the type has one meaning, title, and detail.
 func labelNotFoundProblem() error {
-	return newProblem(http.StatusNotFound, labelNotFoundType, "Label not found", "The label does not exist. It may have been deleted.")
+	return NewProblem(http.StatusNotFound, labelNotFoundType, "Label not found", "The label does not exist. It may have been deleted.")
 }
 
 // labelResponses documents the failures of an operation that changes a
 // label at its provider, with notFound as the 404's description and
 // example, and a 422 when invalid holds examples.
-func labelResponses(api huma.API, notFound string, notFoundExample error, invalid map[string]*huma.Example) map[string]*huma.Response {
+func labelResponses(api *API, notFound string, notFoundExample error, invalid map[string]*huma.Example) map[string]*huma.Response {
 	statuses := []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable}
 	if invalid != nil {
 		statuses = append(statuses, http.StatusUnprocessableEntity)
 	}
-	responses := problemResponses(api, statuses...)
+	responses := api.ProblemResponses(statuses...)
 
 	missing := responses[strconv.Itoa(http.StatusNotFound)]
 	missing.Description = notFound
-	missing.Content[problemContentType].Example = notFoundExample
+	missing.Content[ProblemContentType].Example = notFoundExample
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. " +
 		"Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
-	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: labelProblem(connectedaccount.ErrNeedsReconnect)},
 		"gmailNotConfigured": {Value: labelProblem(errGmailNotConfigured)},
 	}
 
 	busy := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	busy.Description = "The mail provider refuses requests for now, or took too long. Part of a change may be done; List Places shows the labels as the provider has them."
-	busy.Content[problemContentType].Example = newProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
+	busy.Content[ProblemContentType].Example = NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
 
 	if invalid != nil {
 		unprocessable := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 		unprocessable.Description = "The name or parent is refused, by amplop or by the provider; errors[].location names the field."
-		unprocessable.Content[problemContentType].Examples = invalid
+		unprocessable.Content[ProblemContentType].Examples = invalid
 	}
 	return responses
 }
@@ -174,7 +172,7 @@ type labelCreateInput struct {
 }
 
 func registerLabelCreate(api *API, handler labelHandler) {
-	responses := labelResponses(api.api, "The signed-in account has no connected account with this id.",
+	responses := labelResponses(api, "The signed-in account has no connected account with this id.",
 		connectedAccountProblem(connectedaccount.ErrNotFound), labelInvalidExamples())
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "createLabel",
@@ -189,7 +187,7 @@ func registerLabelCreate(api *API, handler labelHandler) {
 	}, handler.handleCreateLabel)
 }
 
-func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInput) (*output[labelResource], error) {
+func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInput) (*Output[labelResource], error) {
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
@@ -198,7 +196,7 @@ func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInpu
 	if err != nil {
 		return nil, labelProblem(err)
 	}
-	return respondData(labelResourceOf(created)), nil
+	return Data(labelResourceOf(created)), nil
 }
 
 // ========================
@@ -220,7 +218,7 @@ type labelEditInput struct {
 }
 
 func registerLabelEdit(api *API, handler labelHandler) {
-	responses := labelResponses(api.api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), labelInvalidExamples())
+	responses := labelResponses(api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), labelInvalidExamples())
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "editLabel",
 		Method:      http.MethodPatch,
@@ -234,7 +232,7 @@ func registerLabelEdit(api *API, handler labelHandler) {
 	}, handler.handleEditLabel)
 }
 
-func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (*output[labelResource], error) {
+func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (*Output[labelResource], error) {
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
@@ -243,7 +241,7 @@ func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (
 	if err != nil {
 		return nil, labelProblem(err)
 	}
-	return respondData(labelResourceOf(edited)), nil
+	return Data(labelResourceOf(edited)), nil
 }
 
 // ========================
@@ -255,7 +253,7 @@ type deletedLabels struct {
 }
 
 func registerLabelDelete(api *API, handler labelHandler) {
-	responses := labelResponses(api.api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), nil)
+	responses := labelResponses(api, "The signed-in account has no label with this id, e.g. deleted since.", labelNotFoundProblem(), nil)
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "deleteLabel",
 		Method:      http.MethodDelete,
@@ -268,7 +266,7 @@ func registerLabelDelete(api *API, handler labelHandler) {
 	}, handler.handleDeleteLabel)
 }
 
-func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*output[deletedLabels], error) {
+func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*Output[deletedLabels], error) {
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
@@ -277,5 +275,5 @@ func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*o
 	if err != nil {
 		return nil, labelProblem(err)
 	}
-	return respondData(deletedLabels{Deleted: deleted}), nil
+	return Data(deletedLabels{Deleted: deleted}), nil
 }

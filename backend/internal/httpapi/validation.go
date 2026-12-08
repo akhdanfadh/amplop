@@ -24,6 +24,12 @@ const requiredFieldPrefix = "amplop-internal-required:"
 // lookup from Huma's wording that every API built in the process shares.
 const safeMessagePrefix = "amplop-internal-safe:"
 
+// SafeMessage marks text, amplop's own words, as safe to send as an
+// input's message in a 422 that a resolver's errors become.
+func SafeMessage(text string) string {
+	return safeMessagePrefix + text
+}
+
 // fixedInputMessages words the Huma messages that Huma adds as they are,
 // without formatting them, so the formatter never marks them.
 var fixedInputMessages = map[string]string{
@@ -90,14 +96,14 @@ func inputCorrection(format string, value any) string {
 		if !ok {
 			return ""
 		}
-		return maxItemsMessage(limit)
+		return MaxItemsMessage(limit)
 	default:
 		return ""
 	}
 }
 
-// maxItemsMessage returns the correction for a list longer than limit.
-func maxItemsMessage(limit int) string {
+// MaxItemsMessage returns the correction for a list longer than limit.
+func MaxItemsMessage(limit int) string {
 	if limit == 1 {
 		return "Use at most 1 item."
 	}
@@ -110,8 +116,8 @@ func maxItemsMessage(limit int) string {
 
 // publicInputError builds safe correction text and precise required-field paths.
 // Unrecognized Huma messages stay generic because they can contain input values.
-func publicInputError(api huma.API, ctx huma.Context, detail *huma.ErrorDetail) inputError {
-	out := inputError{Location: detail.Location, Message: "Enter a valid value."}
+func publicInputError(api huma.API, ctx huma.Context, detail *huma.ErrorDetail) InputError {
+	out := InputError{Location: detail.Location, Message: "Enter a valid value."}
 	if message, found := safeMessage(detail.Message); found {
 		out.Message = message
 		if combined := rangeCorrection(inputSchema(api, ctx.Operation(), detail.Location)); combined != "" {
@@ -121,7 +127,7 @@ func publicInputError(api huma.API, ctx huma.Context, detail *huma.ErrorDetail) 
 	}
 
 	// Every other failure of an address field, e.g. a malformed address or
-	// a number in its place, reads as invalidEmailProblem's does.
+	// a number in its place, reads as InvalidEmail's does.
 	if schema := inputSchema(api, ctx.Operation(), detail.Location); schema != nil && schema.Format == emailFormat {
 		out.Message = invalidEmailMessage
 		return out

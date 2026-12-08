@@ -33,12 +33,12 @@ type searchHandler struct {
 
 // registerSearch adds searching, for requests that each get timeout to
 // finish.
-func registerSearch(api *API, logger *slog.Logger, searches searchService, timeout time.Duration) {
+func registerSearch(api *API, logger *slog.Logger, searches searchService) {
 	registerConversationSearch(api, searchHandler{
 		searches:   searches,
 		running:    newRunningSearches(maxRunningSearches),
 		logger:     logger,
-		runTimeout: timeout + searchRunMargin,
+		runTimeout: api.RequestTimeout() + searchRunMargin,
 	})
 }
 
@@ -47,8 +47,8 @@ func registerSearch(api *API, logger *slog.Logger, searches searchService, timeo
 // ========================
 
 const (
-	searchUnavailableType = problemPrefix + "search-unavailable"
-	searchesRunningType   = problemPrefix + "searches-running"
+	searchUnavailableType = ProblemPrefix + "search-unavailable"
+	searchesRunningType   = ProblemPrefix + "searches-running"
 )
 
 // searchUnavailableRetry is the Retry-After of a search the index did not
@@ -121,7 +121,7 @@ func (in *conversationSearchInput) Resolve(ctx huma.Context) []error {
 	for n, text := range query["place"] {
 		place, err := conversation.ParsePlace(text)
 		if err != nil {
-			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: safeMessagePrefix + placeMessage})
+			errs = append(errs, &huma.ErrorDetail{Location: "query.place[" + strconv.Itoa(n) + "]", Message: SafeMessage(placeMessage)})
 			continue
 		}
 		in.places = append(in.places, place)
@@ -172,13 +172,13 @@ type conversationSearchPage struct {
 }
 
 func registerConversationSearch(api *API, handler searchHandler) {
-	responses := placeResponses(api.api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
+	responses := placeResponses(api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
 	tooMany := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	tooMany.Description = "The signed-in account already has as many searches running as it may; Retry-After says when to try again."
-	tooMany.Content[problemContentType].Example = searchesRunningProblem()
+	tooMany.Content[ProblemContentType].Example = searchesRunningProblem()
 	unavailable := responses[strconv.Itoa(http.StatusServiceUnavailable)]
 	unavailable.Description = "The search index is not answering, e.g. while it restarts."
-	unavailable.Content[problemContentType].Example = searchUnavailableProblem()
+	unavailable.Content[ProblemContentType].Example = searchUnavailableProblem()
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "searchConversations",
 		Method:      http.MethodGet,
@@ -203,7 +203,7 @@ type searchOutcome struct {
 	err  error
 }
 
-func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*output[conversationSearchPage], error) {
+func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*Output[conversationSearchPage], error) {
 	memberID := CallerFrom(ctx).MemberID.Int64()
 
 	// 1. Refuse a range nothing is in before taking a place, so the answer
@@ -215,7 +215,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 	// 2. Take one of the member's places, or refuse before asking the
 	// index anything.
 	if !h.running.take(memberID) {
-		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{retryAfterHeader: {retryAfterSeconds(runningSearchRetry)}})
+		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{RetryAfterHeader: {RetryAfterSeconds(runningSearchRetry)}})
 	}
 
 	// 3. Search apart from the request, giving the place back only when the
@@ -277,7 +277,7 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 			},
 		})
 	}
-	return respondData(out), nil
+	return Data(out), nil
 }
 
 // textMatchesOf returns spans, byte offsets in text, as UTF-16 offsets.
@@ -315,7 +315,7 @@ func searchProblem(err error) error {
 	case errors.Is(err, search.ErrBadRange):
 		return badRangeProblem()
 	case errors.Is(err, search.ErrUnavailable):
-		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{retryAfterHeader: {retryAfterSeconds(searchUnavailableRetry)}})
+		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{RetryAfterHeader: {RetryAfterSeconds(searchUnavailableRetry)}})
 	default:
 		return err
 	}
@@ -323,10 +323,8 @@ func searchProblem(err error) error {
 
 // badRangeProblem returns the 422 for a since not before before, on
 // before, the bound a member changes; its text names no parameter.
-func badRangeProblem() *problem {
-	invalid := requestProblem(http.StatusUnprocessableEntity)
-	invalid.Errors = []inputError{{Location: "query.before", Message: "Choose an end after the start."}}
-	return invalid
+func badRangeProblem() *Problem {
+	return InvalidInput(InputError{Location: "query.before", Message: "Choose an end after the start."})
 }
 
 // errSearchPanicked is a search that panicked, logged where it did.
@@ -334,14 +332,14 @@ var errSearchPanicked = errors.New("search panicked")
 
 // searchesRunningProblem returns the 429 for a search past
 // [maxRunningSearches]; the handler adds its Retry-After.
-func searchesRunningProblem() *problem {
-	return newProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
+func searchesRunningProblem() *Problem {
+	return NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
 }
 
 // searchUnavailableProblem returns the 503 for a search the index did not
 // answer; [searchProblem] adds its Retry-After.
-func searchUnavailableProblem() *problem {
-	return newProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
+func searchUnavailableProblem() *Problem {
+	return NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }
 
 // runningSearches counts each member's running searches, in this process.

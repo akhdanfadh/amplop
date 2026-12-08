@@ -196,7 +196,7 @@ func TestSendMessageInvalid(t *testing.T) {
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 			assert.Zero(t, messages.calls)
 		})
@@ -218,17 +218,17 @@ func TestSendMessageRefused(t *testing.T) {
 		{"throttled", throttled, http.StatusTooManyRequests, sendThrottledType, "90", nil},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType, "", nil},
 		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, unauthenticatedType, "", nil},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.connectedAccountId", "message": "Choose one of your connected accounts."}},
-		{"no recipients", outgoingmessage.ErrNoRecipients, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"no recipients", outgoingmessage.ErrNoRecipients, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.to", "message": "Add at least one recipient."}},
-		{"recipient", &outgoingmessage.RecipientError{Field: outgoingmessage.FieldBcc, Index: 4}, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"recipient", &outgoingmessage.RecipientError{Field: outgoingmessage.FieldBcc, Index: 4}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.bcc[4]", "message": "Enter an email address, like name@example.com."}},
-		{"too many", &outgoingmessage.TooManyRecipientsError{Field: outgoingmessage.FieldTo}, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"too many", &outgoingmessage.TooManyRecipientsError{Field: outgoingmessage.FieldTo}, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.to", "message": "Use at most 100 items."}},
-		{"subject", outgoingmessage.ErrSubjectInvalid, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"subject", outgoingmessage.ErrSubjectInvalid, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.subject", "message": "Enter a subject without line breaks or other control characters."}},
-		{"body", outgoingmessage.ErrBodyInvalid, http.StatusUnprocessableEntity, problemPrefix + "validation-error", "",
+		{"body", outgoingmessage.ErrBodyInvalid, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.body", "message": "Enter text without NUL characters."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -239,7 +239,7 @@ func TestSendMessageRefused(t *testing.T) {
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
 			assert.Equal(t, c.typ, problem["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 			if c.input != nil {
 				assert.Equal(t, []any{c.input}, problem["errors"])
 			}
@@ -408,7 +408,7 @@ func TestSendMessageAgainRefused(t *testing.T) {
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader))
+			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
 		})
 	}
 }
@@ -528,7 +528,7 @@ func TestReplyToMessageInvalid(t *testing.T) {
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, problemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
 			errors, ok := problem["errors"].([]any)
 			require.True(t, ok)
 			require.Len(t, errors, 1)
@@ -550,7 +550,7 @@ func TestReplyToMessageRefused(t *testing.T) {
 		{"answered message not found", outgoingmessage.ErrAnsweredNotFound, http.StatusNotFound, messageNotFoundType},
 		{"needs reconnect", outgoingmessage.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, problemPrefix + "validation-error"},
+		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, ProblemPrefix + "validation-error"},
 		{"throttled", &attemptlimit.Error{Err: outgoingmessage.ErrThrottled, Wait: time.Minute}, http.StatusTooManyRequests, sendThrottledType},
 	} {
 		t.Run(c.name, func(t *testing.T) {

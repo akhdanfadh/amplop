@@ -39,7 +39,7 @@ const (
 // messageBody returns the response that sends html, a stored HTML part, as the
 // sanitized document the message view shows in its iframe, under policy. It
 // returns the error that stopped reading html. The operation that returns it
-// lists [fetchDestIframe] under [fetchDestKey].
+// lists [FetchDestIframe] under [FetchDestKey].
 //
 // DESIGN: the body has a URL of its own rather than the iframe's srcdoc: a
 // srcdoc document takes the web app's policy, which refuses the message's

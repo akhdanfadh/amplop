@@ -70,13 +70,13 @@ func registerGetRegistration(api *API, handler registrationHandler) {
 	}, handler.handleGetRegistration)
 }
 
-func (h registrationHandler) handleGetRegistration(ctx context.Context, _ *struct{}) (*output[registrationAvailability], error) {
+func (h registrationHandler) handleGetRegistration(ctx context.Context, _ *struct{}) (*Output[registrationAvailability], error) {
 	settings, err := h.service.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// Paused is closed to visitors; only administrators see why.
-	return respondData(registrationAvailability{Open: settings.Status == registration.StatusOpen}), nil
+	return Data(registrationAvailability{Open: settings.Status == registration.StatusOpen}), nil
 }
 
 // ========================
@@ -111,12 +111,12 @@ func registerRegistrationSettings(api *API, handler registrationHandler) {
 	}, handler.handleGetRegistrationSettings)
 }
 
-func (h registrationHandler) handleGetRegistrationSettings(ctx context.Context, _ *struct{}) (*output[registrationSettings], error) {
+func (h registrationHandler) handleGetRegistrationSettings(ctx context.Context, _ *struct{}) (*Output[registrationSettings], error) {
 	settings, err := h.service.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return respondData(registrationSettingsOf(settings)), nil
+	return Data(registrationSettingsOf(settings)), nil
 }
 
 // registrationSettingsOf returns settings in the response's shape.
@@ -137,7 +137,7 @@ func registrationSettingsOf(settings registration.Settings) registrationSettings
 // Registration save
 // ========================
 
-const systemEmailNotTestedType = problemPrefix + "system-email-not-tested"
+const systemEmailNotTestedType = ProblemPrefix + "system-email-not-tested"
 
 // newRegistrationSettings is the save request body.
 type newRegistrationSettings struct {
@@ -152,11 +152,11 @@ func registerRegistrationSave(api *API, handler registrationHandler) {
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
 		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.",
-		Responses:   registrationSaveResponses(api.api),
+		Responses:   registrationSaveResponses(api),
 	}, handler.handleSaveRegistration)
 }
 
-func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*output[registrationSettings], error) {
+func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*Output[registrationSettings], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	state := registration.StateClosed
@@ -167,21 +167,21 @@ func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *str
 	if err != nil {
 		return nil, registrationSaveProblem(err)
 	}
-	return respondData(registrationSettingsOf(saved)), nil
+	return Data(registrationSettingsOf(saved)), nil
 }
 
-func registrationSaveResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusConflict)
+func registrationSaveResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusConflict)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The system email settings in use have not passed a test."
-	conflict.Content[problemContentType].Example = registrationSaveProblem(registration.ErrSystemEmailNotTested)
+	conflict.Content[ProblemContentType].Example = registrationSaveProblem(registration.ErrSystemEmailNotTested)
 	return responses
 }
 
 func registrationSaveProblem(err error) error {
 	if errors.Is(err, registration.ErrSystemEmailNotTested) {
-		return newProblem(http.StatusConflict, systemEmailNotTestedType, "System email not tested",
+		return NewProblem(http.StatusConflict, systemEmailNotTestedType, "System email not tested",
 			"Save the system email settings and send a test message that passes before opening registration.")
 	}
 	return err
@@ -192,8 +192,8 @@ func registrationSaveProblem(err error) error {
 // ========================
 
 const (
-	registrationClosedType    = problemPrefix + "registration-closed"
-	registrationThrottledType = problemPrefix + "registration-throttled"
+	registrationClosedType    = ProblemPrefix + "registration-closed"
+	registrationThrottledType = ProblemPrefix + "registration-throttled"
 )
 
 // registrationRequestStatus is the one answer every accepted request gets.
@@ -216,7 +216,7 @@ type registrationRequestInput struct {
 // Resolve fills the client address for throttling using Gin's proxy rules.
 // Huma calls it automatically after parsing the request, before the handler.
 func (in *registrationRequestInput) Resolve(ctx huma.Context) []error {
-	return resolveClientAddr(ctx, &in.addr)
+	return ClientAddr(ctx, &in.addr)
 }
 
 type registrationRequestResult struct {
@@ -233,49 +233,49 @@ func registerRegistrationRequest(api *API, handler registrationHandler) {
 		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
 			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
 			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
-		Middlewares: huma.Middlewares{withNoStore},
-		Responses:   registrationRequestResponses(api.api),
+		Middlewares: huma.Middlewares{WithNoStore},
+		Responses:   registrationRequestResponses(api),
 	}, handler.handleRequestRegistrationLink)
 }
 
-func (h registrationHandler) handleRequestRegistrationLink(ctx context.Context, in *registrationRequestInput) (*output[registrationRequestResult], error) {
+func (h registrationHandler) handleRequestRegistrationLink(ctx context.Context, in *registrationRequestInput) (*Output[registrationRequestResult], error) {
 	if err := h.requests.Send(ctx, in.Body.Email, in.addr); err != nil {
 		return nil, registrationRequestProblem(err)
 	}
-	return respondData(registrationRequestResult{Status: registrationRequested}), nil
+	return Data(registrationRequestResult{Status: registrationRequested}), nil
 }
 
-func registrationRequestResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway)
+func registrationRequestResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Registration is closed, or paused until the system email settings pass a test."
-	conflict.Content[problemContentType].Example = registrationRequestProblem(registration.ErrClosed)
+	conflict.Content[ProblemContentType].Example = registrationRequestProblem(registration.ErrClosed)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The email is not valid."
-	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"invalidEmail": {Value: registrationRequestProblem(emailaddress.ErrInvalid)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "This client, or everyone together, asked for too many registration emails recently."
-	throttled.Content[problemContentType].Example = registrationRequestProblem(registration.ErrThrottled)
+	throttled.Content[ProblemContentType].Example = registrationRequestProblem(registration.ErrThrottled)
 
 	badGateway := responses[strconv.Itoa(http.StatusBadGateway)]
 	badGateway.Description = "Sending failed or timed out. A link was saved and counts toward the limits; after a timeout the message may still arrive."
-	badGateway.Content[problemContentType].Example = registrationRequestProblem(&systememail.SendError{})
+	badGateway.Content[ProblemContentType].Example = registrationRequestProblem(&systememail.SendError{})
 	return responses
 }
 
 func registrationRequestProblem(err error) error {
 	switch {
 	case errors.Is(err, emailaddress.ErrInvalid):
-		return invalidEmailProblem("body.email")
+		return InvalidEmail("body.email")
 	case errors.Is(err, registration.ErrClosed):
-		return newProblem(http.StatusConflict, registrationClosedType, "Registration not open", "Registration is not open right now.")
+		return NewProblem(http.StatusConflict, registrationClosedType, "Registration not open", "Registration is not open right now.")
 	case errors.Is(err, registration.ErrThrottled):
-		return retryAfterProblem(newProblem(http.StatusTooManyRequests, registrationThrottledType, "Too many registration requests", "Too many registration requests were made recently."), err)
+		return RetryAfter(NewProblem(http.StatusTooManyRequests, registrationThrottledType, "Too many registration requests", "Too many registration requests were made recently."), err)
 	}
 	// The server's reason stays in the log; it can name the username.
 	if _, ok := errors.AsType[*systememail.SendError](err); ok {
@@ -289,8 +289,8 @@ func registrationRequestProblem(err error) error {
 // ========================
 
 const (
-	registrationLinkInvalidType   = problemPrefix + "registration-link-invalid"
-	registrationAccountExistsType = problemPrefix + "registration-account-exists"
+	registrationLinkInvalidType   = ProblemPrefix + "registration-link-invalid"
+	registrationAccountExistsType = ProblemPrefix + "registration-account-exists"
 )
 
 // newMember is the completion request body.
@@ -314,37 +314,37 @@ func registerRegistrationComplete(api *API, handler registrationHandler) {
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
 			"Uses up every link sent to that email. Needs no session and signs no one in.",
-		Middlewares:   huma.Middlewares{withNoStore},
+		Middlewares:   huma.Middlewares{WithNoStore},
 		DefaultStatus: http.StatusCreated,
-		Responses:     registrationCompleteResponses(api.api),
+		Responses:     registrationCompleteResponses(api),
 	}, handler.handleRedeemRegistrationLink)
 }
 
-func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, in *struct{ Body newMember }) (*output[registeredMember], error) {
+func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, in *struct{ Body newMember }) (*Output[registeredMember], error) {
 	user, err := h.completion.Complete(ctx, in.Body.Secret, in.Body.Email, in.Body.Password)
 	if err != nil {
 		return nil, registrationCompleteProblem(err)
 	}
-	return respondData(registeredMember{ID: user.ID, Email: user.Email}), nil
+	return Data(registeredMember{ID: user.ID, Email: user.Email}), nil
 }
 
-func registrationCompleteResponses(api huma.API) map[string]*huma.Response {
-	responses := problemResponses(api, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+func registrationCompleteResponses(api *API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown, used, or expired."
-	notFound.Content[problemContentType].Example = registrationCompleteProblem(registration.ErrLinkInvalid)
+	notFound.Content[ProblemContentType].Example = registrationCompleteProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Registration is closed or paused, or the email already has an account."
-	conflict.Content[problemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"closed":        {Value: registrationCompleteProblem(registration.ErrClosed)},
 		"accountExists": {Value: registrationCompleteProblem(registration.ErrAccountExists)},
 	}
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The request inputs are invalid, or the link was sent to a different email."
-	invalid.Content[problemContentType].Examples = map[string]*huma.Example{
+	invalid.Content[ProblemContentType].Examples = map[string]*huma.Example{
 		"password":      {Value: registrationCompleteProblem(account.ErrPasswordInvalid)},
 		"emailMismatch": {Value: registrationCompleteProblem(registration.ErrEmailMismatch)},
 	}
@@ -358,18 +358,18 @@ func registrationCompleteProblem(err error) error {
 	case errors.Is(err, account.ErrPasswordInvalid):
 		return invalidPasswordProblem("body.password")
 	case errors.Is(err, emailaddress.ErrInvalid):
-		return invalidEmailProblem("body.email")
+		return InvalidEmail("body.email")
 	case errors.Is(err, registration.ErrEmailMismatch):
 		return linkEmailMismatchProblem()
 	case errors.Is(err, registration.ErrLinkInvalid):
-		return newProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired, was already used, or is not valid. Ask for a new one.")
+		return NewProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired, was already used, or is not valid. Ask for a new one.")
 	case errors.Is(err, registration.ErrClosed):
 		// Pausing keeps links, so this one may work again; closing deletes
 		// them, so a new one is needed.
-		return newProblem(http.StatusConflict, registrationClosedType, "Registration not open",
+		return NewProblem(http.StatusConflict, registrationClosedType, "Registration not open",
 			"Registration is not open right now. Try this link again later; if it no longer works, ask for a new one.")
 	case errors.Is(err, registration.ErrAccountExists):
-		return newProblem(http.StatusConflict, registrationAccountExistsType, "Account exists", "This email already has an account. Sign in instead.")
+		return NewProblem(http.StatusConflict, registrationAccountExistsType, "Account exists", "This email already has an account. Sign in instead.")
 	}
 	return err
 }

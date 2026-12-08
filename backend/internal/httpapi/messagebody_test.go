@@ -23,7 +23,7 @@ func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
 	a := New(discard, Services{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestBody",
-		Metadata:    map[string]any{fetchDestKey: []string{fetchDestIframe}},
+		Metadata:    map[string]any{FetchDestKey: []string{FetchDestIframe}},
 		Method:      http.MethodGet,
 		Path:        "/test-body",
 	}, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
@@ -39,7 +39,7 @@ func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
 // frameRequest returns a request for the test body as an iframe loads it.
 func frameRequest() *http.Request {
 	request := httptest.NewRequest(http.MethodGet, "/api/v0/test-body", nil)
-	request.Header.Set("Sec-Fetch-Dest", fetchDestIframe)
+	request.Header.Set("Sec-Fetch-Dest", FetchDestIframe)
 	return request
 }
 
@@ -94,6 +94,6 @@ func TestMessageBodyReadError(t *testing.T) {
 		ServeHTTP(response, frameRequest())
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+	assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 	assert.Equal(t, []string{"DENY"}, response.Header().Values("X-Frame-Options"))
 }

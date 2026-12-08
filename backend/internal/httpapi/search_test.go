@@ -373,7 +373,7 @@ func TestSearchConversationsProblems(t *testing.T) {
 		if c.problem != "" {
 			assert.Contains(t, response.Body.String(), c.problem, name)
 		}
-		assert.Equal(t, c.retryAfter, response.Header().Get(retryAfterHeader), name)
+		assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader), name)
 	}
 }
 
@@ -397,7 +397,7 @@ func TestSearchConversationsRunning(t *testing.T) {
 	after := requestAuthenticated(api, http.MethodGet, "/conversations/search?q=a", "")
 
 	assert.Equal(t, http.StatusTooManyRequests, third.Code)
-	assert.Equal(t, "1", third.Header().Get(retryAfterHeader))
+	assert.Equal(t, "1", third.Header().Get(RetryAfterHeader))
 	assert.Contains(t, third.Body.String(), searchesRunningType)
 	for code := range codes {
 		assert.Equal(t, http.StatusOK, code)

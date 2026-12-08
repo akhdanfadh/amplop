@@ -22,7 +22,9 @@ import (
 
 const schemaTitle = "amplop"
 const schemaVersion = "0.0.0"
-const apiPrefix = "/api/v0"
+
+// Prefix starts the path of every operation.
+const Prefix = "/api/v0"
 
 // API serves amplop's HTTP operations and describes them as OpenAPI.
 type API struct {
@@ -31,6 +33,8 @@ type API struct {
 	checker Checker
 	// refusals are the checker's refusals, from [API.AddRefusal].
 	refusals []sharedProblem
+	// timeout bounds each request's work.
+	timeout time.Duration
 	// groups holds each level's group of operations.
 	groups map[access.Level]huma.API
 	// closeOnce runs [API.close] once; closed is true from its start.
@@ -118,7 +122,7 @@ func New(logger *slog.Logger, services Services) *API {
 	router.RedirectTrailingSlash = false
 	router.NoRoute(handleNoRoute)
 	router.NoMethod(handleNoMethod)
-	group := router.Group(apiPrefix)
+	group := router.Group(Prefix)
 
 	config := huma.DefaultConfig(schemaTitle, schemaVersion)
 	config.Info.Description = errorDocs
@@ -134,7 +138,7 @@ func New(logger *slog.Logger, services Services) *API {
 
 	// A relative server URL resolves against wherever the document is
 	// served, e.g. https://mail.example.com/api/v0, with no host config.
-	config.Servers = []*huma.Server{{URL: apiPrefix}}
+	config.Servers = []*huma.Server{{URL: Prefix}}
 
 	// No $schema field, Link header, or /schemas route: their URLs follow
 	// the request's Host header and break behind a proxy. Clients read
@@ -157,7 +161,7 @@ func New(logger *slog.Logger, services Services) *API {
 	// One limiter counts a client's requests across every group.
 	limiter := newRateLimiter(now)
 	checker := sessionChecker{service: services.Session}
-	a := &API{router: router, api: api, checker: checker}
+	a := &API{router: router, api: api, checker: checker, timeout: timeout}
 	// A failed closing pass panics again with the same value on every later
 	// call (sync.OnceFunc), so no caller that recovered gets a document it
 	// did not finish.
@@ -180,7 +184,7 @@ func New(logger *slog.Logger, services Services) *API {
 	registerOutgoingMessages(a, services.OutgoingMessages, providers)
 	registerMessageContent(a, services.MessageContent)
 	registerConversations(a, logger, services.Conversations, services.ConversationActions)
-	registerSearch(a, logger, services.Search, timeout)
+	registerSearch(a, logger, services.Search)
 	registerLabels(a, services.Labels)
 
 	return a
@@ -236,6 +240,36 @@ func (a *API) close() {
 
 	// 2. Document the problem types and append their table to the overview.
 	registerProblemTypes(a.api, shared)
+}
+
+// RequestTimeout returns how long a request may work before it answers 503.
+func (a *API) RequestTimeout() time.Duration {
+	return a.timeout
+}
+
+// AddSchema adds schema to the document as name, for an operation that
+// names it only in an extension, which Huma does not follow.
+func (a *API) AddSchema(name string, schema *huma.Schema) {
+	a.requireOpen(name)
+	a.api.OpenAPI().Components.Schemas.Map()[name] = schema
+}
+
+// AddSecurityScheme adds scheme to the document as name, for operations
+// to list in their security requirements.
+func (a *API) AddSecurityScheme(name string, scheme *huma.SecurityScheme) {
+	a.requireOpen(name)
+	components := a.api.OpenAPI().Components
+	if components.SecuritySchemes == nil {
+		components.SecuritySchemes = map[string]*huma.SecurityScheme{}
+	}
+	components.SecuritySchemes[name] = scheme
+}
+
+// SetWriteDeadline moves the deadline for writing ctx's response, e.g. for
+// a large file to a slow client. A server without write deadlines, e.g. in
+// tests, has nothing to move, and nothing happens.
+func SetWriteDeadline(ctx huma.Context, deadline time.Time) {
+	_ = http.NewResponseController(humagin.Unwrap(ctx).Writer).SetWriteDeadline(deadline)
 }
 
 // handleNoRoute replaces Gin's plain-text 404 with Problem Details.

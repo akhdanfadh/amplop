@@ -50,12 +50,12 @@ func newTestWriteAPIWith(logger *slog.Logger, writes *testWrites, services Servi
 		Method:        http.MethodPost,
 		Path:          testWritePath,
 		DefaultStatus: http.StatusCreated,
-	}, func(_ context.Context, in *struct{ Body testWriteBody }) (*output[testWriteBody], error) {
+	}, func(_ context.Context, in *struct{ Body testWriteBody }) (*Output[testWriteBody], error) {
 		writes.added = append(writes.added, in.Body)
 		if writes.err != nil {
 			return nil, writes.err
 		}
-		return respondData(in.Body), nil
+		return Data(in.Body), nil
 	})
 	return a
 }
@@ -63,7 +63,7 @@ func newTestWriteAPIWith(logger *slog.Logger, writes *testWrites, services Servi
 // postTestWrite sends body as same-origin JSON to the test-only write of
 // an API calling writes.
 func postTestWrite(logger *slog.Logger, writes *testWrites, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(http.MethodPost, apiPrefix+testWritePath, strings.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, Prefix+testWritePath, strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", "application/json")
 

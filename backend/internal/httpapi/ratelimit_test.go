@@ -150,8 +150,8 @@ func testAPI() (*API, *testClock) {
 		Method:        http.MethodPost,
 		Path:          otherWritePath,
 		DefaultStatus: http.StatusCreated,
-	}, func(_ context.Context, in *struct{ Body testWriteBody }) (*output[testWriteBody], error) {
-		return respondData(in.Body), nil
+	}, func(_ context.Context, in *struct{ Body testWriteBody }) (*Output[testWriteBody], error) {
+		return Data(in.Body), nil
 	})
 	return api, clock
 }
@@ -160,7 +160,7 @@ func testAPI() (*API, *testClock) {
 // X-Forwarded-For unless it is empty. Validation answers 422 unless the rate
 // limit answers first.
 func sendEmpty(api *API, path, peer, forwardedFor string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(http.MethodPost, apiPrefix+path, strings.NewReader(`{}`))
+	request := httptest.NewRequest(http.MethodPost, Prefix+path, strings.NewReader(`{}`))
 	request.RemoteAddr = peer + ":1234"
 	if forwardedFor != "" {
 		request.Header.Set("X-Forwarded-For", forwardedFor)
@@ -183,8 +183,8 @@ func TestWithRateLimit(t *testing.T) {
 	refused := sendEmpty(api, testWritePath, client, "")
 
 	require.Equal(t, http.StatusTooManyRequests, refused.Code)
-	assert.Equal(t, "1", refused.Header().Get(retryAfterHeader))
-	assert.Equal(t, problemContentType, refused.Header().Get("Content-Type"))
+	assert.Equal(t, "1", refused.Header().Get(RetryAfterHeader))
+	assert.Equal(t, ProblemContentType, refused.Header().Get("Content-Type"))
 	body := decodeJSON(t, refused.Body.Bytes())
 	assert.Equal(t, tooManyRequestsType, body["type"])
 	assert.Equal(t, "Too many requests in a short time.", body["detail"])

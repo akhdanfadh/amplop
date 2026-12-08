@@ -35,7 +35,7 @@ func currentFrom(ctx context.Context) session.Authenticated {
 func (c sessionChecker) Check(ctx context.Context, secret string, level access.Level) (Caller, context.Context, error) {
 	current, err := c.service.Current(ctx, secret)
 	if errors.Is(err, session.ErrUnauthenticated) {
-		return Caller{}, ctx, unauthenticatedProblem()
+		return Caller{}, ctx, Unauthenticated()
 	}
 	if err != nil {
 		return Caller{}, ctx, err
@@ -79,13 +79,13 @@ func addAccessRefusals(api *API) {
 
 // totpRequiredProblem is the response for an administrator without
 // confirmed TOTP, whose session may only set it up.
-func totpRequiredProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"totp-required",
+func totpRequiredProblem() *Problem {
+	return NewProblem(http.StatusForbidden, ProblemPrefix+"totp-required",
 		"TOTP required", "Set up two-factor authentication to continue.")
 }
 
 // forbiddenProblem is the response for an account without the required access.
-func forbiddenProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"forbidden",
+func forbiddenProblem() *Problem {
+	return NewProblem(http.StatusForbidden, ProblemPrefix+"forbidden",
 		"Access denied", "You do not have access to this operation.")
 }

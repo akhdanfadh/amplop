@@ -55,7 +55,7 @@ func TestWebApp(t *testing.T) {
 
 			require.Equal(t, c.status, response.Code)
 			if c.status == http.StatusNotFound {
-				assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+				assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 			} else {
 				assert.Equal(t, c.body, response.Body.String())
 			}
@@ -73,7 +73,7 @@ func TestWebAppAPIPaths(t *testing.T) {
 
 			// The build would answer the path with its shell.
 			require.Equal(t, http.StatusNotFound, response.Code)
-			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 		})
 	}
 }
@@ -118,7 +118,7 @@ func TestWebAppMethods(t *testing.T) {
 			newWebAppHandler(t, testBuild(t)).ServeHTTP(response, request)
 
 			require.Equal(t, c.status, response.Code)
-			assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 			assert.Equal(t, c.allow, response.Header().Get("Allow"))
 		})
 	}
@@ -132,7 +132,7 @@ func TestWebAppWriteWithoutSource(t *testing.T) {
 	newWebAppHandler(t, testBuild(t)).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/security", nil))
 
 	assert.Equal(t, http.StatusForbidden, response.Code)
-	assert.Equal(t, problemContentType, response.Header().Get("Content-Type"))
+	assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
 }
 
 // The real build answers through Gin as it does alone: a HEAD with its

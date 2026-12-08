@@ -39,7 +39,7 @@ func crossOriginChecked(method string) bool {
 
 // crossOriginProblem returns the 403 for a write whose source is missing or
 // another site.
-func crossOriginProblem() *problem {
-	return newProblem(http.StatusForbidden, problemPrefix+"cross-origin-request",
+func crossOriginProblem() *Problem {
+	return NewProblem(http.StatusForbidden, ProblemPrefix+"cross-origin-request",
 		"Cross-origin request blocked", "Send this request from the amplop site.")
 }

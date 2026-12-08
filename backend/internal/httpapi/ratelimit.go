@@ -27,7 +27,7 @@ const (
 	// uses.
 	maxBuckets = 100_000
 
-	tooManyRequestsType = problemPrefix + "too-many-requests"
+	tooManyRequestsType = ProblemPrefix + "too-many-requests"
 	rateLimitCause      = "Too many requests from this client in a short time."
 )
 
@@ -118,7 +118,7 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 		var client netip.Addr
 		// Only a non-TCP listener lacks an address. The request then passes
 		// unlimited; operations that need the address refuse it themselves.
-		if errs := resolveClientAddr(ctx, &client); errs != nil {
+		if errs := ClientAddr(ctx, &client); errs != nil {
 			next(ctx)
 			return
 		}
@@ -129,12 +129,12 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 			return
 		}
 		ginCtx := humagin.Unwrap(ctx)
-		ginCtx.Header(retryAfterHeader, retryAfterSeconds(wait))
+		ginCtx.Header(RetryAfterHeader, RetryAfterSeconds(wait))
 		writeProblem(ginCtx, tooManyRequestsProblem())
 	}
 }
 
 // tooManyRequestsProblem is the response [withRateLimit] sends.
-func tooManyRequestsProblem() *problem {
-	return newProblem(http.StatusTooManyRequests, tooManyRequestsType, "Too many requests", "Too many requests in a short time.")
+func tooManyRequestsProblem() *Problem {
+	return NewProblem(http.StatusTooManyRequests, tooManyRequestsType, "Too many requests", "Too many requests in a short time.")
 }

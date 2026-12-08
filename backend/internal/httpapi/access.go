@@ -36,7 +36,7 @@ type Checker interface {
 	// Check returns the caller that secret, a session cookie's value,
 	// identifies, if they may call an operation of level, and the context
 	// that operation's handler runs with: ctx, or one that carries what the
-	// checker's own handlers read. To refuse, it returns a *problem: the
+	// checker's own handlers read. To refuse, it returns a *Problem: the
 	// unauthenticated one when no session is left, or one added with
 	// [API.AddRefusal]. Any other error is a failed check.
 	Check(ctx context.Context, secret string, level access.Level) (Caller, context.Context, error)
@@ -53,13 +53,13 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 
 		// Keep account-specific responses out of browser and proxy HTTP caches.
 		ctx.SetHeader("Cache-Control", "no-store")
-		cookie, err := huma.ReadCookie(ctx, sessionCookieName)
-		if err != nil || cookie.Value == "" {
-			refuse(ctx, unauthenticatedProblem())
+		secret := SessionSecret(ctx)
+		if secret == "" {
+			refuse(ctx, Unauthenticated())
 			return
 		}
-		caller, checked, err := checker.Check(ctx.Context(), cookie.Value, level)
-		if refusal, ok := errors.AsType[*problem](err); ok {
+		caller, checked, err := checker.Check(ctx.Context(), secret, level)
+		if refusal, ok := errors.AsType[*Problem](err); ok {
 			refuse(ctx, refusal)
 			return
 		}
@@ -73,9 +73,9 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 
 // refuse answers refusal, a problem of the access check. The
 // unauthenticated one also clears the session cookie.
-func refuse(ctx huma.Context, refusal *problem) {
+func refuse(ctx huma.Context, refusal *Problem) {
 	if refusal.Type == unauthenticatedType {
-		cleared := sessionCookie("", -1)
+		cleared := SessionCookie("", -1)
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	writeProblem(humagin.Unwrap(ctx), refusal)
@@ -89,7 +89,7 @@ func (a *API) Lookup(ctx context.Context, secret string) (caller Caller, found b
 		return Caller{}, false, nil
 	}
 	caller, _, err = a.checker.Check(ctx, secret, access.Member)
-	if _, refused := errors.AsType[*problem](err); refused {
+	if _, refused := errors.AsType[*Problem](err); refused {
 		return Caller{}, false, nil
 	}
 	if err != nil {
@@ -111,20 +111,20 @@ func needsSession(op *huma.Operation) bool {
 	return operationAccess(op) > access.Public
 }
 
-const unauthenticatedType = problemPrefix + "unauthenticated"
+const unauthenticatedType = ProblemPrefix + "unauthenticated"
 
 // unauthenticatedDescription is the unauthenticated row's summary in
 // [sharedProblems], which describes every operation's 401.
 const unauthenticatedDescription = "No valid session identifies a current account. The session cookie is cleared."
 
-// unauthenticatedProblem is the safe response for a missing or invalid
+// Unauthenticated is the safe response for a missing or invalid
 // session.
 //
-// DESIGN: every response with it clears the session cookie. [withAccess] sets
-// the header itself, and [normalizeError] sets it on a handler's response, so
-// a new handler gets it without asking. The alternative, a helper each
-// handler returns instead, makes a handler that forgets it leave a dead
-// cookie behind.
-func unauthenticatedProblem() *problem {
-	return newProblem(http.StatusUnauthorized, unauthenticatedType, "Sign-in required", "Sign in to continue.")
+// DESIGN: every response with it clears the session cookie. The access
+// check sets the header itself, and the response transformer sets it on a
+// handler's response, so a new handler gets it without asking. The
+// alternative, a helper each handler returns instead, makes a handler that
+// forgets it leave a dead cookie behind.
+func Unauthenticated() *Problem {
+	return NewProblem(http.StatusUnauthorized, unauthenticatedType, "Sign-in required", "Sign in to continue.")
 }

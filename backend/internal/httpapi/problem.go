@@ -12,24 +12,26 @@ import (
 )
 
 const (
-	problemContentType = "application/problem+json"
-	problemPrefix      = apiPrefix + "/problems/"
+	// ProblemContentType is the media type of every problem (RFC 9457).
+	ProblemContentType = "application/problem+json"
+	// ProblemPrefix starts every problem type amplop defines.
+	ProblemPrefix = Prefix + "/problems/"
 )
 
-// inputError identifies rejected input without storing its value.
-type inputError struct {
+// InputError identifies rejected input without storing its value.
+type InputError struct {
 	Location string `json:"location"`
 	Message  string `json:"message"`
 }
 
-// problem defines both the JSON response and Huma's generated error schema.
+// Problem defines both the JSON response and Huma's generated error schema.
 // Schema tags follow https://huma.rocks/features/request-validation/.
-type problem struct {
+type Problem struct {
 	Type     string       `json:"type" format:"uri-reference"`
 	Status   int          `json:"status" minimum:"100" maximum:"599"`
 	Title    string       `json:"title"`
 	Detail   string       `json:"detail"`
-	Errors   []inputError `json:"errors,omitempty" nullable:"false" minItems:"1"`
+	Errors   []InputError `json:"errors,omitempty" nullable:"false" minItems:"1"`
 	Instance string       `json:"instance,omitempty" format:"uri-reference"`
 
 	// raw retains private diagnostics for sanitizing and logging, never JSON.
@@ -46,42 +48,42 @@ type problem struct {
 }
 
 // Error supplies the standard Go error message for this problem.
-func (p *problem) Error() string { return p.Detail }
+func (p *Problem) Error() string { return p.Detail }
 
 // GetStatus tells Huma which HTTP status to send.
-func (p *problem) GetStatus() int { return p.Status }
+func (p *Problem) GetStatus() int { return p.Status }
 
 // ContentType selects the Problem Details media type for Huma responses.
-func (p *problem) ContentType(string) string { return problemContentType }
+func (p *Problem) ContentType(string) string { return ProblemContentType }
 
-// newProblem constructs an explicitly mapped problem with safe public text.
+// NewProblem constructs an explicitly mapped problem with safe public text.
 // HTTP handlers choose its type, status, and any safe input messages.
-func newProblem(status int, typ, title, detail string, inputs ...inputError) *problem {
-	return &problem{Type: typ, Status: status, Title: title, Detail: detail, Errors: inputs, mapped: true}
+func NewProblem(status int, typ, title, detail string, inputs ...InputError) *Problem {
+	return &Problem{Type: typ, Status: status, Title: title, Detail: detail, Errors: inputs, mapped: true}
 }
 
 // requestProblem supplies shared defaults for Huma and Gin failures by status.
-// Business problems use [newProblem] with their own type and status.
-func requestProblem(status int) *problem {
+// Business problems use [NewProblem] with their own type and status.
+func requestProblem(status int) *Problem {
 	switch status {
 	case http.StatusBadRequest:
-		return newProblem(status, problemPrefix+"invalid-request", "Invalid request", "The request could not be read. Check its format.")
+		return NewProblem(status, ProblemPrefix+"invalid-request", "Invalid request", "The request could not be read. Check its format.")
 	case http.StatusNotFound:
-		return newProblem(status, problemPrefix+"not-found", "Not found", "The requested route or resource was not found.")
+		return NewProblem(status, ProblemPrefix+"not-found", "Not found", "The requested route or resource was not found.")
 	case http.StatusMethodNotAllowed:
-		return newProblem(status, problemPrefix+"method-not-allowed", "Method not allowed", "This route does not support that request method.")
+		return NewProblem(status, ProblemPrefix+"method-not-allowed", "Method not allowed", "This route does not support that request method.")
 	case http.StatusNotAcceptable:
-		return newProblem(status, problemPrefix+"not-acceptable", "Response format not supported", "Ask for a JSON response.")
+		return NewProblem(status, ProblemPrefix+"not-acceptable", "Response format not supported", "Ask for a JSON response.")
 	case http.StatusRequestTimeout:
-		return newProblem(status, problemPrefix+"request-timeout", "Request timeout", "Receiving the request took too long.")
+		return NewProblem(status, ProblemPrefix+"request-timeout", "Request timeout", "Receiving the request took too long.")
 	case http.StatusRequestEntityTooLarge:
-		return newProblem(status, problemPrefix+"request-too-large", "Request too large", "The request body is too large.")
+		return NewProblem(status, ProblemPrefix+"request-too-large", "Request too large", "The request body is too large.")
 	case http.StatusUnsupportedMediaType:
-		return newProblem(status, problemPrefix+"unsupported-media-type", "Unsupported media type", "Send the request as JSON.")
+		return NewProblem(status, ProblemPrefix+"unsupported-media-type", "Unsupported media type", "Send the request as JSON.")
 	case http.StatusUnprocessableEntity:
-		return newProblem(status, problemPrefix+"validation-error", "Invalid request", "Correct the rejected request inputs.")
+		return NewProblem(status, ProblemPrefix+"validation-error", "Invalid request", "Correct the rejected request inputs.")
 	default:
-		return newProblem(http.StatusInternalServerError, problemPrefix+"internal-error", "Internal error", "Something went wrong on our side.")
+		return NewProblem(http.StatusInternalServerError, ProblemPrefix+"internal-error", "Internal error", "Something went wrong on our side.")
 	}
 }
 
@@ -89,40 +91,42 @@ func requestProblem(status int) *problem {
 // the same text for an address its own check refuses.
 const invalidEmailMessage = "Enter an email address, like name@example.com."
 
-// invalidEmailProblem returns the 422 for an address [emailaddress.Parse]
-// rejects at location, e.g. "body.email".
-func invalidEmailProblem(location string) *problem {
+// InvalidInput returns the 422 for inputs a handler refuses after Huma's
+// own checks passed.
+func InvalidInput(inputs ...InputError) *Problem {
 	invalid := requestProblem(http.StatusUnprocessableEntity)
+	invalid.Errors = inputs
+	return invalid
+}
+
+// InvalidEmail returns the 422 for an address [emailaddress.Parse]
+// rejects at location, e.g. "body.email".
+func InvalidEmail(location string) *Problem {
 	// Huma's own failure of an "idn-email" field reads the same (see
 	// publicInputError), so the response does not depend on which check
 	// rejected the address.
-	invalid.Errors = []inputError{{Location: location, Message: invalidEmailMessage}}
-	return invalid
+	return InvalidInput(InputError{Location: location, Message: invalidEmailMessage})
 }
 
 // invalidPasswordProblem returns the 422 for a password
 // [account.ValidatePassword] rejects at location, e.g. "body.password".
-func invalidPasswordProblem(location string) *problem {
-	invalid := requestProblem(http.StatusUnprocessableEntity)
+func invalidPasswordProblem(location string) *Problem {
 	// Huma's own length failure reads the same, so the response does not
 	// depend on which check rejected the password.
 	message := fmt.Sprintf("Use %d to %d characters.", account.PasswordMinLength, account.PasswordMaxLength)
-	invalid.Errors = []inputError{{Location: location, Message: message}}
-	return invalid
+	return InvalidInput(InputError{Location: location, Message: message})
 }
 
 // linkEmailMismatchProblem returns the 422 for an emailed link given with
 // another email than the one it was sent to, on body.email.
-func linkEmailMismatchProblem() *problem {
-	invalid := requestProblem(http.StatusUnprocessableEntity)
+func linkEmailMismatchProblem() *Problem {
 	// It names no address: the person typing may not own the link.
-	invalid.Errors = []inputError{{Location: "body.email", Message: "Enter the email address this link was sent to."}}
-	return invalid
+	return InvalidInput(InputError{Location: "body.email", Message: "Enter the email address this link was sent to."})
 }
 
 // writeProblem writes an already-safe problem for Gin fallbacks and recovery.
 // These paths bypass Huma's response transformer.
-func writeProblem(ctx *gin.Context, p *problem) {
+func writeProblem(ctx *gin.Context, p *Problem) {
 	body, err := json.Marshal(p)
 	if err != nil {
 		ctx.AbortWithStatus(p.Status)
@@ -131,7 +135,7 @@ func writeProblem(ctx *gin.Context, p *problem) {
 
 	// Replace the failed handler's content type, e.g. text/html after a panic,
 	// so the client recognizes the replacement body as Problem Details.
-	ctx.Header("Content-Type", problemContentType)
-	ctx.Data(p.Status, problemContentType, body)
+	ctx.Header("Content-Type", ProblemContentType)
+	ctx.Data(p.Status, ProblemContentType, body)
 	ctx.Abort()
 }

@@ -26,24 +26,24 @@ func responseAt(doc *huma.OpenAPI, op *huma.Operation, status int) *huma.Respons
 // examplesAt returns the problems op's response at status in doc shows, by
 // example name, each shared one read from components/examples. It is
 // empty when op lists no response at status.
-func examplesAt(doc *huma.OpenAPI, op *huma.Operation, status int) map[string]*problem {
-	examples := map[string]*problem{}
+func examplesAt(doc *huma.OpenAPI, op *huma.Operation, status int) map[string]*Problem {
+	examples := map[string]*Problem{}
 	response := responseAt(doc, op, status)
 	if response == nil {
 		return examples
 	}
-	media := response.Content[problemContentType]
+	media := response.Content[ProblemContentType]
 	if media == nil {
 		return examples
 	}
-	if p, ok := media.Example.(*problem); ok {
+	if p, ok := media.Example.(*Problem); ok {
 		examples[""] = p
 	}
 	for name, example := range media.Examples {
 		if example.Ref != "" {
 			example = doc.Components.Examples[strings.TrimPrefix(example.Ref, "#/components/examples/")]
 		}
-		if p, ok := example.Value.(*problem); ok {
+		if p, ok := example.Value.(*Problem); ok {
 			examples[name] = p
 		}
 	}
@@ -99,15 +99,15 @@ func TestSharedResponses(t *testing.T) {
 	assert.Equal(t, "#/components/responses/InternalError", publicRead.Responses["500"].Ref)
 	busy := doc.Components.Responses["ServiceBusy"]
 	require.NotNil(t, busy)
-	assert.NotNil(t, busy.Headers[retryAfterHeader], "a 503 says when to try again")
+	assert.NotNil(t, busy.Headers[RetryAfterHeader], "a 503 says when to try again")
 
 	throttled := publicWrite.Responses["429"]
 	require.NotNil(t, throttled)
 	assert.Empty(t, throttled.Ref)
-	assert.NotNil(t, throttled.Headers[retryAfterHeader])
-	examples := throttled.Content[problemContentType].Examples
+	assert.NotNil(t, throttled.Headers[RetryAfterHeader])
+	examples := throttled.Content[ProblemContentType].Examples
 	assert.Equal(t, "#/components/examples/tooManyRequests", examples["tooManyRequests"].Ref)
-	own, ok := examples["sampleThrottled"].Value.(*problem)
+	own, ok := examples["sampleThrottled"].Value.(*Problem)
 	require.True(t, ok, "an operation's own example is named after its type")
 	assert.Equal(t, sampleThrottledType, own.Type)
 }

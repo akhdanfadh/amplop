@@ -51,7 +51,7 @@ func registerProblemTypes(api huma.API, shared []sharedProblem) {
 		Enum:        enum,
 	}
 
-	problemSchema := schemas.SchemaFromRef(schemas.Schema(reflect.TypeFor[problem](), true, "").Ref)
+	problemSchema := schemas.SchemaFromRef(schemas.Schema(reflect.TypeFor[Problem](), true, "").Ref)
 	// The link keeps the list in the contract: Huma drops schemas nothing
 	// references.
 	problemSchema.Properties["type"].Extensions = map[string]any{
@@ -91,23 +91,23 @@ func problemTypes(doc *huma.OpenAPI, shared []sharedProblem) map[string]problemT
 // problemExample is a Problem Details example and the operation that shows
 // it.
 type problemExample struct {
-	problem   *problem
+	problem   *Problem
 	operation *huma.Operation
 }
 
 // problemExamples returns every Problem Details example in doc's operation
-// responses, in no particular order. An example that is not a *problem is
+// responses, in no particular order. An example that is not a *Problem is
 // left out, as is a reference to a shared one.
 func problemExamples(doc *huma.OpenAPI) []problemExample {
 	var examples []problemExample
 	add := func(op *huma.Operation, example any) {
-		if p, ok := example.(*problem); ok {
+		if p, ok := example.(*Problem); ok {
 			examples = append(examples, problemExample{p, op})
 		}
 	}
 	for _, op := range operations(doc) {
 		for _, response := range op.Responses {
-			media := response.Content[problemContentType]
+			media := response.Content[ProblemContentType]
 			if media == nil {
 				continue
 			}

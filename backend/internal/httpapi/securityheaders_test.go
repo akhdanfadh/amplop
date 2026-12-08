@@ -22,7 +22,7 @@ func TestSecurityHeaders(t *testing.T) {
 		{http.MethodGet, "/assets/index-BrBO-kCw.js", false},
 		{http.MethodGet, "/missing.png", false},
 		// Refused by the cross-origin check, which runs before routing.
-		{http.MethodPost, apiPrefix + testWritePath, false},
+		{http.MethodPost, Prefix + testWritePath, false},
 		{http.MethodPost, "/security", false},
 		// Refused by the web app as a 405.
 		{http.MethodPost, "/security", true},

@@ -36,6 +36,6 @@ func registerGetHealth(api *API) {
 }
 
 // handleGetHealth reports that this process can answer HTTP requests.
-func handleGetHealth(_ context.Context, _ *struct{}) (*output[healthStatus], error) {
-	return respondData(healthStatus{Status: "ok"}), nil
+func handleGetHealth(_ context.Context, _ *struct{}) (*Output[healthStatus], error) {
+	return Data(healthStatus{Status: "ok"}), nil
 }

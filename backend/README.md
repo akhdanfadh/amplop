@@ -864,7 +864,7 @@ calls (`empty`), and only a page load (`document`) for an operation
 tagged Redirects; anything else, e.g. an `<img>` naming an API path, gets
 a 403 `fetch-destination-refused` before the session check. An
 operation a browser loads another way lists its destinations under the
-`fetchDestKey` metadata, e.g. `iframe` for a message body. A request
+`FetchDestKey` metadata, e.g. `iframe` for a message body. A request
 without the header, e.g. from curl, passes. The message view frames
 mail on amplop's origin, so an image in a message naming an API address,
 which the sanitizer keeps only as an absolute URL once the member loads
@@ -876,7 +876,7 @@ Operation IDs use camelCase. Schema names come from Go type names, e.g.
 renaming a payload type is a breaking change.
 
 Huma's operation metadata and Go response types define the API contract.
-Each operation's response helper calls `problemResponses(api, statuses...)`
+Each operation's response helper calls `api.ProblemResponses(statuses...)`
 for the statuses its handler answers, then sets their descriptions and
 examples. Pass that map as `Responses` when registering the operation. A
 status sent from outside the handler, e.g. by a middleware or by Huma
@@ -902,7 +902,7 @@ go run ./cmd/amplop export ../api/generated/openapi.json
 
 ## Errors
 
-Handlers map known service errors with `newProblem`, choosing safe public
+Handlers map known service errors with `NewProblem`, choosing safe public
 text and a stable type. This includes expected 5xx failures: an explicitly
 mapped 503 can explain maintenance. Unclassified errors are returned as is,
 become a fixed 500 `internal-error`, and log their technical cause with the
@@ -1587,13 +1587,13 @@ signed-in member's own connected accounts:
   `clipped` set, and its part URL holds the whole text.
 - `GET /messages/{id}/bodies/{part}` returns `messageBody` for an HTML
   part the view shows as a body, with `?remote=allowed` for the copy
-  that loads remote images. It lists `iframe` under `fetchDestKey`.
+  that loads remote images. It lists `iframe` under `FetchDestKey`.
 - `GET /messages/{id}/parts/{part}` returns a part the view shows or
   offers, as stored: a text body in UTF-8, anything else as received. It
   serves PNG, JPEG, GIF, and WebP inline with `nosniff`, and anything
   else, SVG included, as an attachment under
   `Content-Security-Policy: sandbox; default-src 'none'`. It lists
-  `image`, `document`, and `empty` under `fetchDestKey`: an image in a
+  `image`, `document`, and `empty` under `FetchDestKey`: an image in a
   body, a part opened in a tab, and a download link and the web app's
   calls, which both send `empty`.
 
@@ -1828,7 +1828,7 @@ which says how long until one more attempt fits; a new throttle uses it
 too. Each keeps its own key, storage, and lock: under the lock it counts the
 earlier attempts, then saves this one only if it fits. A
 refusal is an `*attemptlimit.Error` that wraps the feature's `ErrThrottled`
-and carries the wait; `retryAfterProblem` in `httpapi` turns it into the
+and carries the wait; `RetryAfter` in `httpapi` turns it into the
 header. Every documented 429 lists the header as required, so a new 429 must
 send it.
 

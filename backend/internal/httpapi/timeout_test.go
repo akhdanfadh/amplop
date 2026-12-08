@@ -127,7 +127,7 @@ func TestTimeoutServiceBusy(t *testing.T) {
 	assert.Equal(t, serviceBusyType, body["type"])
 	assert.Equal(t, "Service busy", body["title"])
 	assert.Equal(t, "The server is busy and could not finish the request in time.", body["detail"])
-	assert.Equal(t, "2", response.Header().Get(retryAfterHeader))
+	assert.Equal(t, "2", response.Header().Get(RetryAfterHeader))
 	assert.NotContains(t, response.Body.String(), "hash slot", "body leaks the cause")
 
 	var warned, requested bool
@@ -158,7 +158,7 @@ func TestTimeoutOtherDeadline(t *testing.T) {
 	response := getWait(t.Context(), a)
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.Empty(t, response.Header().Get(retryAfterHeader))
+	assert.Empty(t, response.Header().Get(RetryAfterHeader))
 }
 
 // Another failure after the request's time ran out stays an unexpected 500.
@@ -189,7 +189,7 @@ func TestTimeoutClientGone(t *testing.T) {
 	lines := logLines(t, out)
 
 	assert.Equal(t, clientClosedStatus, response.Code)
-	assert.Empty(t, response.Header().Get(retryAfterHeader))
+	assert.Empty(t, response.Header().Get(RetryAfterHeader))
 	require.Len(t, lines, 2)
 	for _, line := range lines {
 		assert.Equal(t, "INFO", line["level"], "%v", line)
@@ -271,7 +271,7 @@ func TestTimeoutOwnCancel(t *testing.T) {
 func TestTimeoutMappedProblem(t *testing.T) {
 	a, _ := timeoutAPI(t, shortTimeout, func(ctx context.Context) error {
 		<-ctx.Done()
-		return newProblem(http.StatusConflict, problemPrefix+"counter-changed", "Counter changed", "The counter changed.")
+		return NewProblem(http.StatusConflict, ProblemPrefix+"counter-changed", "Counter changed", "The counter changed.")
 	})
 
 	response := getWait(t.Context(), a)
