@@ -3798,9 +3798,12 @@ in the area they serve. The database code sits in each area,
   and `identity/util/passwordhash` (Argon2id hashes of passwords and
   backup codes).
 - `infra/` holds the machinery that knows no feature: `config`,
-  `logging` (how loggers are built and tagged with the request),
-  `postgres`, the database kit (the connection pool, the migrations,
-  audit events, and `querylint`, the query files' check), and `webapp`.
+  `dbosutil`, the job kit (a worker that opens DBOS, saves queues,
+  schedules and cleanups, launches and shuts down, and a client that
+  saves runs in a caller's transaction), `logging` (how loggers are
+  built and tagged with the request), `postgres`, the database kit (the
+  connection pool, the migrations, audit events, and `querylint`, the
+  query files' check), and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which `server`
   fills with `systememail`'s `Mailer`. A feature may import another's plain
@@ -3855,8 +3858,8 @@ in the area they serve. The database code sits in each area,
   interface and sends it the reads outside `/api`, keeping the API's 404
   and 405 for the rest, so its tests use a fake.
 - `dbos` is the technology package for [Background work](#background-work):
-  it opens DBOS for the worker, registers and schedules its workflows,
-  launches it, and shuts it down. Its steps call features through
+  `dbos.Register` registers its workflows, queues and schedules on the
+  job kit's worker. Its steps call features through
   interfaces it declares, in `dbos.Services`, which `server` fills, e.g.
   with `emailverification.Cleanup`. Its `Client` saves workflows inside
   a storage transaction, from `recover-admin`, `serve`, or a worker's own
@@ -3866,9 +3869,9 @@ in the area they serve. The database code sits in each area,
 - `server` runs amplop's two processes. `Serve` builds each feature's
   `Service`, hands it to `httpapi` in `httpapi.Services`, loads
   `webapp`'s build for `ServeWebApp`, and serves the API; `RunWorker`
-  fills `dbos.Services` and runs the worker with the waits and retries
-  it is given, `dbos.DefaultJobs` in production. Each takes its settings,
-  clock, logger, and listener as values.
+  fills `dbos.Services` and runs the worker with the kit settings, waits
+  and retries it is given, `server.DefaultJobs` in production. Each
+  takes its settings, clock, logger, and listener as values.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
@@ -3949,7 +3952,7 @@ resumes at the first step without one. The rules every job follows:
 - Steps call plain feature methods. `internal/dbos` declares a small
   interface for what it calls and a field for it in `dbos.Services`, which
   `internal/server/worker.go` fills, as `Serve` fills `httpapi.Services`.
-  `dbos.NewWorker` registers every workflow and schedule, as
+  `dbos.Register` registers every workflow and schedule, as
   `httpapi.New` registers every operation.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
@@ -4006,11 +4009,11 @@ For a job that runs once per request, follow the recovery notice
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
    package's `Jobs` interface with the transaction, which `dbos.Client`
-   implements with `dbos.Enqueue` and `dbos.WithEnqueueTransaction`, as
-   `UpdateRecovery` and `EnqueueRecoveryNotice` do. Wrap the transaction
-   in `callerTx`, so cancelling the caller stops the enqueue; DBOS alone
-   would not. The feature never sees the transaction or DBOS. A test
-   makes the change fail at commit and checks that no workflow was saved.
+   implements with `dbos.Enqueue` and the options `dbosutil.InTx`
+   returns, as `UpdateRecovery` and `EnqueueRecoveryNotice` do. `InTx`
+   makes cancelling the caller stop the enqueue; DBOS alone would not.
+   The feature never sees the transaction or DBOS. A test makes the
+   change fail at commit and checks that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
    `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its test fake

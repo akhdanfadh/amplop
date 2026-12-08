@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
@@ -101,9 +102,9 @@ func (f *fakeSends) GiveUp(context.Context, uuid.UUID) (outgoingmessage.Status, 
 
 // sendWorker launches a worker with id on url sending with sends, waiting
 // and retrying as jobs says.
-func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Jobs) *Worker {
+func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := NewWorker(url, id, Services{OutgoingMessages: sends}, jobs, discard)
+	worker, err := newWorker(url, id, Services{OutgoingMessages: sends}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -111,10 +112,10 @@ func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Jobs)
 
 // enqueueSend enqueues a send of a new message ID, as a client does, and
 // returns its handle.
-func enqueueSend(t *testing.T, worker *Worker) dbos.WorkflowHandle[outgoingmessage.Status] {
+func enqueueSend(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[outgoingmessage.Status] {
 	t.Helper()
 	id := uuid.New()
-	handle, err := dbos.Enqueue[outgoingmessage.Status](worker.ctx, googleSendQueue, outgoingMessageWorkflow,
+	handle, err := dbos.Enqueue[outgoingmessage.Status](worker.Context(), googleSendQueue, outgoingMessageWorkflow,
 		OutgoingMessageInput{MessageID: id}, dbos.WithEnqueueWorkflowID(outgoingMessageWorkflowID(id)))
 	require.NoError(t, err)
 	return handle
@@ -236,7 +237,7 @@ func TestOutgoingMessageResume(t *testing.T) {
 	sends.checkGate = make(chan struct{})
 	first := sendWorker(t, url, "worker", sends, jobs)
 	handle := enqueueSend(t, first)
-	receive(t, sends.checkStarted, "check started")
+	postgrestest.Receive(t, sends.checkStarted, "check started")
 	require.NoError(t, first.Shutdown())
 	assert.Equal(t, "PENDING", workflowStatus(t, url, handle.GetWorkflowID()))
 
@@ -246,7 +247,7 @@ func TestOutgoingMessageResume(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then the send ends from the check, sent once.
-	resumed, err := dbos.RetrieveWorkflow[outgoingmessage.Status](second.ctx, handle.GetWorkflowID())
+	resumed, err := dbos.RetrieveWorkflow[outgoingmessage.Status](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	status, err := resumed.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -261,8 +262,8 @@ func TestOutgoingMessageResume(t *testing.T) {
 // minutes; giving up that keeps failing waits 15 minutes between rounds, as
 // the backend README promises.
 func TestSendRetryPolicy(t *testing.T) {
-	assert.Equal(t, Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultJobs().SendRetries)
-	assert.Equal(t, Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultJobs().CheckRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultJobs().SendRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultJobs().CheckRetries)
 	assert.Equal(t, 2*time.Minute, DefaultJobs().CheckDelay)
 	assert.Equal(t, 15*time.Minute, DefaultJobs().GiveUpDelay)
 }

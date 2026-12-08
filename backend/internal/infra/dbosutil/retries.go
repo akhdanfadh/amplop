@@ -1,4 +1,4 @@
-package dbos
+package dbosutil
 
 import (
 	"time"
@@ -15,10 +15,10 @@ type Retries struct {
 	Ceiling  time.Duration
 }
 
-// wait returns how long to wait after try n, counted from 0, before the
+// Wait returns how long to wait after try n, counted from 0, before the
 // next: Base, then twice as long each time, at most Ceiling. It is r's
 // schedule without DBOS's variation, for a step that retries itself.
-func (r Retries) wait(n int) time.Duration {
+func (r Retries) Wait(n int) time.Duration {
 	d := r.Base
 	for range n {
 		d = min(2*d, r.Ceiling)
@@ -26,8 +26,8 @@ func (r Retries) wait(n int) time.Duration {
 	return d
 }
 
-// options returns r as DBOS step options.
-func (r Retries) options() []dbos.StepOption {
+// Options returns r as DBOS step options.
+func (r Retries) Options() []dbos.StepOption {
 	return []dbos.StepOption{
 		dbos.WithStepMaxRetries(r.Attempts),
 		dbos.WithStepBaseInterval(r.Base),

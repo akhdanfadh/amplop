@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/util/emailaddress"
 )
@@ -132,7 +133,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// 2. Open a DBOS client, which saves the notice for the worker in the
 	// recovery's transaction. DBOS's progress lines would only clutter the
 	// command's output.
-	client, err := dbos.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
+	client, err := dbosutil.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return errors.New("cannot open background work for recovery; run amplop migrate first")
 	}
@@ -155,7 +156,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, recovery.NewService(identitystore.New(pool, client), time.Now), console)
+		done <- runRecovery(ctx, email, recovery.NewService(identitystore.New(pool, dbos.NewClient(client)), time.Now), console)
 	}()
 	select {
 	case err := <-done:

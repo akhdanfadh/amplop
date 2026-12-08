@@ -4,53 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 	"uuid"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/infra/logging"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 )
 
-// Client saves workflows for a worker to run in a caller's transaction,
-// e.g. from amplop recover-admin, serve, or a worker's own step, whose
-// workflow context DBOS refuses in a caller's transaction. It implements
-// identitystore's and mailstore's Jobs.
+// Client saves amplop's jobs for a worker to run, in a caller's
+// transaction, on the kit's client. It implements identitystore's and
+// mailstore's Jobs.
 type Client struct {
-	client dbos.Client
-	// url is the database's, for the transactions the client opens itself.
-	url string
+	client *dbosutil.Client
 }
 
-// NewClient opens a DBOS client on the database at url, without migrating
-// it, and logs to logger. It returns an error if url is malformed or the
-// workflow tables are missing or older than the SDK needs, which amplop
-// migrate fixes.
-func NewClient(ctx context.Context, url string, logger *slog.Logger) (*Client, error) {
-	// 1. Parse url with pgx. DBOS's error for a malformed URL quotes it,
-	// password included; pgx's hides the password.
-	if _, err := pgxpool.ParseConfig(url); err != nil {
-		return nil, err
-	}
-
-	// 2. Open the DBOS client on the URL pgx accepted.
-	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
-		DatabaseURL: url,
-		AppName:     AppName,
-		// DBOS logs the URL, hiding only a password written before the host.
-		Logger: logging.WithoutAttrs(logger, "database_url"),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &Client{client: client, url: url}, nil
+// NewClient returns a [Client] saving through client.
+func NewClient(client *dbosutil.Client) *Client {
+	return &Client{client: client}
 }
 
 // EnqueueRecoveryNotice saves, in tx, the recovery notice workflow for the
@@ -59,11 +34,8 @@ func NewClient(ctx context.Context, url string, logger *slog.Logger) (*Client, e
 // returns DBOS's error, after which tx is aborted and must roll back.
 func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error {
 	input := RecoveryNoticeInput{UserID: userID, RecoveredAt: recoveredAt}
-	_, err := dbos.Enqueue[[]recipientOutcome](c.client, emailQueue, recoveryNoticeWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		// A worker resumes and dequeues only work of its own version.
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[[]recipientOutcome](c.client.DBOS(), emailQueue, recoveryNoticeWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -74,10 +46,8 @@ func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID in
 // must roll back.
 func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemptID, userID int64) error {
 	input := PasswordResetLinkInput{AttemptID: attemptID, UserID: userID}
-	_, err := dbos.Enqueue[passwordreset.Outcome](c.client, emailQueue, passwordResetLinkWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordResetLinkWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -88,10 +58,8 @@ func (c *Client) EnqueuePasswordResetLink(ctx context.Context, tx pgx.Tx, attemp
 // must roll back.
 func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, userID int64, changedAt time.Time) error {
 	input := PasswordChangedNoticeInput{UserID: userID, ChangedAt: changedAt}
-	_, err := dbos.Enqueue[passwordreset.Outcome](c.client, emailQueue, passwordChangedNoticeWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[passwordreset.Outcome](c.client.DBOS(), emailQueue, passwordChangedNoticeWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -101,10 +69,8 @@ func (c *Client) EnqueuePasswordChangedNotice(ctx context.Context, tx pgx.Tx, us
 // error, after which tx is aborted and must roll back.
 func (c *Client) EnqueueAccountRemoval(ctx context.Context, tx pgx.Tx, removalID int64) error {
 	input := AccountRemovalInput{RemovalID: removalID}
-	_, err := dbos.Enqueue[connectedaccount.RevokeOutcome](c.client, googleQueue, accountRemovalWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[connectedaccount.RevokeOutcome](c.client.DBOS(), googleQueue, accountRemovalWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -115,11 +81,8 @@ func (c *Client) EnqueueAccountRemoval(ctx context.Context, tx pgx.Tx, removalID
 // which tx is aborted and must roll back.
 func (c *Client) EnqueueOutgoingMessage(ctx context.Context, tx pgx.Tx, messageID uuid.UUID) error {
 	input := OutgoingMessageInput{MessageID: messageID}
-	_, err := dbos.Enqueue[outgoingmessage.Status](c.client, googleSendQueue, outgoingMessageWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueWorkflowID(outgoingMessageWorkflowID(messageID)),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[outgoingmessage.Status](c.client.DBOS(), googleSendQueue, outgoingMessageWorkflow, input,
+		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueWorkflowID(outgoingMessageWorkflowID(messageID)))...)
 	return err
 }
 
@@ -130,10 +93,8 @@ func (c *Client) EnqueueOutgoingMessage(ctx context.Context, tx pgx.Tx, messageI
 // roll back.
 func (c *Client) EnqueueContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64, blobIDs []uuid.UUID) error {
 	input := ContentDeletionInput{AccountID: accountID, BlobIDs: blobIDs}
-	_, err := dbos.Enqueue[int](c.client, contentQueue, contentDeletionWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[int](c.client.DBOS(), contentQueue, contentDeletionWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -144,11 +105,8 @@ func (c *Client) EnqueueContentDeletion(ctx context.Context, tx pgx.Tx, accountI
 // roll back.
 func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
 	input := SearchIndexingInput{OwnerUserID: owner, MessageIDs: ids}
-	_, err := dbos.Enqueue[int](c.client, searchQueue, searchIndexingWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)),
-	)
+	_, err := dbos.Enqueue[int](c.client.DBOS(), searchQueue, searchIndexingWorkflow, input,
+		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err
 }
 
@@ -159,11 +117,8 @@ func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int
 // and must roll back.
 func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error {
 	input := SearchAccountRemovalInput{OwnerUserID: owner, AccountID: accountID}
-	_, err := dbos.Enqueue[struct{}](c.client, searchQueue, searchAccountRemovalWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)),
-	)
+	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), searchQueue, searchAccountRemovalWorkflow, input,
+		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err
 }
 
@@ -174,10 +129,8 @@ func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, own
 // roll back.
 func (c *Client) EnqueueAccountContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64) error {
 	input := AccountContentDeletionInput{AccountID: accountID}
-	_, err := dbos.Enqueue[struct{}](c.client, contentQueue, accountContentDeletionWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
+	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), contentQueue, accountContentDeletionWorkflow, input,
+		dbosutil.InTx(ctx, tx)...)
 	return err
 }
 
@@ -200,11 +153,8 @@ func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (b
 
 	// 2. Enqueue in it.
 	input := SyncInput{AccountID: accountID}
-	_, err = dbos.Enqueue[SyncOutput](c.client, googleQueue, syncWorkflow, input,
-		dbos.WithEnqueueTransaction(callerTx{Tx: savepoint, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-		dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)),
-	)
+	_, err = dbos.Enqueue[SyncOutput](c.client.DBOS(), googleQueue, syncWorkflow, input,
+		append(dbosutil.InTx(ctx, savepoint), dbos.WithEnqueueDeduplicationID(syncDeduplication(accountID)))...)
 
 	// 3. Undo only the savepoint on a duplicate, which leaves tx usable.
 	if errors.Is(err, dbos.ErrQueueDeduplicated) {
@@ -221,21 +171,13 @@ func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (b
 // ending now. It stops when ctx ends, and returns DBOS's error, joined with
 // ctx's when ctx ended first.
 func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error) {
-	// DBOS's calls run with its own context, not the one given, so the read
-	// takes a copy of DBOS's that ctx's end cancels: a stalled read must not
-	// outlive the request.
-	//
-	// NOTE: dbos.Client has no way to derive a context; the client
-	// dbos.NewClient returns is a dbos.Context, which has (v1.8.0).
-	// TestClientScoped checks it on each upgrade.
-	scoped, ok := c.client.(dbos.Context)
-	if !ok {
-		return false, errNotScoped
+	// The read takes a copy of DBOS's context that ctx's end cancels: a
+	// stalled read must not outlive the request.
+	scoped, release, err := c.client.Scoped(ctx, scheduleReadTimeout)
+	if err != nil {
+		return false, err
 	}
-	scoped, cancel := dbos.WithTimeout(scoped, scheduleReadTimeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	defer release()
 
 	// DBOS dates its runs by PostgreSQL's clock, a real one, so the window
 	// counts by real time too, not by the clock amplop's services are
@@ -269,19 +211,14 @@ func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration
 func (c *Client) RebuildSearch(ctx context.Context, timeout time.Duration) (SearchRebuildOutput, error) {
 	// Every step runs with a copy of DBOS's context that timeout and ctx's
 	// end cancel, as in SyncScheduleSucceeded.
-	scoped, ok := c.client.(dbos.Context)
-	if !ok {
-		return SearchRebuildOutput{}, errNotScoped
+	scoped, release, err := c.client.Scoped(ctx, timeout)
+	if err != nil {
+		return SearchRebuildOutput{}, err
 	}
-	scoped, cancel := dbos.WithTimeout(scoped, timeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	defer release()
 
 	// 1. Queue the rebuild in a transaction of the client's own, which
-	// scoped's end stops even while a lock elsewhere holds the insert, as
-	// callerTx explains; DBOS's own transaction would wait for the lock
-	// however long it is held.
+	// scoped's end stops even while a lock elsewhere holds the insert.
 	handle, err := c.enqueueRebuild(scoped)
 	if err != nil && scoped.Err() != nil {
 		return SearchRebuildOutput{}, fmt.Errorf("stopped queueing the search rebuild, which runs only if it was saved: %w", err)
@@ -304,72 +241,20 @@ func (c *Client) RebuildSearch(ctx context.Context, timeout time.Duration) (Sear
 // transaction's, or DBOS's error, after which nothing is saved unless the
 // commit itself was cut short.
 func (c *Client) enqueueRebuild(ctx dbos.Context) (dbos.WorkflowHandle[SearchRebuildOutput], error) {
-	conn, err := pgx.Connect(ctx, c.url)
+	var handle dbos.WorkflowHandle[SearchRebuildOutput]
+	err := c.client.Tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		handle, err = dbos.Enqueue[SearchRebuildOutput](ctx, searchRebuildQueue, searchRebuildWorkflow, struct{}{},
+			dbosutil.InTx(ctx, tx)...)
+		return err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("connect to queue the search rebuild: %w", err)
+		return nil, fmt.Errorf("queue the search rebuild: %w", err)
 	}
-	defer func() {
-		// Not ctx, which may have ended: closing only says goodbye.
-		closeCtx, cancel := context.WithTimeout(context.Background(), stageTimeout)
-		defer cancel()
-		_ = conn.Close(closeCtx)
-	}()
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	handle, err := dbos.Enqueue[SearchRebuildOutput](ctx, searchRebuildQueue, searchRebuildWorkflow, struct{}{},
-		dbos.WithEnqueueTransaction(callerTx{Tx: tx, ctx: ctx}),
-		dbos.WithEnqueueApplicationVersion(applicationVersion),
-	)
-	if err != nil {
-		// The connection closes next, which rolls back whatever is left.
-		return nil, err
-	}
-	return handle, tx.Commit(ctx)
+	return handle, nil
 }
-
-// errNotScoped means the DBOS client cannot take a deadline, which an SDK
-// upgrade may cause.
-var errNotScoped = errors.New("DBOS client cannot take a deadline")
 
 // scheduleReadTimeout bounds [Client.SyncScheduleSucceeded] when its
 // caller sets no shorter deadline, amplop's choice: under a request's
 // 10-second work limit.
 const scheduleReadTimeout = 5 * time.Second
-
-// callerTx is a transaction whose statements run with ctx, whatever context
-// they are given.
-//
-// NOTE: DBOS runs an enqueue's statements in the caller's transaction with
-// a context that cannot be cancelled, so a lock held elsewhere, e.g. by a
-// migration, would hold an interrupted recover-admin or search rebuild, and
-// its database close, until released. With the caller's transaction DBOS neither retries
-// nor commits, so a cancelled statement just fails the enqueue and the
-// transaction rolls back. DBOS documents neither the uncancellable context
-// nor a way around it: this relies on its adapter running every statement
-// through Exec, Query, or QueryRow (v1.8.0), which
-// TestClientRecoveryCancelled and TestClientRebuildCancelled check on each
-// upgrade.
-type callerTx struct {
-	pgx.Tx
-	ctx context.Context
-}
-
-func (t callerTx) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	return t.Tx.Exec(t.ctx, sql, args...)
-}
-
-func (t callerTx) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
-	return t.Tx.Query(t.ctx, sql, args...)
-}
-
-func (t callerTx) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
-	return t.Tx.QueryRow(t.ctx, sql, args...)
-}
-
-// Close stops the client, waiting up to stageTimeout for each stage, and
-// returns DBOS's error.
-func (c *Client) Close() error {
-	return dbos.Shutdown(c.client, stageTimeout)
-}

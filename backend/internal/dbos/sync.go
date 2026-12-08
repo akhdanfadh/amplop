@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/mailsync"
 )
 
@@ -91,15 +92,15 @@ func syncDeduplication(accountID int64) string {
 
 // registerSync registers the sync workflow with full and polls, or nothing
 // when either is nil, as when no Google client is configured.
-func (w *Worker) registerSync(full fullSyncs, polls polls) {
+func registerSync(w *dbosutil.Worker, full fullSyncs, polls polls, retries dbosutil.Retries, logger *slog.Logger) error {
 	if full == nil || polls == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input SyncInput) (SyncOutput, error) {
-		return runSync(ctx, full, polls, input, w.jobs.SyncRetries, w.logger)
+		return runSync(ctx, full, polls, input, retries, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(syncWorkflow))
-	w.Listen(googleQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(syncWorkflow))
+	return w.Listen(googleQueue)
 }
 
 // registerSyncSchedule registers the workflow that starts the sync runs due
@@ -109,14 +110,14 @@ func (w *Worker) registerSync(full fullSyncs, polls polls) {
 //
 // DESIGN: The schedule waits for the next minute instead of making up for
 // minutes the worker was down: one run finds every account that is due.
-func (w *Worker) registerSyncSchedule(due dueSyncs) error {
+func registerSyncSchedule(w *dbosutil.Worker, due dueSyncs) error {
 	if due == nil {
-		return dbos.DeleteSchedule(w.ctx, syncSchedule)
+		return w.RemoveSchedule(syncSchedule)
 	}
 	run := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (int, error) {
 		return startDueSyncs(ctx, due)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(syncScheduleWorkflow))
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(syncScheduleWorkflow))
 
 	return w.AddSchedule(syncScheduleSpec)
 }
@@ -170,7 +171,7 @@ type stepResult[T any] struct {
 // [mailsync.EndingFail] and [mailsync.FailureOf], after logging the error to
 // logger. It returns an error only when the worker is stopping, and the run
 // must return at once.
-func syncStep[T any](ctx dbos.Context, retries Retries, logger *slog.Logger, name string, fn func(context.Context) (T, error)) (stepResult[T], error) {
+func syncStep[T any](ctx dbos.Context, retries dbosutil.Retries, logger *slog.Logger, name string, fn func(context.Context) (T, error)) (stepResult[T], error) {
 	return dbos.RunAsStep(ctx, func(stepCtx context.Context) (stepResult[T], error) {
 		return retrySync(stepCtx, retries, logger, name, fn)
 	}, dbos.WithStepName(name))
@@ -182,7 +183,7 @@ func syncStep[T any](ctx dbos.Context, retries Retries, logger *slog.Logger, nam
 //
 // NOTE: The waits are in memory, as DBOS's own step retries are: a worker
 // stopped during one runs the step again with a fresh count.
-func retrySync[T any](ctx context.Context, retries Retries, logger *slog.Logger, name string, fn func(context.Context) (T, error)) (stepResult[T], error) {
+func retrySync[T any](ctx context.Context, retries dbosutil.Retries, logger *slog.Logger, name string, fn func(context.Context) (T, error)) (stepResult[T], error) {
 	for try := 0; ; try++ {
 		// 1. Try the step.
 		value, err := fn(ctx)
@@ -211,7 +212,7 @@ func retrySync[T any](ctx context.Context, retries Retries, logger *slog.Logger,
 		}
 
 		// 5. Wait before the next try, unless the worker stops meanwhile.
-		if err := pause(ctx, retries.wait(try)); err != nil {
+		if err := pause(ctx, retries.Wait(try)); err != nil {
 			return stepResult[T]{}, err
 		}
 	}
@@ -236,7 +237,7 @@ func pause(ctx context.Context, d time.Duration) error {
 // how a sync that did not succeed ended. It returns an error wrapping
 // errSyncFailed when it failed, an error recording the end, or the
 // context's error when the worker is stopping.
-func runSync(ctx dbos.Context, full fullSyncs, polls polls, input SyncInput, retries Retries, logger *slog.Logger) (SyncOutput, error) {
+func runSync(ctx dbos.Context, full fullSyncs, polls polls, input SyncInput, retries dbosutil.Retries, logger *slog.Logger) (SyncOutput, error) {
 	accountID := input.AccountID
 	logger = logger.With("account_id", accountID)
 
@@ -277,7 +278,7 @@ func runSync(ctx dbos.Context, full fullSyncs, polls polls, input SyncInput, ret
 // It returns an error wrapping errSyncFailed when it failed, an error
 // recording the failure, or the context's error when the worker is
 // stopping.
-func runPoll(ctx dbos.Context, polls polls, accountID int64, position string, seen *time.Time, retries Retries, logger *slog.Logger) (SyncOutput, bool, error) {
+func runPoll(ctx dbos.Context, polls polls, accountID int64, position string, seen *time.Time, retries dbosutil.Retries, logger *slog.Logger) (SyncOutput, bool, error) {
 	done := SyncOutput{Kind: mailsync.KindPoll, Status: mailsync.StatusComplete}
 	for {
 		// 1. Apply the changes.
@@ -320,7 +321,7 @@ type polled struct {
 //
 // DESIGN: Each page is recorded by its read step, IDs only, so its parts
 // apply exactly what was read however the provider's later answers differ.
-func pollPages(ctx dbos.Context, polls polls, accountID int64, from mailsync.PollFrom, retries Retries, logger *slog.Logger) (polled, error) {
+func pollPages(ctx dbos.Context, polls polls, accountID int64, from mailsync.PollFrom, retries dbosutil.Retries, logger *slog.Logger) (polled, error) {
 	pageToken := ""
 	for {
 		// 1. Read the page.
@@ -360,7 +361,7 @@ func pollPages(ctx dbos.Context, polls polls, accountID int64, from mailsync.Pol
 // endPollStep ends account accountID's poll from position as ending says,
 // with failure for [mailsync.EndingFail], and returns what [runPoll]
 // returns.
-func endPollStep(ctx dbos.Context, polls polls, accountID int64, position string, ending mailsync.Ending, failure mailsync.Failure, retries Retries, logger *slog.Logger) (SyncOutput, bool, error) {
+func endPollStep(ctx dbos.Context, polls polls, accountID int64, position string, ending mailsync.Ending, failure mailsync.Failure, retries dbosutil.Retries, logger *slog.Logger) (SyncOutput, bool, error) {
 	done := SyncOutput{Kind: mailsync.KindPoll, Status: mailsync.StatusComplete}
 	switch ending {
 	case mailsync.EndingResync:
@@ -382,7 +383,7 @@ func endPollStep(ctx dbos.Context, polls polls, accountID int64, position string
 // endPoll records that account accountID's poll from position failed with
 // failure, unless the worker is stopping, logs it to logger, and returns an
 // error wrapping errSyncFailed, joined with any error recording it.
-func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, failure mailsync.Failure, retries Retries, logger *slog.Logger) error {
+func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, failure mailsync.Failure, retries dbosutil.Retries, logger *slog.Logger) error {
 	// 1. Record nothing while the worker is stopping: the next one resumes
 	// at the step.
 	if ctx.Err() != nil {
@@ -393,7 +394,7 @@ func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, fa
 	logger.WarnContext(ctx, "poll failed", "failure", failure)
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, polls.Fail(stepCtx, accountID, position, failure)
-	}, append(retries.options(), dbos.WithStepName("poll fail"))...)
+	}, append(retries.Options(), dbos.WithStepName("poll fail"))...)
 	return errors.Join(fmt.Errorf("%w: poll: %s", errSyncFailed, failure), err)
 }
 
@@ -403,7 +404,7 @@ func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, fa
 // sync took over. It logs to logger how a full sync that did not complete
 // ended. It returns an error wrapping errSyncFailed when it failed, an error
 // recording the end, or the context's error when the worker is stopping.
-func runFullSync(ctx dbos.Context, syncs fullSyncs, polls polls, accountID int64, retries Retries, logger *slog.Logger) (mailsync.Status, error) {
+func runFullSync(ctx dbos.Context, syncs fullSyncs, polls polls, accountID int64, retries dbosutil.Retries, logger *slog.Logger) (mailsync.Status, error) {
 	// 1. Start a generation, with the position read before listing.
 	started, err := syncStep(ctx, retries, logger, "start", func(stepCtx context.Context) (mailsync.Run, error) {
 		return syncs.Start(stepCtx, accountID)
@@ -491,7 +492,7 @@ func runFullSync(ctx dbos.Context, syncs fullSyncs, polls polls, accountID int64
 // [mailsync.EndingFail], and nothing for [mailsync.EndingGone]. It logs the
 // end to logger, and returns the status it left and, for a failure, an
 // error wrapping errSyncFailed, joined with any error recording it.
-func endFullSync(ctx dbos.Context, syncs fullSyncs, accountID int64, run mailsync.Run, ending mailsync.Ending, failure mailsync.Failure, retries Retries, logger *slog.Logger) (mailsync.Status, error) {
+func endFullSync(ctx dbos.Context, syncs fullSyncs, accountID int64, run mailsync.Run, ending mailsync.Ending, failure mailsync.Failure, retries dbosutil.Retries, logger *slog.Logger) (mailsync.Status, error) {
 	// 1. Record nothing while the worker is stopping: the next one resumes
 	// at the step.
 	if ctx.Err() != nil {
@@ -507,13 +508,13 @@ func endFullSync(ctx dbos.Context, syncs fullSyncs, accountID int64, run mailsyn
 		logger.InfoContext(ctx, "full sync ended", "outcome", mailsync.StatusWaiting)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, syncs.Wait(stepCtx, accountID, run)
-		}, append(retries.options(), dbos.WithStepName("wait"))...)
+		}, append(retries.Options(), dbos.WithStepName("wait"))...)
 		return mailsync.StatusWaiting, err
 	default:
 		logger.WarnContext(ctx, "full sync failed", "failure", failure)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, syncs.Fail(stepCtx, accountID, run, failure)
-		}, append(retries.options(), dbos.WithStepName("fail"))...)
+		}, append(retries.Options(), dbos.WithStepName("fail"))...)
 		return mailsync.StatusFailed, errors.Join(fmt.Errorf("%w: full: %s", errSyncFailed, failure), err)
 	}
 }

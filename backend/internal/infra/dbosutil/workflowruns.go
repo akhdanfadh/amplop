@@ -1,4 +1,4 @@
-package dbos
+package dbosutil
 
 import (
 	"context"
@@ -88,4 +88,15 @@ func (r workflowRuns) DeleteExpired(context.Context) (int, bool, error) {
 	}
 	// A short batch means none were left.
 	return len(ids), len(ids) == r.batch, nil
+}
+
+// addWorkflowRunCleanups adds the cleanups of finished runs, and returns
+// DBOS's error saving their schedules.
+func (w *Worker) addWorkflowRunCleanups() error {
+	// Hourly, for their number: the two schedules that fire each minute
+	// finish 2,880 runs a day alone, and one run deletes at most 100,000.
+	if err := w.AddCleanup("succeeded-workflow-runs", newWorkflowRuns(w.ctx, succeeded, succeededKept).DeleteExpired, Hourly); err != nil {
+		return err
+	}
+	return w.AddCleanup("failed-workflow-runs", newWorkflowRuns(w.ctx, failed, failedKept).DeleteExpired, Hourly)
 }

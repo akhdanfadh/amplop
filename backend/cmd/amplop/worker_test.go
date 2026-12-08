@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -124,7 +124,7 @@ func TestWorker(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, "SUCCESS", status)
-	client, err := dbos.NewClient(t.Context(), dbos.ClientConfig{DatabaseURL: url, AppName: amplopdbos.AppName, Logger: discard})
+	client, err := dbos.NewClient(t.Context(), dbos.ClientConfig{DatabaseURL: url, AppName: dbosutil.AppName, Logger: discard})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, dbos.Shutdown(client, time.Second)) })
 	schedules, err := dbos.ListSchedules(client)

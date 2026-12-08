@@ -7,6 +7,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/dbosutil"
 )
 
 // passwordResetLinkWorkflow names the reset link job in DBOS's tables, where
@@ -30,29 +31,29 @@ type passwordResetLinks interface {
 
 // registerPasswordResetLink registers the workflow that sends reset links
 // with links, or nothing when links is nil.
-func (w *Worker) registerPasswordResetLink(links passwordResetLinks) {
+func registerPasswordResetLink(w *dbosutil.Worker, links passwordResetLinks, retries dbosutil.Retries, logger *slog.Logger) error {
 	if links == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input PasswordResetLinkInput) (passwordreset.Outcome, error) {
-		return runPasswordResetLink(ctx, links, input, w.jobs.LinkRetries, w.logger)
+		return runPasswordResetLink(ctx, links, input, retries, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(passwordResetLinkWorkflow))
-	w.Listen(emailQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(passwordResetLinkWorkflow))
+	return w.Listen(emailQueue)
 }
 
 // runPasswordResetLink sends the link input's request asked for, if its
 // account may reset, retrying as retries says, logs the outcome to logger by
 // attempt and user ID, adding no address itself, and returns it, or the
 // send's error once its retries run out.
-func runPasswordResetLink(ctx dbos.Context, links passwordResetLinks, input PasswordResetLinkInput, retries Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
+func runPasswordResetLink(ctx dbos.Context, links passwordResetLinks, input PasswordResetLinkInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
 	// One step saves the link and sends it: the secret it makes may not be
 	// recorded for a later step. It is not repeat-safe: one that succeeded
 	// just before a crash runs again, as does an unconfirmed one, which is
 	// retried on purpose; a second working link costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
 		return links.Send(stepCtx, input.AttemptID, input.UserID)
-	}, append(retries.options(), dbos.WithStepName("send link"))...)
+	}, append(retries.Options(), dbos.WithStepName("send link"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()

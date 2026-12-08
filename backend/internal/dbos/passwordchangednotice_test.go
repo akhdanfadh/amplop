@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -55,10 +56,10 @@ func (f *fakeChangedNotices) sends() []PasswordChangedNoticeInput {
 
 // changedNoticeWorker launches a worker on url sending password changed
 // notices with notices, retrying as jobs says.
-func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices, jobs Jobs) *Worker {
+func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotices, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{PasswordChangedNotices: notices}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{PasswordChangedNotices: notices}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -67,10 +68,10 @@ func changedNoticeWorker(t *testing.T, url string, notices passwordChangedNotice
 
 // enqueueChangedNotice enqueues the notice of user 7's change at [changedAt]
 // by name, as a client does, and returns its handle.
-func enqueueChangedNotice(t *testing.T, worker *Worker) dbos.WorkflowHandle[passwordreset.Outcome] {
+func enqueueChangedNotice(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[passwordreset.Outcome] {
 	t.Helper()
 
-	handle, err := dbos.Enqueue[passwordreset.Outcome](worker.ctx, emailQueue, passwordChangedNoticeWorkflow,
+	handle, err := dbos.Enqueue[passwordreset.Outcome](worker.Context(), emailQueue, passwordChangedNoticeWorkflow,
 		PasswordChangedNoticeInput{UserID: 7, ChangedAt: changedAt})
 	require.NoError(t, err)
 	return handle

@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
@@ -44,6 +45,19 @@ const backgroundSendTimeout = 5 * time.Minute
 // again.
 const prepareSearchTimeout = time.Minute
 
+// Jobs is how the worker's jobs run: the kit's settings, and how the jobs
+// wait and retry. [DefaultJobs] returns amplop's values; a test shortens
+// them.
+type Jobs struct {
+	Kit   dbosutil.Settings
+	Waits dbos.Jobs
+}
+
+// DefaultJobs returns amplop's settings, waits, and retries.
+func DefaultJobs() Jobs {
+	return Jobs{Kit: dbosutil.DefaultSettings(), Waits: dbos.DefaultJobs()}
+}
+
 // RunWorker runs background work with the settings in cfg until ctx is
 // cancelled, waiting and retrying as jobs says. Its services count
 // expiries by now, and date what they save and send by it; DBOS's
@@ -53,7 +67,7 @@ const prepareSearchTimeout = time.Minute
 // every line. RunWorker closes listener, also when it fails before
 // serving. It returns the first error, joined with any error stopping
 // DBOS.
-func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
+func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time, logger *slog.Logger, listener net.Listener) (err error) {
 	defer listener.Close() //nolint:errcheck // Serving closes it too; a second Close only reports that.
 
 	// 1. Apply the search index's settings before any job writes to it. The
@@ -89,12 +103,13 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	client, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
+	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
 	if err != nil {
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	identityDB, mailDB := identitystore.New(pool, client), mailstore.New(pool, client)
+	jobsClient := dbos.NewClient(client)
+	identityDB, mailDB := identitystore.New(pool, jobsClient), mailstore.New(pool, jobsClient)
 
 	// The mailer decrypts the saved SMTP password, and the public URL starts
 	// the notices' links and names amplop to mail servers.
@@ -132,10 +147,14 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs dbos.Jobs, now func(
 		services.SyncSchedule = mailsync.NewSchedule(mailDB, client, access, now)
 		services.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
 	}
-	w, err := dbos.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, services, jobs, logger)
+	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, jobs.Kit, logger)
 	if err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
+	}
+	if err := dbos.Register(w, services, jobs.Waits, logger); err != nil {
+		pool.Close()
+		return errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown(), client.Close())
 	}
 
 	// 4. Launch DBOS: it resumes this worker's unfinished runs, then takes

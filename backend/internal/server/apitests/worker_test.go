@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	amplopdbos "amplop/internal/dbos"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
@@ -74,10 +75,10 @@ func TestWorkerIDHeldAfterUnfinishedStop(t *testing.T) {
 
 	// Then both fail: DBOS left the send running.
 	assert.True(t, stopped.Failed(), "the stop passed with the send still running")
-	assert.Contains(t, stopped.Messages(), amplopdbos.ErrShutdownUnfinished.Error())
+	assert.Contains(t, stopped.Messages(), dbosutil.ErrShutdownUnfinished.Error())
 	assert.True(t, restarted.Failed(), "a worker took the ID while the send ran on")
 	assert.Contains(t, restarted.Messages(), `worker ID "worker" is held: copy 2 (worker "worker", http://`)
-	assert.Contains(t, restarted.Messages(), amplopdbos.ErrShutdownUnfinished.Error())
+	assert.Contains(t, restarted.Messages(), dbosutil.ErrShutdownUnfinished.Error())
 }
 
 // A worker runs the jobs a request saved, and once stopped, its run having

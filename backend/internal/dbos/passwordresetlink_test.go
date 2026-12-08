@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -51,15 +52,15 @@ func (f *fakeLinks) sends() []PasswordResetLinkInput {
 // The send is retried 3 more times, waiting 1, 2, then 2 minutes; the docs
 // promise it.
 func TestPasswordResetLinkRetryPolicy(t *testing.T) {
-	assert.Equal(t, Retries{Attempts: 3, Base: time.Minute, Ceiling: 2 * time.Minute}, DefaultJobs().LinkRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: time.Minute, Ceiling: 2 * time.Minute}, DefaultJobs().LinkRetries)
 }
 
 // linkWorker launches a worker on url sending reset links with links,
 // retrying as jobs says.
-func linkWorker(t *testing.T, url string, links passwordResetLinks, jobs Jobs) *Worker {
+func linkWorker(t *testing.T, url string, links passwordResetLinks, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{PasswordResetLinks: links}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{PasswordResetLinks: links}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -68,10 +69,10 @@ func linkWorker(t *testing.T, url string, links passwordResetLinks, jobs Jobs) *
 
 // enqueueLink enqueues the reset link job for input by name, as a client
 // does, and returns its handle.
-func enqueueLink(t *testing.T, worker *Worker, input PasswordResetLinkInput) dbos.WorkflowHandle[passwordreset.Outcome] {
+func enqueueLink(t *testing.T, worker *dbosutil.Worker, input PasswordResetLinkInput) dbos.WorkflowHandle[passwordreset.Outcome] {
 	t.Helper()
 
-	handle, err := dbos.Enqueue[passwordreset.Outcome](worker.ctx, emailQueue, passwordResetLinkWorkflow, input)
+	handle, err := dbos.Enqueue[passwordreset.Outcome](worker.Context(), emailQueue, passwordResetLinkWorkflow, input)
 	require.NoError(t, err)
 	return handle
 }

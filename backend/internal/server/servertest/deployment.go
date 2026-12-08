@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/httpapi"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"
@@ -294,7 +294,7 @@ func (d *Deployment) jobs() (dbos.Client, error) {
 func newJobsClient(url string) (dbos.Client, error) {
 	return dbos.NewClient(context.Background(), dbos.ClientConfig{
 		DatabaseURL: url,
-		AppName:     amplopdbos.AppName,
+		AppName:     dbosutil.AppName,
 		Logger:      slog.New(slog.DiscardHandler),
 	})
 }

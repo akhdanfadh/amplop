@@ -117,11 +117,12 @@ components:
   dbos:                { in: internal/dbos }
   httpapi:             { in: internal/httpapi }
 
-  # Machinery that knows no feature: the settings, the loggers, the
-  # database kit with its generated queries, and the built web app. Each
-  # package has its own entry, because each has its own importers and
-  # libraries. No entry in this group lists a feature.
+  # Machinery that knows no feature: the settings, the job kit, the
+  # loggers, the database kit with its generated queries, and the built
+  # web app. Each package has its own entry, because each has its own
+  # importers and libraries. No entry in this group lists a feature.
   config:              { in: internal/infra/config }
+  dbosutil:            { in: internal/infra/dbosutil }
   logging:             { in: internal/infra/logging }
   postgres:            { in: internal/infra/postgres }
   postgres-sqlc:       { in: internal/infra/postgres/sqlc }
@@ -157,6 +158,7 @@ deps:
     mayDependOn:
       - config
       - dbos
+      - dbosutil
       - httpapi
       - identity-rules
       - identitystore
@@ -168,6 +170,7 @@ deps:
     mayDependOn:
       - config
       - dbos
+      - dbosutil
       - google
       - httpapi
       - identity-rules
@@ -213,7 +216,7 @@ deps:
   # A layer package imports the rules packages it connects, and the
   # library of its layer: HTTP, SQL or jobs.
   dbos:
-    mayDependOn: [identity-rules, logging, mail-rules]
+    mayDependOn: [dbosutil, identity-rules, mail-rules]
     canUse: [dbos-sdk, pgx]
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules]
@@ -230,6 +233,9 @@ deps:
     canUse: [pgerrcode, pgx]
   mail-sqlc:
     canUse: [pgx]
+  dbosutil:
+    mayDependOn: [logging]
+    canUse: [dbos-sdk, pgx]
   postgres:
     mayDependOn: [logging, postgres-sqlc]
     canUse: [dbos-sdk, goose, pgx]
@@ -255,6 +261,7 @@ deps:
     mayDependOn:
       - config
       - dbos
+      - dbosutil
       - googleemulator
       - httpapi
       - identity-rules

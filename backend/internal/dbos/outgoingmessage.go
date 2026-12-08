@@ -7,6 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/outgoingmessage"
 )
 
@@ -39,15 +40,15 @@ func outgoingMessageWorkflowID(messageID uuid.UUID) string {
 // registerOutgoingMessage registers the workflow that sends messages with
 // messages, or nothing when messages is nil, as when no Google client is
 // configured.
-func (w *Worker) registerOutgoingMessage(messages outgoingMessages) {
+func registerOutgoingMessage(w *dbosutil.Worker, messages outgoingMessages, jobs Jobs, logger *slog.Logger) error {
 	if messages == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input OutgoingMessageInput) (outgoingmessage.Status, error) {
-		return runOutgoingMessage(ctx, messages, input, w.jobs, w.logger)
+		return runOutgoingMessage(ctx, messages, input, jobs, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(outgoingMessageWorkflow))
-	w.Listen(googleSendQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(outgoingMessageWorkflow))
+	return w.Listen(googleSendQueue)
 }
 
 // runOutgoingMessage sends input's message, waiting and retrying as jobs
@@ -57,8 +58,8 @@ func (w *Worker) registerOutgoingMessage(messages outgoingMessages) {
 // [outgoingmessage.Sending.GiveUp], trying until that is saved.
 func runOutgoingMessage(ctx dbos.Context, messages outgoingMessages, input OutgoingMessageInput, jobs Jobs, logger *slog.Logger) (outgoingmessage.Status, error) {
 	id := input.MessageID
-	options := func(name string, policy Retries) []dbos.StepOption {
-		return append(policy.options(), dbos.WithStepName(name))
+	options := func(name string, policy dbosutil.Retries) []dbos.StepOption {
+		return append(policy.Options(), dbos.WithStepName(name))
 	}
 
 	// 1. Note Gmail's position before sending, which the check needs.
@@ -120,7 +121,7 @@ func giveUp(ctx dbos.Context, messages outgoingMessages, id uuid.UUID, cause err
 	for {
 		status, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (outgoingmessage.Status, error) {
 			return messages.GiveUp(stepCtx, id)
-		}, append(jobs.SendRetries.options(), dbos.WithStepName("give up"))...)
+		}, append(jobs.SendRetries.Options(), dbos.WithStepName("give up"))...)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

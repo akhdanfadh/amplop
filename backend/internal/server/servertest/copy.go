@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	amplopdbos "amplop/internal/dbos"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/logging"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server"
@@ -121,7 +121,7 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // It fails the test if the settings set one the kit keeps, if amplop
 // refuses them, or if a worker's ID (AMPLOP_WORKER_ID) is held. An ID is
 // held from a worker's launch until its run returns, and stays held
-// after a run that returned [amplopdbos.ErrShutdownUnfinished]: the work
+// after a run that returned [dbosutil.ErrShutdownUnfinished]: the work
 // DBOS left running goes on in the test's process.
 //
 // A worker pauses every schedule it saves before it starts, so none fires
@@ -227,7 +227,7 @@ func (d *Deployment) holdWorkerID(c *Copy) error {
 // exited frees c's worker ID once its run returned err, unless the run
 // left DBOS work running.
 func (c *Copy) exited(err error) {
-	if c.workerID == "" || errors.Is(err, amplopdbos.ErrShutdownUnfinished) {
+	if c.workerID == "" || errors.Is(err, dbosutil.ErrShutdownUnfinished) {
 		return
 	}
 	d := c.deployment
@@ -534,19 +534,19 @@ func appendCause(err, cause error) error {
 // DESIGN: every worker on a database, the "with users" template's
 // included, takes the same values: DBOS saves a queue's poll interval with
 // the queue at a worker's first start, and keeps it at later ones.
-func testJobs() amplopdbos.Jobs {
-	jobs := amplopdbos.DefaultJobs()
-	jobs.CheckDelay = 100 * time.Millisecond
-	jobs.GiveUpDelay = 100 * time.Millisecond
-	for _, retries := range []*amplopdbos.Retries{
-		&jobs.SendRetries, &jobs.CheckRetries, &jobs.LinkRetries, &jobs.NoticeRetries, &jobs.ListRetries,
-		&jobs.RevokeRetries, &jobs.ContentRetries, &jobs.SearchRetries, &jobs.SyncRetries,
+func testJobs() server.Jobs {
+	jobs := server.DefaultJobs()
+	jobs.Waits.CheckDelay = 100 * time.Millisecond
+	jobs.Waits.GiveUpDelay = 100 * time.Millisecond
+	for _, retries := range []*dbosutil.Retries{
+		&jobs.Waits.SendRetries, &jobs.Waits.CheckRetries, &jobs.Waits.LinkRetries, &jobs.Waits.NoticeRetries, &jobs.Waits.ListRetries,
+		&jobs.Waits.RevokeRetries, &jobs.Waits.ContentRetries, &jobs.Waits.SearchRetries, &jobs.Waits.SyncRetries,
 	} {
 		retries.Base = 10 * time.Millisecond
 		retries.Ceiling = 50 * time.Millisecond
 	}
-	jobs.QueuePoll = 20 * time.Millisecond
-	jobs.PauseSchedules = true
+	jobs.Kit.QueuePoll = 20 * time.Millisecond
+	jobs.Kit.PauseSchedules = true
 	return jobs
 }
 

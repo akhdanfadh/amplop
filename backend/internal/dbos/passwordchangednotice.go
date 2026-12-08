@@ -8,6 +8,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/dbosutil"
 )
 
 // passwordChangedNoticeWorkflow names the password changed notice in DBOS's
@@ -31,27 +32,27 @@ type passwordChangedNotices interface {
 
 // registerPasswordChangedNotice registers the workflow that sends password
 // changed notices with notices, or nothing when notices is nil.
-func (w *Worker) registerPasswordChangedNotice(notices passwordChangedNotices) {
+func registerPasswordChangedNotice(w *dbosutil.Worker, notices passwordChangedNotices, retries dbosutil.Retries, logger *slog.Logger) error {
 	if notices == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input PasswordChangedNoticeInput) (passwordreset.Outcome, error) {
-		return runPasswordChangedNotice(ctx, notices, input, w.jobs.NoticeRetries, w.logger)
+		return runPasswordChangedNotice(ctx, notices, input, retries, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(passwordChangedNoticeWorkflow))
-	w.Listen(emailQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(passwordChangedNoticeWorkflow))
+	return w.Listen(emailQueue)
 }
 
 // runPasswordChangedNotice sends the notice of input's change, retrying as
 // retries says, logs the outcome to logger by user ID, adding no address
 // itself, and returns it, or the send's error once its retries run out.
-func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, input PasswordChangedNoticeInput, retries Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
+func runPasswordChangedNotice(ctx dbos.Context, notices passwordChangedNotices, input PasswordChangedNoticeInput, retries dbosutil.Retries, logger *slog.Logger) (passwordreset.Outcome, error) {
 	// A send is not repeat-safe: one that succeeded just before a crash runs
 	// again, as does an unconfirmed one, which is retried on purpose; a
 	// second copy of this notice costs less than none.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (passwordreset.Outcome, error) {
 		return notices.Send(stepCtx, input.UserID, input.ChangedAt)
-	}, append(retries.options(), dbos.WithStepName("send notice"))...)
+	}, append(retries.Options(), dbos.WithStepName("send notice"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()

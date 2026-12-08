@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"amplop/internal/dbos"
 	"amplop/internal/infra/config"
 	"amplop/internal/server"
 )
@@ -18,5 +17,5 @@ func worker(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return server.RunWorker(ctx, cfg, dbos.DefaultJobs(), time.Now, logger, listener)
+	return server.RunWorker(ctx, cfg, server.DefaultJobs(), time.Now, logger, listener)
 }

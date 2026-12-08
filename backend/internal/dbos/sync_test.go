@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
@@ -222,9 +223,9 @@ func fullPlan() *fakePolls {
 
 // syncWorker launches a worker on url running syncs with full and polls,
 // retrying as jobs says.
-func syncWorker(t *testing.T, url string, full fullSyncs, polls polls, jobs Jobs) *Worker {
+func syncWorker(t *testing.T, url string, full fullSyncs, polls polls, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{FullSyncs: full, Polls: polls}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{FullSyncs: full, Polls: polls}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -232,9 +233,9 @@ func syncWorker(t *testing.T, url string, full fullSyncs, polls polls, jobs Jobs
 
 // enqueueSync enqueues syncedAccount's sync by name, as a client does, and
 // returns its handle.
-func enqueueSync(t *testing.T, worker *Worker) dbos.WorkflowHandle[SyncOutput] {
+func enqueueSync(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[SyncOutput] {
 	t.Helper()
-	handle, err := dbos.Enqueue[SyncOutput](worker.ctx, googleQueue, syncWorkflow,
+	handle, err := dbos.Enqueue[SyncOutput](worker.Context(), googleQueue, syncWorkflow,
 		SyncInput{AccountID: syncedAccount},
 		dbos.WithEnqueueDeduplicationID(syncDeduplication(syncedAccount)))
 	require.NoError(t, err)
@@ -315,7 +316,7 @@ func TestSyncPollResume(t *testing.T) {
 	}
 	first := syncWorker(t, url, &fakeSyncs{}, interrupted, DefaultJobs())
 	handle := enqueueSync(t, first)
-	receive(t, interrupted.blocked, "first worker's second part started")
+	postgrestest.Receive(t, interrupted.blocked, "first worker's second part started")
 	require.NoError(t, first.Shutdown())
 
 	// When the next worker with the same ID starts.
@@ -325,7 +326,7 @@ func TestSyncPollResume(t *testing.T) {
 
 	// Then it applies the second and third parts of the page read before,
 	// without planning or reading again.
-	again, err := dbos.RetrieveWorkflow[SyncOutput](second.ctx, handle.GetWorkflowID())
+	again, err := dbos.RetrieveWorkflow[SyncOutput](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	_, err = again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -586,7 +587,7 @@ func TestSyncFullResume(t *testing.T) {
 	interrupted := &fakeSyncs{pages: 3, blockPage: 1, pageBlocked: make(chan struct{}, 1)}
 	first := syncWorker(t, url, interrupted, fullPlan(), DefaultJobs())
 	handle := enqueueSync(t, first)
-	receive(t, interrupted.pageBlocked, "first worker's second page started")
+	postgrestest.Receive(t, interrupted.pageBlocked, "first worker's second page started")
 	require.NoError(t, first.Shutdown())
 	assert.Equal(t, "PENDING", workflowStatus(t, url, handle.GetWorkflowID()))
 
@@ -598,7 +599,7 @@ func TestSyncFullResume(t *testing.T) {
 
 	// Then it copies from the second page on, with the run the first
 	// started and the plan it chose, and completes.
-	again, err := dbos.RetrieveWorkflow[SyncOutput](second.ctx, handle.GetWorkflowID())
+	again, err := dbos.RetrieveWorkflow[SyncOutput](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	output, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -621,7 +622,7 @@ func TestSyncFailResume(t *testing.T) {
 	interrupted := &fakeSyncs{pages: 2, copyErr: mailsync.ErrProviderBusy, failBlocked: make(chan struct{}, 1)}
 	first := syncWorker(t, url, interrupted, fullPlan(), jobs)
 	handle := enqueueSync(t, first)
-	receive(t, interrupted.failBlocked, "first worker's fail started")
+	postgrestest.Receive(t, interrupted.failBlocked, "first worker's fail started")
 	require.NoError(t, first.Shutdown())
 
 	// When the next worker with the same ID starts.
@@ -630,7 +631,7 @@ func TestSyncFailResume(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it records the failure as the provider's, without copying again.
-	again, err := dbos.RetrieveWorkflow[SyncOutput](second.ctx, handle.GetWorkflowID())
+	again, err := dbos.RetrieveWorkflow[SyncOutput](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	output, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.ErrorContains(t, err, "sync failed: full: provider")
@@ -647,9 +648,9 @@ func TestSyncOnePerAccount(t *testing.T) {
 	worker := syncWorker(t, url, syncs, fullPlan(), DefaultJobs())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	enqueueSync(t, worker)
-	receive(t, syncs.pageBlocked, "first sync started")
+	postgrestest.Receive(t, syncs.pageBlocked, "first sync started")
 
-	_, err := dbos.Enqueue[SyncOutput](worker.ctx, googleQueue, syncWorkflow,
+	_, err := dbos.Enqueue[SyncOutput](worker.Context(), googleQueue, syncWorkflow,
 		SyncInput{AccountID: syncedAccount},
 		dbos.WithEnqueueDeduplicationID(syncDeduplication(syncedAccount)))
 
@@ -668,12 +669,12 @@ func (f fakeDue) Due(context.Context) ([]int64, error) {
 // scheduleWorker launches a worker on url that schedules syncs for due and
 // runs them with polls, retrying as jobs says, with the schedule paused so
 // only the test triggers it, and shuts it down when the test ends.
-func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Jobs) *Worker {
+func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, jobs, discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
-	require.NoError(t, dbos.PauseSchedule(worker.ctx, syncSchedule))
+	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	return worker
@@ -683,7 +684,7 @@ func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Jo
 func TestSyncSchedule(t *testing.T) {
 	worker := scheduleWorker(t, postgrestest.Migrated(t), fakeDue{}, fullPlan(), DefaultJobs())
 
-	schedule, err := dbos.GetSchedule(worker.ctx, syncSchedule)
+	schedule, err := dbos.GetSchedule(worker.Context(), syncSchedule)
 	require.NoError(t, err)
 
 	assert.Equal(t, "0 * * * * *", schedule.Schedule)
@@ -699,14 +700,14 @@ func TestSyncScheduleStarts(t *testing.T) {
 	worker := scheduleWorker(t, url, fakeDue{accounts: []int64{7, 8}}, polls, DefaultJobs())
 
 	for range 2 {
-		handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
+		handle, err := dbos.TriggerSchedule[int](worker.Context(), syncSchedule)
 		require.NoError(t, err)
 		started, err := handle.GetResult(dbos.WithHandleTimeout(wait))
 		require.NoError(t, err)
 		assert.Equal(t, 2, started)
 	}
 
-	runs, err := dbos.ListWorkflows(worker.ctx, dbos.WithFilterName(syncWorkflow))
+	runs, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(syncWorkflow))
 	require.NoError(t, err)
 	var deduplication []string
 	for _, run := range runs {
@@ -721,13 +722,14 @@ func TestSyncScheduleStarts(t *testing.T) {
 func TestScheduleSucceeded(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := scheduleWorker(t, url, fakeDue{}, fullPlan(), DefaultJobs())
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 
 	none, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
 	require.NoError(t, err)
-	handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
+	handle, err := dbos.TriggerSchedule[int](worker.Context(), syncSchedule)
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -746,15 +748,15 @@ func TestScheduleSucceeded(t *testing.T) {
 // no run fires for a workflow it lacks.
 func TestSyncScheduleDeleted(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	first, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{}}, DefaultJobs(), discard)
+	first, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{}}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, first.Shutdown())
 
-	second, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
+	second, err := newWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
-	_, err = dbos.GetSchedule(second.ctx, syncSchedule)
+	_, err = dbos.GetSchedule(second.Context(), syncSchedule)
 	require.Error(t, err)
 }
 
@@ -762,10 +764,10 @@ func TestSyncScheduleDeleted(t *testing.T) {
 // and 2 minutes, as the backend README says.
 func TestSyncRetryPolicy(t *testing.T) {
 	policy := DefaultJobs().SyncRetries
-	assert.Equal(t, Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, policy)
+	assert.Equal(t, dbosutil.Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, policy)
 	waits := make([]time.Duration, policy.Attempts)
 	for i := range waits {
-		waits[i] = policy.wait(i)
+		waits[i] = policy.Wait(i)
 	}
 	assert.Equal(t, []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 2 * time.Minute}, waits)
 }
@@ -799,9 +801,10 @@ func TestSyncRetryStopped(t *testing.T) {
 // the caller's deadline, which the API answers with 503.
 func TestClientScoped(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close(context.Background())) })

@@ -7,6 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 )
@@ -78,15 +79,15 @@ func messageBodiesDeduplication(accountID int64) string {
 
 // registerMessageBodies registers the body fetch workflow with bodies, or
 // nothing when bodies is nil, as when no Google client is configured.
-func (w *Worker) registerMessageBodies(bodies bodyFetches) {
+func registerMessageBodies(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) error {
 	if bodies == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input MessageBodiesInput) (MessageBodiesOutput, error) {
-		return runMessageBodies(ctx, bodies, input, w.logger)
+		return runMessageBodies(ctx, bodies, input, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(messageBodiesWorkflow))
-	w.Listen(googleQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(messageBodiesWorkflow))
+	return w.Listen(googleQueue)
 }
 
 // runMessageBodies fetches account input.AccountID's due bodies, a batch
@@ -132,14 +133,14 @@ func runMessageBodies(ctx dbos.Context, bodies bodyFetches, input MessageBodiesI
 // whose success is the heartbeat that tells members syncing works: body
 // work that stalls, e.g. behind a lock on message_parts, must not make
 // healthy syncing look stopped.
-func (w *Worker) registerMessageBodiesSchedule(bodies bodyFetches) error {
+func registerMessageBodiesSchedule(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) error {
 	if bodies == nil {
-		return dbos.DeleteSchedule(w.ctx, messageBodiesSchedule)
+		return w.RemoveSchedule(messageBodiesSchedule)
 	}
 	run := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (int, error) {
-		return startDueBodies(ctx, bodies, w.logger)
+		return startDueBodies(ctx, bodies, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(messageBodiesScheduleWorkflow))
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(messageBodiesScheduleWorkflow))
 	return w.AddSchedule(messageBodiesScheduleSpec)
 }
 

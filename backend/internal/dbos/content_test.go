@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
@@ -61,9 +62,9 @@ func (f *fakeContent) state() ([]messagecontent.Ref, []int64, int) {
 
 // contentWorker launches a worker on url deleting content from store,
 // retrying as jobs says, without Google settings.
-func contentWorker(t *testing.T, url string, store contentStore, jobs Jobs) *Worker {
+func contentWorker(t *testing.T, url string, store contentStore, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{MessageContent: store}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{MessageContent: store}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -75,7 +76,7 @@ func TestContentDeletion(t *testing.T) {
 	worker := contentWorker(t, postgrestest.Migrated(t), store, DefaultJobs())
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
 
-	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: ids})
+	handle, err := dbos.Enqueue[int](worker.Context(), contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: ids})
 	require.NoError(t, err)
 	deleted, err := handle.GetResult(dbos.WithHandleTimeout(wait))
 
@@ -93,7 +94,7 @@ func TestContentDeletionGivesUp(t *testing.T) {
 	store := &fakeContent{err: errors.New("store down")}
 	worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
 
-	handle, err := dbos.Enqueue[int](worker.ctx, contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: []uuid.UUID{uuid.New()}})
+	handle, err := dbos.Enqueue[int](worker.Context(), contentQueue, contentDeletionWorkflow, ContentDeletionInput{AccountID: 7, BlobIDs: []uuid.UUID{uuid.New()}})
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 
@@ -105,7 +106,7 @@ func TestContentDeletionGivesUp(t *testing.T) {
 // Content deletions are retried 5 more times, waiting 1, 2, 4, 8, then 15
 // minutes, as the docs promise.
 func TestContentRetryPolicy(t *testing.T) {
-	assert.Equal(t, Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().ContentRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().ContentRetries)
 }
 
 // A disconnected account's content is deleted by prefix; a store that
@@ -119,7 +120,7 @@ func TestAccountContentDeletion(t *testing.T) {
 			store := &fakeContent{err: storeErr}
 			worker := contentWorker(t, postgrestest.Migrated(t), store, jobs)
 
-			handle, err := dbos.Enqueue[struct{}](worker.ctx, contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
+			handle, err := dbos.Enqueue[struct{}](worker.Context(), contentQueue, accountContentDeletionWorkflow, AccountContentDeletionInput{AccountID: 9})
 			require.NoError(t, err)
 			_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 

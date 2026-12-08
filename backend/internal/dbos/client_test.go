@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
@@ -37,9 +38,10 @@ func clientStack(t *testing.T) (*identitystore.DB, *mailstore.DB, *pgx.Conn, str
 	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
 	require.NoError(t, err)
 
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -113,9 +115,10 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	// Given a recovery whose enqueue waits for a lock held elsewhere, on a
 	// pool of its own the test closes.
 	_, _, conn, url := clientStack(t)
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 	pool, err := postgres.Open(t.Context(), url, "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -149,13 +152,6 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	var events int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events").Scan(&events))
 	assert.Zero(t, events, "the recovery rolled back")
-}
-
-// A client needs the workflow tables amplop migrate creates.
-func TestClientUnmigrated(t *testing.T) {
-	_, err := NewClient(t.Context(), postgrestest.Empty(t), discard)
-
-	require.ErrorContains(t, err, "is at schema version 0")
 }
 
 // linkWorkflows lists the reset link workflows saved in DBOS's tables, by
@@ -349,9 +345,10 @@ func TestClientSync(t *testing.T) {
 	// When an account is connected, and its sync enqueued again.
 	account, err := connectAdmin(t, db, conn)
 	require.NoError(t, err)
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 	tx, err := conn.Begin(t.Context())
 	require.NoError(t, err)
 	enqueued, err := client.EnqueueSync(t.Context(), tx, account.ID)

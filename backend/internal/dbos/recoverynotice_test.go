@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/recovery"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
@@ -107,15 +108,15 @@ func (f *fakeNotices) calls() (int, []int64) {
 // The list is retried 10 more times within about 5 minutes; the docs
 // promise it. The send uses [Jobs.NoticeRetries].
 func TestRecoveryNoticeRetryPolicy(t *testing.T) {
-	assert.Equal(t, Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute}, DefaultJobs().ListRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 10, Base: time.Second, Ceiling: time.Minute}, DefaultJobs().ListRetries)
 }
 
 // noticeWorker launches a worker on url sending notices with notices,
 // retrying as jobs says.
-func noticeWorker(t *testing.T, url string, notices recoveryNotices, jobs Jobs) *Worker {
+func noticeWorker(t *testing.T, url string, notices recoveryNotices, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{RecoveryNotices: notices}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{RecoveryNotices: notices}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -123,10 +124,10 @@ func noticeWorker(t *testing.T, url string, notices recoveryNotices, jobs Jobs) 
 
 // enqueueNotice enqueues the notice of [recoveredID]'s recovery at
 // [recoveredAt] by name, as a client does, and returns its handle.
-func enqueueNotice(t *testing.T, worker *Worker) dbos.WorkflowHandle[[]recipientOutcome] {
+func enqueueNotice(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[[]recipientOutcome] {
 	t.Helper()
 
-	handle, err := dbos.Enqueue[[]recipientOutcome](worker.ctx, emailQueue, recoveryNoticeWorkflow, RecoveryNoticeInput{UserID: recoveredID, RecoveredAt: recoveredAt})
+	handle, err := dbos.Enqueue[[]recipientOutcome](worker.Context(), emailQueue, recoveryNoticeWorkflow, RecoveryNoticeInput{UserID: recoveredID, RecoveredAt: recoveredAt})
 	require.NoError(t, err)
 	return handle
 }
@@ -214,7 +215,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 	interrupted := &fakeNotices{admins: admins, blockOn: firstAdmin, sendBlocked: make(chan struct{}, 1)}
 	first := noticeWorker(t, url, interrupted, DefaultJobs())
 	handle := enqueueNotice(t, first)
-	receive(t, interrupted.sendBlocked, "first worker's second send started")
+	postgrestest.Receive(t, interrupted.sendBlocked, "first worker's second send started")
 	require.NoError(t, first.Shutdown())
 	assert.Equal(t, "PENDING", workflowStatus(t, url, handle.GetWorkflowID()))
 
@@ -225,7 +226,7 @@ func TestRecoveryNoticeResume(t *testing.T) {
 
 	// Then the notice reaches everyone, the list made and the first send
 	// done only by the first worker.
-	again, err := dbos.RetrieveWorkflow[[]recipientOutcome](second.ctx, handle.GetWorkflowID())
+	again, err := dbos.RetrieveWorkflow[[]recipientOutcome](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	outcomes, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -281,7 +282,7 @@ func TestRecoveryNoticeResumeList(t *testing.T) {
 	interrupted := &fakeNotices{blockList: true, listBlocked: make(chan struct{}, 1)}
 	first := noticeWorker(t, url, interrupted, DefaultJobs())
 	handle := enqueueNotice(t, first)
-	receive(t, interrupted.listBlocked, "first worker's list started")
+	postgrestest.Receive(t, interrupted.listBlocked, "first worker's list started")
 	require.NoError(t, first.Shutdown())
 	assert.Equal(t, "PENDING", workflowStatus(t, url, handle.GetWorkflowID()))
 
@@ -291,7 +292,7 @@ func TestRecoveryNoticeResumeList(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	// Then it lists and sends.
-	again, err := dbos.RetrieveWorkflow[[]recipientOutcome](second.ctx, handle.GetWorkflowID())
+	again, err := dbos.RetrieveWorkflow[[]recipientOutcome](second.Context(), handle.GetWorkflowID())
 	require.NoError(t, err)
 	outcomes, err := again.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)

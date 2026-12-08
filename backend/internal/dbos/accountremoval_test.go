@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
@@ -55,10 +56,10 @@ func (f *fakeRemovals) calls() ([]int64, []int64) {
 
 // removalWorker launches a worker on url revoking tokens with
 // removals, retrying as jobs says.
-func removalWorker(t *testing.T, url string, removals accountRemovals, jobs Jobs) *Worker {
+func removalWorker(t *testing.T, url string, removals accountRemovals, jobs Jobs) *dbosutil.Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "worker", Services{AccountRemovals: removals}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{AccountRemovals: removals}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -67,10 +68,10 @@ func removalWorker(t *testing.T, url string, removals accountRemovals, jobs Jobs
 
 // enqueueRemoval enqueues removal 7's job by name, as a client does,
 // and returns its handle.
-func enqueueRemoval(t *testing.T, worker *Worker) dbos.WorkflowHandle[connectedaccount.RevokeOutcome] {
+func enqueueRemoval(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[connectedaccount.RevokeOutcome] {
 	t.Helper()
 
-	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](worker.ctx, googleQueue, accountRemovalWorkflow,
+	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](worker.Context(), googleQueue, accountRemovalWorkflow,
 		AccountRemovalInput{RemovalID: 7})
 	require.NoError(t, err)
 	return handle
@@ -124,7 +125,7 @@ func TestAccountRemovalDiscardFails(t *testing.T) {
 // Removals are retried 5 more times, waiting 1, 2, 4, 8, then 15
 // minutes, as the backend README promises.
 func TestRevokeRetryPolicy(t *testing.T) {
-	assert.Equal(t, Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().RevokeRetries)
+	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultJobs().RevokeRetries)
 }
 
 // accountRemovalWorkflows lists the account removal workflows saved in
@@ -143,11 +144,11 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 func TestRemovalWaitsForGoogle(t *testing.T) {
 	// Given a removal queued while a worker without Google runs.
 	url := postgrestest.Migrated(t)
-	without, err := NewWorker(url, "without-google", Services{}, DefaultJobs(), discard)
+	without, err := newWorker(url, "without-google", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, without.Launch())
 	t.Cleanup(func() { assert.NoError(t, without.Shutdown()) })
-	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](without.ctx, googleQueue, accountRemovalWorkflow,
+	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](without.Context(), googleQueue, accountRemovalWorkflow,
 		AccountRemovalInput{RemovalID: 7})
 	require.NoError(t, err)
 
@@ -162,7 +163,7 @@ func TestRemovalWaitsForGoogle(t *testing.T) {
 
 	// When a worker with Google starts, it revokes it.
 	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	with, err := NewWorker(url, "with-google", Services{AccountRemovals: removals}, DefaultJobs(), discard)
+	with, err := newWorker(url, "with-google", Services{AccountRemovals: removals}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	require.NoError(t, with.Launch())
 	t.Cleanup(func() { assert.NoError(t, with.Shutdown()) })

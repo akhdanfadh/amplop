@@ -10,6 +10,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"amplop/internal/identity/recovery"
+	"amplop/internal/infra/dbosutil"
 )
 
 // recoveryNoticeWorkflow names the recovery notice in DBOS's tables, where
@@ -48,15 +49,15 @@ type recipientOutcome struct {
 // send is not repeat-safe: one that succeeded just before a crash runs
 // again, as does an unconfirmed one, which is retried on purpose; a second
 // copy of this notice costs less than none.
-func (w *Worker) registerRecoveryNotice(notices recoveryNotices) {
+func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, jobs Jobs, logger *slog.Logger) error {
 	if notices == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input RecoveryNoticeInput) ([]recipientOutcome, error) {
-		return runRecoveryNotice(ctx, notices, input, w.jobs, w.logger)
+		return runRecoveryNotice(ctx, notices, input, jobs, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(recoveryNoticeWorkflow))
-	w.Listen(emailQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(recoveryNoticeWorkflow))
+	return w.Listen(emailQueue)
 }
 
 // runRecoveryNotice lists the active administrators, then sends each the
@@ -69,7 +70,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	// 1. List the administrators. DBOS records the list, so a resumed run
 	// gets this one back instead of listing again.
 	admins, err := dbos.RunAsStep(ctx, notices.Administrators,
-		append(jobs.ListRetries.options(), dbos.WithStepName("list administrators"))...)
+		append(jobs.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return nil, ctx.Err()
@@ -93,7 +94,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	for _, admin := range admins {
 		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (recovery.NoticeOutcome, error) {
 			return notices.Send(stepCtx, input.UserID, input.RecoveredAt, admin)
-		}, append(jobs.NoticeRetries.options(), dbos.WithStepName("send notice"))...)
+		}, append(jobs.NoticeRetries.Options(), dbos.WithStepName("send notice"))...)
 		if ctx.Err() != nil {
 			// The worker is stopping; the next one resumes at this send.
 			return outcomes, ctx.Err()

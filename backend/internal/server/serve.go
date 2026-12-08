@@ -32,6 +32,7 @@ import (
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/webapp"
 	"amplop/internal/mail/connectedaccount"
@@ -71,11 +72,12 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	// that need them, e.g. a reset link's with its request; the worker runs
 	// them. Not ctx: it ends at the shutdown signal, while requests still
 	// drain; Close stops the client after them.
-	jobs, err := dbos.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
+	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	defer func() { err = errors.Join(err, jobs.Close()) }()
+	defer func() { err = errors.Join(err, client.Close()) }()
+	jobs := dbos.NewClient(client)
 	identityDB, mailDB := identitystore.New(pool, jobs), mailstore.New(pool, jobs)
 
 	// 3. Warn when setup is done but its token is still configured.

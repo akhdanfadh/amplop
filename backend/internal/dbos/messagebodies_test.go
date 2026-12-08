@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/messagecontent"
@@ -81,22 +82,22 @@ func (f *fakeBodies) recorded() (checks int, fetches []int64) {
 // bodiesWorker launches a worker on url fetching bodies with bodies, its
 // sync schedule picking syncs with due; both schedules are paused, so only
 // the test triggers them.
-func bodiesWorker(t *testing.T, url string, bodies bodyFetches, due dueSyncs) *Worker {
+func bodiesWorker(t *testing.T, url string, bodies bodyFetches, due dueSyncs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := NewWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultJobs(), discard)
+	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
-	require.NoError(t, dbos.PauseSchedule(worker.ctx, syncSchedule))
-	require.NoError(t, dbos.PauseSchedule(worker.ctx, messageBodiesSchedule))
+	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))
+	require.NoError(t, dbos.PauseSchedule(worker.Context(), messageBodiesSchedule))
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	return worker
 }
 
 // runBodies enqueues syncedAccount's body fetch and returns its result.
-func runBodies(t *testing.T, worker *Worker) (MessageBodiesOutput, error) {
+func runBodies(t *testing.T, worker *dbosutil.Worker) (MessageBodiesOutput, error) {
 	t.Helper()
-	handle, err := dbos.Enqueue[MessageBodiesOutput](worker.ctx, googleQueue, messageBodiesWorkflow, MessageBodiesInput{AccountID: syncedAccount})
+	handle, err := dbos.Enqueue[MessageBodiesOutput](worker.Context(), googleQueue, messageBodiesWorkflow, MessageBodiesInput{AccountID: syncedAccount})
 	require.NoError(t, err)
 	return handle.GetResult(dbos.WithHandleTimeout(wait))
 }
@@ -160,9 +161,9 @@ func TestMessageBodiesLimit(t *testing.T) {
 
 // triggerBodies runs the minute's body schedule once and returns how many
 // body fetches it asked for.
-func triggerBodies(t *testing.T, worker *Worker) int {
+func triggerBodies(t *testing.T, worker *dbosutil.Worker) int {
 	t.Helper()
-	handle, err := dbos.TriggerSchedule[int](worker.ctx, messageBodiesSchedule)
+	handle, err := dbos.TriggerSchedule[int](worker.Context(), messageBodiesSchedule)
 	require.NoError(t, err)
 	started, err := handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
@@ -170,9 +171,9 @@ func triggerBodies(t *testing.T, worker *Worker) int {
 }
 
 // bodyRuns returns the deduplication IDs of the body fetch runs.
-func bodyRuns(t *testing.T, worker *Worker) []string {
+func bodyRuns(t *testing.T, worker *dbosutil.Worker) []string {
 	t.Helper()
-	runs, err := dbos.ListWorkflows(worker.ctx, dbos.WithFilterName(messageBodiesWorkflow))
+	runs, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(messageBodiesWorkflow))
 	require.NoError(t, err)
 	var ids []string
 	for _, run := range runs {
@@ -185,19 +186,19 @@ func bodyRuns(t *testing.T, worker *Worker) []string {
 // sync schedule; a worker without Google deletes the schedule.
 func TestMessageBodiesSchedule(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	first, err := NewWorker(url, "worker", Services{MessageBodies: &fakeBodies{}}, DefaultJobs(), discard)
+	first, err := newWorker(url, "worker", Services{MessageBodies: &fakeBodies{}}, DefaultJobs(), discard)
 	require.NoError(t, err)
-	schedule, err := dbos.GetSchedule(first.ctx, messageBodiesSchedule)
+	schedule, err := dbos.GetSchedule(first.Context(), messageBodiesSchedule)
 	require.NoError(t, err)
 	assert.Equal(t, "0 * * * * *", schedule.Schedule)
 	assert.Equal(t, "UTC", schedule.CronTimezone)
 	assert.Equal(t, messageBodiesScheduleWorkflow, schedule.WorkflowName)
 	require.NoError(t, first.Shutdown())
 
-	second, err := NewWorker(url, "worker", Services{}, DefaultJobs(), discard)
+	second, err := newWorker(url, "worker", Services{}, DefaultJobs(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
-	_, err = dbos.GetSchedule(second.ctx, messageBodiesSchedule)
+	_, err = dbos.GetSchedule(second.Context(), messageBodiesSchedule)
 	require.Error(t, err)
 }
 
@@ -212,7 +213,7 @@ func TestMessageBodiesScheduleStarts(t *testing.T) {
 	assert.Equal(t, 1, triggerBodies(t, worker))
 	require.Eventually(t, func() bool { _, fetches := bodies.recorded(); return len(fetches) == 2 }, wait, 50*time.Millisecond)
 	require.Eventually(t, func() bool {
-		runs, err := dbos.ListWorkflows(worker.ctx, dbos.WithFilterName(messageBodiesWorkflow), dbos.WithFilterStatus(dbos.WorkflowStatusError))
+		runs, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(messageBodiesWorkflow), dbos.WithFilterStatus(dbos.WorkflowStatusError))
 		require.NoError(t, err)
 		return len(runs) == 1
 	}, wait, 50*time.Millisecond)
@@ -250,13 +251,14 @@ func TestMessageBodiesScheduleApart(t *testing.T) {
 	bodies := &fakeBodies{accounts: []int64{syncedAccount}, pickHold: make(chan struct{})}
 	worker := bodiesWorker(t, url, bodies, fakeDue{})
 	t.Cleanup(func() { close(bodies.pickHold) })
-	client, err := NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	client := NewClient(kit)
 
-	_, err = dbos.TriggerSchedule[int](worker.ctx, messageBodiesSchedule)
+	_, err = dbos.TriggerSchedule[int](worker.Context(), messageBodiesSchedule)
 	require.NoError(t, err)
-	handle, err := dbos.TriggerSchedule[int](worker.ctx, syncSchedule)
+	handle, err := dbos.TriggerSchedule[int](worker.Context(), syncSchedule)
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)

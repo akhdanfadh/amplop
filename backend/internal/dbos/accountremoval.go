@@ -7,6 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 )
 
@@ -32,27 +33,27 @@ type accountRemovals interface {
 // registerAccountRemoval registers the workflow that revokes tokens with
 // removals, or nothing when removals is nil, as when no Google client
 // is configured.
-func (w *Worker) registerAccountRemoval(removals accountRemovals) {
+func registerAccountRemoval(w *dbosutil.Worker, removals accountRemovals, retries dbosutil.Retries, logger *slog.Logger) error {
 	if removals == nil {
-		return
+		return nil
 	}
 	run := func(ctx dbos.Context, input AccountRemovalInput) (connectedaccount.RevokeOutcome, error) {
-		return runAccountRemoval(ctx, removals, input, w.jobs.RevokeRetries, w.logger)
+		return runAccountRemoval(ctx, removals, input, retries, logger)
 	}
-	dbos.RegisterWorkflow(w.ctx, run, dbos.WithWorkflowName(accountRemovalWorkflow))
-	w.Listen(googleQueue)
+	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(accountRemovalWorkflow))
+	return w.Listen(googleQueue)
 }
 
 // runAccountRemoval revokes input's token, retrying each step as retries
 // says, logs the outcome to logger by removal ID, and returns it. When Google
 // keeps failing past the retries, it discards the removal, so the sealed
 // token is not kept, and returns the removal's error.
-func runAccountRemoval(ctx dbos.Context, removals accountRemovals, input AccountRemovalInput, retries Retries, logger *slog.Logger) (connectedaccount.RevokeOutcome, error) {
+func runAccountRemoval(ctx dbos.Context, removals accountRemovals, input AccountRemovalInput, retries dbosutil.Retries, logger *slog.Logger) (connectedaccount.RevokeOutcome, error) {
 	// 1. Revoke. Revoking is repeat-safe: Google takes a token it no
 	// longer knows as revoked, and a finished one leaves nothing to do.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (connectedaccount.RevokeOutcome, error) {
 		return removals.Revoke(stepCtx, input.RemovalID)
-	}, append(retries.options(), dbos.WithStepName("revoke token"))...)
+	}, append(retries.Options(), dbos.WithStepName("revoke token"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()
@@ -70,6 +71,6 @@ func runAccountRemoval(ctx dbos.Context, removals accountRemovals, input Account
 	logger.WarnContext(ctx, "account removal failed", "removal_id", input.RemovalID, "err", err)
 	_, discardErr := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, removals.Discard(stepCtx, input.RemovalID)
-	}, append(retries.options(), dbos.WithStepName("discard token"))...)
+	}, append(retries.Options(), dbos.WithStepName("discard token"))...)
 	return "", errors.Join(err, discardErr)
 }
