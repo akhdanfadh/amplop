@@ -19,11 +19,11 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/infra/httpapi"
 )
 
 const deactivatedPassword = "a long member password"
@@ -326,7 +326,7 @@ func deactivatedAPI(t *testing.T, f deactivatedAccounts) (*http.Cookie, func(met
 	}))
 	// This cookie is the base64url encoding of 32 zero bytes.
 	admin := &http.Cookie{Name: "__Host-amplop-session", Value: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
-	api := httpapi.New(discard, httpapi.Services{Session: f.sessions, Members: f.members})
+	api := newIdentityAPI(discard, identityapi.Services{Session: f.sessions, Members: f.members})
 	send := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/api/v0"+path, strings.NewReader(body))
 		request.Header.Set("Origin", "http://example.com")

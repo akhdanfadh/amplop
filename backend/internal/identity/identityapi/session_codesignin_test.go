@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 )
 
@@ -35,7 +36,7 @@ func (f *fakeCodeSignIn) Complete(_ context.Context, secret, code string, device
 	return f.issued, f.err
 }
 
-func postCode(api *API, body, origin string) *httptest.ResponseRecorder {
+func postCode(api *httpapi.API, body, origin string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions/totp", strings.NewReader(body))
 	request.Header.Set("Content-Type", jsonContentType)
 	request.Header.Set("Origin", origin)
@@ -54,7 +55,7 @@ func TestCreateSessionWithCode(t *testing.T) {
 		State:  session.State{ExpiresAt: cookieTime.Add(time.Hour)},
 	}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{CodeSignIn: service, Now: cookieClock})
+	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{CodeSignIn: service, Now: cookieClock})
 
 	response := postCode(api, `{"code":"012345"}`, "http://example.com")
 
@@ -99,7 +100,7 @@ func TestCodeSessionProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeCodeSignIn{err: c.err, issued: session.Issued{Secret: "must-not-issue"}}
-			api := New(discard, Services{CodeSignIn: service})
+			api := newAPI(discard, Services{CodeSignIn: service})
 
 			response := postCode(api, `{"code":"012345"}`, "http://example.com")
 
@@ -133,7 +134,7 @@ func TestCodeSessionRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeCodeSignIn{}
-			response := postCode(New(discard, Services{CodeSignIn: service}), c.body, c.origin)
+			response := postCode(newAPI(discard, Services{CodeSignIn: service}), c.body, c.origin)
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			assert.Zero(t, service.calls)
 			assert.NotContains(t, response.Body.String(), "123456")
@@ -142,15 +143,15 @@ func TestCodeSessionRequestGate(t *testing.T) {
 }
 
 func TestCodeSessionOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	path := doc.Paths["/sessions/totp"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Post)
-	assert.Equal(t, access.Public, operationAccess(path.Post))
+	assert.Equal(t, access.Public, levelOf(doc, path.Post))
 	assert.Equal(t, []map[string][]string{{challengeSecuritySchemeName: {}}}, path.Post.Security)
 	assert.Empty(t, path.Post.Parameters, "the browser supplies the HttpOnly cookie automatically")
 	require.NotNil(t, path.Post.Responses["201"].Headers["Set-Cookie"])
 	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
 	require.NotNil(t, deactivated)
-	assert.Equal(t, ProblemPrefix+"account-deactivated", deactivated.Type)
+	assert.Equal(t, httpapi.ProblemPrefix+"account-deactivated", deactivated.Type)
 }

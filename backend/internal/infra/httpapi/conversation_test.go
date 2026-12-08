@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 )
@@ -63,7 +62,7 @@ func (f *fakeConversations) Get(_ context.Context, userID int64, id uuid.UUID) (
 }
 
 func newConversationsAPI(conversations *fakeConversations) *API {
-	return New(discard, Services{Conversations: conversations, Session: memberSessions(account.RoleMember)})
+	return New(discard, memberCheck, Services{Conversations: conversations})
 }
 
 var (
@@ -317,11 +316,11 @@ func newActionsAPI(actions *fakeConversationActions) *API {
 // [newActionsAPI] does, and reads places and conversations with
 // conversations.
 func newActionsCountsAPI(actions *fakeConversationActions, conversations *fakeConversations) *API {
-	services := Services{Conversations: conversations, Session: memberSessions(account.RoleMember)}
+	services := Services{Conversations: conversations}
 	if actions != nil {
 		services.ConversationActions = actions
 	}
-	return New(discard, services)
+	return New(discard, memberCheck, services)
 }
 
 var goneID = uuid.MustParse("0b1b2c3d-0000-4000-8000-000000000002")
@@ -466,7 +465,7 @@ func TestChangeConversations(t *testing.T) {
 // The contract names the places a change takes, so a client learns which
 // views a change can name, e.g. which lists a move can leave, from it.
 func TestChangePlaceSchema(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := New(discard, nil, Services{}).document()
 
 	place := doc.Components.Schemas.Map()[changePlaceSchemaName]
 	add := doc.Components.Schemas.Map()["ConversationChange"].Properties["add"]

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
@@ -24,11 +23,11 @@ var (
 // newLabelsAPI returns an API that changes labels with labels, or with no
 // Google client configured when labels is nil.
 func newLabelsAPI(labels *fakeLabels) *API {
-	services := Services{Session: memberSessions(account.RoleMember)}
+	services := Services{}
 	if labels != nil {
 		services.Labels = labels
 	}
-	return New(discard, services)
+	return New(discard, memberCheck, services)
 }
 
 // Creating a label answers 201 with it as the provider saved it; a label

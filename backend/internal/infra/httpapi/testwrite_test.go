@@ -44,7 +44,7 @@ func newTestWriteAPI(logger *slog.Logger, writes *testWrites) *API {
 
 // newTestWriteAPIWith is [newTestWriteAPI] built on services.
 func newTestWriteAPIWith(logger *slog.Logger, writes *testWrites, services Services) *API {
-	a := New(logger, services)
+	a := New(logger, nil, services)
 	huma.Register(a.Public(), huma.Operation{
 		OperationID:   "createTestWrite",
 		Method:        http.MethodPost,

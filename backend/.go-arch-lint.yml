@@ -112,6 +112,9 @@ components:
   mailstore:           { in: internal/mail/mailstore }
   mail-sqlc:           { in: internal/mail/mailstore/sqlc }
 
+  # Each area's HTTP operations, on the HTTP kit.
+  identityapi:         { in: internal/identity/identityapi }
+
   # Each area's background jobs, on the job kit.
   identityjobs:        { in: internal/identity/identityjobs }
   mailjobs:            { in: internal/mail/mailjobs }
@@ -160,7 +163,6 @@ deps:
     mayDependOn:
       - config
       - dbosutil
-      - httpapi
       - identity-rules
       - identityjobs
       - identitystore
@@ -176,6 +178,7 @@ deps:
       - google
       - httpapi
       - identity-rules
+      - identityapi
       - identityjobs
       - identitystore
       - mail-rules
@@ -222,6 +225,11 @@ deps:
   httpapi:
     mayDependOn: [identity-rules, logging, mail-rules, webapp]
     canUse: [gin, huma, rate]
+  # An area's HTTP package imports its own area's rules packages and the
+  # HTTP kit.
+  identityapi:
+    mayDependOn: [httpapi, identity-rules]
+    canUse: [huma]
   # An area's jobs package imports its own area's rules packages and the
   # job kit. Not its store: the store declares the interface, and server
   # hands the jobs package's client to it.

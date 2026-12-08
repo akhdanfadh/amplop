@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -22,6 +22,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 )
@@ -82,7 +83,7 @@ const (
 	totpAuthAuthenticated
 )
 
-func requestTOTP(api *API, method string, auth totpAuth) *httptest.ResponseRecorder {
+func requestTOTP(api *httpapi.API, method string, auth totpAuth) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, "/api/v0/totp", nil)
 	request.Header.Set("Origin", "http://"+request.Host)
 	if auth == totpAuthAuthenticated {
@@ -95,7 +96,7 @@ func requestTOTP(api *API, method string, auth totpAuth) *httptest.ResponseRecor
 
 // postTOTP sends body as JSON to the two-factor operation at path, below
 // /api/v0/totp.
-func postTOTP(api *API, path, body, origin string, auth totpAuth) *httptest.ResponseRecorder {
+func postTOTP(api *httpapi.API, path, body, origin string, auth totpAuth) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/totp"+path, strings.NewReader(body))
 	request.Header.Set("Content-Type", jsonContentType)
 	request.Header.Set("Origin", origin)
@@ -158,7 +159,7 @@ func TestStartTOTPEnrollment(t *testing.T) {
 		t.Run(string(sessions.identity.User.Role), func(t *testing.T) {
 			service := &fakeTOTP{started: totp.Started{Secret: "manual-secret", URI: "otpauth://test"}}
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
 
 			response := postTOTP(api, "", `{"password":"current password"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -187,7 +188,7 @@ func TestGetTOTPStatus(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s %t", status.State, status.BackupCodesWaiting), func(t *testing.T) {
 			service := &fakeTOTP{status: status}
-			response := requestTOTP(New(discard, Services{TOTP: service, Session: enrollingSessions()}), http.MethodGet, totpAuthAuthenticated)
+			response := requestTOTP(newAPI(discard, Services{TOTP: service, Session: enrollingSessions()}), http.MethodGet, totpAuthAuthenticated)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, fmt.Sprintf(`{"data":{"status":"%s","backupCodesLeft":%d,"backupCodesWaiting":%t}}`,
 				status.State, status.BackupCodesLeft, status.BackupCodesWaiting), response.Body.String())
@@ -201,7 +202,7 @@ func TestTOTPRequiresSession(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		t.Run(method, func(t *testing.T) {
 			service := &fakeTOTP{}
-			response := requestTOTP(New(discard, Services{TOTP: service}), method, totpAuthAnonymous)
+			response := requestTOTP(newAPI(discard, Services{TOTP: service}), method, totpAuthAnonymous)
 			require.Equal(t, http.StatusUnauthorized, response.Code)
 			assert.Zero(t, service.calls)
 			assert.NotContains(t, response.Body.String(), "secret")
@@ -227,7 +228,7 @@ func TestStartTOTPProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{err: fmt.Errorf("wrapped: %w", c.err), started: totp.Started{Secret: "must-not-reveal"}}
-			api := New(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
+			api := newAPI(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 
 			response := postTOTP(api, "", `{"password":"wrong password"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -240,7 +241,7 @@ func TestStartTOTPProblems(t *testing.T) {
 				assertFieldHoldsDetail(t, response.Body.Bytes(), "body.password")
 			}
 			if c.problem == "sign-in-throttled" {
-				assert.NotEmpty(t, response.Header().Get(RetryAfterHeader))
+				assert.NotEmpty(t, response.Header().Get(httpapi.RetryAfterHeader))
 			}
 		})
 	}
@@ -259,7 +260,7 @@ func TestStartTOTPRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{}
-			api := New(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
+			api := newAPI(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 
 			response := postTOTP(api, "", c.body, c.origin, c.auth)
 
@@ -274,7 +275,7 @@ func TestTOTPUnexpectedFailure(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			service := &fakeTOTP{err: errors.New("private storage cause")}
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: memberSessions(account.RoleMember)})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 			var response *httptest.ResponseRecorder
 			if method == http.MethodGet {
 				response = requestTOTP(api, method, totpAuthAuthenticated)
@@ -295,7 +296,7 @@ func TestTOTPUnexpectedFailure(t *testing.T) {
 func TestCheckTOTPEnrollmentCode(t *testing.T) {
 	service := &fakeTOTP{codes: totp.Codes{Codes: tenCodes, Token: "one-time-token"}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
+	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
 
 	response := postTOTP(api, "/enrollment/code", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -333,7 +334,7 @@ func TestCheckTOTPCodeProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{err: fmt.Errorf("check: %w", c.err), codes: totp.Codes{Codes: []string{"must-not-reveal"}}}
-			api := New(discard, Services{TOTP: service, Session: enrollingSessions()})
+			api := newAPI(discard, Services{TOTP: service, Session: enrollingSessions()})
 
 			response := postTOTP(api, "/enrollment/code", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -365,7 +366,7 @@ func TestCheckTOTPCodeRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{}
-			api := New(discard, Services{TOTP: service, Session: enrollingSessions()})
+			api := newAPI(discard, Services{TOTP: service, Session: enrollingSessions()})
 
 			response := postTOTP(api, "/enrollment/code", c.body, c.origin, c.auth)
 
@@ -404,7 +405,7 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 		BackupCodesLeft: 10,
 	}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: sessions, Enrollment: service, Now: cookieClock})
+	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: sessions, Enrollment: service, Now: cookieClock})
 
 	response := postTOTP(api, "/enrollment/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -447,7 +448,7 @@ func TestFinishTOTPProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeEnrollment{err: fmt.Errorf("finish: %w", c.err), issued: session.Finished{Issued: session.Issued{Secret: "must-not-issue"}}}
-			api := New(discard, Services{Session: enrollingSessions(), Enrollment: service})
+			api := newAPI(discard, Services{Session: enrollingSessions(), Enrollment: service})
 
 			response := postTOTP(api, "/enrollment/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -474,7 +475,7 @@ func TestFinishTOTPRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeEnrollment{}
-			api := New(discard, Services{Session: enrollingSessions(), Enrollment: service})
+			api := newAPI(discard, Services{Session: enrollingSessions(), Enrollment: service})
 
 			response := postTOTP(api, "/enrollment/finish", c.body, c.origin, c.auth)
 
@@ -491,7 +492,7 @@ func TestFinishTOTPRequestGate(t *testing.T) {
 func TestShowWaitingBackupCodes(t *testing.T) {
 	service := &fakeTOTP{codes: totp.Codes{Codes: tenCodes, Token: "fresh-token"}}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
+	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: enrollingSessions()})
 
 	response := postTOTP(api, "/backup-codes/waiting", `{"password":"current password"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -525,7 +526,7 @@ func TestShowWaitingBackupCodesProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{err: c.err, codes: totp.Codes{Codes: []string{"must-not-reveal"}}}
-			api := New(discard, Services{TOTP: service, Session: enrollingSessions()})
+			api := newAPI(discard, Services{TOTP: service, Session: enrollingSessions()})
 
 			response := postTOTP(api, "/backup-codes/waiting", `{"password":"pw"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -567,7 +568,7 @@ func TestReplaceBackupCodes(t *testing.T) {
 		t.Run(string(role), func(t *testing.T) {
 			service := &fakeBackups{codes: totp.Codes{Codes: tenCodes, Token: "one-time-token"}}
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: confirmedSessions(role), Backups: service})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: confirmedSessions(role), Backups: service})
 
 			response := postTOTP(api, "/backup-codes", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -604,7 +605,7 @@ func TestReplaceBackupCodesProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeBackups{codes: totp.Codes{Codes: []string{"must-not-reveal"}}, err: fmt.Errorf("replace: %w", c.err)}
-			api := New(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
+			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
 
 			response := postTOTP(api, "/backup-codes", `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -635,7 +636,7 @@ func TestReplaceBackupCodesRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeBackups{}
-			api := New(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
+			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
 
 			response := postTOTP(api, "/backup-codes", c.body, c.origin, c.auth)
 
@@ -647,7 +648,7 @@ func TestReplaceBackupCodesRequestGate(t *testing.T) {
 
 func TestFinishBackupReplacement(t *testing.T) {
 	service := &fakeBackups{active: 10}
-	api := New(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
+	api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
 
 	response := postTOTP(api, "/backup-codes/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -671,7 +672,7 @@ func TestFinishBackupReplacementProblems(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeBackups{err: c.err}
-			api := New(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
+			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Backups: service})
 
 			response := postTOTP(api, "/backup-codes/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -692,7 +693,7 @@ func TestEnrollmentAccess(t *testing.T) {
 		Session: enrollingSessions(), TOTP: &fakeTOTP{}, Enrollment: &fakeEnrollment{},
 		Backups: &fakeBackups{}, Disabler: &fakeDisabler{},
 	}
-	api := New(discard, services)
+	api := newAPI(discard, services)
 	allowed := []struct{ method, path, body string }{
 		{http.MethodGet, "/sessions/current", ""},
 		{http.MethodDelete, "/sessions/current", ""},
@@ -724,7 +725,7 @@ func TestEnrollmentAccess(t *testing.T) {
 }
 
 func TestTOTPOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	for _, c := range []struct {
 		method, path, id string
 		access           access.Level
@@ -747,8 +748,8 @@ func TestTOTPOpenAPI(t *testing.T) {
 			op := map[string]*huma.Operation{http.MethodGet: path.Get, http.MethodPost: path.Post, http.MethodDelete: path.Delete}[c.method]
 			require.NotNil(t, op)
 			assert.Equal(t, c.id, op.OperationID)
-			assert.Equal(t, c.access, operationAccess(op))
-			assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, op.Security)
+			assert.Equal(t, c.access, levelOf(doc, op))
+			assert.Equal(t, []map[string][]string{{httpapi.SessionScheme: {}}}, op.Security)
 			for _, status := range c.statuses {
 				require.NotNil(t, op.Responses[strconv.Itoa(status)], "status %d", status)
 			}
@@ -793,7 +794,7 @@ func (f *fakeDisabler) Disable(_ context.Context, userID int64, code string) err
 	return f.err
 }
 
-func postDisableTOTP(api *API, body, origin string, auth totpAuth) *httptest.ResponseRecorder {
+func postDisableTOTP(api *httpapi.API, body, origin string, auth totpAuth) *httptest.ResponseRecorder {
 	return postTOTP(api, "/disable", body, origin, auth)
 }
 
@@ -802,7 +803,7 @@ func TestDisableTOTP(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			service := &fakeDisabler{}
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: memberSessions(account.RoleMember), Disabler: service})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{Session: memberSessions(account.RoleMember), Disabler: service})
 
 			response := postDisableTOTP(api, `{"code":"`+code+`"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -840,7 +841,7 @@ func TestDisableTOTPProblems(t *testing.T) {
 			if c.err == totp.ErrDisableForbidden {
 				sessions = confirmedSessions(account.RoleAdmin)
 			}
-			api := New(discard, Services{Session: sessions, Disabler: service})
+			api := newAPI(discard, Services{Session: sessions, Disabler: service})
 
 			response := postDisableTOTP(api, `{"code":"012345"}`, "http://example.com", totpAuthAuthenticated)
 
@@ -873,7 +874,7 @@ func TestDisableTOTPRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeDisabler{}
-			api := New(discard, Services{Session: memberSessions(account.RoleMember), Disabler: service})
+			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Disabler: service})
 
 			response := postDisableTOTP(api, c.body, c.origin, c.auth)
 
@@ -887,7 +888,7 @@ func TestDisableTOTPRequestGate(t *testing.T) {
 // Enrollment cancellation
 // ========================
 
-func deleteTOTPEnrollment(api *API, origin string, auth totpAuth) *httptest.ResponseRecorder {
+func deleteTOTPEnrollment(api *httpapi.API, origin string, auth totpAuth) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/totp/enrollment", nil)
 	request.Header.Set("Origin", origin)
 	if auth == totpAuthAuthenticated {
@@ -903,7 +904,7 @@ func TestCancelTOTPEnrollment(t *testing.T) {
 		t.Run(string(sessions.identity.User.Role), func(t *testing.T) {
 			service := &fakeTOTP{}
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
 
 			response := deleteTOTPEnrollment(api, "http://example.com", totpAuthAuthenticated)
 
@@ -933,7 +934,7 @@ func TestCancelTOTPFailures(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{err: c.err}
-			api := New(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
+			api := newAPI(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 
 			response := deleteTOTPEnrollment(api, "http://example.com", totpAuthAuthenticated)
 
@@ -960,7 +961,7 @@ func TestCancelTOTPRequestGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTOTP{}
-			api := New(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
+			api := newAPI(discard, Services{TOTP: service, Session: memberSessions(account.RoleMember)})
 
 			response := deleteTOTPEnrollment(api, c.origin, c.auth)
 

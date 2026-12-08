@@ -97,7 +97,7 @@ func TestCrossOriginMethods(t *testing.T) {
 	for _, source := range []struct{ name, site string }{{"cross site", "cross-site"}, {"missing source", ""}} {
 		for _, c := range cases {
 			t.Run(source.name+"/"+c.method, func(t *testing.T) {
-				a := New(discard, Services{})
+				a := New(discard, nil, Services{})
 				var called bool
 				a.router.Handle(c.method, "/test-cross-origin", func(ctx *gin.Context) {
 					called = true
@@ -113,31 +113,5 @@ func TestCrossOriginMethods(t *testing.T) {
 				assert.Equal(t, c.status == http.StatusOK, called)
 			})
 		}
-	}
-}
-
-func TestCrossOriginSetup(t *testing.T) {
-	cases := []struct {
-		name, body, site string
-	}{
-		{"cross site valid body", setupBody(t, setupFields()), "cross-site"},
-		{"cross site malformed body", "{", "cross-site"},
-		{"missing source valid body", setupBody(t, setupFields()), ""},
-		{"missing source malformed body", "{", ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			accounts := &fakeAccounts{}
-			request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(c.body))
-			request.Header.Set("Content-Type", jsonContentType)
-			request.Header.Set("Sec-Fetch-Site", c.site)
-			response := httptest.NewRecorder()
-
-			New(discard, Services{Account: accounts}).Handler().ServeHTTP(response, request)
-
-			require.Equal(t, http.StatusForbidden, response.Code)
-			assert.Empty(t, accounts.created)
-			assert.NotContains(t, response.Body.String(), setupHTTPToken)
-		})
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
@@ -84,7 +83,7 @@ func (c closeNoter) Close() error {
 
 // contentAPI returns the API reading contents for a signed-in member.
 func contentAPI(contents *fakeContents) *API {
-	return New(discard, Services{MessageContent: contents, Session: memberSessions(account.RoleMember)})
+	return New(discard, memberCheck, Services{MessageContent: contents})
 }
 
 // requestLoaded returns the answer to a GET of path as the browser loads

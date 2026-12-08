@@ -25,7 +25,7 @@ func (a *API) document() *huma.OpenAPI {
 }
 
 func TestAPIDocs(t *testing.T) {
-	router := New(discard, Services{}).Handler()
+	router := New(discard, nil, Services{}).Handler()
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v0/docs", nil))
 
@@ -34,7 +34,7 @@ func TestAPIDocs(t *testing.T) {
 }
 
 func TestOpenAPI(t *testing.T) {
-	a := New(discard, Services{})
+	a := New(discard, nil, Services{})
 	doc, err := a.OpenAPI()
 	require.NoError(t, err)
 
@@ -122,7 +122,7 @@ func TestNoRoute(t *testing.T) {
 			request := httptest.NewRequest(c.method, c.path, nil)
 			request.Header.Set("Origin", "http://"+request.Host)
 			response := httptest.NewRecorder()
-			New(slog.New(slog.NewTextHandler(&out, nil)), Services{}).Handler().ServeHTTP(response, request)
+			New(slog.New(slog.NewTextHandler(&out, nil)), nil, Services{}).Handler().ServeHTTP(response, request)
 
 			require.Equal(t, c.status, response.Code)
 			assert.Equal(t, "application/problem+json", response.Header().Get("Content-Type"))

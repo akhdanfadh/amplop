@@ -47,7 +47,7 @@ func TestTimeout(t *testing.T) {
 // or the default.
 func TestRequestTimeout(t *testing.T) {
 	for given, want := range map[time.Duration]time.Duration{0: requestTimeout, -time.Second: requestTimeout, time.Minute: time.Minute} {
-		a := New(discard, Services{RequestTimeout: given})
+		a := New(discard, nil, Services{RequestTimeout: given})
 
 		var deadline time.Time
 		var ok bool
@@ -80,7 +80,7 @@ const shortTimeout = 20 * time.Millisecond
 func timeoutAPI(t *testing.T, d time.Duration, wait func(ctx context.Context) error) (*API, *bytes.Buffer) {
 	t.Helper()
 	var out bytes.Buffer
-	a := New(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil))), Services{RequestTimeout: d})
+	a := New(slog.New(logging.Handler(slog.NewJSONHandler(&out, nil))), nil, Services{RequestTimeout: d})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getWait",
 		Method:      http.MethodGet,

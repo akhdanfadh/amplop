@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -23,6 +23,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
@@ -123,7 +124,7 @@ func checkedReference(t *testing.T) session.Reference {
 
 // requestAuthenticated sends a signed-in request with a same-origin write
 // source, and body as JSON unless it is empty.
-func requestAuthenticated(api *API, method, path, body string) *httptest.ResponseRecorder {
+func requestAuthenticated(api *httpapi.API, method, path, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, "/api/v0"+path, strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	if body != "" {
@@ -169,7 +170,7 @@ func assertSessionCookieCleared(t *testing.T, response *httptest.ResponseRecorde
 }
 
 // sendSessionRequest sends a same-origin request carrying a session cookie.
-func sendSessionRequest(api *API, method, path string) *httptest.ResponseRecorder {
+func sendSessionRequest(api *httpapi.API, method, path string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, "/api/v0"+path, nil)
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
@@ -185,7 +186,7 @@ var cookieTime = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 // cookieClock is the clock that reads [cookieTime].
 func cookieClock() time.Time { return cookieTime }
 
-func postSession(api *API, body string) *httptest.ResponseRecorder {
+func postSession(api *httpapi.API, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", jsonContentType)
@@ -206,7 +207,7 @@ func TestCreateSession(t *testing.T) {
 		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: cookieTime.Add(2 * time.Hour),
 	}}
 
-	response := postSession(New(discard, Services{Session: service, Now: cookieClock}), signInHTTPBody)
+	response := postSession(newAPI(discard, Services{Session: service, Now: cookieClock}), signInHTTPBody)
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"step":"complete"}}`, response.Body.String())
@@ -247,11 +248,11 @@ func TestCreateSessionErrors(t *testing.T) {
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logs, nil))
 
-			response := postSession(New(logger, Services{Session: service}), signInHTTPBody)
+			response := postSession(newAPI(logger, Services{Session: service}), signInHTTPBody)
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.typ, decodeJSON(t, response.Body.Bytes())["type"])
-			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, httpapi.ProblemContentType, response.Header().Get("Content-Type"))
 			assert.Empty(t, response.Result().Cookies())
 			assert.NotContains(t, response.Body.String(), lost.Error())
 			for _, secret := range []string{"Admin@Example.COM", "a long sign-in password", "old-browser-secret"} {
@@ -266,11 +267,11 @@ func TestCreateSessionErrors(t *testing.T) {
 func TestCreateSessionRejectedEmail(t *testing.T) {
 	service := &fakeSessions{err: emailaddress.ErrInvalid}
 
-	response := postSession(New(discard, Services{Session: service}), signInHTTPBody)
+	response := postSession(newAPI(discard, Services{Session: service}), signInHTTPBody)
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	body := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"validation-error", body["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"validation-error", body["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.email", "message": "Enter an email address, like name@example.com."}}, body["errors"])
 	assert.Empty(t, response.Result().Cookies())
 }
@@ -292,7 +293,7 @@ func TestSignInValidation(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSessions{err: account.ErrInvalidCredentials}
 
-			response := postSession(New(discard, Services{Session: service}), c.body)
+			response := postSession(newAPI(discard, Services{Session: service}), c.body)
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.Equal(t, c.calls, service.calls)
@@ -316,7 +317,7 @@ func TestSignInClientAddress(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSessions{err: account.ErrInvalidCredentials}
-			api := New(discard, Services{Session: service})
+			api := newAPI(discard, Services{Session: service})
 			require.NoError(t, api.SetTrustedProxies(c.proxies))
 			request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions", strings.NewReader(signInHTTPBody))
 			request.Header.Set("Origin", "http://"+request.Host)
@@ -334,7 +335,7 @@ func TestSignInClientAddress(t *testing.T) {
 }
 
 func TestSessionOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	path := doc.Paths["/sessions"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Post)
@@ -344,7 +345,7 @@ func TestSessionOpenAPI(t *testing.T) {
 	}
 	deactivated := examplesAt(doc, path.Post, http.StatusForbidden)["accountDeactivated"]
 	require.NotNil(t, deactivated)
-	assert.Equal(t, ProblemPrefix+"account-deactivated", deactivated.Type)
+	assert.Equal(t, httpapi.ProblemPrefix+"account-deactivated", deactivated.Type)
 	result := doc.Components.Schemas.Map()["SignInResult"]
 	require.NotNil(t, result)
 	require.NotNil(t, result.Properties["step"])
@@ -359,7 +360,7 @@ func TestSessionOpenAPI(t *testing.T) {
 func TestSignInSourceRequired(t *testing.T) {
 	for _, site := range []string{"cross-site", ""} {
 		service := &fakeSessions{}
-		api := New(discard, Services{Session: service})
+		api := newAPI(discard, Services{Session: service})
 		request := httptest.NewRequest(http.MethodPost, "/api/v0/sessions", strings.NewReader(signInHTTPBody))
 		request.Header.Set("Content-Type", jsonContentType)
 		request.Header.Set("Sec-Fetch-Site", site)
@@ -384,7 +385,7 @@ func TestDeleteCurrentSession(t *testing.T) {
 			service := &fakeSessions{identity: session.Identity{
 				User: account.User{ID: 42, Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin,
 			}, reference: ref}
-			api := New(discard, Services{Session: service})
+			api := newAPI(discard, Services{Session: service})
 			request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
 			request.Header.Set("Origin", "http://"+request.Host)
 			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
@@ -415,7 +416,7 @@ func TestSignOutUnauthenticated(t *testing.T) {
 	for _, secret := range []string{"", "expired-secret", "missing-secret", "invalid-secret"} {
 		t.Run(secret, func(t *testing.T) {
 			service := &fakeSessions{currentErr: session.ErrUnauthenticated}
-			api := New(discard, Services{Session: service})
+			api := newAPI(discard, Services{Session: service})
 			request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
 			request.Header.Set("Origin", "http://"+request.Host)
 			if secret != "" {
@@ -426,7 +427,7 @@ func TestSignOutUnauthenticated(t *testing.T) {
 			api.Handler().ServeHTTP(response, request)
 
 			require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
-			assert.Equal(t, ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
 			assert.Zero(t, service.signOutCalls)
 			assertSessionCookieCleared(t, response, true)
 		})
@@ -438,7 +439,7 @@ func TestSignOutDuplicateCookies(t *testing.T) {
 	service := &fakeSessions{identity: session.Identity{
 		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
 	}, reference: ref}
-	api := New(discard, Services{Session: service})
+	api := newAPI(discard, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "checked-session"})
@@ -461,7 +462,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 	service := &fakeSessions{identity: session.Identity{
 		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
 	}, signOutErr: lost}
-	api := New(logger, Services{Session: service})
+	api := newAPI(logger, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
@@ -470,7 +471,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 	api.Handler().ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
-	assert.Equal(t, ProblemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"internal-error", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.Empty(t, response.Result().Cookies(), "keep the cookie so deletion can be retried")
 	assert.NotContains(t, response.Body.String(), lost.Error())
 	assert.NotContains(t, response.Body.String(), "private-cookie-secret")
@@ -480,7 +481,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 func TestSignOutSourceRequired(t *testing.T) {
 	for _, site := range []string{"cross-site", ""} {
 		service := &fakeSessions{}
-		api := New(discard, Services{Session: service})
+		api := newAPI(discard, Services{Session: service})
 		request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
 		request.Header.Set("Sec-Fetch-Site", site)
 		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
@@ -496,14 +497,14 @@ func TestSignOutSourceRequired(t *testing.T) {
 }
 
 func TestSignOutOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	path := doc.Paths["/sessions/current"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Delete)
 	op := path.Delete
 	assert.Equal(t, "deleteCurrentSession", op.OperationID)
-	assert.Equal(t, access.Enrollment, operationAccess(op))
-	assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, op.Security)
+	assert.Equal(t, access.Enrollment, levelOf(doc, op))
+	assert.Equal(t, []map[string][]string{{httpapi.SessionScheme: {}}}, op.Security)
 	assert.Empty(t, op.Parameters, "the cookie is documented by the security scheme")
 	noContent := op.Responses[strconv.Itoa(http.StatusNoContent)]
 	require.NotNil(t, noContent)
@@ -530,7 +531,7 @@ func TestListSessions(t *testing.T) {
 				{ID: uuid.MustParse("6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"), CreatedAt: signedIn.Add(-time.Hour), LastUsedAt: signedIn},
 			}
 
-			response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodGet, "/sessions")
+			response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodGet, "/sessions")
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, `{"data":{"sessions":[
@@ -548,7 +549,7 @@ func TestListSessions(t *testing.T) {
 func TestListSessionsEmpty(t *testing.T) {
 	service := memberSessions(account.RoleMember)
 
-	response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodGet, "/sessions")
+	response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodGet, "/sessions")
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"sessions":[]}}`, response.Body.String(), "the web schema rejects null")
@@ -563,7 +564,7 @@ func TestDeleteSession(t *testing.T) {
 	service.reference = checkedReference(t)
 	id := uuid.MustParse("0b7f3a52-5d4e-4c1a-9f0e-2a6b8c9d1e2f")
 
-	response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodDelete, "/sessions/"+id.String())
+	response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodDelete, "/sessions/"+id.String())
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"ended":1}}`, response.Body.String())
@@ -589,7 +590,7 @@ func TestDeleteSessionErrors(t *testing.T) {
 			service := memberSessions(account.RoleMember)
 			service.endErr = c.err
 
-			response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodDelete, "/sessions/0b7f3a52-5d4e-4c1a-9f0e-2a6b8c9d1e2f")
+			response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodDelete, "/sessions/0b7f3a52-5d4e-4c1a-9f0e-2a6b8c9d1e2f")
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			assert.Contains(t, response.Body.String(), `"type":"`+c.typ+`"`)
@@ -603,7 +604,7 @@ func TestDeleteSessionInvalidID(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			service := memberSessions(account.RoleMember)
 
-			response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodDelete, "/sessions/"+id)
+			response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodDelete, "/sessions/"+id)
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			assert.Contains(t, response.Body.String(), `"location":"path.id"`)
@@ -615,7 +616,7 @@ func TestDeleteSessionInvalidID(t *testing.T) {
 
 func TestDeleteSessionRouting(t *testing.T) {
 	service := memberSessions(account.RoleMember)
-	api := New(discard, Services{Session: service})
+	api := newAPI(discard, Services{Session: service})
 	// The ID shares its first letter with the static current segment.
 	id := uuid.MustParse("c0ffee00-5d4e-4c1a-9f0e-2a6b8c9d1e2f")
 
@@ -639,7 +640,7 @@ func TestDeleteOtherSessions(t *testing.T) {
 	service.reference = checkedReference(t)
 	service.endedOthers = 2
 
-	response := sendSessionRequest(New(discard, Services{Session: service}), http.MethodDelete, "/sessions/others")
+	response := sendSessionRequest(newAPI(discard, Services{Session: service}), http.MethodDelete, "/sessions/others")
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"ended":2}}`, response.Body.String())
@@ -666,7 +667,7 @@ func TestSessionListAndEndUnauthenticated(t *testing.T) {
 		t.Run(r.method+" "+r.path, func(t *testing.T) {
 			service := &fakeSessions{currentErr: session.ErrUnauthenticated}
 
-			response := sendSessionRequest(New(discard, Services{Session: service}), r.method, r.path)
+			response := sendSessionRequest(newAPI(discard, Services{Session: service}), r.method, r.path)
 
 			require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
 			assert.Zero(t, service.listCalls+service.endCalls+service.endOtherCalls)
@@ -684,7 +685,7 @@ func TestSessionEndSourceRequired(t *testing.T) {
 				request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
 				response := httptest.NewRecorder()
 
-				New(discard, Services{Session: service}).Handler().ServeHTTP(response, request)
+				newAPI(discard, Services{Session: service}).Handler().ServeHTTP(response, request)
 
 				require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 				assert.Zero(t, service.currentCalls)
@@ -703,14 +704,14 @@ func TestSessionListAndEndErrors(t *testing.T) {
 			typ    string
 		}{
 			// The session ended or expired after the access check.
-			{"stale", session.ErrUnauthenticated, http.StatusUnauthorized, ProblemPrefix + "unauthenticated"},
-			{"unexpected", errors.New("connection lost"), http.StatusInternalServerError, ProblemPrefix + "internal-error"},
+			{"stale", session.ErrUnauthenticated, http.StatusUnauthorized, httpapi.ProblemPrefix + "unauthenticated"},
+			{"unexpected", errors.New("connection lost"), http.StatusInternalServerError, httpapi.ProblemPrefix + "internal-error"},
 		} {
 			t.Run(r.method+" "+r.path+" "+c.name, func(t *testing.T) {
 				service := memberSessions(account.RoleMember)
 				service.listErr, service.endErr, service.endOthersErr = c.err, c.err, c.err
 
-				response := sendSessionRequest(New(discard, Services{Session: service}), r.method, r.path)
+				response := sendSessionRequest(newAPI(discard, Services{Session: service}), r.method, r.path)
 
 				require.Equal(t, c.status, response.Code, response.Body.String())
 				assert.Contains(t, response.Body.String(), `"type":"`+c.typ+`"`)
@@ -723,7 +724,7 @@ func TestSessionListAndEndErrors(t *testing.T) {
 }
 
 func TestSessionListAndEndOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	for _, c := range []struct {
 		op       *huma.Operation
 		id       string
@@ -735,8 +736,8 @@ func TestSessionListAndEndOpenAPI(t *testing.T) {
 	} {
 		require.NotNil(t, c.op, c.id)
 		assert.Equal(t, c.id, c.op.OperationID)
-		assert.Equal(t, access.Member, operationAccess(c.op), c.id)
-		assert.Equal(t, []map[string][]string{{SessionScheme: {}}}, c.op.Security, c.id)
+		assert.Equal(t, access.Member, levelOf(doc, c.op), c.id)
+		assert.Equal(t, []map[string][]string{{httpapi.SessionScheme: {}}}, c.op.Security, c.id)
 		want := []string{"500", "503"}
 		for _, status := range c.statuses {
 			want = append(want, strconv.Itoa(status))

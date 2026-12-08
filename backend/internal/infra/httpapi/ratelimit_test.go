@@ -109,33 +109,6 @@ func TestRateLimiterCap(t *testing.T) {
 	assert.Len(t, limiter.buckets, 1)
 }
 
-// The rule picks exactly the writes anyone can send without a session.
-func TestRateLimitedOperations(t *testing.T) {
-	doc := New(discard, Services{}).document()
-
-	var limited []string
-	for _, op := range operations(doc) {
-		examples := examplesAt(doc, op, http.StatusTooManyRequests)
-		if !rateLimited(op) {
-			// Only limited operations document the limiter's 429.
-			assert.NotContains(t, examples, "tooManyRequests", op.OperationID)
-			continue
-		}
-		limited = append(limited, op.OperationID)
-
-		// Each documents the 429, beside any of its own.
-		assert.Equal(t, tooManyRequestsProblem(), examples["tooManyRequests"], op.OperationID)
-	}
-	assert.ElementsMatch(t, []string{
-		"createFirstAdmin", "createSession", "createSessionWithCode", "redeemEmailVerification",
-		"requestRegistrationLink", "redeemRegistrationLink", "requestPasswordResetLink", "redeemPasswordResetLink",
-	}, limited)
-
-	// Sign-in keeps its own throttle example.
-	assert.Contains(t, examplesAt(doc, doc.Paths[sessionsPath].Post, http.StatusTooManyRequests), "signInThrottled")
-	assert.Contains(t, doc.Components.Schemas.Map()[problemTypeSchemaName].Enum, tooManyRequestsType)
-}
-
 // otherWritePath is where [testAPI] registers a second public write.
 const otherWritePath = "/test/other-writes"
 

@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
@@ -59,22 +57,9 @@ func (f *fakeSearches) Search(ctx context.Context, owner int64, request search.R
 }
 
 // searchAPI returns the API searching with searches for a signed-in
-// member, whose session may be read by several requests at once.
+// member.
 func searchAPI(searches *fakeSearches) *API {
-	return New(discard, Services{Search: searches, Session: &lockedSessions{fakeSessions: memberSessions(account.RoleMember)}})
-}
-
-// lockedSessions is [fakeSessions] whose Current, which records each call,
-// is safe for concurrent requests.
-type lockedSessions struct {
-	*fakeSessions
-	mu sync.Mutex
-}
-
-func (l *lockedSessions) Current(ctx context.Context, secret string) (session.Authenticated, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.fakeSessions.Current(ctx, secret)
+	return New(discard, memberCheck, Services{Search: searches})
 }
 
 // A search answers each result as a list row shows it, with the message it

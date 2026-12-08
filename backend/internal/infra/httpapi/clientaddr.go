@@ -5,8 +5,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humagin"
-
-	"amplop/internal/identity/session"
 )
 
 // ClientAddr parses the address Gin selected using its proxy rules.
@@ -17,12 +15,4 @@ func ClientAddr(ctx huma.Context, addr *netip.Addr) []error {
 	}
 	*addr = parsed
 	return nil
-}
-
-// resolveDevice reads the details a new session keeps about its browser:
-// the User-Agent header and the address [ClientAddr] selects.
-// The session feature cleans and cuts them before storage.
-func resolveDevice(ctx huma.Context, device *session.Device) []error {
-	device.UserAgent = ctx.Header("User-Agent")
-	return ClientAddr(ctx, &device.Addr)
 }

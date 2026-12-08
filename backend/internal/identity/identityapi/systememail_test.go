@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 )
@@ -92,7 +93,7 @@ func TestGetSystemEmail(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSystemEmail{settings: c.settings}
-			api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+			api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodGet, "/system-email", "")
 
@@ -108,7 +109,7 @@ func TestSaveSystemEmail(t *testing.T) {
 	saved.TestedAt = nil
 	service := &fakeSystemEmail{saved: saved}
 	var logs bytes.Buffer
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{SystemEmail: service, Session: adminSessions()})
+	api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{SystemEmail: service, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodPut, "/system-email", systemEmailBody)
 
@@ -128,7 +129,7 @@ func TestSaveSystemEmail(t *testing.T) {
 // Username and password are optional, for a server that needs no sign-in.
 func TestSaveSystemEmailWithoutSignIn(t *testing.T) {
 	service := &fakeSystemEmail{}
-	api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+	api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodPut, "/system-email",
 		`{"host":"localhost","port":1025,"security":"none","fromAddress":"amplop@localhost","fromName":"amplop"}`)
@@ -147,7 +148,7 @@ func TestSaveSystemEmailKeepsPassword(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSystemEmail{}
-			api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+			api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 			with := ""
 			if c.name == "empty" {
 				with = `"password":""`
@@ -168,7 +169,7 @@ func TestSaveSystemEmailKeepsPassword(t *testing.T) {
 // username before the service sees them. The service trims the From address.
 func TestSaveSystemEmailTrims(t *testing.T) {
 	service := &fakeSystemEmail{}
-	api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+	api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 	body := strings.NewReplacer(`"host":"smtp.example.com"`, `"host":" smtp.example.com\r\n"`,
 		`"username":"amplop@example.com"`, `"username":" amplop@example.com\t"`).Replace(systemEmailBody)
 
@@ -182,7 +183,7 @@ func TestSaveSystemEmailTrims(t *testing.T) {
 // A username of only spaces means no sign-in.
 func TestSaveSystemEmailBlankUsername(t *testing.T) {
 	service := &fakeSystemEmail{}
-	api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+	api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 	body := strings.Replace(systemEmailBody, `"username":"amplop@example.com"`, `"username":"   "`, 1)
 
 	response := requestAuthenticated(api, http.MethodPut, "/system-email", body)
@@ -206,7 +207,7 @@ func TestSaveSystemEmailInvalid(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeSystemEmail{}
-			api := New(discard, Services{SystemEmail: service, Session: adminSessions()})
+			api := newAPI(discard, Services{SystemEmail: service, Session: adminSessions()})
 			body := strings.Replace(systemEmailBody, c.replace, c.with, 1)
 			require.NotEqual(t, systemEmailBody, body)
 
@@ -215,7 +216,7 @@ func TestSaveSystemEmailInvalid(t *testing.T) {
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			assert.Zero(t, service.calls)
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 		})
 	}
@@ -237,13 +238,13 @@ func TestSaveSystemEmailRejected(t *testing.T) {
 		{emailaddress.ErrInvalid, "body.fromAddress", "Enter an email address, like name@example.com."},
 	} {
 		t.Run(c.err.Error(), func(t *testing.T) {
-			api := New(discard, Services{SystemEmail: &fakeSystemEmail{err: c.err}, Session: adminSessions()})
+			api := newAPI(discard, Services{SystemEmail: &fakeSystemEmail{err: c.err}, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPut, "/system-email", systemEmailBody)
 
 			require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+"validation-error", problem["type"])
 			assert.Equal(t, []any{map[string]any{"location": c.location, "message": c.message}}, problem["errors"])
 		})
 	}
@@ -260,7 +261,7 @@ func TestSendSystemEmailTestMessage(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &fakeTestMessages{result: c.result}
-			api := New(discard, Services{TestMessages: service, Session: adminSessions()})
+			api := newAPI(discard, Services{TestMessages: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPost, "/system-email/test-message", `{"recipient":"Admin@example.org"}`)
 
@@ -275,7 +276,7 @@ func TestSendSystemEmailTestMessageInvalidRecipient(t *testing.T) {
 	for _, recipient := range []string{"", "admin", "Admin <admin@example.org>", "admin@example.org, other@example.org"} {
 		t.Run(recipient, func(t *testing.T) {
 			service := &fakeTestMessages{}
-			api := New(discard, Services{TestMessages: service, Session: adminSessions()})
+			api := newAPI(discard, Services{TestMessages: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPost, "/system-email/test-message", `{"recipient":"`+recipient+`"}`)
 
@@ -289,24 +290,24 @@ func TestSendSystemEmailTestMessageInvalidRecipient(t *testing.T) {
 
 // A recipient the service rejects is the same field error as one Huma rejects.
 func TestSendSystemEmailTestMessageRejectedRecipient(t *testing.T) {
-	api := New(discard, Services{TestMessages: &fakeTestMessages{err: emailaddress.ErrInvalid}, Session: adminSessions()})
+	api := newAPI(discard, Services{TestMessages: &fakeTestMessages{err: emailaddress.ErrInvalid}, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodPost, "/system-email/test-message", `{"recipient":"admin@example.org"}`)
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"validation-error", problem["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"validation-error", problem["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.recipient", "message": "Enter an email address, like name@example.com."}}, problem["errors"])
 }
 
 func TestSendSystemEmailTestMessageNotConfigured(t *testing.T) {
-	api := New(discard, Services{TestMessages: &fakeTestMessages{err: systememail.ErrNotConfigured}, Session: adminSessions()})
+	api := newAPI(discard, Services{TestMessages: &fakeTestMessages{err: systememail.ErrNotConfigured}, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodPost, "/system-email/test-message", `{"recipient":"admin@example.org"}`)
 
 	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"system-email-not-configured", problem["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"system-email-not-configured", problem["type"])
 	assert.Equal(t, "Save the system email settings before sending a test message.", problem["detail"])
 }
 
@@ -322,7 +323,7 @@ func TestSystemEmailUnexpectedFailure(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{
 				SystemEmail: &fakeSystemEmail{err: failure}, TestMessages: &fakeTestMessages{err: failure}, Session: adminSessions(),
 			})
 
@@ -360,12 +361,12 @@ func TestSystemEmailAccess(t *testing.T) {
 		} {
 			t.Run(op.name+" "+c.name, func(t *testing.T) {
 				settings, messages := &fakeSystemEmail{}, &fakeTestMessages{}
-				api := New(discard, Services{SystemEmail: settings, TestMessages: messages, Session: c.sessions})
+				api := newAPI(discard, Services{SystemEmail: settings, TestMessages: messages, Session: c.sessions})
 
 				response := requestAuthenticated(api, op.method, op.path, op.body)
 
 				require.Equal(t, c.code, response.Code, response.Body.String())
-				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, httpapi.ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 				assert.Zero(t, settings.calls)
 				assert.Zero(t, messages.calls)
 			})
@@ -374,7 +375,7 @@ func TestSystemEmailAccess(t *testing.T) {
 }
 
 func TestSystemEmailOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	for _, op := range []struct {
 		operation *huma.Operation
 		id        string
@@ -387,7 +388,7 @@ func TestSystemEmailOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, access.Admin, operationAccess(operation), op.id)
+		assert.Equal(t, access.Admin, levelOf(doc, operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)

@@ -3937,12 +3937,13 @@ To add a feature, e.g. `account`:
    A lock or transaction that must not interleave gets a test of its own
    against PostgreSQL; the rest is tested through the operations (step
    5).
-4. `infra/httpapi/account.go`: follow [HTTP feature files](#http-feature-files).
-   Declare an `accountService` interface and a `registerAccount` entry point.
-   Add an `Account` field to `Services` and call `registerAccount` in
-   `New`, before `documentSharedProblems` and `registerProblemTypes`, which
-   document the operations registered so far.
-5. `internal/server/serve.go`: set `Account` in `Serve`'s `Services`.
+4. `internal/identity/identityapi/account.go`: follow
+   [HTTP feature files](#http-feature-files). Declare an `accountService`
+   interface and a `registerAccount` entry point. Add an `Account` field
+   to the package's `Services` and call `registerAccount` in its
+   `Register`, which also adds a new tag with `api.AddTag`.
+5. `internal/server/serve.go`: set `Account` in `Serve`'s
+   `identityapi.Services`.
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
 6. Regenerate `api/generated/openapi.json`.

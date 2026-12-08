@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"net/http"
@@ -12,10 +12,10 @@ import (
 
 func TestInvalidClientAddress(t *testing.T) {
 	for _, path := range []string{"/sessions", "/setup"} {
-		accounts := &fakeAccounts{}
+		accounts := &fakeSetup{}
 		sessions := &fakeSessions{}
 		limiter := &fakeThrottle{}
-		api := New(discard, Services{Account: accounts, Session: sessions, Throttle: limiter})
+		api := newAPI(discard, Services{Setup: accounts, Session: sessions, Throttle: limiter})
 		body := signInHTTPBody
 		if path == "/setup" {
 			body = setupBody(t, setupFields())

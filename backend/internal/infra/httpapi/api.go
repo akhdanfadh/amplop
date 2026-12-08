@@ -35,6 +35,10 @@ type API struct {
 	refusals []sharedProblem
 	// timeout bounds each request's work.
 	timeout time.Duration
+	// accessText and inputExample are the overview's additions, from
+	// [API.DescribeAccess] and [API.DescribeInputExample].
+	accessText   string
+	inputExample string
 	// groups holds each level's group of operations.
 	groups map[access.Level]huma.API
 	// closeOnce runs [API.close] once; closed is true from its start.
@@ -46,25 +50,7 @@ type API struct {
 // when no request is served, e.g. to export OpenAPI: registering an
 // operation calls none of them.
 type Services struct {
-	EmailVerification       emailVerificationService
-	Members                 membersService
-	SystemEmail             systemEmailService
-	TestMessages            testMessageService
-	Registration            registrationService
-	RegistrationRequests    registrationRequestService
-	RegistrationCompletion  registrationCompletionService
-	PasswordResetRequests   passwordResetRequestService
-	PasswordResetCompletion passwordResetCompletionService
-	Disabler                disableService
-	Backups                 backupService
-	CodeSignIn              codeSignInService
-	Enrollment              enrollmentService
-	TOTP                    totpService
-	Account                 accountService
-	Session                 sessionService
-	FirstAdminSignIn        firstAdminSignIn
-	Throttle                setupThrottle
-	ConnectedAccounts       connectedAccountService
+	ConnectedAccounts connectedAccountService
 	// Connections is nil when no Google client is configured, and Gmail is
 	// then not offered.
 	Connections      connectionService
@@ -79,8 +65,7 @@ type Services struct {
 	// Labels is nil when no Google client is configured, and label changes
 	// then refuse with a 409.
 	Labels labelService
-	// Now is the clock httpapi counts cookie lifetimes and rate limits by;
-	// pass the one the services count by. Nil is [time.Now].
+	// Now is the clock httpapi counts rate limits by. Nil is [time.Now].
 	Now func() time.Time
 	// RequestTimeout bounds each request's work, e.g. its database queries;
 	// a request still working then answers 503. Zero or less is amplop's
@@ -90,10 +75,11 @@ type Services struct {
 
 // New registers operations; logger receives one line per request. Build it
 // with [logging.New] so lines logged with a request's context carry its
-// request_id.
+// request_id. checker decides who may call an operation that needs a
+// session.
 // Register all operations before the first [API.Handler] or [API.OpenAPI]
 // call, which ends registration.
-func New(logger *slog.Logger, services Services) *API {
+func New(logger *slog.Logger, checker Checker, services Services) *API {
 	timeout := services.RequestTimeout
 	if timeout <= 0 {
 		timeout = requestTimeout
@@ -125,8 +111,6 @@ func New(logger *slog.Logger, services Services) *API {
 	group := router.Group(Prefix)
 
 	config := huma.DefaultConfig(schemaTitle, schemaVersion)
-	config.Info.Description = errorDocs
-	config.OpenAPI.Tags = apiTags()
 
 	// Reject duplicate names, including case aliases, while keeping other JSON
 	// decoding rules compatible with Huma's default format.
@@ -160,7 +144,6 @@ func New(logger *slog.Logger, services Services) *API {
 	}
 	// One limiter counts a client's requests across every group.
 	limiter := newRateLimiter(now)
-	checker := sessionChecker{service: services.Session}
 	a := &API{router: router, api: api, checker: checker, timeout: timeout}
 	// A failed closing pass panics again with the same value on every later
 	// call (sync.OnceFunc), so no caller that recovered gets a document it
@@ -168,16 +151,9 @@ func New(logger *slog.Logger, services Services) *API {
 	a.closeOnce = sync.OnceFunc(a.close)
 	a.addGroups(limiter)
 
+	a.addSessionScheme()
+
 	registerHealth(a)
-	registerAccount(a, services.Account, services.Throttle, services.FirstAdminSignIn, now)
-	registerSession(a, services.Session, services.CodeSignIn, now)
-	addAccessRefusals(a)
-	registerTOTP(a, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
-	registerSystemEmail(a, services.SystemEmail, services.TestMessages)
-	registerEmailVerification(a, services.EmailVerification)
-	registerMembers(a, services.Members)
-	registerRegistration(a, services.Registration, services.RegistrationRequests, services.RegistrationCompletion)
-	registerPasswordReset(a, services.PasswordResetRequests, services.PasswordResetCompletion)
 	// Gmail's client is set up exactly when Gmail connections are.
 	providers := offeredProviders{gmail: services.Connections != nil}
 	registerConnectedAccounts(a, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs, a.Lookup)
@@ -232,13 +208,19 @@ func (a *API) close() {
 		panic("httpapi: no access level, registered outside every group: " + strings.Join(unchecked, ", "))
 	}
 
-	// 1. Document the shared problems, whose examples the problem types
+	// 1. Add the kit's tags and the overview. The problem types table
+	// below is appended to the overview and lists tags in the
+	// document's order.
+	a.addClosingTags()
+	doc.Info.Description = a.overview()
+
+	// 2. Document the shared problems, whose examples the problem types
 	// below are read from.
 	shared := sharedProblems(a.refusals)
 	documentSharedProblems(a.api, shared)
 	requireRedirectLocations(doc)
 
-	// 2. Document the problem types and append their table to the overview.
+	// 3. Document the problem types and append their table.
 	registerProblemTypes(a.api, shared)
 }
 

@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 )
 
@@ -73,7 +74,7 @@ func TestListMembers(t *testing.T) {
 		{User: account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: membersJoined.Add(-time.Hour)},
 		deactivatedMember(),
 	}}
-	api := New(discard, Services{Members: service, Session: adminSessions()})
+	api := newAPI(discard, Services{Members: service, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodGet, "/members", "")
 
@@ -88,7 +89,7 @@ func TestListMembers(t *testing.T) {
 // An instance always has its administrator, but an empty list is still a
 // list, not null.
 func TestListMembersEmpty(t *testing.T) {
-	api := New(discard, Services{Members: &fakeMembers{}, Session: adminSessions()})
+	api := newAPI(discard, Services{Members: &fakeMembers{}, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodGet, "/members", "")
 
@@ -102,7 +103,7 @@ func TestChangeMember(t *testing.T) {
 	for _, action := range []string{"deactivate", "reactivate"} {
 		t.Run(action, func(t *testing.T) {
 			service := &fakeMembers{member: deactivatedMember()}
-			api := New(discard, Services{Members: service, Session: adminSessions()})
+			api := newAPI(discard, Services{Members: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPost, "/members/7/"+action, "")
 
@@ -130,12 +131,12 @@ func TestChangeMemberRefused(t *testing.T) {
 			{"administrator", fmt.Errorf("wrapped: %w", members.ErrAdminTarget), http.StatusConflict, "member-is-administrator"},
 		} {
 			t.Run(action+" "+c.name, func(t *testing.T) {
-				api := New(discard, Services{Members: &fakeMembers{err: c.err}, Session: adminSessions()})
+				api := newAPI(discard, Services{Members: &fakeMembers{err: c.err}, Session: adminSessions()})
 
 				response := requestAuthenticated(api, http.MethodPost, "/members/7/"+action, "")
 
 				require.Equal(t, c.status, response.Code, response.Body.String())
-				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, httpapi.ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 			})
 		}
 	}
@@ -147,7 +148,7 @@ func TestChangeMemberInvalidID(t *testing.T) {
 	for _, id := range []string{"0", "-1", "seven", "7.5", "9223372036854775808"} {
 		t.Run(id, func(t *testing.T) {
 			service := &fakeMembers{}
-			api := New(discard, Services{Members: service, Session: adminSessions()})
+			api := newAPI(discard, Services{Members: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPost, "/members/"+id+"/deactivate", "")
 
@@ -173,7 +174,7 @@ func TestMembersUnexpectedFailure(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			service := &fakeMembers{err: errors.New("private storage cause")}
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{Members: service, Session: adminSessions()})
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{Members: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, op.method, op.path, "")
 
@@ -205,12 +206,12 @@ func TestMembersAccess(t *testing.T) {
 		} {
 			t.Run(op.name+" "+c.name, func(t *testing.T) {
 				service := &fakeMembers{}
-				api := New(discard, Services{Members: service, Session: c.sessions})
+				api := newAPI(discard, Services{Members: service, Session: c.sessions})
 
 				response := requestAuthenticated(api, op.method, op.path, "")
 
 				require.Equal(t, c.code, response.Code, response.Body.String())
-				assert.Equal(t, ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
+				assert.Equal(t, httpapi.ProblemPrefix+c.typ, decodeJSON(t, response.Body.Bytes())["type"])
 				assert.Zero(t, service.calls)
 			})
 		}
@@ -218,7 +219,7 @@ func TestMembersAccess(t *testing.T) {
 }
 
 func TestMembersOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	change := []string{"200", "401", "403", "404", "409", "422", "500", "503"}
 	for _, op := range []struct {
 		operation *huma.Operation
@@ -232,7 +233,7 @@ func TestMembersOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, access.Admin, operationAccess(operation), op.id)
+		assert.Equal(t, access.Admin, levelOf(doc, operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)
@@ -240,8 +241,8 @@ func TestMembersOpenAPI(t *testing.T) {
 		assert.ElementsMatch(t, op.statuses, statuses, op.id)
 	}
 	responses := doc.Paths["/members/{id}/deactivate"].Post.Responses
-	assert.Equal(t, ProblemPrefix+"member-not-found", responses["404"].Content[ProblemContentType].Example.(*Problem).Type)
-	assert.Equal(t, ProblemPrefix+"member-is-administrator", responses["409"].Content[ProblemContentType].Example.(*Problem).Type)
+	assert.Equal(t, httpapi.ProblemPrefix+"member-not-found", responses["404"].Content[httpapi.ProblemContentType].Example.(*httpapi.Problem).Type)
+	assert.Equal(t, httpapi.ProblemPrefix+"member-is-administrator", responses["409"].Content[httpapi.ProblemContentType].Example.(*httpapi.Problem).Type)
 	member := doc.Components.Schemas.Map()["Member"]
 	require.NotNil(t, member)
 	assert.ElementsMatch(t, []string{"id", "email", "role", "joinedAt", "emailVerified", "totpEnabled", "deactivatedAt", "allowedActions"}, member.Required)

@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"context"
@@ -13,14 +13,15 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
 )
 
 const setupPath = "/setup"
 
-// accountService reports whether the first administrator can be created,
+// setupService reports whether the first administrator can be created,
 // and creates it.
-type accountService interface {
+type setupService interface {
 	Status(ctx context.Context) (setup.Status, error)
 	Setup(ctx context.Context, input setup.Input) (account.User, error)
 }
@@ -30,16 +31,16 @@ type firstAdminSignIn interface {
 	SignInFirstAdmin(ctx context.Context, userID int64, device session.Device) (session.SignedIn, error)
 }
 
-// accountHandler holds the dependencies shared by setup HTTP handlers.
-type accountHandler struct {
-	service  accountService
+// setupHandler holds the dependencies shared by setup HTTP handlers.
+type setupHandler struct {
+	service  setupService
 	throttle setupThrottle
 	signIn   firstAdminSignIn
 	now      func() time.Time // counts the session cookie's lifetime
 }
 
-func registerAccount(api *API, service accountService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
-	handler := accountHandler{service: service, throttle: throttle, signIn: signIn, now: now}
+func registerSetup(api *httpapi.API, service setupService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
+	handler := setupHandler{service: service, throttle: throttle, signIn: signIn, now: now}
 	registerSetupStatus(api, handler)
 	registerFirstAdmin(api, handler)
 }
@@ -53,7 +54,7 @@ type setupStatus struct {
 }
 
 // registerSetupStatus adds the public setup-state operation.
-func registerSetupStatus(api *API, handler accountHandler) {
+func registerSetupStatus(api *httpapi.API, handler setupHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID: "getSetupStatus",
 		Method:      http.MethodGet,
@@ -65,12 +66,12 @@ func registerSetupStatus(api *API, handler accountHandler) {
 }
 
 // handleGetSetupStatus reports the first-admin setup state.
-func (h accountHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (*Output[setupStatus], error) {
+func (h setupHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (*httpapi.Output[setupStatus], error) {
 	status, err := h.service.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return Data(setupStatus{Status: status}), nil
+	return httpapi.Data(setupStatus{Status: status}), nil
 }
 
 // ========================
@@ -78,9 +79,9 @@ func (h accountHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (
 // ========================
 
 const (
-	setupDoneType         = ProblemPrefix + "setup-done"
-	setupUnconfiguredType = ProblemPrefix + "setup-unconfigured"
-	setupTokenInvalidType = ProblemPrefix + "setup-token-invalid"
+	setupDoneType         = httpapi.ProblemPrefix + "setup-done"
+	setupUnconfiguredType = httpapi.ProblemPrefix + "setup-unconfigured"
+	setupTokenInvalidType = httpapi.ProblemPrefix + "setup-token-invalid"
 )
 
 // setupThrottle reserves setup failures against the shared address limit.
@@ -112,7 +113,7 @@ func (in *setupInput) Resolve(ctx huma.Context) []error {
 // firstAdminOutput carries the new administrator and its session cookie.
 type firstAdminOutput struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
-	Body      Response[firstAdmin]
+	Body      httpapi.Response[firstAdmin]
 }
 
 type firstAdmin struct {
@@ -121,7 +122,7 @@ type firstAdmin struct {
 }
 
 // registerFirstAdmin adds the first-administrator operation.
-func registerFirstAdmin(api *API, handler accountHandler) {
+func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createFirstAdmin",
 		Method:        http.MethodPost,
@@ -135,7 +136,7 @@ func registerFirstAdmin(api *API, handler accountHandler) {
 }
 
 // handleCreateFirstAdmin creates the first administrator and signs them in.
-func (h accountHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput) (*firstAdminOutput, error) {
+func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput) (*firstAdminOutput, error) {
 	// 1. Reserve a throttle attempt before claiming setup.
 	id, err := h.throttle.BeginSetup(ctx, in.device.Addr)
 	if err != nil {
@@ -163,29 +164,29 @@ func (h accountHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInp
 	}
 	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
-		SetCookie: []http.Cookie{SessionCookie(signedIn.Secret, maxAge), challengeCookie("", -1)},
-		Body:      Data(firstAdmin{ID: user.ID, Email: user.Email}).Body,
+		SetCookie: []http.Cookie{httpapi.SessionCookie(signedIn.Secret, maxAge), challengeCookie("", -1)},
+		Body:      httpapi.Data(firstAdmin{ID: user.ID, Email: user.Email}).Body,
 	}, nil
 }
 
 // firstAdminResponses documents the operation's expected failures.
-func firstAdminResponses(api *API) map[string]*huma.Response {
+func firstAdminResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusForbidden, http.StatusConflict, http.StatusTooManyRequests)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "Setup is complete or no setup token is configured."
-	conflict.Content[ProblemContentType].Examples = map[string]*huma.Example{
+	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"setupDone":         {Value: firstAdminProblem(setup.ErrDone)},
 		"setupUnconfigured": {Value: firstAdminProblem(setup.ErrUnconfigured)},
 	}
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
 	forbidden.Description = "The setup token is invalid."
-	forbidden.Content[ProblemContentType].Example = firstAdminProblem(setup.ErrTokenInvalid)
+	forbidden.Content[httpapi.ProblemContentType].Example = firstAdminProblem(setup.ErrTokenInvalid)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent failed attempts from this address."
-	throttled.Content[ProblemContentType].Example = throttleProblem(session.ErrThrottled)
+	throttled.Content[httpapi.ProblemContentType].Example = throttleProblem(session.ErrThrottled)
 
 	return responses
 }
@@ -193,13 +194,13 @@ func firstAdminResponses(api *API) map[string]*huma.Response {
 func firstAdminProblem(err error) error {
 	switch {
 	case errors.Is(err, setup.ErrDone):
-		return NewProblem(http.StatusConflict, setupDoneType, "Setup complete", "An administrator has already been created.")
+		return httpapi.NewProblem(http.StatusConflict, setupDoneType, "Setup complete", "An administrator has already been created.")
 	case errors.Is(err, setup.ErrUnconfigured):
-		return NewProblem(http.StatusConflict, setupUnconfiguredType, "Setup unavailable", "Configure AMPLOP_SETUP_TOKEN to enable setup.")
+		return httpapi.NewProblem(http.StatusConflict, setupUnconfiguredType, "Setup unavailable", "Configure AMPLOP_SETUP_TOKEN to enable setup.")
 	case errors.Is(err, setup.ErrTokenInvalid):
-		return NewProblem(http.StatusForbidden, setupTokenInvalidType, "Setup token invalid", "The setup token is invalid.")
+		return httpapi.NewProblem(http.StatusForbidden, setupTokenInvalidType, "Setup token invalid", "The setup token is invalid.")
 	case errors.Is(err, emailaddress.ErrInvalid):
-		return InvalidEmail("body.email")
+		return httpapi.InvalidEmail("body.email")
 	default:
 		return err
 	}

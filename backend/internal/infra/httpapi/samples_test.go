@@ -186,7 +186,6 @@ func registerSamples(api *API) {
 func sampleDoc() *huma.OpenAPI {
 	configureErrors()
 	config := huma.DefaultConfig(schemaTitle, schemaVersion)
-	config.Info.Description = errorDocs
 	config.OpenAPI.Tags = []*huma.Tag{{Name: sampleTag, Description: "Operations of each kind, for tests."}}
 	a := &API{api: humagin.New(gin.New(), config)}
 	a.closeOnce = sync.OnceFunc(a.close)

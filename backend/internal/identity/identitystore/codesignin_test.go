@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
@@ -61,8 +62,16 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	logger := slog.New(slog.DiscardHandler)
 	f.sessions = session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
 	f.codes = session.NewCodeSignIn(db, ring, totp.NewVerifier(clock), totp.NewThrottle(db, clock, logger), clock)
-	f.api = httpapi.New(logger, httpapi.Services{Session: f.sessions, CodeSignIn: f.codes})
+	f.api = newIdentityAPI(logger, identityapi.Services{Session: f.sessions, CodeSignIn: f.codes})
 	return f
+}
+
+// newIdentityAPI returns the kit with identity's operations, which ask
+// services.
+func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi.API {
+	api := httpapi.New(logger, services.Checker(), httpapi.Services{})
+	identityapi.Register(api, services)
+	return api
 }
 
 func startCodeSignIn(t *testing.T, f *codeFixture) session.SignedIn {

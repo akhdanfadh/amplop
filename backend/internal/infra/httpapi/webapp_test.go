@@ -31,7 +31,7 @@ func testBuild(t *testing.T) *webapp.Build {
 // newWebAppHandler returns the API's handler after serving build.
 func newWebAppHandler(t *testing.T, build *webapp.Build) http.Handler {
 	t.Helper()
-	a := New(discard, Services{})
+	a := New(discard, nil, Services{})
 	a.ServeWebApp(build)
 	return a.Handler()
 }

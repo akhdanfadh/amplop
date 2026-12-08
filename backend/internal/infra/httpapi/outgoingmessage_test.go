@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/access"
@@ -110,7 +109,7 @@ func requestSend(api *API, key, body string) *httptest.ResponseRecorder {
 }
 
 func newOutgoingMessagesAPI(messages *fakeOutgoingMessages) *API {
-	return New(discard, Services{OutgoingMessages: messages, Connections: &fakeConnections{}, Session: memberSessions(account.RoleMember)})
+	return New(discard, memberCheck, Services{OutgoingMessages: messages, Connections: &fakeConnections{}})
 }
 
 // ========================
@@ -154,7 +153,7 @@ func TestSendMessageKeyForms(t *testing.T) {
 // The contract's pattern accepts exactly what the handler parses, so a client
 // that checks the contract sends no key the server refuses.
 func TestIdempotencyKeyPattern(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := New(discard, nil, Services{}).document()
 	var pattern *regexp.Regexp
 	for _, param := range doc.Paths[outgoingMessagesPath].Post.Parameters {
 		if param.Name == "Idempotency-Key" {
@@ -290,7 +289,7 @@ func TestListOutgoingMessages(t *testing.T) {
 func TestListOutgoingMessagesWithoutGmail(t *testing.T) {
 	failed := lunch
 	failed.Status, failed.Failure = outgoingmessage.StatusFailed, outgoingmessage.FailureGaveUp
-	api := New(discard, Services{OutgoingMessages: &fakeOutgoingMessages{messages: []outgoingmessage.Message{failed}}, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{OutgoingMessages: &fakeOutgoingMessages{messages: []outgoingmessage.Message{failed}}})
 
 	response := requestAuthenticated(api, http.MethodGet, "/outgoing-messages", "")
 
@@ -426,7 +425,7 @@ func TestDismissOutgoingMessage(t *testing.T) {
 	for name, api := range map[string]func(*fakeOutgoingMessages) *API{
 		"Gmail set up": newOutgoingMessagesAPI,
 		"Gmail not set up": func(messages *fakeOutgoingMessages) *API {
-			return New(discard, Services{OutgoingMessages: messages, Session: memberSessions(account.RoleMember)})
+			return New(discard, memberCheck, Services{OutgoingMessages: messages})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -579,7 +578,7 @@ func TestSendRefusedWithoutGoogleClient(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			messages := &fakeOutgoingMessages{message: lunch}
-			api := New(discard, Services{OutgoingMessages: messages, Session: memberSessions(account.RoleMember)})
+			api := New(discard, memberCheck, Services{OutgoingMessages: messages})
 
 			response := c.send(api)
 
@@ -593,7 +592,7 @@ func TestSendRefusedWithoutGoogleClient(t *testing.T) {
 // Every outgoing message operation is member level, and the documented
 // problems carry the types the web compares.
 func TestOutgoingMessagesOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := New(discard, nil, Services{}).document()
 	for _, c := range []struct {
 		operation *huma.Operation
 		id        string

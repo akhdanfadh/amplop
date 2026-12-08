@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -45,33 +47,33 @@ func setupFields() map[string]any {
 	return map[string]any{"token": setupHTTPToken, "email": "Admin@example.com", "password": "a long setup password"}
 }
 
-type fakeAccounts struct {
+type fakeSetup struct {
 	status   setup.Status
 	err      error
 	setupErr error
 	created  []setup.Input
 }
 
-func (f *fakeAccounts) Status(context.Context) (setup.Status, error) {
+func (f *fakeSetup) Status(context.Context) (setup.Status, error) {
 	return f.status, f.err
 }
 
-func (f *fakeAccounts) Setup(_ context.Context, input setup.Input) (account.User, error) {
+func (f *fakeSetup) Setup(_ context.Context, input setup.Input) (account.User, error) {
 	f.created = append(f.created, input)
 	return account.User{ID: 7, Email: "admin@example.com"}, f.setupErr
 }
 
-func postSetup(logger *slog.Logger, accounts *fakeAccounts, body string) *httptest.ResponseRecorder {
+func postSetup(logger *slog.Logger, accounts *fakeSetup, body string) *httptest.ResponseRecorder {
 	return postSetupSignIn(logger, accounts, &fakeFirstAdmin{}, body)
 }
 
-func postSetupSignIn(logger *slog.Logger, accounts *fakeAccounts, signIn *fakeFirstAdmin, body string) *httptest.ResponseRecorder {
+func postSetupSignIn(logger *slog.Logger, accounts *fakeSetup, signIn *fakeFirstAdmin, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "amplop-setup-test/1.0")
 	response := httptest.NewRecorder()
-	New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn, Now: cookieClock}).Handler().ServeHTTP(response, request)
+	newAPI(logger, Services{Setup: accounts, Throttle: &fakeThrottle{}, FirstAdminSignIn: signIn, Now: cookieClock}).Handler().ServeHTTP(response, request)
 	return response
 }
 
@@ -99,8 +101,8 @@ func (f *fakeFirstAdmin) SignInFirstAdmin(_ context.Context, userID int64, devic
 func TestGetSetupStatus(t *testing.T) {
 	for _, status := range []setup.Status{setup.StatusUnconfigured, setup.StatusOpen, setup.StatusDone} {
 		t.Run(string(status), func(t *testing.T) {
-			accounts := &fakeAccounts{status: status}
-			router := New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}}).Handler()
+			accounts := &fakeSetup{status: status}
+			router := newAPI(discard, Services{Setup: accounts, Throttle: &fakeThrottle{}}).Handler()
 			response := httptest.NewRecorder()
 
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v0/setup", nil))
@@ -113,7 +115,7 @@ func TestGetSetupStatus(t *testing.T) {
 }
 
 func TestCreateFirstAdmin(t *testing.T) {
-	accounts := &fakeAccounts{}
+	accounts := &fakeSetup{}
 	signIn := &fakeFirstAdmin{}
 	body := `{"token":"test-only-setup-token-for-http-tests","email":"Admin@Example.COM","password":"a long setup password"}`
 
@@ -143,7 +145,7 @@ func TestCreateFirstAdmin(t *testing.T) {
 // When signing in fails after setup commits, the administrator exists and
 // signs in as usual; the request reports the failure without a cookie.
 func TestCreateFirstAdminSignInFailure(t *testing.T) {
-	accounts := &fakeAccounts{}
+	accounts := &fakeSetup{}
 	signIn := &fakeFirstAdmin{err: errors.New("private session failure")}
 
 	response := postSetupSignIn(discard, accounts, signIn, setupBody(t, setupFields()))
@@ -156,7 +158,7 @@ func TestCreateFirstAdminSignInFailure(t *testing.T) {
 
 // A refused setup signs no one in.
 func TestCreateFirstAdminRefusedNoSignIn(t *testing.T) {
-	accounts := &fakeAccounts{setupErr: setup.ErrDone}
+	accounts := &fakeSetup{setupErr: setup.ErrDone}
 	signIn := &fakeFirstAdmin{}
 
 	response := postSetupSignIn(discard, accounts, signIn, setupBody(t, setupFields()))
@@ -168,13 +170,13 @@ func TestCreateFirstAdminRefusedNoSignIn(t *testing.T) {
 
 // An email the service rejects is the same field error as one Huma rejects.
 func TestSetupRejectedEmail(t *testing.T) {
-	accounts := &fakeAccounts{setupErr: emailaddress.ErrInvalid}
+	accounts := &fakeSetup{setupErr: emailaddress.ErrInvalid}
 
 	response := postSetup(discard, accounts, setupBody(t, setupFields()))
 
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
 	body := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"validation-error", body["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"validation-error", body["type"])
 	assert.Equal(t, []any{map[string]any{"location": "body.email", "message": "Enter an email address, like name@example.com."}}, body["errors"])
 }
 
@@ -192,14 +194,14 @@ func TestSetupProblems(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			accounts := &fakeAccounts{setupErr: c.err}
+			accounts := &fakeSetup{setupErr: c.err}
 			fields := setupFields()
 			var logs bytes.Buffer
 
 			response := postSetup(slog.New(slog.NewTextHandler(&logs, nil)), accounts, setupBody(t, fields))
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
-			assert.Equal(t, ProblemContentType, response.Header().Get("Content-Type"))
+			assert.Equal(t, httpapi.ProblemContentType, response.Header().Get("Content-Type"))
 			body := decodeJSON(t, response.Body.Bytes())
 			assert.Equal(t, c.typ, body["type"])
 			assert.Nil(t, body["errors"])
@@ -213,7 +215,7 @@ func TestSetupProblems(t *testing.T) {
 }
 
 func TestSetupClaimDone(t *testing.T) {
-	accounts := &fakeAccounts{setupErr: setup.ErrDone}
+	accounts := &fakeSetup{setupErr: setup.ErrDone}
 
 	response := postSetup(discard, accounts, setupBody(t, setupFields()))
 
@@ -226,7 +228,7 @@ func TestSetupUnexpectedError(t *testing.T) {
 	for _, stage := range []string{"status", "claim"} {
 		t.Run(stage, func(t *testing.T) {
 			lost := errors.New("database connection lost")
-			accounts := &fakeAccounts{}
+			accounts := &fakeSetup{}
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logs, nil))
 			var response *httptest.ResponseRecorder
@@ -234,7 +236,7 @@ func TestSetupUnexpectedError(t *testing.T) {
 			case "status":
 				accounts.err = lost
 				response = httptest.NewRecorder()
-				New(logger, Services{Account: accounts, Throttle: &fakeThrottle{}}).Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v0/setup", nil))
+				newAPI(logger, Services{Setup: accounts, Throttle: &fakeThrottle{}}).Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v0/setup", nil))
 			case "claim":
 				accounts.setupErr = lost
 				response = postSetup(logger, accounts, setupBody(t, setupFields()))
@@ -256,7 +258,7 @@ func TestSetupUnexpectedError(t *testing.T) {
 func TestSetupFieldsFirst(t *testing.T) {
 	for _, err := range []error{setup.ErrDone, setup.ErrUnconfigured, setup.ErrTokenInvalid} {
 		t.Run(err.Error(), func(t *testing.T) {
-			accounts := &fakeAccounts{setupErr: err}
+			accounts := &fakeSetup{setupErr: err}
 			fields := setupFields()
 			fields["password"] = "private-short"
 
@@ -291,7 +293,7 @@ func TestSetupValidation(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			accounts := &fakeAccounts{}
+			accounts := &fakeSetup{}
 			fields := setupFields()
 			fields[c.field] = c.value
 
@@ -315,7 +317,7 @@ func TestSetupValidation(t *testing.T) {
 func TestSetupMissingFields(t *testing.T) {
 	for _, field := range []string{"token", "email", "password"} {
 		t.Run(field, func(t *testing.T) {
-			accounts := &fakeAccounts{}
+			accounts := &fakeSetup{}
 			fields := setupFields()
 			delete(fields, field)
 
@@ -335,7 +337,7 @@ func TestSetupMissingFields(t *testing.T) {
 
 func TestSetupPasswordBounds(t *testing.T) {
 	for _, password := range []string{strings.Repeat("p", 15), strings.Repeat("p", 128), strings.Repeat("\U0001f512", 15), strings.Repeat("\U0001f512", 128), strings.Repeat(" ", 15)} {
-		accounts := &fakeAccounts{}
+		accounts := &fakeSetup{}
 		fields := setupFields()
 		fields["password"] = password
 
@@ -348,7 +350,7 @@ func TestSetupPasswordBounds(t *testing.T) {
 }
 
 func TestSetupFieldAliases(t *testing.T) {
-	accounts := &fakeAccounts{}
+	accounts := &fakeSetup{}
 	body := `{"Token":"test-only-setup-token-for-http-tests","Email":"Admin@example.com","Password":"a long setup password"}`
 
 	response := postSetup(discard, accounts, body)
@@ -362,7 +364,7 @@ func TestSetupFieldAliases(t *testing.T) {
 func TestSetupDuplicateFields(t *testing.T) {
 	for _, field := range []string{"token", "email", "password"} {
 		t.Run(field, func(t *testing.T) {
-			accounts := &fakeAccounts{}
+			accounts := &fakeSetup{}
 			body := setupFields()
 			body[strings.ToUpper(field)] = "private-duplicate"
 
@@ -387,7 +389,7 @@ func TestSetupBodyErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			accounts := &fakeAccounts{}
+			accounts := &fakeSetup{}
 			request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(c.body))
 			request.Header.Set("Origin", "http://"+request.Host)
 			request.Header.Set("Content-Type", c.contentType)
@@ -396,7 +398,7 @@ func TestSetupBodyErrors(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 
-			New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}}).Handler().ServeHTTP(response, request)
+			newAPI(discard, Services{Setup: accounts, Throttle: &fakeThrottle{}}).Handler().ServeHTTP(response, request)
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			assert.NotContains(t, response.Body.String(), "private-token")
@@ -407,7 +409,7 @@ func TestSetupBodyErrors(t *testing.T) {
 
 func TestSetupBodyShape(t *testing.T) {
 	for _, body := range []string{`null`, `[]`, `{"token":7,"email":false,"password":null}`} {
-		accounts := &fakeAccounts{setupErr: setup.ErrDone}
+		accounts := &fakeSetup{setupErr: setup.ErrDone}
 
 		response := postSetup(discard, accounts, body)
 
@@ -417,9 +419,9 @@ func TestSetupBodyShape(t *testing.T) {
 }
 
 func TestSetupBodyLimit(t *testing.T) {
-	accounts := &fakeAccounts{}
-	api := New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}})
-	limit := api.document().Paths[setupPath].Post.MaxBodyBytes
+	accounts := &fakeSetup{}
+	api := newAPI(discard, Services{Setup: accounts, Throttle: &fakeThrottle{}})
+	limit := document(t, api).Paths[setupPath].Post.MaxBodyBytes
 	require.Positive(t, limit)
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(strings.Repeat("x", int(limit)+1)))
 	request.Header.Set("Origin", "http://"+request.Host)
@@ -433,8 +435,8 @@ func TestSetupBodyLimit(t *testing.T) {
 // Requests share the registered API while Huma validates each body separately.
 func TestSetupConcurrentValidation(t *testing.T) {
 	const requests = 20
-	accounts := &fakeAccounts{}
-	router := New(discard, Services{Account: accounts, Throttle: &fakeThrottle{}}).Handler()
+	accounts := &fakeSetup{}
+	router := newAPI(discard, Services{Setup: accounts, Throttle: &fakeThrottle{}}).Handler()
 	body := setupFields()
 	body["password"] = "private-short"
 	encoded := setupBody(t, body)
@@ -462,7 +464,7 @@ func TestSetupConcurrentValidation(t *testing.T) {
 // ========================
 
 func TestSetupOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 	path := doc.Paths["/setup"]
 	require.NotNil(t, path)
 	require.NotNil(t, path.Get)
@@ -503,12 +505,12 @@ func TestSetupOpenAPI(t *testing.T) {
 	require.NotNil(t, invalid)
 	assert.Equal(t, setupTokenInvalidType, invalid.Type)
 
-	conflict := path.Post.Responses[strconv.Itoa(http.StatusConflict)].Content[ProblemContentType]
+	conflict := path.Post.Responses[strconv.Itoa(http.StatusConflict)].Content[httpapi.ProblemContentType]
 	require.NotNil(t, conflict)
 	for name, typ := range map[string]string{"setupDone": setupDoneType, "setupUnconfigured": setupUnconfiguredType} {
 		example := conflict.Examples[name]
 		require.NotNil(t, example, name)
-		p, ok := example.Value.(*Problem)
+		p, ok := example.Value.(*httpapi.Problem)
 		require.True(t, ok)
 		assert.Equal(t, typ, p.Type)
 	}
@@ -525,4 +527,119 @@ func TestSetupPasswordRule(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, strconv.Itoa(account.PasswordMinLength), field.Tag.Get("minLength"))
 	assert.Equal(t, strconv.Itoa(account.PasswordMaxLength), field.Tag.Get("maxLength"))
+}
+
+func TestCrossOriginSetup(t *testing.T) {
+	cases := []struct {
+		name, body, site string
+	}{
+		{"cross site valid body", setupBody(t, setupFields()), "cross-site"},
+		{"cross site malformed body", "{", "cross-site"},
+		{"missing source valid body", setupBody(t, setupFields()), ""},
+		{"missing source malformed body", "{", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			accounts := &fakeSetup{}
+			request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(c.body))
+			request.Header.Set("Content-Type", jsonContentType)
+			request.Header.Set("Sec-Fetch-Site", c.site)
+			response := httptest.NewRecorder()
+
+			newAPI(discard, Services{Setup: accounts}).Handler().ServeHTTP(response, request)
+
+			require.Equal(t, http.StatusForbidden, response.Code)
+			assert.Empty(t, accounts.created)
+			assert.NotContains(t, response.Body.String(), setupHTTPToken)
+		})
+	}
+}
+
+type fakeThrottle struct {
+	beginErr  error
+	deleteErr error
+	addr      netip.Addr
+	begun     int
+	removed   []int64
+}
+
+func (f *fakeThrottle) BeginSetup(_ context.Context, addr netip.Addr) (int64, error) {
+	f.begun++
+	f.addr = addr
+	return 42, f.beginErr
+}
+
+func (f *fakeThrottle) Succeed(_ context.Context, id int64) error {
+	f.removed = append(f.removed, id)
+	return f.deleteErr
+}
+
+// timedOutBody is a request body whose read times out.
+type timedOutBody struct{}
+
+func (timedOutBody) Read([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
+func (timedOutBody) Close() error             { return nil }
+
+func TestSetupThrottling(t *testing.T) {
+	lost := errors.New("attempt storage unavailable")
+	for _, c := range []struct {
+		name      string
+		beginErr  error
+		setupErr  error
+		deleteErr error
+		code      int
+		created   int
+		removed   []int64
+	}{
+		{"success", nil, nil, nil, http.StatusCreated, 1, []int64{42}},
+		{"invalid token", nil, setup.ErrTokenInvalid, nil, http.StatusForbidden, 1, nil},
+		{"complete", nil, setup.ErrDone, nil, http.StatusConflict, 1, nil},
+		{"unconfigured", nil, setup.ErrUnconfigured, nil, http.StatusConflict, 1, nil},
+		{"throttled", session.ErrThrottled, nil, nil, http.StatusTooManyRequests, 0, nil},
+		{"reserve failure", lost, nil, nil, http.StatusInternalServerError, 0, nil},
+		{"setup storage failure", nil, lost, nil, http.StatusInternalServerError, 1, nil},
+		{"remove failure", nil, nil, lost, http.StatusInternalServerError, 1, []int64{42}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			accounts := &fakeSetup{setupErr: c.setupErr}
+			limiter := &fakeThrottle{beginErr: c.beginErr, deleteErr: c.deleteErr}
+			api := newAPI(discard, Services{Setup: accounts, Throttle: limiter, FirstAdminSignIn: &fakeFirstAdmin{}})
+			require.NoError(t, api.SetTrustedProxies([]string{"10.0.0.0/8"}))
+			request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(setupBody(t, setupFields())))
+			request.Header.Set("Origin", "http://"+request.Host)
+			request.Header.Set("Content-Type", jsonContentType)
+			request.Header.Set("X-Forwarded-For", "198.51.100.20")
+			request.RemoteAddr = "10.1.2.3:1234"
+			response := httptest.NewRecorder()
+
+			api.Handler().ServeHTTP(response, request)
+
+			require.Equal(t, c.code, response.Code, response.Body.String())
+			assert.Equal(t, netip.MustParseAddr("198.51.100.20"), limiter.addr)
+			assert.Len(t, accounts.created, c.created)
+			assert.Equal(t, c.removed, limiter.removed)
+			if c.code != http.StatusCreated {
+				assert.Empty(t, response.Result().Cookies())
+			}
+			if c.beginErr == session.ErrThrottled {
+				assert.Equal(t, "/api/v0/problems/sign-in-throttled", decodeJSON(t, response.Body.Bytes())["type"])
+			}
+		})
+	}
+}
+
+func TestSetupValidationFirst(t *testing.T) {
+	limiter := &fakeThrottle{beginErr: session.ErrThrottled}
+	accounts := &fakeSetup{}
+	api := newAPI(discard, Services{Setup: accounts, Throttle: limiter, FirstAdminSignIn: &fakeFirstAdmin{}})
+	request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(`{"token":"private-token","email":"bad","password":"short"}`))
+	request.Header.Set("Origin", "http://"+request.Host)
+	request.Header.Set("Content-Type", jsonContentType)
+	response := httptest.NewRecorder()
+
+	api.Handler().ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
+	assert.Zero(t, limiter.begun)
+	assert.Empty(t, accounts.created)
 }

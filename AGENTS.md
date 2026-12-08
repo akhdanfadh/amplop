@@ -112,9 +112,10 @@ The web app reads these from the contract; keep them stable:
 - A write a client may repeat by itself, e.g. one that takes an
   `Idempotency-Key`, sets `Extensions: httpapi.Idempotent()`; its doc
   comment (`infra/httpapi/idempotent.go`) says which writes qualify.
-- Every operation lists one tag from `infra/httpapi/tags.go` and a summary
-  that is a Title Case title of at most five words, e.g. "Sign In with
-  Code"; what it does in detail goes in `Description`.
+- Every operation lists one tag its area's `Register` adds, or one of the
+  kit's two (`infra/httpapi/tags.go`), and a summary that is a Title Case
+  title of at most five words, e.g. "Sign In with Code"; what it does in
+  detail goes in `Description`.
 - A signed-in operation answers 401 only when no session is left: the
   web reads every 401 on a signed-in page as an ended session
   (`watchSessionEnd`). A wrong password or code there is a 403 or 422.

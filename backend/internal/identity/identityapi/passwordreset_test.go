@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -22,6 +22,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
@@ -82,7 +83,7 @@ func TestRequestPasswordResetLinkSameResponse(t *testing.T) {
 		},
 		linksSent: map[int64][]time.Time{4: {now, now, now}},
 	}
-	api := New(discard, Services{PasswordResetRequests: passwordreset.NewRequests(storage, time.Now)})
+	api := newAPI(discard, Services{PasswordResetRequests: passwordreset.NewRequests(storage, time.Now)})
 
 	// When each is asked about.
 	var responses []*httptest.ResponseRecorder
@@ -123,7 +124,7 @@ func (f *fakeResetRequests) Request(_ context.Context, email string, client neti
 
 func TestRequestPasswordResetLink(t *testing.T) {
 	service := &fakeResetRequests{}
-	api := New(discard, Services{PasswordResetRequests: service})
+	api := newAPI(discard, Services{PasswordResetRequests: service})
 
 	response := postPublic(api, passwordResetLinksPath, `{"email":"Member@Example.org"}`)
 
@@ -146,14 +147,14 @@ func TestRequestPasswordResetLinkProblems(t *testing.T) {
 		{"throttled", &attemptlimit.Error{Err: passwordreset.ErrThrottled, Wait: 90 * time.Second}, http.StatusTooManyRequests, "password-reset-throttled", "90", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{PasswordResetRequests: &fakeResetRequests{err: c.err}})
+			api := newAPI(discard, Services{PasswordResetRequests: &fakeResetRequests{err: c.err}})
 
 			response := postPublic(api, passwordResetLinksPath, `{"email":"member@example.org"}`)
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, httpapi.ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -161,7 +162,7 @@ func TestRequestPasswordResetLinkProblems(t *testing.T) {
 
 func TestRedeemPasswordResetLink(t *testing.T) {
 	service := &fakeCompletion{user: account.User{ID: 7, Email: "member@example.org", Role: account.RoleMember}}
-	api := New(discard, Services{PasswordResetCompletion: service})
+	api := newAPI(discard, Services{PasswordResetCompletion: service})
 
 	response := postPublic(api, passwordResetRedeemPath, resetBody)
 
@@ -188,13 +189,13 @@ func TestRedeemPasswordResetLinkProblems(t *testing.T) {
 		{"link invalid", passwordreset.ErrLinkInvalid, http.StatusNotFound, "password-reset-link-invalid", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{PasswordResetCompletion: &fakeCompletion{err: c.err}})
+			api := newAPI(discard, Services{PasswordResetCompletion: &fakeCompletion{err: c.err}})
 
 			response := postPublic(api, passwordResetRedeemPath, resetBody)
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+c.typ, body["type"])
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -213,7 +214,7 @@ func TestPasswordResetUnexpectedFailure(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{
 				PasswordResetRequests:   &fakeResetRequests{err: failure},
 				PasswordResetCompletion: &fakeCompletion{err: failure},
 			})
@@ -230,7 +231,7 @@ func TestPasswordResetUnexpectedFailure(t *testing.T) {
 // Huma refuses a password outside the rule before the service hashes it.
 func TestRedeemPasswordResetLinkShortPassword(t *testing.T) {
 	service := &fakeCompletion{}
-	api := New(discard, Services{PasswordResetCompletion: service})
+	api := newAPI(discard, Services{PasswordResetCompletion: service})
 
 	response := postPublic(api, passwordResetRedeemPath, `{"secret":"link-secret","email":"member@example.org","password":"too short"}`)
 
@@ -248,7 +249,7 @@ func TestRedeemPasswordResetLinkPasswordRule(t *testing.T) {
 }
 
 func TestPasswordResetOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 
 	for _, c := range []struct {
 		path     string
@@ -263,7 +264,7 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 		operation := item.Post
 		require.NotNil(t, operation, c.id)
 		assert.Equal(t, c.id, operation.OperationID)
-		assert.Equal(t, access.Public, operationAccess(operation), c.id)
+		assert.Equal(t, access.Public, levelOf(doc, operation), c.id)
 		assert.Empty(t, operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(operation.Responses)), c.id)
 	}
@@ -271,11 +272,14 @@ func TestPasswordResetOpenAPI(t *testing.T) {
 	accepted := doc.Paths[passwordResetLinksPath].Post.Responses["202"]
 	require.NotNil(t, accepted.Content["application/json"])
 	assert.True(t, doc.Components.Schemas.Map()["NewPasswordFromLink"].Properties["secret"].WriteOnly)
-	assert.Contains(t, doc.Paths[passwordResetRedeemPath].Post.Responses["422"].Content[ProblemContentType].Examples, "emailMismatch")
+	assert.Contains(t, doc.Paths[passwordResetRedeemPath].Post.Responses["422"].Content[httpapi.ProblemContentType].Examples, "emailMismatch")
 }
 
 // headersBut returns response's headers without name, which differs per
 // request.
+// requestIDHeader carries each answer's own request ID.
+const requestIDHeader = "X-Request-ID"
+
 func headersBut(response *httptest.ResponseRecorder, name string) http.Header {
 	headers := response.Header().Clone()
 	headers.Del(name)

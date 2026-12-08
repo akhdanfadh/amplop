@@ -22,7 +22,7 @@ import (
 const emailQueue = "amplop.email"
 
 // Services holds the identity operations the area's jobs call; package
-// server fills it, as it fills httpapi.Services. A nil field leaves its
+// server fills it, as it fills identityapi.Services. A nil field leaves its
 // job out, e.g. in tests.
 type Services struct {
 	EmailVerificationCleanup    expired

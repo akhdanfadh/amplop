@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"net/http"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -11,7 +10,7 @@ import (
 )
 
 func TestProblemSchema(t *testing.T) {
-	a := New(discard, Services{})
+	a := New(discard, nil, Services{})
 	// Inspect schema members; OpenAPI response examples also use "value".
 	doc, err := json.Marshal(a.document().Components.Schemas)
 	require.NoError(t, err)
@@ -34,13 +33,4 @@ func TestProblemSchema(t *testing.T) {
 	result := &huma.ValidateResult{}
 	huma.Validate(a.document().Components.Schemas, schema, huma.NewPathBuffer(nil, 0), huma.ModeReadFromServer, body, result)
 	assert.Empty(t, result.Errors, "HTTP response violates exported schema")
-}
-
-// A link given with another email marks the email field, says what to type,
-// and names no address.
-func TestLinkEmailMismatchProblem(t *testing.T) {
-	problem := linkEmailMismatchProblem()
-
-	assert.Equal(t, http.StatusUnprocessableEntity, problem.Status)
-	assert.Equal(t, []InputError{{Location: "body.email", Message: "Enter the email address this link was sent to."}}, problem.Errors)
 }

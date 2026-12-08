@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 )
 
@@ -47,7 +48,7 @@ const testVerificationSecret = "Zk3Rr0eY7Hq1Vb2Nc4Xw6Pd8Ls0Ja9Mt5Uo7Ki3Gh1Fe"
 
 // postRedeem sends a same-origin redeem request, with cookie as the session
 // cookie when it is not empty.
-func postRedeem(api *API, body, cookie string) *httptest.ResponseRecorder {
+func postRedeem(api *httpapi.API, body, cookie string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/email-verifications/redeem", strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", jsonContentType)
@@ -69,7 +70,7 @@ func TestRequestEmailVerification(t *testing.T) {
 	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
 			service := &fakeEmailVerification{address: "alice@example.com"}
-			api := New(discard, Services{EmailVerification: service, Session: confirmedSessions(role)})
+			api := newAPI(discard, Services{EmailVerification: service, Session: confirmedSessions(role)})
 
 			response := sendSessionRequest(api, http.MethodPost, "/account/email-verification")
 
@@ -83,12 +84,12 @@ func TestRequestEmailVerification(t *testing.T) {
 
 func TestRequestEmailVerificationSignedOut(t *testing.T) {
 	service := &fakeEmailVerification{}
-	api := New(discard, Services{EmailVerification: service, Session: &fakeSessions{currentErr: session.ErrUnauthenticated}})
+	api := newAPI(discard, Services{EmailVerification: service, Session: &fakeSessions{currentErr: session.ErrUnauthenticated}})
 
 	response := sendSessionRequest(api, http.MethodPost, "/account/email-verification")
 
 	require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
-	assert.Equal(t, ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"unauthenticated", decodeJSON(t, response.Body.Bytes())["type"])
 	assert.Zero(t, service.calls)
 }
 
@@ -112,13 +113,13 @@ func TestRequestEmailVerificationRefused(t *testing.T) {
 			"The email could not be sent. Try again later."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{EmailVerification: &fakeEmailVerification{err: c.err}, Session: memberSessions(account.RoleMember)})
+			api := newAPI(discard, Services{EmailVerification: &fakeEmailVerification{err: c.err}, Session: memberSessions(account.RoleMember)})
 
 			response := sendSessionRequest(api, http.MethodPost, "/account/email-verification")
 
 			require.Equal(t, c.code, response.Code, response.Body.String())
 			problem := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+c.typ, problem["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+c.typ, problem["type"])
 			assert.Equal(t, c.detail, problem["detail"])
 			assert.NotContains(t, response.Body.String(), "private reply")
 			assertSessionCookieCleared(t, response, c.typ == "unauthenticated")
@@ -134,7 +135,7 @@ func TestRequestEmailVerificationRefused(t *testing.T) {
 func TestRedeemEmailVerification(t *testing.T) {
 	service := &fakeEmailVerification{}
 	sessions := &fakeSessions{currentErr: errors.New("redeem must not check a session")}
-	api := New(discard, Services{EmailVerification: service, Session: sessions})
+	api := newAPI(discard, Services{EmailVerification: service, Session: sessions})
 
 	response := postRedeem(api, `{"secret":"`+testVerificationSecret+`"}`, "private-cookie-secret")
 
@@ -147,19 +148,19 @@ func TestRedeemEmailVerification(t *testing.T) {
 
 // Every link that cannot verify gets the same answer.
 func TestRedeemEmailVerificationInvalid(t *testing.T) {
-	api := New(discard, Services{EmailVerification: &fakeEmailVerification{err: emailverification.ErrLinkInvalid}})
+	api := newAPI(discard, Services{EmailVerification: &fakeEmailVerification{err: emailverification.ErrLinkInvalid}})
 
 	response := postRedeem(api, `{"secret":"not-a-link"}`, "")
 
 	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"email-verification-link-invalid", problem["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"email-verification-link-invalid", problem["type"])
 	assert.Equal(t, "This link has expired, was already used, or is not valid. Ask for a new one.", problem["detail"])
 }
 
 func TestRedeemEmailVerificationMissingSecret(t *testing.T) {
 	service := &fakeEmailVerification{}
-	api := New(discard, Services{EmailVerification: service})
+	api := newAPI(discard, Services{EmailVerification: service})
 
 	response := postRedeem(api, `{}`, "")
 
@@ -179,18 +180,18 @@ func TestEmailVerificationUnexpectedFailure(t *testing.T) {
 	failure := errors.Join(systememail.ErrPasswordUnreadable, errors.New("private cause"))
 	for _, c := range []struct {
 		name string
-		send func(*API) *httptest.ResponseRecorder
+		send func(*httpapi.API) *httptest.ResponseRecorder
 	}{
-		{"request", func(api *API) *httptest.ResponseRecorder {
+		{"request", func(api *httpapi.API) *httptest.ResponseRecorder {
 			return sendSessionRequest(api, http.MethodPost, "/account/email-verification")
 		}},
-		{"redeem", func(api *API) *httptest.ResponseRecorder {
+		{"redeem", func(api *httpapi.API) *httptest.ResponseRecorder {
 			return postRedeem(api, `{"secret":"`+testVerificationSecret+`"}`, "")
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{
 				EmailVerification: &fakeEmailVerification{err: failure}, Session: memberSessions(account.RoleMember),
 			})
 
@@ -204,7 +205,7 @@ func TestEmailVerificationUnexpectedFailure(t *testing.T) {
 }
 
 func TestEmailVerificationOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 
 	for _, op := range []struct {
 		operation *huma.Operation
@@ -218,7 +219,7 @@ func TestEmailVerificationOpenAPI(t *testing.T) {
 		operation := op.operation
 		require.NotNil(t, operation, op.id)
 		assert.Equal(t, op.id, operation.OperationID)
-		assert.Equal(t, op.access, operationAccess(operation), op.id)
+		assert.Equal(t, op.access, levelOf(doc, operation), op.id)
 		var statuses []string
 		for status := range operation.Responses {
 			statuses = append(statuses, status)
@@ -226,7 +227,7 @@ func TestEmailVerificationOpenAPI(t *testing.T) {
 		assert.ElementsMatch(t, op.statuses, statuses, op.id)
 	}
 	assert.Empty(t, doc.Paths["/email-verifications/redeem"].Post.Security, "redeem needs no session")
-	conflicts := doc.Paths["/account/email-verification"].Post.Responses["409"].Content[ProblemContentType].Examples
+	conflicts := doc.Paths["/account/email-verification"].Post.Responses["409"].Content[httpapi.ProblemContentType].Examples
 	assert.Contains(t, conflicts, "alreadyVerified")
 	assert.Contains(t, conflicts, "notConfigured")
 	schemas := doc.Components.Schemas.Map()

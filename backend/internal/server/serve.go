@@ -20,6 +20,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/members"
@@ -100,7 +101,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	sessions := session.NewService(identityDB, accounts, throttle, now)
 	mailer := systememail.NewMailer(identityDB, cfg.Encryption, smtp.NewSender(cfg.PublicURL.Hostname(), now), logger)
 	connectedAccounts := connectedaccount.NewService(mailDB, cfg.Encryption, now)
-	services := httpapi.Services{
+	identity := identityapi.Services{
 		EmailVerification:       emailverification.NewService(identityDB, mailer, cfg.PublicURL, now),
 		Members:                 members.NewService(identityDB, now),
 		SystemEmail:             systememail.NewService(identityDB, cfg.Encryption, now),
@@ -115,14 +116,17 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		CodeSignIn:              session.NewCodeSignIn(identityDB, cfg.Encryption, totp.NewVerifier(now), codeThrottle, now),
 		Enrollment:              session.NewEnrollment(identityDB, now),
 		TOTP:                    totp.NewService(identityDB, cfg.Encryption, sessions, totp.NewVerifier(now), codeThrottle, now),
-		Account:                 setups,
+		Setup:                   setups,
 		Session:                 sessions,
 		FirstAdminSignIn:        sessions,
 		Throttle:                throttle,
-		ConnectedAccounts:       connectedAccounts,
-		OutgoingMessages:        outgoingmessage.NewService(mailDB, connectedAccounts, now),
-		Syncs:                   mailsync.NewService(mailDB, mailJobs, now),
-		Conversations:           conversation.NewService(mailDB, google.WebApp{}),
+		Now:                     now,
+	}
+	services := httpapi.Services{
+		ConnectedAccounts: connectedAccounts,
+		OutgoingMessages:  outgoingmessage.NewService(mailDB, connectedAccounts, now),
+		Syncs:             mailsync.NewService(mailDB, mailJobs, now),
+		Conversations:     conversation.NewService(mailDB, google.WebApp{}),
 		// Meilisearch is asked only when a member searches, so an index
 		// that is down keeps no one from signing in.
 		Search:         search.NewSearcher(meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix), mailDB),
@@ -146,7 +150,7 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 		services.ConversationActions = conversation.NewActionService(mailDB, access, client, logger)
 		services.Labels = label.NewService(mailDB, access, client, logger)
 	}
-	api := httpapi.New(logger, services)
+	api := newAPI(logger, identity, services)
 	if err := api.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("configure trusted proxies: %w", err)
 	}

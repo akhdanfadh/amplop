@@ -28,7 +28,7 @@ func TestValidationDetails(t *testing.T) {
 		Code       *string  `json:"code,omitempty" minLength:"1" maxLength:"4" pattern:"^ok$"`
 	}
 
-	a := New(discard, Services{})
+	a := New(discard, nil, Services{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID:   "validateRequiredInputs",
 		Method:        http.MethodPost,
@@ -168,7 +168,7 @@ func TestMaxItemsCorrection(t *testing.T) {
 func TestValidationConcurrentAPIs(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { New(discard, Services{}) })
+		wg.Go(func() { New(discard, nil, Services{}) })
 		wg.Go(func() {
 			response := postTestWrite(discard, &testWrites{}, `{"amount":0}`)
 			assert.Equal(t, http.StatusUnprocessableEntity, response.Code)

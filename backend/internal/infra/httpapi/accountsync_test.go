@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/attemptlimit"
@@ -58,7 +57,7 @@ func TestSyncAccount(t *testing.T) {
 	syncs := &fakeSyncs{reports: map[int64]mailsync.Report{
 		3: {AccountID: 3, Status: mailsync.StatusComplete, LastSyncedAt: &alexCreated, RequestedAt: &alexRefused},
 	}}
-	api := New(discard, Services{Connections: &fakeConnections{}, Syncs: syncs, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{Connections: &fakeConnections{}, Syncs: syncs})
 
 	response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/3/sync", "")
 
@@ -83,7 +82,7 @@ func TestSyncAccountRefused(t *testing.T) {
 			http.StatusTooManyRequests, syncThrottledType, "15"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{Connections: &fakeConnections{}, Syncs: &fakeSyncs{requestErr: c.err}, Session: memberSessions(account.RoleMember)})
+			api := New(discard, memberCheck, Services{Connections: &fakeConnections{}, Syncs: &fakeSyncs{requestErr: c.err}})
 
 			response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/3/sync", "")
 
@@ -98,7 +97,7 @@ func TestSyncAccountRefused(t *testing.T) {
 // before the service queues a sync that would wait forever.
 func TestSyncAccountNotConfigured(t *testing.T) {
 	syncs := &fakeSyncs{}
-	api := New(discard, Services{Syncs: syncs, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{Syncs: syncs})
 
 	response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/3/sync", "")
 
@@ -110,7 +109,7 @@ func TestSyncAccountNotConfigured(t *testing.T) {
 // A request from another site is refused before the service.
 func TestSyncAccountCrossOrigin(t *testing.T) {
 	syncs := &fakeSyncs{}
-	api := New(discard, Services{Syncs: syncs, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{Syncs: syncs})
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/connected-accounts/3/sync", nil)
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
@@ -124,7 +123,7 @@ func TestSyncAccountCrossOrigin(t *testing.T) {
 
 // The contract allows a null failure, which every healthy account sends.
 func TestAccountSyncSchema(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := New(discard, nil, Services{}).document()
 
 	failure := doc.Components.Schemas.Map()["AccountSync"].Properties["failure"]
 
@@ -133,7 +132,7 @@ func TestAccountSyncSchema(t *testing.T) {
 
 // The contract lists every action a listed account can allow.
 func TestListedAccountSchema(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := New(discard, nil, Services{}).document()
 
 	actions := doc.Components.Schemas.Map()["ListedAccount"].Properties["allowedActions"]
 

@@ -20,7 +20,7 @@ import (
 // bodyAPI adds a test operation that answers with [messageBody] of body
 // under remote, as a frame loads it.
 func bodyAPI(body io.Reader, remote messagecontent.Remote) *API {
-	a := New(discard, Services{})
+	a := New(discard, nil, Services{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestBody",
 		Metadata:    map[string]any{FetchDestKey: []string{FetchDestIframe}},

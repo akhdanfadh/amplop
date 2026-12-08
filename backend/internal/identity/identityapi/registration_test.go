@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"bytes"
@@ -26,6 +26,7 @@ import (
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
@@ -63,7 +64,7 @@ func TestGetRegistration(t *testing.T) {
 	} {
 		t.Run(string(c.status), func(t *testing.T) {
 			service := &fakeRegistration{settings: registration.Settings{Status: c.status}}
-			api := New(discard, Services{Registration: service})
+			api := newAPI(discard, Services{Registration: service})
 			request := httptest.NewRequest(http.MethodGet, "/api/v0/registration", nil)
 			response := httptest.NewRecorder()
 
@@ -93,7 +94,7 @@ func TestGetRegistrationSettings(t *testing.T) {
 		{"nil actions", registration.Settings{Status: registration.StatusClosed}, `{"data":{"status":"closed","systemEmailTested":false,"allowedActions":[]}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{Registration: &fakeRegistration{settings: c.settings}, Session: adminSessions()})
+			api := newAPI(discard, Services{Registration: &fakeRegistration{settings: c.settings}, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodGet, "/registration/settings", "")
 
@@ -117,7 +118,7 @@ func TestSaveRegistrationSettings(t *testing.T) {
 				Status: registration.StatusOpen, SystemEmailTested: true,
 				AllowedActions: []registration.Action{registration.ActionOpen, registration.ActionClose},
 			}}
-			api := New(discard, Services{Registration: service, Session: adminSessions()})
+			api := newAPI(discard, Services{Registration: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPut, "/registration/settings", c.body)
 
@@ -133,7 +134,7 @@ func TestSaveRegistrationSettingsInvalid(t *testing.T) {
 	for _, body := range []string{`{}`, `{"open":"yes"}`} {
 		t.Run(body, func(t *testing.T) {
 			service := &fakeRegistration{}
-			api := New(discard, Services{Registration: service, Session: adminSessions()})
+			api := newAPI(discard, Services{Registration: service, Session: adminSessions()})
 
 			response := requestAuthenticated(api, http.MethodPut, "/registration/settings", body)
 
@@ -144,13 +145,13 @@ func TestSaveRegistrationSettingsInvalid(t *testing.T) {
 }
 
 func TestSaveRegistrationNotTested(t *testing.T) {
-	api := New(discard, Services{Registration: &fakeRegistration{err: registration.ErrSystemEmailNotTested}, Session: adminSessions()})
+	api := newAPI(discard, Services{Registration: &fakeRegistration{err: registration.ErrSystemEmailNotTested}, Session: adminSessions()})
 
 	response := requestAuthenticated(api, http.MethodPut, "/registration/settings", `{"open":true}`)
 
 	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
 	problem := decodeJSON(t, response.Body.Bytes())
-	assert.Equal(t, ProblemPrefix+"system-email-not-tested", problem["type"])
+	assert.Equal(t, httpapi.ProblemPrefix+"system-email-not-tested", problem["type"])
 	assert.Equal(t, "Save the system email settings and send a test message that passes before opening registration.", problem["detail"])
 }
 
@@ -166,7 +167,7 @@ func TestRegistrationAccess(t *testing.T) {
 	} {
 		t.Run(c.method, func(t *testing.T) {
 			service := &fakeRegistration{}
-			api := New(discard, Services{Registration: service, Session: member})
+			api := newAPI(discard, Services{Registration: service, Session: member})
 
 			response := requestAuthenticated(api, c.method, c.path, c.body)
 
@@ -175,9 +176,10 @@ func TestRegistrationAccess(t *testing.T) {
 		})
 	}
 
-	public := New(discard, Services{}).document().Paths["/registration"].Get
+	doc := document(t, newAPI(discard, Services{}))
+	public := doc.Paths["/registration"].Get
 	require.NotNil(t, public)
-	assert.Equal(t, access.Public, operationAccess(public))
+	assert.Equal(t, access.Public, levelOf(doc, public))
 }
 
 // Unexpected failures are a fixed 500 with the cause only in the log.
@@ -194,7 +196,7 @@ func TestRegistrationUnexpectedFailure(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
+			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{
 				Registration:           &fakeRegistration{err: failure},
 				RegistrationRequests:   &fakeRegistrationLinks{err: failure},
 				RegistrationCompletion: &fakeCompletion{err: failure},
@@ -212,8 +214,8 @@ func TestRegistrationUnexpectedFailure(t *testing.T) {
 
 // postPublic posts body to path with a same-origin write source and no
 // session.
-func postPublic(api *API, path, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(http.MethodPost, Prefix+path, strings.NewReader(body))
+func postPublic(api *httpapi.API, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, httpapi.Prefix+path, strings.NewReader(body))
 	request.Header.Set("Origin", "http://"+request.Host)
 	request.Header.Set("Content-Type", jsonContentType)
 
@@ -271,7 +273,7 @@ func TestRequestRegistrationLinkSameResponse(t *testing.T) {
 	}
 	mailer := &recordingMailer{}
 	requests := registration.NewRequests(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, time.Now, discard)
-	api := New(discard, Services{RegistrationRequests: requests})
+	api := newAPI(discard, Services{RegistrationRequests: requests})
 
 	var responses []*httptest.ResponseRecorder
 	for _, email := range []string{"visitor@example.org", "member@example.org", "busy@example.org"} {
@@ -301,7 +303,7 @@ func (f *fakeRegistrationLinks) Send(_ context.Context, email string, client net
 
 func TestRequestRegistrationLink(t *testing.T) {
 	service := &fakeRegistrationLinks{}
-	api := New(discard, Services{RegistrationRequests: service})
+	api := newAPI(discard, Services{RegistrationRequests: service})
 
 	response := postPublic(api, registrationLinksPath, `{"email":"Visitor@Example.org"}`)
 
@@ -327,14 +329,14 @@ func TestRequestRegistrationLinkProblems(t *testing.T) {
 		{"send failed", sendFailure, http.StatusBadGateway, "email-not-sent", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{RegistrationRequests: &fakeRegistrationLinks{err: c.err}})
+			api := newAPI(discard, Services{RegistrationRequests: &fakeRegistrationLinks{err: c.err}})
 
 			response := postPublic(api, registrationLinksPath, `{"email":"visitor@example.org"}`)
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
-			assert.Equal(t, c.retryAfter, response.Header().Get(RetryAfterHeader))
+			assert.Equal(t, httpapi.ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, c.retryAfter, response.Header().Get(httpapi.RetryAfterHeader))
 			assert.Equal(t, c.location, inputLocation(body))
 			// The mail server's reply stays out of the response.
 			assert.NotContains(t, response.Body.String(), "kate")
@@ -360,7 +362,7 @@ const completeBody = `{"secret":"link-secret","email":"Visitor@Example.org","pas
 
 func TestCompleteRegistration(t *testing.T) {
 	service := &fakeCompletion{user: account.User{ID: 7, Email: "visitor@example.org", Role: account.RoleMember}}
-	api := New(discard, Services{RegistrationCompletion: service})
+	api := newAPI(discard, Services{RegistrationCompletion: service})
 
 	response := postPublic(api, registrationRedeemPath, completeBody)
 
@@ -389,13 +391,13 @@ func TestCompleteRegistrationProblems(t *testing.T) {
 		{"account exists", registration.ErrAccountExists, http.StatusConflict, "registration-account-exists", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{RegistrationCompletion: &fakeCompletion{err: c.err}})
+			api := newAPI(discard, Services{RegistrationCompletion: &fakeCompletion{err: c.err}})
 
 			response := postPublic(api, registrationRedeemPath, completeBody)
 
 			require.Equal(t, c.status, response.Code, response.Body.String())
 			body := decodeJSON(t, response.Body.Bytes())
-			assert.Equal(t, ProblemPrefix+c.typ, body["type"])
+			assert.Equal(t, httpapi.ProblemPrefix+c.typ, body["type"])
 			assert.Equal(t, c.location, inputLocation(body))
 		})
 	}
@@ -404,7 +406,7 @@ func TestCompleteRegistrationProblems(t *testing.T) {
 // Huma refuses a password outside the rule before the service hashes it.
 func TestCompleteRegistrationShortPassword(t *testing.T) {
 	service := &fakeCompletion{}
-	api := New(discard, Services{RegistrationCompletion: service})
+	api := newAPI(discard, Services{RegistrationCompletion: service})
 
 	response := postPublic(api, registrationRedeemPath, `{"secret":"link-secret","email":"visitor@example.org","password":"too short"}`)
 
@@ -422,7 +424,7 @@ func TestCompleteRegistrationPasswordRule(t *testing.T) {
 }
 
 func TestRegistrationSettingsOpenAPI(t *testing.T) {
-	settings := New(discard, Services{}).document().Components.Schemas.Map()["RegistrationSettings"]
+	settings := document(t, newAPI(discard, Services{})).Components.Schemas.Map()["RegistrationSettings"]
 	require.NotNil(t, settings)
 
 	assert.Contains(t, settings.Required, "allowedActions")
@@ -431,7 +433,7 @@ func TestRegistrationSettingsOpenAPI(t *testing.T) {
 }
 
 func TestRegistrationLinksOpenAPI(t *testing.T) {
-	doc := New(discard, Services{}).document()
+	doc := document(t, newAPI(discard, Services{}))
 
 	for _, c := range []struct {
 		operation *huma.Operation
@@ -443,14 +445,14 @@ func TestRegistrationLinksOpenAPI(t *testing.T) {
 	} {
 		require.NotNil(t, c.operation, c.id)
 		assert.Equal(t, c.id, c.operation.OperationID)
-		assert.Equal(t, access.Public, operationAccess(c.operation), c.id)
+		assert.Equal(t, access.Public, levelOf(doc, c.operation), c.id)
 		assert.Empty(t, c.operation.Security, c.id)
 		assert.ElementsMatch(t, c.statuses, slices.Collect(maps.Keys(c.operation.Responses)), c.id)
 	}
-	conflicts := doc.Paths[registrationRedeemPath].Post.Responses["409"].Content[ProblemContentType].Examples
+	conflicts := doc.Paths[registrationRedeemPath].Post.Responses["409"].Content[httpapi.ProblemContentType].Examples
 	assert.Contains(t, conflicts, "closed")
 	assert.Contains(t, conflicts, "accountExists")
-	assert.Contains(t, doc.Paths[registrationRedeemPath].Post.Responses["422"].Content[ProblemContentType].Examples, "emailMismatch")
+	assert.Contains(t, doc.Paths[registrationRedeemPath].Post.Responses["422"].Content[httpapi.ProblemContentType].Examples, "emailMismatch")
 	assert.True(t, doc.Components.Schemas.Map()["NewMember"].Properties["secret"].WriteOnly)
 }
 

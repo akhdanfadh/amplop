@@ -17,8 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
-	"amplop/internal/identity/session"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/attemptlimit"
@@ -142,7 +140,7 @@ func TestListConnectedAccounts(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			accounts := &fakeConnectedAccounts{accounts: c.accounts}
 			syncs := &fakeSyncs{reports: map[int64]mailsync.Report{3: {AccountID: 3, Status: mailsync.StatusWaiting}}, stopped: c.stopped}
-			api := New(discard, Services{ConnectedAccounts: accounts, Connections: c.connections, Syncs: syncs, Session: memberSessions(account.RoleMember)})
+			api := New(discard, memberCheck, Services{ConnectedAccounts: accounts, Connections: c.connections, Syncs: syncs})
 
 			response := requestAuthenticated(api, http.MethodGet, "/connected-accounts", "")
 
@@ -164,7 +162,7 @@ func TestListConnectedAccountsSync(t *testing.T) {
 	syncs := &fakeSyncs{reports: map[int64]mailsync.Report{
 		3: {AccountID: 3, Status: mailsync.StatusRunning, MessagesSoFar: 250, FailedAt: &alexRefused, Failure: mailsync.FailureProvider, LastSyncedAt: &alexCreated, RequestedAt: &alexRefused},
 	}}
-	api := New(discard, Services{ConnectedAccounts: accounts, Syncs: syncs, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{ConnectedAccounts: accounts, Syncs: syncs})
 
 	response := requestAuthenticated(api, http.MethodGet, "/connected-accounts", "")
 
@@ -193,7 +191,7 @@ func TestListAccountProviders(t *testing.T) {
 		{"not configured", nil, `{"data":{"offered":[]}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := New(discard, Services{Connections: c.connections, Session: memberSessions(account.RoleMember)})
+			api := New(discard, memberCheck, Services{Connections: c.connections})
 
 			response := requestAuthenticated(api, http.MethodGet, "/connected-accounts/providers", "")
 
@@ -206,7 +204,7 @@ func TestListAccountProviders(t *testing.T) {
 
 // Only signed-in accounts see what the instance offers.
 func TestListAccountProvidersSignedOut(t *testing.T) {
-	api := New(discard, Services{Connections: &fakeConnections{}, Session: &fakeSessions{currentErr: session.ErrUnauthenticated}})
+	api := New(discard, fakeChecker{err: Unauthenticated()}, Services{Connections: &fakeConnections{}})
 
 	response := requestAuthenticated(api, http.MethodGet, "/connected-accounts/providers", "")
 
@@ -229,18 +227,17 @@ func TestConnectGmail(t *testing.T) {
 		{"reconnect", "/connected-accounts/3/reconnect", 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			sessions := memberSessions(account.RoleMember)
-			sessions.reference = checkedReference(t)
-			require.NotEqual(t, uuid.UUID{}, sessions.reference.ID())
+			check := memberCheck
+			check.caller.SessionID = uuid.New()
 			connections := &fakeConnections{}
-			api := New(discard, Services{Connections: connections, Session: sessions})
+			api := New(discard, check, Services{Connections: connections})
 
 			response := requestAuthenticated(api, http.MethodPost, c.path, "")
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, `{"data":{"url":"https://accounts.google.com/o/oauth2/v2/auth?state=s1"}}`, response.Body.String())
 			assert.Equal(t, int64(42), connections.userID)
-			assert.Equal(t, sessions.reference.ID(), connections.sessionID)
+			assert.Equal(t, check.caller.SessionID, connections.sessionID)
 			assert.Equal(t, c.accountID, connections.accountID)
 		})
 	}
@@ -264,12 +261,12 @@ func TestConnectGmailRefused(t *testing.T) {
 		{"deactivated meanwhile", "/connected-accounts/google", connectedaccount.ErrDeactivated, true, http.StatusUnauthorized, unauthenticatedType, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			services := Services{Session: memberSessions(account.RoleMember)}
+			services := Services{}
 			connections := &fakeConnections{startErr: c.err}
 			if c.configured {
 				services.Connections = connections
 			}
-			api := New(discard, services)
+			api := New(discard, memberCheck, services)
 
 			response := requestAuthenticated(api, http.MethodPost, c.path, "")
 
@@ -282,7 +279,7 @@ func TestConnectGmailRefused(t *testing.T) {
 
 func TestReconnectInvalidID(t *testing.T) {
 	connections := &fakeConnections{}
-	api := New(discard, Services{Connections: connections, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{Connections: connections})
 
 	response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/0/reconnect", "")
 
@@ -325,18 +322,19 @@ func assertLanding(t *testing.T, response *httptest.ResponseRecorder, outcome co
 // Google's redirect from another site reaches the flow with the session's
 // account and ID, and lands on the outcome.
 func TestGoogleCallback(t *testing.T) {
-	sessions := memberSessions(account.RoleMember)
-	sessions.reference = checkedReference(t)
-	require.NotEqual(t, uuid.UUID{}, sessions.reference.ID())
+	var asked string
+	check := memberCheck
+	check.caller.SessionID = uuid.New()
+	check.asked = &asked
 	connections := &fakeConnections{}
-	api := New(discard, Services{Connections: connections, Session: sessions})
+	api := New(discard, check, Services{Connections: connections})
 
 	response := requestCallback(api, callbackQuery, "session-secret")
 
 	assertLanding(t, response, outcomeConnected)
-	assert.Equal(t, "session-secret", sessions.currentSecret)
+	assert.Equal(t, "session-secret", asked)
 	assert.Equal(t, int64(42), connections.userID)
-	assert.Equal(t, sessions.reference.ID(), connections.sessionID)
+	assert.Equal(t, check.caller.SessionID, connections.sessionID)
 	assert.Equal(t, connectedaccount.Callback{State: "state-secret-1", Code: "code-secret-1"}, connections.callback)
 }
 
@@ -359,8 +357,8 @@ func TestGoogleCallbackOutcomes(t *testing.T) {
 	} {
 		t.Run(string(c.outcome)+" "+c.err.Error(), func(t *testing.T) {
 			var logs bytes.Buffer
-			api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
-				Connections: &fakeConnections{finishErr: c.err}, Session: memberSessions(account.RoleMember),
+			api := New(slog.New(slog.NewTextHandler(&logs, nil)), memberCheck, Services{
+				Connections: &fakeConnections{finishErr: c.err},
 			})
 
 			response := requestCallback(api, callbackQuery, "session-secret")
@@ -380,17 +378,17 @@ func TestGoogleCallbackOutcomes(t *testing.T) {
 // so it fails the flow's check and cannot be used again.
 func TestGoogleCallbackNoSession(t *testing.T) {
 	for _, c := range []struct {
-		name     string
-		secret   string
-		sessions *fakeSessions
+		name   string
+		secret string
+		check  fakeChecker
 	}{
-		{"no cookie", "", memberSessions(account.RoleMember)},
-		{"ended session", "session-secret", &fakeSessions{currentErr: session.ErrUnauthenticated}},
-		{"no member access", "session-secret", &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleMember}}}},
+		{"no cookie", "", memberCheck},
+		{"ended session", "session-secret", fakeChecker{err: Unauthenticated()}},
+		{"no member access", "session-secret", fakeChecker{err: NewProblem(http.StatusForbidden, ProblemPrefix+"forbidden", "Access denied", "This account cannot do that.")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			connections := &fakeConnections{finishErr: connectedaccount.ErrStateInvalid}
-			api := New(discard, Services{Connections: connections, Session: c.sessions})
+			api := New(discard, c.check, Services{Connections: connections})
 
 			response := requestCallback(api, callbackQuery, c.secret)
 
@@ -407,8 +405,8 @@ func TestGoogleCallbackNoSession(t *testing.T) {
 func TestCallbackSessionFails(t *testing.T) {
 	var logs bytes.Buffer
 	connections := &fakeConnections{finishErr: connectedaccount.ErrStateInvalid}
-	api := New(slog.New(slog.NewTextHandler(&logs, nil)), Services{
-		Connections: connections, Session: &fakeSessions{currentErr: errors.New("database unavailable")},
+	api := New(slog.New(slog.NewTextHandler(&logs, nil)), fakeChecker{err: errors.New("database unavailable")}, Services{
+		Connections: connections,
 	})
 
 	response := requestCallback(api, callbackQuery, "session-secret")
@@ -422,7 +420,7 @@ func TestCallbackSessionFails(t *testing.T) {
 
 // With no Google client configured, a stray callback lands on a failure.
 func TestCallbackNotConfigured(t *testing.T) {
-	api := New(discard, Services{Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{})
 
 	response := requestCallback(api, callbackQuery, "session-secret")
 
@@ -432,7 +430,7 @@ func TestCallbackNotConfigured(t *testing.T) {
 // A cancel at Google brings an error and no code.
 func TestGoogleCallbackCancelled(t *testing.T) {
 	connections := &fakeConnections{finishErr: connectedaccount.ErrCancelled}
-	api := New(discard, Services{Connections: connections, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{Connections: connections})
 
 	response := requestCallback(api, "?error=access_denied&state=state-secret-1", "session-secret")
 
@@ -446,7 +444,7 @@ func TestGoogleCallbackCancelled(t *testing.T) {
 
 func TestDisconnectAccount(t *testing.T) {
 	accounts := &fakeConnectedAccounts{accounts: []connectedaccount.Account{alexAccount}}
-	api := New(discard, Services{ConnectedAccounts: accounts, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{ConnectedAccounts: accounts})
 
 	response := requestAuthenticated(api, http.MethodDelete, "/connected-accounts/3", "")
 
@@ -462,7 +460,7 @@ func TestDisconnectAccount(t *testing.T) {
 
 func TestRenameAccount(t *testing.T) {
 	accounts := &fakeConnectedAccounts{accounts: []connectedaccount.Account{alexAccount}}
-	api := New(discard, Services{ConnectedAccounts: accounts, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{ConnectedAccounts: accounts})
 
 	response := requestAuthenticated(api, http.MethodPatch, "/connected-accounts/3", `{"name":"Studio"}`)
 
@@ -487,7 +485,7 @@ func TestRenameAccountRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			accounts := &fakeConnectedAccounts{accounts: []connectedaccount.Account{alexAccount}, err: c.err}
-			api := New(discard, Services{ConnectedAccounts: accounts, Session: memberSessions(account.RoleMember)})
+			api := New(discard, memberCheck, Services{ConnectedAccounts: accounts})
 
 			response := requestAuthenticated(api, http.MethodPatch, "/connected-accounts/3", c.body)
 
@@ -506,7 +504,7 @@ func TestRenameAccountRefused(t *testing.T) {
 // Another member's account is answered as a missing one.
 func TestDisconnectAccountNotFound(t *testing.T) {
 	accounts := &fakeConnectedAccounts{err: connectedaccount.ErrNotFound}
-	api := New(discard, Services{ConnectedAccounts: accounts, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{ConnectedAccounts: accounts})
 
 	response := requestAuthenticated(api, http.MethodDelete, "/connected-accounts/3", "")
 
@@ -517,7 +515,7 @@ func TestDisconnectAccountNotFound(t *testing.T) {
 // A disconnect from another site is refused before the service.
 func TestDisconnectCrossOrigin(t *testing.T) {
 	accounts := &fakeConnectedAccounts{accounts: []connectedaccount.Account{alexAccount}}
-	api := New(discard, Services{ConnectedAccounts: accounts, Session: memberSessions(account.RoleMember)})
+	api := New(discard, memberCheck, Services{ConnectedAccounts: accounts})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/connected-accounts/3", nil)
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
@@ -531,7 +529,7 @@ func TestDisconnectCrossOrigin(t *testing.T) {
 
 // The contract lists every outcome the landing route reads.
 func TestConnectOutcomeSchema(t *testing.T) {
-	doc, err := New(discard, Services{}).OpenAPI()
+	doc, err := New(discard, nil, Services{}).OpenAPI()
 	require.NoError(t, err)
 
 	assert.Contains(t, string(doc), `"ConnectOutcome"`)

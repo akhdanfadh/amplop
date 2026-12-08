@@ -1,4 +1,4 @@
-package httpapi
+package identityapi
 
 import (
 	"context"
@@ -11,13 +11,14 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
+	"amplop/internal/infra/httpapi"
 )
 
 const membersPath = "/members"
 
 const (
-	memberNotFoundType        = ProblemPrefix + "member-not-found"
-	memberIsAdministratorType = ProblemPrefix + "member-is-administrator"
+	memberNotFoundType        = httpapi.ProblemPrefix + "member-not-found"
+	memberIsAdministratorType = httpapi.ProblemPrefix + "member-is-administrator"
 )
 
 type membersService interface {
@@ -30,7 +31,7 @@ type membersHandler struct {
 	service membersService
 }
 
-func registerMembers(api *API, service membersService) {
+func registerMembers(api *httpapi.API, service membersService) {
 	handler := membersHandler{service: service}
 
 	registerMemberList(api, handler)
@@ -95,16 +96,16 @@ type changedMember struct {
 
 // memberChangeResponses returns the responses deactivation and reactivation
 // document beyond success.
-func memberChangeResponses(api *API) map[string]*huma.Response {
+func memberChangeResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "No account has this ID."
-	notFound.Content[ProblemContentType].Example = memberChangeProblem(account.ErrUserNotFound)
+	notFound.Content[httpapi.ProblemContentType].Example = memberChangeProblem(account.ErrUserNotFound)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "The account is an administrator's. Administrators can't be deactivated or reactivated."
-	conflict.Content[ProblemContentType].Example = memberChangeProblem(members.ErrAdminTarget)
+	conflict.Content[httpapi.ProblemContentType].Example = memberChangeProblem(members.ErrAdminTarget)
 
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
 	invalid.Description = "The ID is not a positive whole number."
@@ -117,9 +118,9 @@ func memberChangeResponses(api *API) map[string]*huma.Response {
 func memberChangeProblem(err error) error {
 	switch {
 	case errors.Is(err, account.ErrUserNotFound):
-		return NewProblem(http.StatusNotFound, memberNotFoundType, "Member not found", "This account doesn't exist.")
+		return httpapi.NewProblem(http.StatusNotFound, memberNotFoundType, "Member not found", "This account doesn't exist.")
 	case errors.Is(err, members.ErrAdminTarget):
-		return NewProblem(http.StatusConflict, memberIsAdministratorType, "Member is an administrator", "Administrators can't be deactivated or reactivated.")
+		return httpapi.NewProblem(http.StatusConflict, memberIsAdministratorType, "Member is an administrator", "Administrators can't be deactivated or reactivated.")
 	default:
 		return err
 	}
@@ -133,7 +134,7 @@ type listedMembers struct {
 	Members []member `json:"members" nullable:"false" doc:"Every account, oldest first."`
 }
 
-func registerMemberList(api *API, handler membersHandler) {
+func registerMemberList(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "listMembers",
 		Method:      http.MethodGet,
@@ -144,7 +145,7 @@ func registerMemberList(api *API, handler membersHandler) {
 	}, handler.handleListMembers)
 }
 
-func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*Output[listedMembers], error) {
+func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*httpapi.Output[listedMembers], error) {
 	accounts, err := h.service.List(ctx)
 	if err != nil {
 		return nil, err
@@ -153,14 +154,14 @@ func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*Ou
 	for _, m := range accounts {
 		listed.Members = append(listed.Members, memberOf(m))
 	}
-	return Data(listed), nil
+	return httpapi.Data(listed), nil
 }
 
 // ========================
 // Member deactivation
 // ========================
 
-func registerMemberDeactivation(api *API, handler membersHandler) {
+func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "deactivateMember",
 		Method:      http.MethodPost,
@@ -174,21 +175,21 @@ func registerMemberDeactivation(api *API, handler membersHandler) {
 	}, handler.handleDeactivateMember)
 }
 
-func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*Output[changedMember], error) {
+func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Deactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
-	return Data(changedMember{Member: memberOf(changed)}), nil
+	return httpapi.Data(changedMember{Member: memberOf(changed)}), nil
 }
 
 // ========================
 // Member reactivation
 // ========================
 
-func registerMemberReactivation(api *API, handler membersHandler) {
+func registerMemberReactivation(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "reactivateMember",
 		Method:      http.MethodPost,
@@ -201,12 +202,12 @@ func registerMemberReactivation(api *API, handler membersHandler) {
 	}, handler.handleReactivateMember)
 }
 
-func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*Output[changedMember], error) {
+func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
 	changed, err := h.service.Reactivate(ctx, actor.ID, in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
-	return Data(changedMember{Member: memberOf(changed)}), nil
+	return httpapi.Data(changedMember{Member: memberOf(changed)}), nil
 }
