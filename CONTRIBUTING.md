@@ -77,6 +77,16 @@ issue with its status, beside the ideas that are not issues yet.
 Development happens on `dev`, and pull requests target it. `main` will
 hold the latest release once there is one.
 
+`git blame` can pass over the commits `.git-blame-ignore-revs` lists,
+e.g. the one that turned the web's comments into doc comments. GitHub's
+blame view does by itself; for `git blame`, run this once in your clone
+(Git 2.52 or newer; `:(optional)` keeps `git blame` working in a
+checkout from before the file):
+
+```sh
+git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'
+```
+
 ## The name
 
 Write amplop in lowercase, even at the start of a sentence, in docs,
