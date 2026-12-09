@@ -454,18 +454,18 @@ func (db *DB) RequestSync(ctx context.Context, userID, accountID int64, request 
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the account, so its need to reconnect holds until this
-		// commits; first, as a disconnect locks it before the sync state.
-		needsReconnect, err := queries.LockRequestAccount(ctx, sqlc.LockRequestAccountParams{ID: accountID, UserID: userID})
+		// 1. Read whether the account needs reconnecting. A sync queued
+		// for one that needs it meanwhile stops at the job's own check.
+		needsReconnect, err := queries.ReadRequestAccount(ctx, sqlc.ReadRequestAccountParams{ID: accountID, UserID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return mailsync.ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("lock request account: %w", err)
+			return fmt.Errorf("read request account: %w", err)
 		}
 
 		// 2. Lock the state, so two requests count the limit one after the
-		// other.
+		// other. A disconnect since step 1 left none.
 		requestedAt, err := queries.LockSyncRequest(ctx, accountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return mailsync.ErrNotFound

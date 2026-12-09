@@ -63,13 +63,11 @@ WHERE s.connected_account_id = c.connected_account_id
     -- writes no new row version.
     AND (s.last_synced_at IS NULL OR s.last_synced_at < c.checked_at);
 
--- name: LockRequestAccount :one
--- Whether a member's account needs reconnecting, locked so it cannot
--- change, or the account go, until a request to sync it ends.
+-- name: ReadRequestAccount :one
+-- Whether a member's account needs reconnecting.
 SELECT (needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect
 FROM connected_accounts
-WHERE id = @id AND user_id = @user_id
-FOR SHARE;
+WHERE id = @id AND user_id = @user_id;
 
 -- name: LockSyncRequest :one
 -- An account's last request time, locked for a request to sync it now.

@@ -153,27 +153,6 @@ func (q *Queries) ListSyncReports(ctx context.Context, connectedAccountIds []int
 	return items, nil
 }
 
-const lockRequestAccount = `-- name: LockRequestAccount :one
-SELECT (needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect
-FROM connected_accounts
-WHERE id = $1 AND user_id = $2
-FOR SHARE
-`
-
-type LockRequestAccountParams struct {
-	ID     int64
-	UserID int64
-}
-
-// Whether a member's account needs reconnecting, locked so it cannot
-// change, or the account go, until a request to sync it ends.
-func (q *Queries) LockRequestAccount(ctx context.Context, arg LockRequestAccountParams) (bool, error) {
-	row := q.db.QueryRow(ctx, lockRequestAccount, arg.ID, arg.UserID)
-	var needs_reconnect bool
-	err := row.Scan(&needs_reconnect)
-	return needs_reconnect, err
-}
-
 const lockSyncRequest = `-- name: LockSyncRequest :one
 SELECT sync_requested_at
 FROM sync_states
@@ -222,6 +201,25 @@ func (q *Queries) LockSyncState(ctx context.Context, connectedAccountID int64) (
 		&i.LastSyncedAt,
 	)
 	return i, err
+}
+
+const readRequestAccount = `-- name: ReadRequestAccount :one
+SELECT (needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect
+FROM connected_accounts
+WHERE id = $1 AND user_id = $2
+`
+
+type ReadRequestAccountParams struct {
+	ID     int64
+	UserID int64
+}
+
+// Whether a member's account needs reconnecting.
+func (q *Queries) ReadRequestAccount(ctx context.Context, arg ReadRequestAccountParams) (bool, error) {
+	row := q.db.QueryRow(ctx, readRequestAccount, arg.ID, arg.UserID)
+	var needs_reconnect bool
+	err := row.Scan(&needs_reconnect)
+	return needs_reconnect, err
 }
 
 const readSyncState = `-- name: ReadSyncState :one

@@ -524,9 +524,7 @@ accounts at once, skipping the minute's wait, the check, and the hour
 after a failure; the plan still chooses poll or full sync. One transaction
 locks the sync state, refuses another member's account and one that needs
 reconnecting, allows one request per account every 15 seconds, records
-`sync_requested_at`, and enqueues as above. It locks the account's row
-(`FOR SHARE`) before the sync state, the order a disconnect takes, so the
-reconnect state it read holds until it commits. The limit is there because
+`sync_requested_at`, and enqueues as above. The limit is there because
 a poll that finds nothing ends in about a second, so a script could
 otherwise leave a run in DBOS's tables every second. `plan` records the
 `sync_requested_at` it read, and a poll that succeeds reads it again (the
