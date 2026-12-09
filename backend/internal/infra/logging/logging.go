@@ -2,14 +2,15 @@
 // with a request's context.
 //
 // DESIGN: cmd/amplop builds one root logger with [New], and package server
-// passes it to every service and to httpapi, so a line logged with a
-// request's context carries its request_id wherever it is written.
-// Alternatives were exporting httpapi's wrapper, which would make features
-// depend on the HTTP package for a logging rule, and wrapping loggers inside
-// httpapi.New, which runs after package server has built the services. The
-// logger stays a dependency passed in, not a context value, so tests can hand
-// a service its own; only the request ID travels in the context. The level
-// stays slog's default, Info, until something logs at Debug.
+// passes it to httpapi and to each area's New, which hands it to every
+// service that logs, so a line logged with a request's context carries its
+// request_id wherever it is written. Alternatives were exporting httpapi's wrapper,
+// which would make features depend on the HTTP package for a logging rule,
+// and wrapping loggers inside httpapi.New, which runs after the areas have
+// built the services. The logger stays a dependency passed in, not a
+// context value, so tests can hand a service its own; only the request ID
+// travels in the context. The level stays slog's default, Info, until
+// something logs at Debug.
 package logging
 
 import (

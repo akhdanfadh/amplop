@@ -15,9 +15,9 @@ import (
 	"amplop/internal/infra/dbosutil"
 )
 
-// Services holds the mail operations the area's jobs call; package server
-// fills it, as it fills mailapi.Services. A nil field leaves its part of a
-// workflow out, e.g. in tests.
+// Services holds the mail operations the area's jobs call; package mail
+// fills it, beside mailapi.Services. A nil field leaves its part of a
+// workflow out, e.g. in tests, or a Gmail one without a Google client.
 type Services struct {
 	ConnectStateCleanup expired
 	AccountRemovals     accountRemovals

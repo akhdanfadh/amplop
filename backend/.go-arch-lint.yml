@@ -10,9 +10,9 @@ allow:
   # A library is imported only where a component's canUse lists it.
   depOnAnyVendor: false
   # Only imports count. The deep scan also flags a constructor argument
-  # from a component the receiver may not import, e.g. cmd/amplop handing
-  # identitystore's DB to a feature, which is how a feature gets its
-  # Storage.
+  # from a component the receiver may not import, e.g. package identity
+  # handing identitystore's DB to a feature, which is how a feature gets
+  # its Storage.
   deepScan: false
 
 # Only the code that ships: a test may import what its package may not,
@@ -59,10 +59,13 @@ vendors:
   zerolog:         { in: github.com/rs/zerolog }
 
 components:
-  # The command, and the processes it runs, where server builds every
-  # Service and hands it to its area's HTTP operations and jobs.
+  # The command, the processes it runs, and each area's own package.
+  # server builds the machinery and the connectors, and each area's
+  # package builds every feature of the area once, for the role to mount.
   cmd:                 { in: cmd/amplop }
   server:              { in: internal/server }
+  identity:            { in: internal/identity }
+  mail:                { in: internal/mail }
 
   # The rules packages of each area: a feature's types, its rules, its
   # Service and its Storage interface. An area's packages share one
@@ -177,19 +180,41 @@ deps:
       - dbosutil
       - google
       - httpapi
-      - identity-rules
-      - identityapi
-      - identityjobs
-      - identitystore
-      - mail-rules
-      - mailapi
-      - mailjobs
-      - mailstore
+      - identity
+      - identityjobs # only Waits and DefaultWaits, for Jobs
+      - mail
+      - mailapi # only GoogleCallbackURL, for serve's Google client
+      - mailjobs # only Waits and DefaultWaits, for Jobs
       - meilisearch
       - postgres
       - s3
       - smtp
       - webapp
+  # An area's own package imports its own area's packages and the kits and
+  # connectors whose values it takes, never the other area; pgx for the
+  # pool it takes.
+  identity:
+    mayDependOn:
+      - dbosutil
+      - httpapi
+      - identity-rules
+      - identityapi
+      - identityjobs
+      - identitystore
+      - smtp
+    canUse: [pgx]
+  mail:
+    mayDependOn:
+      - dbosutil
+      - google
+      - httpapi
+      - mail-rules
+      - mailapi
+      - mailjobs
+      - mailstore
+      - meilisearch
+      - s3
+    canUse: [pgx]
   config:
     canUse: [idna]
 
@@ -231,8 +256,8 @@ deps:
     mayDependOn: [httpapi, mail-rules]
     canUse: [huma]
   # An area's jobs package imports its own area's rules packages and the
-  # job kit. Not its store: the store declares the interface, and server
-  # hands the jobs package's client to it.
+  # job kit. Not its store: the store declares the interface, and the
+  # area's own package hands the jobs package's client to it.
   identityjobs:
     mayDependOn: [dbosutil, identity-rules]
     canUse: [dbos-sdk, pgx]

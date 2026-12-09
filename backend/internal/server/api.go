@@ -2,24 +2,39 @@ package server
 
 import (
 	"log/slog"
+	"net/url"
+	"time"
 
-	"amplop/internal/identity/identityapi"
+	"amplop/internal/identity"
+	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/mail/mailapi"
+	"amplop/internal/mail"
+	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/sensitive"
 )
 
 // newAPI returns the whole API: the kit, then each area's operations.
 // Identity comes first: the contract lists tags in this order.
-func newAPI(logger *slog.Logger, identity identityapi.Services, mail mailapi.Services, options httpapi.Options) *httpapi.API {
-	api := httpapi.New(logger, identity.Checker(), options)
-	identityapi.Register(api, identity)
-	mailapi.Register(api, mail, logger)
+func newAPI(logger *slog.Logger, identityArea *identity.Area, mailArea *mail.Area, options httpapi.Options) *httpapi.API {
+	api := httpapi.New(logger, identityArea.Checker(), options)
+	identityArea.MountAPI(api)
+	mailArea.MountAPI(api)
 	return api
 }
 
 // Contract returns the API's OpenAPI document as amplop export writes it.
-// It needs no database and no settings: registering an operation calls no
-// service.
+// It builds both areas as [Serve] does, with Gmail, but with no database
+// and no setting behind them, and with connectors that never connect.
+//
+// DESIGN: building an area and mounting its operations do no I/O, so
+// export needs no running service, and runs the same building code as
+// serve.
 func Contract(logger *slog.Logger) ([]byte, error) {
-	return newAPI(logger, identityapi.Services{}, mailapi.Services{}, httpapi.Options{}).OpenAPI()
+	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", time.Now), time.Now, logger)
+	// s3.New reads its endpoint, so it gets an empty one in place of nil.
+	mailArea := mail.New(nil, nil, nil, google.New(google.Settings{}, time.Now),
+		s3.New(s3.Settings{Endpoint: &url.URL{}}), meilisearch.New("", "", ""), time.Now, logger)
+	return newAPI(logger, identityArea, mailArea, httpapi.Options{}).OpenAPI()
 }

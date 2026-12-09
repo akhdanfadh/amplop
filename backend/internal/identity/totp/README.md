@@ -44,7 +44,7 @@ step atomically with its action.
 - `identitystore` implements both storage interfaces. Feature code
   receives neither a transaction nor SQL queries.
 - `identityapi` routes each operation to its owning service.
-  `internal/server` wires services, encryption, storage, and clocks. Both
+  `internal/identity` wires services, encryption, storage, and clocks. Both
   feature packages can share the verifier without either calling the
   other feature's storage.
 

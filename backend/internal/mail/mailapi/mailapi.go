@@ -18,9 +18,10 @@ const (
 	tagLabels            = "Labels"
 )
 
-// Services holds what mail's operations call. Fields may be nil when no
-// request is served, e.g. to export OpenAPI: registering an operation
-// calls none of them.
+// Services holds what mail's operations call. Registering an operation
+// calls none of them, so a field may be nil where no request calls it,
+// e.g. in a test of one feature's operations. The Gmail fields are nil
+// when no Google client is configured, as each says.
 type Services struct {
 	ConnectedAccounts connectedAccountService
 	// Connections is nil when no Google client is configured, and Gmail is

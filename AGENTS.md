@@ -47,16 +47,24 @@ the area you change before editing it:
   loads another way, e.g. a message body in a frame or an image, lists
   its `Sec-Fetch-Dest` values under `httpapi.FetchDestKey`. A GET changes
   nothing either way.
-- Services take a `*slog.Logger` from `internal/server`, built by
-  `logging.New` in `cmd/amplop`. Log with the request's context, e.g.
-  `logger.WarnContext(ctx, ...)`, so the line carries its `request_id`.
+- Services take a `*slog.Logger` from their area's `New`
+  (`internal/identity`, `internal/mail`), which `internal/server` hands
+  the one logger `logging.New` built in `cmd/amplop`. Log with the
+  request's context, e.g. `logger.WarnContext(ctx, ...)`, so the line
+  carries its `request_id`.
 - Hold a new secret (a password, a token, a key) as `sensitive.Text`
   (`internal/util/sensitive`), and call `Reveal` only where code takes
-  the text itself. The settings' secrets are held so: `server` and
-  `cmd/amplop` reveal each where they hand it to the code that uses it.
-- No `var _ Interface = (*Type)(nil)` checks: `internal/server` passes each
-  implementation to the constructor that takes the interface, so the
-  build already fails where one stops fitting.
+  the text itself. The settings' secrets are held so: `server`,
+  `cmd/amplop` and `identity.New` (the setup token) reveal each where
+  they hand it to the code that uses it.
+- An area's `New` (`internal/identity`, `internal/mail`) takes each
+  dependency as an argument of a type of its own, so a swap does not
+  compile; a dependency that would repeat a type gets a named type of
+  its own first.
+- No `var _ Interface = (*Type)(nil)` checks: each area's `New`
+  (`internal/identity`, `internal/mail`) passes each implementation to
+  the constructor that takes the interface, so the build already fails
+  where one stops fitting.
 - A write that spans features is one `Storage` method shaped as an
   update function, run in one transaction in the area's database
   package (`identitystore`, `mailstore`). Feature code receives no
