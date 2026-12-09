@@ -424,21 +424,20 @@ export function CodeField({
  * row's whole width.
  */
 const rowLabelClass =
-  "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-[24rem]:h-6 @max-[24rem]:w-auto @max-[24rem]:flex-1";
+  "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-sm:h-6 @max-sm:w-auto @max-sm:flex-1";
 /**
  * A row's line: the label, the value, and anything after it.
  */
-const rowLineClass =
-  "flex items-start gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0";
+const rowLineClass = "flex items-start gap-3 px-4 py-1.5 @max-sm:flex-wrap @max-sm:gap-y-0";
 /**
  * The value of a row whose label sits above it.
  */
-const narrowValueClass = "@max-[24rem]:order-last @max-[24rem]:basis-full";
+const narrowValueClass = "@max-sm:order-last @max-sm:basis-full";
 /**
  * Lines under a row's value, e.g. its error, start where the value does:
  * the row's padding, the label, and the gap.
  */
-const underValueClass = "px-4 pb-2 pl-21 @max-[24rem]:pl-4";
+const underValueClass = "px-4 pb-2 pl-21 @max-sm:pl-4";
 
 /**
  * An option's words, e.g. an account's address in From or a label in Nest
@@ -476,7 +475,7 @@ export function FromField({
         <Select
           id={control.id}
           name={control.name}
-          className="flex w-full items-center gap-3 px-4 py-1.5 @max-[24rem]:flex-wrap @max-[24rem]:gap-y-0"
+          className="flex w-full items-center gap-3 px-4 py-1.5 @max-sm:flex-wrap @max-sm:gap-y-0"
           placeholder="Choose an account"
           value={control.value === 0 ? null : control.value}
           onChange={(value) => change(value === null ? 0 : Number(value))}
@@ -492,7 +491,7 @@ export function FromField({
         >
           {/* Narrow, the label takes its own line and the button keeps its
               width, its text in line with the label. */}
-          <Label className={cn(rowLabelClass, "flex items-center @max-[24rem]:basis-full")}>
+          <Label className={cn(rowLabelClass, "flex items-center @max-sm:basis-full")}>
             {label}
           </Label>
           {/* Quiet until pointed at: no outline at rest, a hover tint, then
@@ -501,7 +500,7 @@ export function FromField({
             size="sm"
             className={cn(
               "w-auto max-w-full min-w-0 border-transparent bg-transparent px-2 hover:bg-accent data-pressed:bg-accent dark:bg-transparent dark:hover:bg-accent",
-              "@max-[24rem]:-ml-2",
+              "@max-sm:-ml-2",
               // 14 px at every width, as the labels and chips are. Inputs
               // keep 16 px on phones so Safari doesn't zoom in on focus;
               // a button never zooms.

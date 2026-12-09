@@ -226,7 +226,7 @@ export function PickingBar({
           {/* The word wraps onto a second line, cut off, when the number
             and it don't fit, e.g. at a phone's touch-size buttons; screen
             readers still hear it. */}
-          <span className="flex h-5 min-w-0 flex-1 flex-wrap overflow-hidden text-sm leading-5 font-semibold tabular-nums">
+          <span className="flex h-5 min-w-0 flex-1 flex-wrap overflow-hidden text-sm/5 font-semibold tabular-nums">
             <span className="min-w-0 truncate">{pickedNumber(picked.length, all && complete)}</span>
             {/* With touch-size buttons, the number alone, as phone mail
                 apps show it: the word, which fits only now and then, would

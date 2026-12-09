@@ -267,7 +267,7 @@ export function SearchResults({
     <div className="flex shrink-0 flex-col gap-0.5 border-b px-4 py-2">
       <SearchSentence filters={filters} account={account} onChange={onChange} />
       {asks && search.data && (
-        <p className="text-xs leading-5 text-muted-foreground">
+        <p className="text-xs/5 text-muted-foreground">
           <output>{resultsCount(total, mostResults)}</output>
           {leavesOutSpamTrash && (
             <>

@@ -161,7 +161,7 @@ export function Toaster(): ReactElement {
     <ToastRegionPrimitive
       ref={region}
       queue={queue}
-      className="fixed right-4 bottom-[calc(--spacing(4)+var(--undo-space,0px))] left-4 z-60 flex max-h-[calc(100dvh-var(--undo-space,0px)-2*--spacing(4))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-px outline-none data-focus-visible:focus-ring sm:left-auto sm:w-sm"
+      className="fixed inset-x-4 bottom-[calc(--spacing(4)+var(--undo-space,0px))] z-60 flex max-h-[calc(100dvh-var(--undo-space,0px)-2*(--spacing(4)))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-px outline-none data-focus-visible:focus-ring sm:left-auto sm:w-sm"
     >
       {({ toast }) => (
         <ToastPrimitive
@@ -253,7 +253,7 @@ function Details({ details }: { details: readonly ToastDetail[] }): ReactElement
             <ul aria-labelledby={`${id}-${at}`} className="flex flex-col text-muted-foreground">
               {group.items.map((item, index) => (
                 // oxlint-disable-next-line react/no-array-index-key -- two conversations can share a subject and account; the list never reorders.
-                <li key={`${index} ${item}`} dir="auto" className="break-words">
+                <li key={`${index} ${item}`} dir="auto" className="wrap-break-word">
                   {item}
                 </li>
               ))}

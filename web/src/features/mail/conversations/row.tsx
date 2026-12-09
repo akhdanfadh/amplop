@@ -199,7 +199,7 @@ export function ConversationRow({
         // An unread row's mark: a 3 px bar in primary at its leading edge,
         // the text's colour in forced colours, which drop the others.
         conversation.unread &&
-          "before:absolute before:inset-y-0 before:start-0 before:w-0.75 before:bg-primary forced-colors:before:bg-[CanvasText]",
+          "before:absolute before:inset-y-0 before:inset-s-0 before:w-0.75 before:bg-primary forced-colors:before:bg-[CanvasText]",
       )}
     >
       {({ isSelected }) => (
@@ -278,7 +278,7 @@ const RowText = memo(function RowText({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col text-sm leading-5",
+        "flex min-w-0 flex-1 flex-col text-sm/5",
         // Unread is weight, heavier in dark, where light text on dark
         // looks bolder at any weight; a read row's text is a step
         // quieter, so the two differ in brightness too.
@@ -304,15 +304,13 @@ const RowText = memo(function RowText({
             : who}
         </span>
         {count !== undefined && (
-          <span className="shrink-0 text-xs leading-5 text-muted-foreground">
-            {messageCount(count)}
-          </span>
+          <span className="shrink-0 text-xs/5 text-muted-foreground">{messageCount(count)}</span>
         )}
         <time
           dateTime={dateText}
           title={fullDate(date)}
           className={cn(
-            "ml-auto shrink-0 text-xs leading-5 tabular-nums",
+            "ml-auto shrink-0 text-xs/5 tabular-nums",
             !conversation.unread && "text-muted-foreground",
           )}
         >

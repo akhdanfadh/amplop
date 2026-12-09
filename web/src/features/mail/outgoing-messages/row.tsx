@@ -105,7 +105,7 @@ const RowText = memo(function RowText({
   const reason = rowReason(message);
   const names = recipientNames(message);
   return (
-    <div className="flex min-w-0 flex-1 flex-col text-sm leading-5 text-read-foreground">
+    <div className="flex min-w-0 flex-1 flex-col text-sm/5 text-read-foreground">
       {/* One 20 px line, as a conversation's row. */}
       <div className="flex h-5 items-baseline gap-2">
         <span className="truncate">
@@ -131,7 +131,7 @@ const RowText = memo(function RowText({
         <time
           dateTime={message.createdAt}
           title={fullDate(new Date(message.createdAt))}
-          className="ml-auto shrink-0 text-xs leading-5 text-muted-foreground tabular-nums"
+          className="ml-auto shrink-0 text-xs/5 text-muted-foreground tabular-nums"
         >
           {shownDate}
         </time>

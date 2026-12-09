@@ -110,7 +110,7 @@ export function SearchSentence({
       : anyTime;
 
   return (
-    <p className="text-sm leading-7 text-muted-foreground">
+    <p className="text-sm/7 text-muted-foreground">
       {searchingWord}{" "}
       <DropdownMenuTrigger>
         <Phrase>{placesPhrase(places.map((place) => placeLabel(place, labels)))}</Phrase>

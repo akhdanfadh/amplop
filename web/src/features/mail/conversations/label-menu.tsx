@@ -569,7 +569,7 @@ function LabelMenuBody({
               onAction={() => onMake?.(typed)}
             >
               <PlusIcon aria-hidden="true" className="mt-0.5" />
-              <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">
+              <span dir="auto" className="min-w-0 wrap-anywhere">
                 {newLabelName} <span className="font-medium">&quot;{typed}&quot;</span>
                 {opensPicker("")}
               </span>
@@ -638,7 +638,7 @@ function TreeName({ label, filtering }: { label: Label; filtering: boolean }): R
  */
 export function PathName({ parents, name }: { parents: string; name: string }): ReactElement {
   return (
-    <span dir="auto" translate="no" className="min-w-0 [overflow-wrap:anywhere]">
+    <span dir="auto" translate="no" className="min-w-0 wrap-anywhere">
       {parents && (
         // A hovered chip's and a focused item's fills take muted text
         // under 4.5:1, so there its parents take the name's colour.
