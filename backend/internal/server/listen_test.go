@@ -11,9 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/identityapi"
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/mail/mailapi"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -26,7 +24,7 @@ func TestListenShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- listen(ctx, listener, newAPI(discard, identityapi.Services{}, mailapi.Services{}, httpapi.Options{}).Handler(), discard)
+		done <- listen(ctx, listener, httpapi.New(discard, nil, httpapi.Options{}).Handler(), discard)
 	}()
 
 	url := "http://" + listener.Addr().String() + "/api/v0/health"
@@ -56,7 +54,7 @@ func TestListenShutdownUnusedConnection(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- listen(ctx, listener, newAPI(discard, identityapi.Services{}, mailapi.Services{}, httpapi.Options{}).Handler(), discard)
+		done <- listen(ctx, listener, httpapi.New(discard, nil, httpapi.Options{}).Handler(), discard)
 	}()
 	unused, err := net.Dial("tcp", listener.Addr().String())
 	require.NoError(t, err)
