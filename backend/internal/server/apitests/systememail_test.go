@@ -2,14 +2,23 @@ package apitests
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/mail"
+	"net/textproto"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 
@@ -48,4 +57,719 @@ func TestSystemEmailTestMessageDate(t *testing.T) {
 	require.NoError(t, err)
 	// A Date header has whole seconds (RFC 5322, section 3.3).
 	assert.Equal(t, deployment.Clock.Now().Truncate(time.Second), date.UTC())
+}
+
+// With nothing saved, the settings read as absent and a test message is
+// refused as not configured, writing nothing.
+func TestSystemEmailNotConfigured(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
+	require.NoError(t, err)
+
+	status, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
+	testStatus, test := sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	require.Equal(t, http.StatusOK, status, "body: %s", read)
+	assert.JSONEq(t, `{"data":{}}`, string(read))
+	require.Equal(t, http.StatusConflict, testStatus, "body: %s", test)
+	var problem struct{ Type, Detail string }
+	require.NoError(t, json.Unmarshal(test, &problem))
+	assert.Equal(t, "/api/v0/problems/system-email-not-configured", problem.Type)
+	assert.Equal(t, "Save the system email settings before sending a test message.", problem.Detail)
+	assert.Nil(t, readSystemEmail(t, api, admin), "the test wrote no settings")
+}
+
+// A save answers the settings as saved: host and username without
+// surrounding white space, the From address in lowercase, the password
+// only as hasPassword, and no tested time. A read answers the same. The
+// audit event names the administrator and no member, and the password is
+// stored encrypted and never logged.
+func TestSystemEmailSave(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	settings := signInSettings((&smtptest.Server{Security: systememail.SecuritySTARTTLS}).Start(t))
+	port := settings["port"]
+	settings["host"] = " 127.0.0.1\r\n"
+	settings["username"] = " " + smtptest.Username + "\t"
+	settings["fromAddress"] = " Amplop@Example.COM"
+
+	status, saved := saveSystemEmail(t, api, admin, settings)
+
+	require.Equal(t, http.StatusOK, status, "body: %s", saved)
+	assert.JSONEq(t, fmt.Sprintf(`{"data":{"settings":{"host":"127.0.0.1","port":%d,"security":"starttls",`+
+		`"username":"amplop@example.com","hasPassword":true,"fromAddress":"amplop@example.com","fromName":"amplop",`+
+		`"testedAt":null}}}`, port), string(saved))
+	readStatus, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
+	require.Equal(t, http.StatusOK, readStatus, "body: %s", read)
+	assert.JSONEq(t, string(saved), string(read))
+	var actor, target *int64
+	err := deployment.DB.QueryRow(t.Context(), "SELECT actor_user_id, target_user_id FROM audit_events WHERE action = 'system-email-saved' ORDER BY id DESC LIMIT 1").Scan(&actor, &target)
+	require.NoError(t, err)
+	assert.Equal(t, new(adminID(t, deployment)), actor)
+	assert.Nil(t, target)
+	var ciphertext []byte
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT password_ciphertext FROM system_email").Scan(&ciphertext))
+	assert.NotContains(t, string(ciphertext), smtptest.Password)
+	assert.NotContains(t, deployment.Logs(), smtptest.Password)
+}
+
+// A test message signs in with the saved password, comes from the saved
+// address and name, goes to the recipient in lowercase, and records its
+// pass at the clock's time without an audit event.
+func TestSystemEmailTestMessage(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := &smtptest.Server{Security: systememail.SecuritySTARTTLS}
+	status, body := saveSystemEmail(t, api, admin, signInSettings(mailServer.Start(t)))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	deployment.Clock.Advance(time.Minute)
+	events := auditEventCount(t, deployment)
+
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, " Kate@Example.ORG"))
+
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(body))
+	require.Len(t, mailServer.Messages(), 1)
+	sent := mailServer.Messages()[0]
+	assert.Equal(t, smtptest.Username, sent.SignedIn)
+	assert.Equal(t, "amplop@example.com", sent.From)
+	assert.Equal(t, "kate@example.org", sent.To)
+	message, err := mail.ReadMessage(bytes.NewReader(sent.Data))
+	require.NoError(t, err)
+	from, err := message.Header.AddressList("From")
+	require.NoError(t, err)
+	assert.Equal(t, []*mail.Address{{Name: "amplop", Address: "amplop@example.com"}}, from)
+	assert.Equal(t, "Test message from amplop", message.Header.Get("Subject"))
+	text := new(bytes.Buffer)
+	_, err = text.ReadFrom(message.Body)
+	require.NoError(t, err)
+	assert.Contains(t, text.String(), "This is a test message from amplop.")
+	settings := readSystemEmail(t, api, admin)
+	require.NotNil(t, settings)
+	require.NotNil(t, settings.TestedAt)
+	assert.Equal(t, deployment.Clock.Now(), settings.TestedAt.UTC())
+	assert.Equal(t, events, auditEventCount(t, deployment), "a test message is not audited")
+}
+
+// A save without a password, omitted, empty or null, keeps the saved one
+// when the host, port, and username are unchanged, and clears the tested
+// time.
+func TestSystemEmailSaveKeepsPassword(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := &smtptest.Server{Security: systememail.SecuritySTARTTLS}
+	settings := signInSettings(mailServer.Start(t))
+	cases := map[string]func(map[string]any){
+		"omitted": func(s map[string]any) { delete(s, "password") },
+		"empty":   func(s map[string]any) { s["password"] = "" },
+		"null":    func(s map[string]any) { s["password"] = nil },
+	}
+
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given saved settings that passed a test.
+			status, body := saveSystemEmail(t, api, admin, settings)
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			sent := len(mailServer.Messages())
+
+			// When they are saved again without the password, with another
+			// From name.
+			again := maps.Clone(settings)
+			change(again)
+			again["fromName"] = "amplop " + name
+			status, body = saveSystemEmail(t, api, admin, again)
+
+			// Then the password is kept and still signs in, and the save
+			// needs a new test.
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			saved := readSystemEmail(t, api, admin)
+			require.NotNil(t, saved)
+			assert.True(t, saved.HasPassword)
+			assert.Equal(t, "amplop "+name, saved.FromName)
+			assert.Nil(t, saved.TestedAt)
+			status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(body))
+			require.Len(t, mailServer.Messages(), sent+1)
+			assert.Equal(t, smtptest.Username, mailServer.Messages()[sent].SignedIn)
+		})
+	}
+
+	// A changed security mode keeps the password too: saved with TLS, then
+	// back with STARTTLS, it still signs in.
+	t.Run("new security", func(t *testing.T) {
+		status, body := saveSystemEmail(t, api, admin, settings)
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+		sent := len(mailServer.Messages())
+
+		for _, security := range []string{"tls", "starttls"} {
+			again := maps.Clone(settings)
+			delete(again, "password")
+			again["security"] = security
+			status, body = saveSystemEmail(t, api, admin, again)
+			require.Equal(t, http.StatusOK, status, "security %s, body: %s", security, body)
+		}
+
+		status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+		assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(body))
+		require.Len(t, mailServer.Messages(), sent+1)
+		assert.Equal(t, smtptest.Username, mailServer.Messages()[sent].SignedIn)
+	})
+}
+
+// A save with a password replaces the saved one, also when the host, port,
+// and username are unchanged: a wrong password saved first is refused at
+// sign-in, with no password in the log, and the right one saved over it
+// signs in.
+func TestSystemEmailSaveReplacesPassword(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := &smtptest.Server{Security: systememail.SecuritySTARTTLS}
+	settings := signInSettings(mailServer.Start(t))
+	wrong := maps.Clone(settings)
+	wrong["password"] = "wrong " + smtptest.Password
+	status, body := saveSystemEmail(t, api, admin, wrong)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	require.JSONEq(t, `{"data":{"status":"failed","reason":"auth"}}`, string(body))
+	require.NotContains(t, deployment.Logs(), smtptest.Password)
+
+	status, body = saveSystemEmail(t, api, admin, settings)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(body))
+	require.Len(t, mailServer.Messages(), 1)
+	assert.Equal(t, smtptest.Username, mailServer.Messages()[0].SignedIn)
+}
+
+// A username needs a password entered for this host, port, and username:
+// a save without one is refused at the password, and changes nothing.
+func TestSystemEmailSavePasswordRequired(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	server := (&smtptest.Server{Security: systememail.SecuritySTARTTLS}).Start(t)
+	settings := signInSettings(server)
+	withPassword := func(t *testing.T) {
+		status, body := saveSystemEmail(t, api, admin, settings)
+		require.Equal(t, http.StatusOK, status, "body: %s", body)
+	}
+	cases := []struct {
+		name   string
+		before func(*testing.T)
+		change func(map[string]any)
+	}{
+		{"nothing saved", func(t *testing.T) {
+			_, err := deployment.DB.Exec(t.Context(), "DELETE FROM system_email")
+			require.NoError(t, err)
+		}, func(map[string]any) {}},
+		{"saved without a password", func(t *testing.T) {
+			status, body := saveSystemEmail(t, api, admin, plainSettings(server))
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+		}, func(map[string]any) {}},
+		{"new host", withPassword, func(s map[string]any) { s["host"] = "localhost" }},
+		{"new port", withPassword, func(s map[string]any) { s["port"] = s["port"].(int) + 1 }},
+		{"new username", withPassword, func(s map[string]any) { s["username"] = "other@example.com" }},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			c.before(t)
+			before := readSystemEmail(t, api, admin)
+			events := auditEventCount(t, deployment)
+			again := maps.Clone(settings)
+			delete(again, "password")
+			c.change(again)
+
+			status, body := saveSystemEmail(t, api, admin, again)
+
+			require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+			assert.Equal(t, []inputError{{"body.password", "Enter the password for this server and username."}}, inputErrors(t, body))
+			assert.Equal(t, before, readSystemEmail(t, api, admin))
+			assert.Equal(t, events, auditEventCount(t, deployment), "a refused save is not audited")
+		})
+	}
+}
+
+// A save without a username, or with a username of only spaces, signs in
+// to nothing and drops the saved password.
+func TestSystemEmailSaveWithoutSignIn(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	settings := signInSettings((&smtptest.Server{Security: systememail.SecuritySTARTTLS}).Start(t))
+	cases := map[string]func(map[string]any){
+		"no username":    func(map[string]any) {},
+		"blank username": func(s map[string]any) { s["security"], s["username"] = "none", "   " },
+	}
+
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			status, body := saveSystemEmail(t, api, admin, settings)
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			plain := maps.Clone(settings)
+			delete(plain, "username")
+			delete(plain, "password")
+			change(plain)
+
+			status, body = saveSystemEmail(t, api, admin, plain)
+
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			saved := readSystemEmail(t, api, admin)
+			require.NotNil(t, saved)
+			assert.Empty(t, saved.Username)
+			assert.False(t, saved.HasPassword)
+			var stored bool
+			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT password_key_id IS NOT NULL OR password_ciphertext IS NOT NULL FROM system_email").Scan(&stored))
+			assert.False(t, stored, "the saved password is dropped")
+		})
+	}
+}
+
+// Each rule the service holds and the contract's schema lets through is
+// refused at its field, and the refused save changes nothing.
+func TestSystemEmailSaveRejected(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	settings := signInSettings((&smtptest.Server{Security: systememail.SecuritySTARTTLS}).Start(t))
+	status, body := saveSystemEmail(t, api, admin, settings)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	before := readSystemEmail(t, api, admin)
+	events := auditEventCount(t, deployment)
+	cases := []struct {
+		name   string
+		change func(map[string]any)
+		want   inputError
+	}{
+		{"username without TLS", func(s map[string]any) { s["security"] = "none" },
+			inputError{"body.security", "Choose TLS or STARTTLS to sign in with a username."}},
+		{"password without username", func(s map[string]any) { s["username"] = "" },
+			inputError{"body.username", "Enter the username for this password."}},
+		{"control in host", func(s map[string]any) { s["host"] = "smtp.example.com\r\nRCPT TO:<x@example.net>" },
+			inputError{"body.host", "Enter a host name without control characters."}},
+		{"control in username", func(s map[string]any) { s["username"] = "amplop\x00admin" },
+			inputError{"body.username", "Enter a username without control characters."}},
+		{"control in password", func(s map[string]any) { s["password"] = "app\x00password" },
+			inputError{"body.password", "Enter a password of at most 255 bytes, without control characters."}},
+		// 128 characters, within the schema's 255, and 256 bytes.
+		{"password over 255 bytes", func(s map[string]any) { s["password"] = strings.Repeat("é", 128) },
+			inputError{"body.password", "Enter a password of at most 255 bytes, without control characters."}},
+		{"control in from name", func(s map[string]any) { s["fromName"] = "amplop\u0085" },
+			inputError{"body.fromName", "Enter a name without control characters."}},
+		{"hidden character in from address", func(s map[string]any) { s["fromAddress"] = "amplop​@example.com" },
+			inputError{"body.fromAddress", "Enter an email address, like name@example.com."}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			refused := maps.Clone(settings)
+			c.change(refused)
+
+			status, body := saveSystemEmail(t, api, admin, refused)
+
+			require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+			var problem struct{ Type string }
+			require.NoError(t, json.Unmarshal(body, &problem))
+			assert.Equal(t, "/api/v0/problems/validation-error", problem.Type)
+			assert.Equal(t, []inputError{c.want}, inputErrors(t, body))
+			assert.Equal(t, before, readSystemEmail(t, api, admin))
+			assert.Equal(t, events, auditEventCount(t, deployment), "a refused save is not audited")
+		})
+	}
+}
+
+// A test message the server refuses is a failed result with the step,
+// clears the tested time, and logs a warning with the send's settings, the
+// request's ID, and the start of the server's reply, the recipient's
+// address in it replaced.
+func TestSystemEmailTestMessageFailed(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	long := strings.Repeat("x", 1000)
+	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
+		smtptest.Reply(conn, "220 localhost")
+		smtptest.Expect(conn, "EHLO")
+		smtptest.Reply(conn, "250 localhost")
+		smtptest.Expect(conn, "MAIL")
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "RCPT")
+		smtptest.Reply(conn, "550 5.1.1 <kate@example.org> unknown, "+long)
+	})
+	status, body := saveSystemEmail(t, api, admin, plainSettings(server))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	markTested(t, deployment)
+
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.JSONEq(t, `{"data":{"status":"failed","reason":"recipient"}}`, string(body))
+	settings := readSystemEmail(t, api, admin)
+	require.NotNil(t, settings)
+	assert.Nil(t, settings.TestedAt)
+	warning := sendWarning(t, deployment)
+	assert.Contains(t, warning, fmt.Sprintf(`purpose="test message" reason=recipient host=127.0.0.1 port=%d security=none username="" `+
+		`err="SMTP error 550: <[recipient]> unknown, xxx`, server.Port))
+	assert.Contains(t, warning, "request_id=")
+	assert.NotContains(t, warning, long, "a long reply is cut")
+}
+
+// A private message's failed send, here an email verification link, logs
+// its warning without the server's reply, which can quote the message.
+func TestSystemEmailSendPrivate(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	server := (&smtptest.Server{Security: systememail.SecurityNone, RejectRcpt: true}).Start(t)
+	status, body := saveSystemEmail(t, api, admin, plainSettings(server))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET email_verified_at = NULL WHERE email = $1", servertest.MemberEmail)
+	require.NoError(t, err)
+
+	status, body = sendRequest(t, deployment.Member(t), systemEmailRequest(t, api, http.MethodPost, "/api/v0/account/email-verification", nil))
+
+	require.Equal(t, http.StatusBadGateway, status, "body: %s", body)
+	warning := sendWarning(t, deployment)
+	assert.Contains(t, warning, fmt.Sprintf(`purpose="email verification" reason=recipient host=127.0.0.1 port=%d security=none username="" `, server.Port))
+	assert.NotContains(t, warning, "err=")
+	assert.NotContains(t, deployment.Logs(), "No such user")
+}
+
+// A connection that closes once the whole message was written, with no
+// answer to it, fails at connect, and the message may have been accepted,
+// so the warning says so.
+func TestSystemEmailTestMessageUnconfirmed(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
+		smtptest.Reply(conn, "220 localhost")
+		smtptest.Expect(conn, "EHLO")
+		smtptest.Reply(conn, "250 localhost")
+		smtptest.Expect(conn, "MAIL")
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "RCPT")
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "DATA")
+		smtptest.Reply(conn, "354 Go ahead")
+		// Read the message to its final dot, then hang up unanswered.
+		_, _ = conn.ReadDotBytes()
+	})
+	status, body := saveSystemEmail(t, api, admin, plainSettings(server))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+
+	status, body = sendRequest(t, admin, testMessageRequest(t, api, "kate@example.org"))
+
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.JSONEq(t, `{"data":{"status":"failed","reason":"connect"}}`, string(body))
+	assert.Contains(t, sendWarning(t, deployment), fmt.Sprintf(`reason=connect host=127.0.0.1 port=%d security=none username="" unconfirmed=true `, server.Port))
+}
+
+// A saved password that no longer decrypts, under a key no longer listed or
+// moved to another server, fails a test message as a server error, sends
+// nothing, and clears the tested time.
+func TestSystemEmailTestMessageUndecryptable(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := &smtptest.Server{Security: systememail.SecuritySTARTTLS}
+	settings := signInSettings(mailServer.Start(t))
+	cases := map[string]string{
+		"unknown key":             "UPDATE system_email SET password_key_id = '9'",
+		"moved to another server": "UPDATE system_email SET host = 'localhost'",
+	}
+
+	for name, damage := range cases {
+		t.Run(name, func(t *testing.T) {
+			status, body := saveSystemEmail(t, api, admin, settings)
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			_, err := deployment.DB.Exec(t.Context(), damage)
+			require.NoError(t, err)
+			markTested(t, deployment)
+
+			status, body = sendRequest(t, admin, servertest.ExpectStatus(testMessageRequest(t, api, "kate@example.org"), http.StatusInternalServerError))
+
+			require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+			assert.Empty(t, mailServer.Messages())
+			saved := readSystemEmail(t, api, admin)
+			require.NotNil(t, saved)
+			assert.Nil(t, saved.TestedAt)
+		})
+	}
+}
+
+// A save while a test message is being sent replaced what was tested, so
+// the test's result is answered but not recorded for the new settings.
+func TestSystemEmailTestMessageSavedDuring(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	server := smtptest.Scripted(t, func(conn *textproto.Conn) {
+		smtptest.Reply(conn, "220 localhost")
+		smtptest.Expect(conn, "EHLO")
+		smtptest.Reply(conn, "250 localhost")
+		smtptest.Expect(conn, "MAIL")
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "RCPT")
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "DATA")
+		reached <- struct{}{}
+		<-release
+		smtptest.Reply(conn, "354 Go ahead")
+		if _, err := conn.ReadDotBytes(); err != nil {
+			return
+		}
+		smtptest.Reply(conn, "250 OK")
+		smtptest.Expect(conn, "QUIT")
+		smtptest.Reply(conn, "221 Bye")
+	})
+	settings := plainSettings(server)
+	status, body := saveSystemEmail(t, api, admin, settings)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+
+	// Given a test message waiting for the server's answer to DATA.
+	type result struct {
+		status int
+		body   []byte
+		err    error
+	}
+	done := make(chan result, 1)
+	request := testMessageRequest(t, api, "kate@example.org")
+	go func() {
+		resp, err := admin.Do(request)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		got := new(bytes.Buffer)
+		_, err = got.ReadFrom(resp.Body)
+		done <- result{status: resp.StatusCode, body: got.Bytes(), err: err}
+	}()
+	postgrestest.Receive(t, reached, "the test message did not reach DATA")
+
+	// When the settings are saved again, and then the server accepts the
+	// message.
+	changed := maps.Clone(settings)
+	changed["fromName"] = "Changed"
+	status, body = saveSystemEmail(t, api, admin, changed)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	releaseOnce()
+	tested := postgrestest.Receive(t, done, "the test message did not end")
+
+	// Then the test passed, and the new settings are still untested.
+	require.NoError(t, tested.err)
+	require.Equal(t, http.StatusOK, tested.status, "body: %s", tested.body)
+	assert.JSONEq(t, `{"data":{"status":"accepted"}}`, string(tested.body))
+	saved := readSystemEmail(t, api, admin)
+	require.NotNil(t, saved)
+	assert.Equal(t, "Changed", saved.FromName)
+	assert.Nil(t, saved.TestedAt)
+}
+
+// A recipient the contract's format lets through but amplop's own check
+// refuses, e.g. one with a zero-width space, is refused at its field,
+// sends nothing, and leaves the tested time.
+func TestSystemEmailTestMessageInvalidRecipient(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	mailServer := useMailServer(t, api, admin)
+	tested := markTested(t, deployment)
+
+	status, body := sendRequest(t, admin, testMessageRequest(t, api, "kate​@example.org"))
+
+	require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+	assert.Equal(t, []inputError{{"body.recipient", "Enter an email address, like name@example.com."}}, inputErrors(t, body))
+	assert.Empty(t, mailServer.Messages())
+	settings := readSystemEmail(t, api, admin)
+	require.NotNil(t, settings)
+	require.NotNil(t, settings.TestedAt)
+	assert.Equal(t, tested, settings.TestedAt.UTC())
+}
+
+// The member may not read, save, or test the system email settings.
+func TestSystemEmailMemberRefused(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	requests := map[string]*http.Request{
+		"read": systemEmailRequest(t, api, http.MethodGet, "", nil),
+		"save": systemEmailRequest(t, api, http.MethodPut, "", map[string]any{
+			"host": "127.0.0.1", "port": 25, "security": "none", "fromAddress": "amplop@example.com", "fromName": "amplop",
+		}),
+		"test": testMessageRequest(t, api, "kate@example.org"),
+	}
+
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			status, body := sendRequest(t, member, request)
+
+			require.Equal(t, http.StatusForbidden, status, "body: %s", body)
+			var problem struct{ Type string }
+			require.NoError(t, json.Unmarshal(body, &problem))
+			assert.Equal(t, "/api/v0/problems/forbidden", problem.Type)
+		})
+	}
+}
+
+// systemEmailSettings is the saved system email settings as the API
+// answers them.
+type systemEmailSettings struct {
+	Host        string
+	Port        int
+	Security    string
+	Username    string
+	HasPassword bool
+	FromAddress string
+	FromName    string
+	TestedAt    *time.Time
+}
+
+// inputError is one field error of a 422 answer.
+type inputError struct{ Location, Message string }
+
+// inputErrors returns the field errors of the 422 answer body.
+func inputErrors(t *testing.T, body []byte) []inputError {
+	t.Helper()
+	var problem struct{ Errors []inputError }
+	require.NoError(t, json.Unmarshal(body, &problem))
+	return problem.Errors
+}
+
+// signInSettings returns settings that reach server and sign in with
+// smtptest's account.
+func signInSettings(server systememail.Server) map[string]any {
+	return map[string]any{
+		"host": server.Host, "port": server.Port, "security": string(server.Security),
+		"username": smtptest.Username, "password": smtptest.Password,
+		"fromAddress": "amplop@example.com", "fromName": "amplop",
+	}
+}
+
+// plainSettings returns settings that reach server without signing in.
+func plainSettings(server systememail.Server) map[string]any {
+	return map[string]any{
+		"host": server.Host, "port": server.Port, "security": string(server.Security),
+		"fromAddress": "amplop@example.com", "fromName": "amplop",
+	}
+}
+
+// systemEmailRequest returns a request to api with method, at path or at
+// the system email settings when path is empty, with body as JSON unless
+// it is nil.
+func systemEmailRequest(t *testing.T, api *servertest.Copy, method, path string, body any) *http.Request {
+	t.Helper()
+	if path == "" {
+		path = "/api/v0/system-email"
+	}
+	var payload []byte
+	if body != nil {
+		var err error
+		payload, err = json.Marshal(body)
+		require.NoError(t, err)
+	}
+	request, err := http.NewRequestWithContext(t.Context(), method, api.URL.JoinPath(path).String(), bytes.NewReader(payload))
+	require.NoError(t, err)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	return request
+}
+
+// testMessageRequest returns a request to api for a test message to
+// recipient.
+func testMessageRequest(t *testing.T, api *servertest.Copy, recipient string) *http.Request {
+	t.Helper()
+	return systemEmailRequest(t, api, http.MethodPost, "/api/v0/system-email/test-message", map[string]string{"recipient": recipient})
+}
+
+// saveSystemEmail saves settings through api as admin, and returns the
+// answer's status and body.
+func saveSystemEmail(t *testing.T, api *servertest.Copy, admin *http.Client, settings map[string]any) (int, []byte) {
+	t.Helper()
+	return sendRequest(t, admin, systemEmailRequest(t, api, http.MethodPut, "", settings))
+}
+
+// readSystemEmail returns the settings api answers admin, nil when none
+// are saved.
+func readSystemEmail(t *testing.T, api *servertest.Copy, admin *http.Client) *systemEmailSettings {
+	t.Helper()
+	var answer struct {
+		Data struct{ Settings *systemEmailSettings }
+	}
+	getJSON(t, admin, api.URL.JoinPath("/api/v0/system-email").String(), http.StatusOK, &answer)
+	return answer.Data.Settings
+}
+
+// markTested sets the saved settings' tested time to an hour before the
+// deployment clock's time, as a passed test would, and returns it.
+func markTested(t *testing.T, deployment *servertest.Deployment) time.Time {
+	t.Helper()
+	tested := deployment.Clock.Now().Add(-time.Hour)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE system_email SET tested_at = $1", tested)
+	require.NoError(t, err)
+	return tested
+}
+
+// auditEventCount returns how many audit events deployment's database
+// holds.
+func auditEventCount(t *testing.T, deployment *servertest.Deployment) int {
+	t.Helper()
+	var count int
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM audit_events").Scan(&count))
+	return count
+}
+
+// adminID returns the ID of the template's administrator.
+func adminID(t *testing.T, deployment *servertest.Deployment) int64 {
+	t.Helper()
+	var id int64
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT id FROM users WHERE email = $1", servertest.AdminEmail).Scan(&id))
+	return id
+}
+
+// sendWarning returns the one warning deployment logged for a failed
+// system email send.
+func sendWarning(t *testing.T, deployment *servertest.Deployment) string {
+	t.Helper()
+	var warnings []string
+	for line := range strings.Lines(deployment.Logs()) {
+		if strings.Contains(line, `msg="system email send failed"`) {
+			warnings = append(warnings, line)
+		}
+	}
+	require.Len(t, warnings, 1, "logs: %s", deployment.Logs())
+	return warnings[0]
 }
