@@ -70,7 +70,7 @@ export type DatePreset = NonNullable<SearchFilters["date"]>;
 
 /**
  * The fewest characters a search's words start at: one letter matches
- * too much to be worth a request (DESIGN.md "Search").
+ * too much to be worth a request.
  */
 export const minWords = 2;
 
@@ -218,7 +218,7 @@ const tooManyRequests = 429;
 
 /**
  * How many times a search the server throttled asks again, each after
- * the wait it names (DESIGN.md "Search").
+ * the wait it names.
  */
 const throttledTries = 5;
 

@@ -22,15 +22,16 @@ import { searchResultsKey, words, type SearchFilters } from "./search";
 import { clearSearch, resultsLoading, searchName } from "./text";
 
 /**
- * How long typing rests before the box searches (DESIGN.md "Search").
+ * How long typing rests before the box searches.
  */
 export const searchAfterMs = 200;
 
 /**
  * SearchBox is the "Search mail" box: value is its text, placeholder the
- * places it searches. Typing calls onChange; Enter, onEnter; Escape and
- * its clear button, onLeave; focus coming and going, onFocusChange. A
- * spinner shows while a search runs.
+ * places it searches. Typing calls onChange; Enter, onEnter; Escape and its
+ * clear button, onLeave; focus coming and going, onFocusChange. A spinner
+ * shows while a search runs. It holds words only: every filter is in the
+ * sentence under it (SearchSentence).
  */
 export function SearchBox({
   inputRef,
@@ -115,8 +116,7 @@ export type SearchBoxState = {
 
 /**
  * inheritedPlaces returns the places a search started in place searches:
- * that place, except from the Inbox or All mail, which search all mail
- * (DESIGN.md "Search").
+ * that place, except from the Inbox or All mail, which search all mail.
  */
 export function inheritedPlaces(place: Place): string[] | undefined {
   return place === "inbox" || place === "all" ? undefined : [place];

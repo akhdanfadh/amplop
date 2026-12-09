@@ -466,7 +466,7 @@ export function syncingDetail(messagesSoFar: number): string {
   return `Copying the last 90 days: ${messageCount(messagesSoFar)} ${messages} so far.`;
 }
 
-// Search (DESIGN.md "Search").
+// Search.
 
 // The search box's name, and what it says while empty: the places it
 // searches, e.g. "Search Receipts", or mail for every place but Spam and

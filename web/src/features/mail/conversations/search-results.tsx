@@ -80,19 +80,18 @@ const unavailable = 503;
 const maxFocusFrames = 30;
 
 /**
- * SearchResults is a search's results in place of a list (DESIGN.md
- * "Search"): the filters as a sentence, how many conversations matched,
- * then the conversations, most relevant first, each shown through its
- * best-matching message with the matched words marked, 50 at a time as
- * the member scrolls. filters and account are the search; onChange
- * changes them; openId is the conversation the reading pane shows;
- * focusKey names the list for the reading pane's focus requests; heading
- * takes focus when an action leaves no row to focus. Results pick as a
- * place's list's rows do (usePickingGrid), picking holding the picks;
- * while any is picked, bar, the picking bar, takes the sentence's place
- * (none on a phone, where it is in the top bar), so the filters can't
- * change the results mid-pick. onRows hears the results shown and whether
- * they have all loaded.
+ * SearchResults is a search's results in place of a list: the filters as a
+ * sentence, how many conversations matched, then the conversations, most
+ * relevant first, each shown through its best-matching message with the
+ * matched words marked, 50 at a time as the member scrolls. filters and
+ * account are the search; onChange changes them; openId is the conversation
+ * the reading pane shows; focusKey names the list for the reading pane's
+ * focus requests; heading takes focus when an action leaves no row to
+ * focus. Results pick as a place's list's rows do (usePickingGrid), picking
+ * holding the picks; while any is picked, bar, the picking bar, takes the
+ * sentence's place (none on a phone, where it is in the top bar), so the
+ * filters can't change the results mid-pick. onRows hears the results shown
+ * and whether they have all loaded.
  */
 export function SearchResults({
   filters,
