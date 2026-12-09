@@ -53,3 +53,12 @@ Ends with the change feed.
 On a touch screen, a sidebar name cut short stays cut, e.g. a label three levels deep in the drawer: touch has no hover or focus to show it whole.
 The page it opens names it again, with more room: a label in its heading, an account in the list's header.
 Reopened when a member on a phone can't tell two labels apart.
+
+A screen reader on a touch screen has no announced way to start picking rows, as no row has a menu.
+Reopened by a member who uses a screen reader on a touch screen.
+
+At 200% text, a search's filter sentence fills most of a short list pane before the first result: it stays above the results, whose own box scrolls.
+Reopened by a member who meets it.
+
+A search match past where a result's subject or snippet is cut short shows only once the row is opened, as in Gmail's list.
+Reopened by a member who misses a result for it.
