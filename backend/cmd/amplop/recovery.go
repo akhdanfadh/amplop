@@ -14,9 +14,8 @@ import (
 
 	"golang.org/x/term"
 
+	"amplop/internal/identity"
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/identityjobs"
-	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
@@ -156,7 +155,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, recovery.NewService(identitystore.New(pool, identityjobs.NewClient(client)), time.Now), console)
+		done <- runRecovery(ctx, email, identity.NewRecovery(pool, client, time.Now), console)
 	}()
 	select {
 	case err := <-done:

@@ -3,7 +3,7 @@
 // registration, email verification, password reset and system email.
 // [New] builds every feature once; a role then mounts what it runs, the
 // HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs].
+// [Area.MountJobs]. [NewRecovery] builds administrator recovery alone.
 //
 // DESIGN: [New] does no I/O: it opens no connection and no file, and asks
 // nothing of the database or a mail server. So amplop export builds the
@@ -61,7 +61,7 @@ type Area struct {
 // inside a request, with backgroundSendTimeout from a job. Its services
 // count expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
-	db := identitystore.New(pool, identityjobs.NewClient(client))
+	db := newStore(pool, client)
 
 	// Shared by several features.
 	throttle := session.NewThrottle(db, now)
@@ -105,6 +105,21 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		setup:  setups,
 		logger: logger,
 	}
+}
+
+// NewRecovery returns administrator recovery alone, for amplop
+// recover-admin: on the database behind pool, saving its notice through
+// client, dating what it saves by now.
+func NewRecovery(pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) *recovery.Service {
+	// Only the database and the job client, so the command works when
+	// another setting is wrong.
+	return recovery.NewService(newStore(pool, client), now)
+}
+
+// newStore returns identity's database code on pool, which saves the
+// area's jobs through client.
+func newStore(pool *pgxpool.Pool, client *dbosutil.Client) *identitystore.DB {
+	return identitystore.New(pool, identityjobs.NewClient(client))
 }
 
 // Checker returns identity's access check, which the HTTP kit asks about

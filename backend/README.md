@@ -3898,7 +3898,8 @@ every feature of the area once, for `server` to mount.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds the features that call Gmail only when it gets a
-  Google client.
+  Google client. `identity.NewRecovery` builds administrator recovery
+  alone, from the pool and the job client, for `recover-admin`.
 - `server` runs amplop's two processes. `Serve` and `RunWorker` each take
   their settings, clock, logger, and listener as values, open the
   database and the job client, build the connectors as their role needs
@@ -4077,9 +4078,10 @@ For a job that runs once per request, follow the recovery notice
    embeds a nil `Jobs` and implements only the feature's methods, as
    `fakeRecoveryJobs` does, so another feature's job changes no fake of
    yours.
-5. Build the storage with the client, which the store's `New` requires:
-   both roles get it from the area's own `New`, for jobs requests and
-   steps save, and `recover-admin` builds it itself.
+5. The area's own package builds its storage with the client, which the
+   store's `New` requires: both roles get it from the area's `New`, for
+   jobs requests and steps save, and `recover-admin` from
+   `identity.NewRecovery`.
 
 ### Calling Gmail
 
