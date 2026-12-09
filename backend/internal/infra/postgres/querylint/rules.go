@@ -32,19 +32,19 @@ var tableRules = rules{
 		// What mail may know of a member, over users.
 		"members": identityQueries,
 
-		"connected_accounts":     mailQueries + "connectedaccounts.sql",
-		"account_removals":       mailQueries + "connectedaccounts.sql",
-		"connect_states":         mailQueries + "connectstates.sql",
-		"sync_states":            mailQueries + "syncstates.sql",
-		"mailboxes":              mailQueries + "mailboxes.sql",
-		"messages":               mailQueries + "messages.sql",
-		"message_mailboxes":      mailQueries + "messages.sql",
-		"message_parts":          mailQueries + "messageparts.sql",
-		"conversations":          mailQueries + "conversations.sql",
-		"conversation_mailboxes": mailQueries + "conversations.sql",
-		"outgoing_messages":      mailQueries + "outgoingmessages.sql",
-		"outgoing_message_keys":  mailQueries + "outgoingmessages.sql",
-		"send_attempts":          mailQueries + "outgoingmessages.sql",
+		"connected_accounts":     mailQueries + "connectedaccount.sql",
+		"account_removals":       mailQueries + "connectedaccount.sql",
+		"connect_states":         mailQueries + "connectedaccount.sql",
+		"sync_states":            mailQueries + "mailsync.sql",
+		"mailboxes":              mailQueries + "mailsync.sql",
+		"messages":               mailQueries + "mailsync.sql",
+		"message_mailboxes":      mailQueries + "mailsync.sql",
+		"message_parts":          mailQueries + "messagecontent.sql",
+		"conversations":          mailQueries + "conversation.sql",
+		"conversation_mailboxes": mailQueries + "conversation.sql",
+		"outgoing_messages":      mailQueries + "outgoingmessage.sql",
+		"outgoing_message_keys":  mailQueries + "outgoingmessage.sql",
+		"send_attempts":          mailQueries + "outgoingmessage.sql",
 
 		"audit_events": kitQueries + "auditevents.sql",
 	},
@@ -64,7 +64,5 @@ var tableRules = rules{
 	// moves there, its entry goes, and the lint fails while it stays.
 	exceptions: []exception{
 		{identityQueries + "registration.sql", "ReadRegistration", "names system_email"},
-		{mailQueries + "outgoingmessages.sql", "UpdateConnectedAccountEmail", "writes connected_accounts"},
-		{mailQueries + "messagebodies.sql", "MarkMessageBodyFailed", "writes messages"},
 	},
 }
