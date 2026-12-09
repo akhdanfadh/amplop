@@ -37,7 +37,7 @@ func compose(message systememail.Message, now time.Time) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := io.WriteString(writer, message.Body); err != nil {
+	if _, err := io.WriteString(writer, message.Body.Reveal()); err != nil {
 		return nil, err
 	}
 	if err := writer.Close(); err != nil {

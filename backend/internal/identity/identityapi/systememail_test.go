@@ -21,6 +21,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 type fakeSystemEmail struct {
@@ -29,7 +30,7 @@ type fakeSystemEmail struct {
 	err      error
 
 	calls   int
-	actorID int64
+	actorID memberid.ID
 	input   systememail.Input
 }
 
@@ -38,7 +39,7 @@ func (f *fakeSystemEmail) Settings(context.Context) (*systememail.Settings, erro
 	return f.settings, f.err
 }
 
-func (f *fakeSystemEmail) Save(_ context.Context, actorID int64, input systememail.Input) (systememail.Settings, error) {
+func (f *fakeSystemEmail) Save(_ context.Context, actorID memberid.ID, input systememail.Input) (systememail.Settings, error) {
 	f.calls++
 	f.actorID, f.input = actorID, input
 	return f.saved, f.err
@@ -115,10 +116,10 @@ func TestSaveSystemEmail(t *testing.T) {
 	response := requestAuthenticated(api, http.MethodPut, "/system-email", systemEmailBody)
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	assert.Equal(t, int64(42), service.actorID, "the actor is the signed-in administrator")
+	assert.Equal(t, memberid.From(42), service.actorID, "the actor is the signed-in administrator")
 	assert.Equal(t, systememail.Input{
 		Server:      systememail.Server{Host: "smtp.example.com", Port: 587, Security: systememail.SecuritySTARTTLS, Username: "amplop@example.com"},
-		Password:    "app password 7f3c",
+		Password:    sensitive.NewText("app password 7f3c"),
 		FromAddress: "amplop@example.com", FromName: "amplop",
 	}, service.input)
 	assert.JSONEq(t, `{"data":{"settings":{"host":"smtp.example.com","port":587,"security":"starttls",`+

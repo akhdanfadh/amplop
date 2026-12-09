@@ -14,6 +14,7 @@ import (
 	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const linkLifetime = 24 * time.Hour
@@ -219,12 +220,12 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	case OutcomeSkipped:
 		return nil
 	case OutcomeNotice:
-		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: r.noticeBody()})
+		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: sensitive.NewText(r.noticeBody())})
 		return err
 	}
 	// A failed send keeps its link: a timed-out message may still arrive, and
 	// no one else holds the secret.
-	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret.Reveal()), Private: true})
+	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: sensitive.NewText(r.linkBody(secret.Reveal())), Private: true})
 	return err
 }
 

@@ -8,6 +8,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // Product policy: enough for a lost or slow email, too few to flood an inbox.
@@ -81,7 +82,7 @@ func (s *Service) Request(ctx context.Context, userID int64) (string, error) {
 		Purpose: messagePurpose,
 		To:      link.Email,
 		Subject: messageSubject,
-		Body:    s.messageBody(secret.Reveal()),
+		Body:    sensitive.NewText(s.messageBody(secret.Reveal())),
 		Private: true,
 	}); err != nil {
 		return "", err

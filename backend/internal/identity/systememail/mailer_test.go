@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/infra/logging"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // testMailer sends with sender, decrypts with keys, and logs to logs as
@@ -22,7 +23,7 @@ func testMailer(storage *memoryStorage, keys *fakeKeyring, sender *fakeSender, l
 }
 
 func testOutgoing() Outgoing {
-	return Outgoing{Purpose: "email verification", To: "admin@example.org", Subject: "Verify", Body: "Open the link.\n"}
+	return Outgoing{Purpose: "email verification", To: "admin@example.org", Subject: "Verify", Body: sensitive.NewText("Open the link.\n")}
 }
 
 func TestMailerSend(t *testing.T) {
@@ -34,10 +35,10 @@ func TestMailerSend(t *testing.T) {
 	assert.Equal(t, int64(3), revision)
 	assert.Equal(t, 1, sender.sent)
 	assert.Equal(t, Server{Host: "smtp.example.com", Port: 587, Security: SecuritySTARTTLS, Username: "amplop@example.com"}, sender.server)
-	assert.Equal(t, "app password", sender.password)
+	assert.Equal(t, "app password", sender.password.Reveal())
 	assert.Equal(t, Message{
 		FromAddress: "amplop@example.com", FromName: "amplop", To: "admin@example.org",
-		Subject: "Verify", Body: "Open the link.\n",
+		Subject: "Verify", Body: sensitive.NewText("Open the link.\n"),
 	}, sender.message)
 }
 

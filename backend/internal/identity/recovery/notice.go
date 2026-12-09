@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // NoticeOutcome is how a recovery notice ended without an error worth
@@ -113,11 +114,11 @@ func (n *Notices) Send(ctx context.Context, recoveredID int64, recoveredAt time.
 	if recoveredID == recipientID {
 		outgoing.Purpose = "recovery notice"
 		outgoing.Subject = "Your amplop administrator account was recovered"
-		outgoing.Body = n.ownBody(state.RecoveredEmail, recoveredAt)
+		outgoing.Body = sensitive.NewText(n.ownBody(state.RecoveredEmail, recoveredAt))
 	} else {
 		outgoing.Purpose = "recovery alert"
 		outgoing.Subject = "An amplop administrator account was recovered"
-		outgoing.Body = n.alertBody(state.RecoveredEmail, recoveredAt)
+		outgoing.Body = sensitive.NewText(n.alertBody(state.RecoveredEmail, recoveredAt))
 	}
 
 	// 3. Send it, and turn a failure retrying cannot fix into an outcome.

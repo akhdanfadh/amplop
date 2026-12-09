@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -64,7 +65,7 @@ func (n *Notices) Send(ctx context.Context, userID int64, changedAt time.Time) (
 	}
 
 	_, err = n.mailer.Send(ctx, systememail.Outgoing{
-		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: n.noticeBody(changedAt),
+		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: sensitive.NewText(n.noticeBody(changedAt)),
 	})
 	return sendOutcome(err, ErrNoticeNotSent)
 }

@@ -11,13 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
 type memoryStorage struct {
 	record *Record
-	actors []int64     // one per committed save
-	times  []time.Time // one per committed save
+	actors []memberid.ID // one per committed save
+	times  []time.Time   // one per committed save
 	err    error
 }
 
@@ -25,7 +26,7 @@ func (m *memoryStorage) ReadSystemEmail(context.Context) (*Record, error) {
 	return m.record, m.err
 }
 
-func (m *memoryStorage) UpdateSystemEmail(_ context.Context, actorID int64, update func(*Record) (Change, error)) error {
+func (m *memoryStorage) UpdateSystemEmail(_ context.Context, actorID memberid.ID, update func(*Record) (Change, error)) error {
 	if m.err != nil {
 		return m.err
 	}
@@ -59,7 +60,7 @@ func (m *memoryStorage) UpdateSystemEmailTestedAt(_ context.Context, revision in
 }
 
 // adminID is the administrator saving settings in these tests.
-const adminID int64 = 7
+var adminID = memberid.From(7)
 
 // signInOwner is the password owner for [inputWithSignIn]'s server and account.
 const signInOwner = `system-email:"smtp.example.com":587:"amplop@example.com"`
@@ -93,7 +94,7 @@ func inputWithSignIn() Input {
 			Security: SecuritySTARTTLS,
 			Username: "amplop@example.com",
 		},
-		Password:    "app password",
+		Password:    sensitive.NewText("app password"),
 		FromAddress: "amplop@example.com",
 		FromName:    "amplop",
 	}
@@ -134,7 +135,7 @@ func TestSystemEmailSave(t *testing.T) {
 	assert.Equal(t, []byte("app password"), sealer.plaintext)
 	require.NotNil(t, storage.record)
 	assert.Equal(t, &Password{KeyID: "1", Ciphertext: []byte("sealed:" + signInOwner + ":app password")}, storage.record.Password)
-	assert.Equal(t, []int64{adminID}, storage.actors, "the save names its administrator")
+	assert.Equal(t, []memberid.ID{adminID}, storage.actors, "the save names its administrator")
 	assert.Equal(t, []time.Time{testNow}, storage.times, "the save is dated by the clock")
 	read, err := service.Settings(t.Context())
 	require.NoError(t, err)
@@ -187,7 +188,7 @@ func TestSystemEmailSaveKeepsPassword(t *testing.T) {
 	stored := storedSignIn()
 	storage, sealer := &memoryStorage{record: stored}, &fakeKeyring{}
 	input := inputWithSignIn()
-	input.Password, input.Security, input.FromName = "", SecurityTLS, "Mail"
+	input.Password, input.Security, input.FromName = sensitive.Text{}, SecurityTLS, "Mail"
 
 	saved, err := NewService(storage, sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
@@ -212,7 +213,7 @@ func TestSystemEmailSaveReplacesPassword(t *testing.T) {
 func TestSystemEmailSaveClearsTested(t *testing.T) {
 	storage := &memoryStorage{record: storedSignIn()}
 	input := inputWithSignIn()
-	input.Password = ""
+	input.Password = sensitive.Text{}
 
 	saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
@@ -226,12 +227,12 @@ func TestSystemEmailSaveClearsTested(t *testing.T) {
 func TestSystemEmailSaveLongestPassword(t *testing.T) {
 	storage, sealer := &memoryStorage{}, &fakeKeyring{}
 	input := inputWithSignIn()
-	input.Password = strings.Repeat("é", 127) + "a" // 255 bytes
+	input.Password = sensitive.NewText(strings.Repeat("é", 127) + "a") // 255 bytes
 
 	_, err := NewService(storage, sealer, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
 	require.NoError(t, err)
 
-	assert.Equal(t, []byte(input.Password), sealer.plaintext)
+	assert.Equal(t, []byte(input.Password.Reveal()), sealer.plaintext)
 }
 
 func TestSystemEmailSaveRejected(t *testing.T) {
@@ -248,9 +249,9 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 	username := inputWithSignIn()
 	username.Username = "amplop\x00admin"
 	nulPassword := inputWithSignIn()
-	nulPassword.Password = "app\x00password"
+	nulPassword.Password = sensitive.NewText("app\x00password")
 	longPassword := inputWithSignIn()
-	longPassword.Password = strings.Repeat("é", 128) // 128 characters, 256 bytes
+	longPassword.Password = sensitive.NewText(strings.Repeat("é", 128)) // 128 characters, 256 bytes
 	fromName := inputWithSignIn()
 	fromName.FromName = "amplop\u0085"
 	fromAddress := inputWithSignIn()
@@ -304,7 +305,7 @@ func TestSystemEmailSavePasswordRequired(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &memoryStorage{record: c.stored}
 			input := inputWithSignIn()
-			input.Password = ""
+			input.Password = sensitive.Text{}
 			c.change(&input)
 
 			saved, err := NewService(storage, &fakeKeyring{}, func() time.Time { return testNow }).Save(t.Context(), adminID, input)
@@ -356,7 +357,7 @@ func TestSystemEmailValidateInput(t *testing.T) {
 	}{
 		{"sign-in with STARTTLS", func(*Input) {}, nil},
 		{"sign-in with TLS", func(in *Input) { in.Security = SecurityTLS }, nil},
-		{"no sign-in without TLS", func(in *Input) { in.Security, in.Username, in.Password = SecurityNone, "", "" }, nil},
+		{"no sign-in without TLS", func(in *Input) { in.Security, in.Username, in.Password = SecurityNone, "", sensitive.Text{} }, nil},
 		{"lowest port", func(in *Input) { in.Port = 1 }, nil},
 		{"highest port", func(in *Input) { in.Port = 65535 }, nil},
 		{"port zero", func(in *Input) { in.Port = 0 }, errPort},
@@ -368,9 +369,9 @@ func TestSystemEmailValidateInput(t *testing.T) {
 		{"username without TLS", func(in *Input) { in.Security = SecurityNone }, ErrCleartextUsername},
 		{"control in host", func(in *Input) { in.Host = "smtp.example.com\r\nRCPT TO:<x@example.net>" }, ErrInvalidHost},
 		{"control in username", func(in *Input) { in.Username = "amplop\x00admin" }, ErrInvalidUsername},
-		{"control in password", func(in *Input) { in.Password = "app\x00password" }, ErrInvalidPassword},
-		{"password of 255 bytes", func(in *Input) { in.Password = strings.Repeat("é", 127) + "a" }, nil},
-		{"password of 256 bytes", func(in *Input) { in.Password = strings.Repeat("é", 128) }, ErrInvalidPassword},
+		{"control in password", func(in *Input) { in.Password = sensitive.NewText("app\x00password") }, ErrInvalidPassword},
+		{"password of 255 bytes", func(in *Input) { in.Password = sensitive.NewText(strings.Repeat("é", 127) + "a") }, nil},
+		{"password of 256 bytes", func(in *Input) { in.Password = sensitive.NewText(strings.Repeat("é", 128)) }, ErrInvalidPassword},
 		{"control in from name", func(in *Input) { in.FromName = "amplop\u0085" }, ErrInvalidFromName},
 		{"password without username", func(in *Input) { in.Username = "" }, ErrPasswordWithoutUsername},
 	} {

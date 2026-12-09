@@ -1,6 +1,10 @@
 package systememail
 
-import "context"
+import (
+	"context"
+
+	"amplop/internal/util/sensitive"
+)
 
 // Server is where and how to send. It holds no secret: the password is an
 // argument to [Sender.Send].
@@ -17,7 +21,7 @@ type Message struct {
 	FromName    string
 	To          string
 	Subject     string
-	Body        string
+	Body        sensitive.Text
 }
 
 // Reason names the step of the SMTP session (RFC 5321) that failed, which
@@ -74,5 +78,5 @@ func (e *SendError) Unwrap() error { return e.Err }
 // sign-in step, whatever its Reason, holds no text the server wrote, since a
 // reply to the sign-in can quote the password.
 type Sender interface {
-	Send(ctx context.Context, server Server, password string, message Message) error
+	Send(ctx context.Context, server Server, password sensitive.Text, message Message) error
 }

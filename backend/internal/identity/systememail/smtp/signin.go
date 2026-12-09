@@ -8,6 +8,8 @@ import (
 
 	"github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
+
+	"amplop/internal/util/sensitive"
 )
 
 var (
@@ -23,7 +25,7 @@ var (
 // signIn authenticates with PLAIN, or with LOGIN when the server offers only
 // that. It returns the Base64 lines it sent with the credentials, and
 // [errCleartext] on a connection without TLS.
-func signIn(client *gosmtp.Client, username, password string) ([]string, error) {
+func signIn(client *gosmtp.Client, username string, password sensitive.Text) ([]sensitive.Text, error) {
 	// Neither go-smtp nor go-sasl checks for TLS. Saving settings forbids a
 	// username without it; this holds even if a stored row does not.
 	if _, ok := client.TLSConnectionState(); !ok {
@@ -32,10 +34,10 @@ func signIn(client *gosmtp.Client, username, password string) ([]string, error) 
 	var mechanism sasl.Client
 	switch {
 	case client.SupportsAuth(sasl.Plain):
-		mechanism = sasl.NewPlainClient("", username, password)
+		mechanism = sasl.NewPlainClient("", username, password.Reveal())
 	// Some providers offer only LOGIN, e.g. Microsoft 365.
 	case client.SupportsAuth(sasl.Login):
-		mechanism = sasl.NewLoginClient(username, password)
+		mechanism = sasl.NewLoginClient(username, password.Reveal())
 	default:
 		return nil, errNoSignIn
 	}

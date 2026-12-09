@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // fakeSender records each send and answers with err. During, if set, runs
@@ -22,11 +23,11 @@ type fakeSender struct {
 
 	sent     int
 	server   Server
-	password string
+	password sensitive.Text
 	message  Message
 }
 
-func (f *fakeSender) Send(_ context.Context, server Server, password string, message Message) error {
+func (f *fakeSender) Send(_ context.Context, server Server, password sensitive.Text, message Message) error {
 	f.sent++
 	f.server, f.password, f.message = server, password, message
 	if f.during != nil {
@@ -58,10 +59,10 @@ func TestSendTestMessageAccepted(t *testing.T) {
 
 	assert.Equal(t, TestMessageResult{Accepted: true}, result)
 	assert.Equal(t, Server{Host: "smtp.example.com", Port: 587, Security: SecuritySTARTTLS, Username: "amplop@example.com"}, sender.server)
-	assert.Equal(t, "app password", sender.password)
+	assert.Equal(t, "app password", sender.password.Reveal())
 	assert.Equal(t, Message{
 		FromAddress: "amplop@example.com", FromName: "amplop", To: "admin@example.org",
-		Subject: testMessageSubject, Body: testMessageBody,
+		Subject: testMessageSubject, Body: sensitive.NewText(testMessageBody),
 	}, sender.message)
 	require.NotNil(t, storage.record.TestedAt)
 	assert.Equal(t, testNow, *storage.record.TestedAt)

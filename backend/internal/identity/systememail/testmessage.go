@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -55,7 +57,7 @@ func (t *TestMessages) Send(ctx context.Context, recipient string) (TestMessageR
 		Purpose: testMessagePurpose,
 		To:      recipient,
 		Subject: testMessageSubject,
-		Body:    testMessageBody,
+		Body:    sensitive.NewText(testMessageBody),
 	})
 	result := TestMessageResult{Accepted: true}
 	if failed, ok := errors.AsType[*SendError](err); ok {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/sensitive"
 )
 
 // errUnsafeInput means the input would change the SMTP session or cannot be dialed.
@@ -12,7 +13,7 @@ var errUnsafeInput = errors.New("address, credentials, port, or security mode ca
 
 // validateSend returns [errUnsafeInput] for input that would change the SMTP
 // session or cannot be dialed, and nil otherwise.
-func validateSend(server systememail.Server, password string, message systememail.Message) error {
+func validateSend(server systememail.Server, password sensitive.Text, message systememail.Message) error {
 	// SMTP commands end at CRLF (RFC 5321), and go-smtp writes MAIL FROM:<%s>
 	// unescaped: a line break would start a command, an angle bracket would
 	// add parameters, and NUL is not allowed at all.
@@ -20,7 +21,7 @@ func validateSend(server systememail.Server, password string, message systememai
 		return errUnsafeInput
 	}
 	// SASL PLAIN separates its fields with NUL (RFC 4616).
-	if strings.ContainsRune(server.Username+password, 0) {
+	if strings.ContainsRune(server.Username+password.Reveal(), 0) {
 		return errUnsafeInput
 	}
 	// TCP ports are 16 bits, and port 0 is reserved (RFC 6335).

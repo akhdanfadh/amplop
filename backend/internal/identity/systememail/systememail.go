@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -53,7 +54,7 @@ var (
 // removes both.
 type Input struct {
 	Server
-	Password    string
+	Password    sensitive.Text
 	FromAddress string
 	FromName    string
 }
@@ -103,7 +104,7 @@ type Storage interface {
 	// saved the settings at its time, all in one transaction. The event holds
 	// no setting values.
 	// An error from update rolls back and is returned unchanged.
-	UpdateSystemEmail(ctx context.Context, actorID int64, update func(*Record) (Change, error)) error
+	UpdateSystemEmail(ctx context.Context, actorID memberid.ID, update func(*Record) (Change, error)) error
 }
 
 type sealer interface {
@@ -137,7 +138,7 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 // them, clears their tested time, and returns them. Every successful save is
 // audited, even one that changes nothing. It returns
 // [emailaddress.ErrInvalid] for an invalid From address.
-func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Settings, error) {
+func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (Settings, error) {
 	// 1. Refuse invalid input before any work.
 	from, err := emailaddress.Parse(input.FromAddress)
 	if err != nil {
@@ -150,8 +151,8 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 
 	// 2. Encrypt the password before the write lock is taken.
 	var sealed *Password
-	if input.Password != "" {
-		keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(input.Password), passwordOwner(input.Server))
+	if !input.Password.IsZero() {
+		keyID, ciphertext, err := s.encryption.Seal(input.Password, passwordOwner(input.Server))
 		if err != nil {
 			return Settings{}, err
 		}
@@ -224,7 +225,8 @@ func validateInput(input Input) error {
 	}
 	// The username's rule, and SASL PLAIN separates its fields with NUL and
 	// guarantees only 255 octets (RFC 4616).
-	if strings.ContainsFunc(input.Password, unicode.IsControl) || len(input.Password) > maxPasswordBytes {
+	password := input.Password.Reveal()
+	if strings.ContainsFunc(password, unicode.IsControl) || len(password) > maxPasswordBytes {
 		return ErrInvalidPassword
 	}
 	// amplop's choice, stricter than RFC 5322, which allows tabs and folded
@@ -233,7 +235,7 @@ func validateInput(input Input) error {
 		return ErrInvalidFromName
 	}
 	// amplop sends a password only with a username, so one alone is a mistake.
-	if input.Username == "" && input.Password != "" {
+	if input.Username == "" && !input.Password.IsZero() {
 		return ErrPasswordWithoutUsername
 	}
 	return nil

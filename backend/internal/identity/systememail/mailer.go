@@ -55,7 +55,7 @@ type Outgoing struct {
 	Purpose string // names the message in logs, e.g. "test message"
 	To      string
 	Subject string
-	Body    string
+	Body    sensitive.Text
 
 	// Private keeps the server's reply out of a failed send's log, since a
 	// reply can quote the message. Set it exactly when [Outgoing.Body] holds
@@ -103,13 +103,13 @@ func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	}
 
 	// 3. Decrypt the password.
-	var password string
+	var password sensitive.Text
 	if saved.Password != nil {
 		plaintext, err := m.encryption.Open(saved.Password.KeyID, saved.Password.Ciphertext, passwordOwner(saved.Server))
 		if err != nil {
 			return saved.Revision, fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
 		}
-		password = plaintext.Reveal()
+		password = plaintext
 	}
 
 	// 4. Send, and log a failure.

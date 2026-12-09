@@ -15,7 +15,9 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // uniqueViolation is PostgreSQL's error code for a duplicate key.
@@ -61,7 +63,7 @@ func systemEmailInput() systememail.Input {
 			Security: systememail.SecuritySTARTTLS,
 			Username: "amplop@example.com",
 		},
-		Password:    "app password",
+		Password:    sensitive.NewText("app password"),
 		FromAddress: "amplop@example.com",
 		FromName:    "amplop",
 	}
@@ -80,7 +82,7 @@ func TestSystemEmailStorage(t *testing.T) {
 	assert.Nil(t, settings)
 
 	// The first save stores the password encrypted for this server and account.
-	saved, err := service.Save(t.Context(), admin, systemEmailInput())
+	saved, err := service.Save(t.Context(), memberid.From(admin), systemEmailInput())
 	require.NoError(t, err)
 	record, err := db.ReadSystemEmail(t.Context())
 	require.NoError(t, err)
@@ -100,8 +102,8 @@ func TestSystemEmailStorage(t *testing.T) {
 	_, err = conn.Exec(t.Context(), "UPDATE system_email SET tested_at = now()")
 	require.NoError(t, err)
 	input := systemEmailInput()
-	input.Password, input.FromName = "", "Mail"
-	_, err = service.Save(t.Context(), admin, input)
+	input.Password, input.FromName = sensitive.Text{}, "Mail"
+	_, err = service.Save(t.Context(), memberid.From(admin), input)
 	require.NoError(t, err)
 	kept, err := db.ReadSystemEmail(t.Context())
 	require.NoError(t, err)
@@ -112,7 +114,7 @@ func TestSystemEmailStorage(t *testing.T) {
 
 	// Removing the username removes the password.
 	input.Username = ""
-	saved, err = service.Save(t.Context(), admin, input)
+	saved, err = service.Save(t.Context(), memberid.From(admin), input)
 	require.NoError(t, err)
 	assert.False(t, saved.HasPassword)
 	cleared, err := db.ReadSystemEmail(t.Context())
@@ -139,12 +141,12 @@ func TestSystemEmailUpdate(t *testing.T) {
 		Revision: 99, // Storage clears the tested time and numbers the revisions.
 	}
 
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), admin, func(current *systememail.Record) (systememail.Change, error) {
+	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
 		assert.Nil(t, current)
 		return systememail.Change{Record: want, At: systemEmailSavedAt}, nil
 	}))
 	var got *systememail.Record
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), admin, func(current *systememail.Record) (systememail.Change, error) {
+	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
 		got = current
 		return systememail.Change{Record: systememail.Record{Server: systememail.Server{Host: "localhost", Port: 1025, Security: systememail.SecurityNone}, FromAddress: "amplop@localhost", FromName: "amplop"}, At: systemEmailSavedAt}, nil
 	}))
@@ -173,7 +175,7 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 	var seen *systememail.Record
 
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
-		return db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
+		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
 			return systememail.Change{Record: first, At: systemEmailSavedAt}, pause()
 		})
 	})
@@ -185,7 +187,7 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 	require.NoError(t, err, "reads stay available while a save holds the lock")
 	assert.Nil(t, read)
 	secondDone := postgrestest.Blocked(t, conn, func() error {
-		return db.UpdateSystemEmail(t.Context(), admin, func(current *systememail.Record) (systememail.Change, error) {
+		return db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
 			seen = current
 			return systememail.Change{Record: first, At: systemEmailSavedAt}, nil
 		})
@@ -204,11 +206,11 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 	db, conn := setupStorage(t)
 	admin := systemEmailAdmin(t, conn)
 	original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
+	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
 		return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
 	}))
 
-	err := db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
+	err := db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
 		return systememail.Change{}, systememail.ErrPasswordRequired
 	})
 	require.ErrorIs(t, err, systememail.ErrPasswordRequired)
@@ -231,7 +233,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 			db, conn := setupStorage(t)
 			admin := systemEmailAdmin(t, conn)
 			original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
-			require.NoError(t, db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
+			require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
 				return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
 			}))
 			_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_system_email() RETURNS trigger LANGUAGE plpgsql AS
@@ -240,7 +242,7 @@ func TestSystemEmailSaveFailure(t *testing.T) {
 			_, err = conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = db.UpdateSystemEmail(t.Context(), admin, func(current *systememail.Record) (systememail.Change, error) {
+			err = db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
 				next := *current
 				next.Host = "mail.example.com"
 				return systememail.Change{Record: next, At: systemEmailSavedAt}, nil
@@ -315,9 +317,9 @@ func TestSystemEmailMigrationDown(t *testing.T) {
 }
 
 // recordingSender accepts every message and keeps the password it was given.
-type recordingSender struct{ password string }
+type recordingSender struct{ password sensitive.Text }
 
-func (r *recordingSender) Send(_ context.Context, _ systememail.Server, password string, _ systememail.Message) error {
+func (r *recordingSender) Send(_ context.Context, _ systememail.Server, password sensitive.Text, _ systememail.Message) error {
 	r.password = password
 	return nil
 }
@@ -329,7 +331,7 @@ func TestSystemEmailSendTestMessage(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	_, err = systememail.NewService(db, ring, microtime.Now).Save(t.Context(), admin, systemEmailInput())
+	_, err = systememail.NewService(db, ring, microtime.Now).Save(t.Context(), memberid.From(admin), systemEmailInput())
 	require.NoError(t, err)
 	sender := &recordingSender{}
 	tested := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
@@ -340,7 +342,7 @@ func TestSystemEmailSendTestMessage(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.True(t, result.Accepted)
-	assert.Equal(t, "app password", sender.password)
+	assert.Equal(t, "app password", sender.password.Reveal())
 	record, err := db.ReadSystemEmail(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, record)
@@ -356,7 +358,7 @@ func TestSystemEmailUpdateTestedAt(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
 	save := func() {
-		require.NoError(t, db.UpdateSystemEmail(t.Context(), admin, func(*systememail.Record) (systememail.Change, error) {
+		require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
 			return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
 		}))
 	}

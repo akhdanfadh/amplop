@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // A refused password is an auth failure, and the error never repeats it.
@@ -25,7 +26,7 @@ func TestSendWrongPassword(t *testing.T) {
 	server := fake.Start(t)
 	const wrong = "wrong password 91ad"
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, wrong, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(wrong), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	assert.NotContains(t, err.Error(), wrong)
@@ -54,7 +55,7 @@ func TestSendCleartextSignIn(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errCleartext)
@@ -110,7 +111,7 @@ func TestSendSignInReply(t *testing.T) {
 			server.Username = testUsername
 			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
 
-			err := sender.Send(t.Context(), server, testPassword, testMessage())
+			err := sender.Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			failed, ok := errors.AsType[*systememail.SendError](err)
 			require.True(t, ok, "err = %v", err)
@@ -158,7 +159,7 @@ func TestSendSignInOwnError(t *testing.T) {
 	})
 	server.Username = testUsername
 
-	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, testPassword, testMessage())
+	err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 	assert.Equal(t, systememail.ReasonAuth, failure(t, err))
 	require.ErrorIs(t, err, errNoSignIn)
