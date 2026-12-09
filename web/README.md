@@ -1301,10 +1301,9 @@ extension in your editor (VS Code: `oxc.oxc-vscode`; others:
 The project uses TypeScript 7. If your VS Code still checks types with
 TypeScript 6, install the `TypeScriptTeam.native-preview` extension.
 
-Tests use [Vitest](https://vitest.dev), included in Vite+. Import its
-functions from `vite-plus/test`, not `vitest`; `pnpm check` flags the
-latter. They run in two Vitest projects, set in `vite.config.ts`; the
-file names each takes are in `config/test-code.ts`:
+Tests use [Vitest](https://vitest.dev), included in Vite+. They run in
+two Vitest projects, set in `vite.config.ts`; the file names each takes
+are in `config/test-code.ts`:
 
 - `unit`: runs in Node, for code without a page.
 - `browser`: runs in a real Chromium that
@@ -1463,21 +1462,16 @@ Before every test file, `src/test/setup.ts` loads the app's Zod settings
 (`src/zod-config.ts`), as `src/router.tsx` does for the app, so a
 schema's errors read in the app's words in every test.
 
-Cleanup is central. Before each test Vitest puts back every stubbed
-global and every spied method (`unstubGlobals` and `restoreMocks` in
-`vite.config.ts`), and after each test `src/test/setup.ts` puts back the
-real timers and checks the fake server's unanswered requests. So a test
-file calls none of `vi.unstubAllGlobals()`,
-`vi.restoreAllMocks()`, or `vi.useRealTimers()`, and makes its stubs and
-spies in the test or a `beforeEach`: one made once for the file lasts
-only until its first test. The three exceptions put the real thing back
-before their test ends, because something reads it before the next
-test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears
-the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
+Cleanup is central (`AGENTS.md` "Setup and cleanup"). Three test files
+are the exception: each calls `vi.restoreAllMocks()` or
+`vi.unstubAllGlobals()` itself, to put a real global or method back
+before its test ends, because something reads it before the next test:
+`src/lib/local-store.browser.test.tsx` (the cleanup below clears the
+real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
 browser's language), and `src/features/mail/conversations/folds.browser.test.tsx`
 (the page gets its real `sessionStorage` back before the test goes on).
 
-After each browser test `src/test/browser-setup.ts` also, in this order:
+After each browser test `src/test/browser-setup.ts`, in this order:
 unmounts what the test rendered; ends the member's data in every query
 client the harness made, as the end of a session does
 (`clearTabAccountData`: mail's collections, the undo bar, the folds),
@@ -1485,19 +1479,14 @@ and cancels the reads still running (`endQueryClients` in
 `src/test/query-client.ts`); closes the toasts; sets the connection
 back online; and clears `localStorage` and `sessionStorage`. The harness
 knows the clients `testQueryClient()` made and the client of
-`appRouter`'s router. So a test file adds no cleanup for rendering,
-query clients, toasts, the connection, or storage, and its own
-`afterEach` holds only what no other file needs, e.g. a class it put on
-`<html>` or its own module's state. Vitest runs the hooks after a test
-in reverse order of registration: the file's own, then
-`browser-setup.ts`'s, then `setup.ts`'s, so the page is gone and its
+`appRouter`'s router. Vitest runs the hooks after a test in reverse
+order of registration: the file's own, then `browser-setup.ts`'s, then
+`setup.ts`'s, so the page is gone and its
 reads are cancelled before the unanswered requests are checked.
 
 ### Time
 
-A test never sleeps or waits out one of the app's timers in real time: a
-poll, a delay, a press guard, a timeout. It fakes the clock with
-`fakeClock()` (`src/test/clock.ts`) and moves it:
+A test that uses the fake clock (`src/test/clock.ts`):
 
 ```ts
 const clock = fakeClock();
@@ -1517,17 +1506,8 @@ a browser test or a unit test, and leaves frames
 (`requestAnimationFrame`), `performance.now`, and microtasks real, since
 React and React Aria draw on those. Time then stands still until the
 test moves it. `clock.advance(ms)` runs each timer that comes due, in
-order, and returns once the page has drawn what they changed. The setup
-puts the real clock back after each test. Only two kinds of test call
-`vi.useFakeTimers` themselves: the transport's unit tests
-(`src/api/retry.test.ts`, `retry-after.test.ts`, `timeout.test.ts`,
-`offline.test.ts`), and `src/features/mail/messages/frame.browser.test.tsx`,
-which fakes only the date, with its reason beside the call.
-
-A wait that proves nothing happened moves the clock past where it would
-have happened, then checks with a plain `expect`, as the last two lines
-above do. It never sleeps: a sleep as long as the app's own window comes
-up short on a busy machine.
+order, and returns once the page has drawn what they changed. The last
+two lines above prove that nothing happened.
 
 What a test author must know about a fake clock in browser mode
 (`clock.ts` says how each was checked):
@@ -1560,59 +1540,17 @@ confirming button ignores a mouse or touch press within a double-click
 (`doubleClickTime`) of the dialog opening, by `performance.now`. A test
 gets past it with `pressInDialog("Discard")` (`src/test/dialog.ts`),
 which waits for the button named exactly that in the open alert dialog,
-focuses it, and presses Enter: a keyboard press counts at once. No test
-sleeps through the guard or clicks that button, except the guard's own
-tests (`src/components/ui/alert-dialog.browser.test.tsx`), which set
-`performance.now` themselves.
-
-A CSS transition or animation is real time too. A test waits for its
-end by what React Aria marks, e.g. nothing `data-entering` before a
-size is read, and a position that moves is read inside a retried
-assertion. Escape closes an open tooltip first, and the pointer rests
-where the last click was, so a test that closes a drawer or dialog it
-opened by a click presses its button, or moves the pointer away first.
-
-### What a test asserts
-
-A test checks what a member sees or what the server got, so it still
-passes after a change no member could notice.
-
-- A test finds an element the way a member would: by role and name, by
-  label, or by text. A CSS selector is only for something none of these
-  finds, e.g. a scroll container or an element inside a message's frame.
-- A test asserts what the screen shows. It reads the query cache, a
-  collection, a hook's result, a class, or a library's `data-*` state
-  only where nothing visible says the same fact, e.g. the theme's `dark`
-  class on the page.
-- A request count is asserted only where the request is the outcome: a
-  write the server must get once, an `Idempotency-Key`, a read that must
-  not repeat. The test names the README rule it protects when there is
-  one.
-- An exact pixel value names the `DESIGN.md` rule it comes from, in a
-  comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar
-  is 240 px, its rail 56 px.` A number with no such rule becomes a
-  relation: inside, left of, not wider than, as far above the Undo bar
-  as above the window's edge.
-- A test's name says the behaviour, not the mechanism: "shows the focus
-  ring after the keyboard, not after a click", not "sets
-  data-focus-visible".
+focuses it, and presses Enter: a keyboard press counts at once. The
+guard's own tests (`src/components/ui/alert-dialog.browser.test.tsx`)
+set `performance.now` themselves.
 
 ### Where tests live
 
-Tests sit next to the code they test. A page's test sits in its
-feature's folder, e.g. `features/identity/members/page.browser.test.tsx`, or
-`features/identity/password-reset/pages.browser.test.tsx` for a feature's several
-pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
+The tests of the whole app, in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). A test of how the frame lays out what features put
-in it sits in `src/app` beside the frame, whether it draws the frame or
-opens the app: `mail-top-bar` (a mail place's bar in the frame's top
-bar) and `setup-reminders` (the reminders under a phone's top bar). The
-test kit's own tests sit in `src/test`. Helpers that only one feature's
-tests use sit in that feature's `test` folder, e.g.
-`features/identity/totp/test/helpers.ts`.
+and the root route).
 
 ## Styling and components
 
