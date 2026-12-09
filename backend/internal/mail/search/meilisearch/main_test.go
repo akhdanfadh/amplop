@@ -81,7 +81,7 @@ func member(index *Index, owner int64) meili.IndexManager {
 func seed(t *testing.T, index *Index, owner int64, documents ...map[string]any) {
 	t.Helper()
 	key := fieldID
-	task, err := member(index, owner).AddDocumentsWithContext(t.Context(), documents, &meili.DocumentOptions{PrimaryKey: &key})
+	task, err := member(index, owner).AddDocuments(t.Context(), documents, &meili.DocumentOptions{PrimaryKey: &key})
 	require.NoError(t, index.wait(t.Context(), "seed", task, err))
 }
 
@@ -103,7 +103,7 @@ func proxied(t *testing.T, before func(r *http.Request)) meili.ServiceManager {
 // assertSettings checks that owner's index has the expected settings.
 func assertSettings(t *testing.T, index *Index, owner int64) {
 	t.Helper()
-	settings, err := member(index, owner).GetSettingsWithContext(t.Context())
+	settings, err := member(index, owner).GetSettings(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"subject", "from", "to", "cc", "body_text", "alt_text"}, settings.SearchableAttributes)

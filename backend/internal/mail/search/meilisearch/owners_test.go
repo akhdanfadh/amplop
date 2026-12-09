@@ -45,7 +45,7 @@ func TestOwnersMalformed(t *testing.T) {
 	for _, suffix := range []string{"nobody", "", "0", "-1", "042", "99999999999999999999"} {
 		t.Run(suffix, func(t *testing.T) {
 			index := newIndex(t)
-			task, err := index.client.CreateIndexWithContext(t.Context(), &meili.IndexConfig{Uid: index.prefix + suffix})
+			task, err := index.client.CreateIndex(t.Context(), &meili.IndexConfig{Uid: index.prefix + suffix})
 			require.NoError(t, index.wait(t.Context(), "create", task, err))
 
 			_, err = index.Owners(t.Context())

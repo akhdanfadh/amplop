@@ -100,7 +100,7 @@ func (i *Index) members(ctx context.Context) ([]string, error) {
 	}
 	var uids []string
 	for offset := int64(0); ; offset += i.listLimit {
-		page, err := i.client.ListIndexesWithContext(ctx, &meili.IndexesQuery{Limit: i.listLimit, Offset: offset})
+		page, err := i.client.ListIndexes(ctx, &meili.IndexesQuery{Limit: i.listLimit, Offset: offset})
 		if err != nil {
 			return nil, describe(ctx, "list search indexes", err)
 		}
@@ -119,5 +119,5 @@ func (i *Index) members(ctx context.Context) ([]string, error) {
 // it is missing. It returns the task without waiting for it.
 func (i *Index) apply(ctx context.Context, uid string) (*meili.TaskInfo, error) {
 	settings := i.settings
-	return i.client.Index(uid).UpdateSettingsWithContext(ctx, &settings)
+	return i.client.Index(uid).UpdateSettings(ctx, &settings)
 }

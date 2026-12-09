@@ -77,7 +77,7 @@ func TestOwnerFilter(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, index.DeleteAccount(t.Context(), owner, account))
 	var kept map[string]any
-	keptErr := member(index, owner).GetDocumentWithContext(t.Context(), stray["id"].(string), nil, &kept)
+	keptErr := member(index, owner).GetDocument(t.Context(), stray["id"].(string), nil, &kept)
 
 	// Then the search finds only the owner's message, and the stray one is
 	// still there.

@@ -33,7 +33,7 @@ func (i *Index) wait(ctx context.Context, op string, info *meili.TaskInfo, err e
 	if err != nil {
 		return describe(ctx, op, err)
 	}
-	task, err := i.client.WaitForTaskWithContext(ctx, info.TaskUID, taskPollInterval)
+	task, err := i.client.WaitForTask(ctx, info.TaskUID, taskPollInterval)
 	if err != nil {
 		return describe(ctx, op, err)
 	}
@@ -72,12 +72,12 @@ func describe(ctx context.Context, op string, err error) error {
 	switch {
 	case !errors.As(err, &clientErr):
 		return fmt.Errorf("%s: %w", op, err)
-	case clientErr.MeilisearchApiError.Code == codeIndexMissing:
+	case clientErr.APIError.Code == codeIndexMissing:
 		return fmt.Errorf("%s: %w", op, errIndexMissing)
 	case clientErr.StatusCode >= http.StatusInternalServerError:
-		return fmt.Errorf("%s: Meilisearch answered HTTP %d %s: %w", op, clientErr.StatusCode, clientErr.MeilisearchApiError.Code, search.ErrUnavailable)
+		return fmt.Errorf("%s: Meilisearch answered HTTP %d %s: %w", op, clientErr.StatusCode, clientErr.APIError.Code, search.ErrUnavailable)
 	case clientErr.StatusCode != 0:
-		return fmt.Errorf("%s: Meilisearch answered HTTP %d %s", op, clientErr.StatusCode, clientErr.MeilisearchApiError.Code)
+		return fmt.Errorf("%s: Meilisearch answered HTTP %d %s", op, clientErr.StatusCode, clientErr.APIError.Code)
 	case clientErr.OriginError != nil:
 		// No answer, e.g. a refused connection.
 		return fmt.Errorf("%s: %w: %w", op, search.ErrUnavailable, clientErr.OriginError)
