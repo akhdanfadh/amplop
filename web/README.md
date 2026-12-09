@@ -1735,8 +1735,9 @@ field's rule, e.g. "Enter a whole number from 1 to 10.".
 Components call the API through generated
 [TanStack Query](https://tanstack.com/query) hooks, e.g. `useGetHealth()`.
 Query sends the request, caches the result, tracks loading and errors, and
-refetches when the browser tab regains focus. `src/api/retry.ts` supplies Query's
-retry defaults through `src/router.tsx`; transport sends each attempt once.
+by default refetches when the browser tab regains focus; five reads turn
+that off. `src/api/retry.ts` supplies Query's retry defaults through
+`src/router.tsx`; transport sends each attempt once.
 `src/api/retry-after.ts` handles header parsing separately from retry policy.
 
 Reads retry connection failures, interrupted successful bodies, and actual HTTP
