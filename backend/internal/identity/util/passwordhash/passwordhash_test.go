@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -183,37 +184,49 @@ func TestBudgetEndedContext(t *testing.T) {
 }
 
 // A waiting hash runs once its memory frees.
+//
+// DESIGN: the test runs in a [synctest] bubble, so [synctest.Wait] returns
+// once the hash is done or waiting, with no timer to guess how long a hash
+// takes. A hash with free memory is done before Wait returns, so a hash
+// that ignored the budget would fail the first check. The package's tests
+// share the budget, so none runs in parallel.
 func TestBudgetFreed(t *testing.T) {
-	// Given a full budget and a hash waiting for it.
-	require.True(t, budget.TryAcquire(memoryBudget))
-	freed := false
-	t.Cleanup(func() {
-		if !freed {
-			budget.Release(memoryBudget)
+	synctest.Test(t, func(t *testing.T) {
+		// Given a full budget and a hash waiting for it.
+		require.True(t, budget.TryAcquire(memoryBudget))
+		freed := false
+		t.Cleanup(func() {
+			if !freed {
+				budget.Release(memoryBudget)
+			}
+		})
+		done := make(chan error, 1)
+		go func() {
+			_, err := Hash(t.Context(), "a long password with spaces")
+			done <- err
+		}()
+		// Wait needs the semaphore to wait on a channel and hold no mutex;
+		// a hang after an x/sync upgrade means that changed.
+		synctest.Wait()
+		select {
+		case err := <-done:
+			require.Fail(t, "hash ran without its memory", "error: %v", err)
+		default:
+		}
+
+		// When the budget frees.
+		budget.Release(memoryBudget)
+		freed = true
+
+		// Then the hash finishes.
+		synctest.Wait()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		default:
+			require.Fail(t, "hash still waiting after its memory freed")
 		}
 	})
-	done := make(chan error, 1)
-	go func() {
-		_, err := Hash(t.Context(), "a long password with spaces")
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		require.Fail(t, "hash ran without its memory", "error: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	// When the budget frees.
-	budget.Release(memoryBudget)
-	freed = true
-
-	// Then the hash finishes.
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		require.Fail(t, "hash still waiting after its memory freed")
-	}
 }
 
 // An unreadable hash is refused without waiting for memory.
