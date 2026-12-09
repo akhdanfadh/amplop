@@ -134,6 +134,9 @@ jobs:
         with:
           name: web-failure-screenshots
           path: web/.vitest/attachments/
+          # The action skips files in a folder whose name starts with a
+          # dot, as .vitest does, unless told to keep them.
+          include-hidden-files: true
           if-no-files-found: ignore
 
   check-app:
@@ -175,6 +178,9 @@ jobs:
         with:
           name: check-app-trace
           path: web/.playwright/
+          # The action skips files in a folder whose name starts with a
+          # dot, as .playwright does, unless told to keep them.
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # The one check a ruleset needs to require: it passes only when
