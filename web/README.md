@@ -59,30 +59,8 @@ that runs the built app under the policy. Its walk (`e2e/app.spec.ts`)
 visits every page but those that need mail, and fails on anything
 blocked on them; after a change to a conversation, the outbox, or
 compose with an account, check its console in the built app by hand.
-What the policy lets through:
-
-- Scripts: only the build's own files and the shell's inline scripts run.
-  No inline event attributes such as `onclick`.
-  A `script` in the root route's `head` (`src/routes/__root.tsx`) lands
-  in the shell and is allowed automatically; one in any other route's
-  `head` is added in the browser and blocked.
-- Styles: stylesheets and React `style` props work. Any `<style>`
-  element, or a `style` attribute in the shell's HTML, is blocked. A
-  library that adds its own `<style>` needs its rules in a stylesheet, as
-  `src/components/ui/input-otp.tsx` does for input-otp. The policy names
-  nothing in the web app's code, so it never changes with a library.
-  React Aria's iOS scroll lock adds a `<style>` while an overlay is open,
-  which the policy blocks, and an iPhone's console logs that violation;
-  the rule's effect, `overscroll-behavior: contain`, comes instead from
-  `overscroll-contain` on each overlay's scrolling area (the sidebar's
-  content, a dialog), so scrolling past its end never moves the page
-  behind.
-- Images, fonts, and requests: only amplop's own origin. No `data:` URLs,
-  no CDNs, and no calls to other sites.
-- Framing: no site, amplop included, may show a page of the app in a
-  frame. A page may frame amplop's own URLs; the message view frames a
-  message body, whose response allows it (see
-  [Message view](#message-view)).
+`AGENTS.md` "Under the Content-Security-Policy" says what the policy lets
+through.
 
 ## Vite+
 

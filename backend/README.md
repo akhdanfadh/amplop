@@ -820,8 +820,9 @@ app frames it, so it sends `SAMEORIGIN` and a policy of its own (see
 [Showing HTML](#showing-html)). Other API responses get no
 Content-Security-Policy; Huma's docs page at `/api/v0/docs` sets its
 own, since it loads scripts from unpkg.com. HTTPS-only (HSTS) is the
-proxy's header, because Go itself serves plain HTTP. `web/README.md`
-lists what the policy means for web code.
+proxy's header, because Go itself serves plain HTTP. `web/AGENTS.md`,
+"Under the Content-Security-Policy", lists what the policy means for web
+code.
 
 ## API contract
 

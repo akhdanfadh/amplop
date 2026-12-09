@@ -81,6 +81,30 @@ do what its message says, and read the comment beside the setting in
   The package ships agent guides for its installed version in
   `node_modules/@tanstack/react-table/skills`.
 
+## Under the Content-Security-Policy
+
+What the policy lets through. `README.md` "Content-Security-Policy" says
+which check runs the app under it.
+
+- Scripts: only the build's own files and the shell's inline scripts
+  run. No inline event attributes such as `onclick`. A `script` in the
+  root route's `head` lands in the shell and is allowed; one in any
+  other route's `head` is added in the browser and blocked.
+- Styles: stylesheets and React `style` props work. Any `<style>`
+  element, or a `style` attribute in the shell's HTML, is blocked. A
+  library that adds its own `<style>` needs its rules in a stylesheet,
+  as `InputOTP` does for input-otp: the policy never changes for a
+  library. React Aria's iOS scroll lock adds such a `<style>` while an
+  overlay is open, so an iPhone's console logs a violation. The dialogs,
+  the sidebar's drawer and the menus put `overscroll-contain` on their
+  scrolling area instead, e.g. `DialogOverlay`; `Select`'s list and
+  `Popover` do not.
+- Images, fonts, and requests: only amplop's own origin. No `data:` URLs,
+  no CDNs, and no calls to other sites.
+- Framing: no site, amplop included, may show a page of the app in a
+  frame. A page may frame amplop's own URLs; the message view frames a
+  message body, whose response allows it (`README.md` "Message view").
+
 ## Tests
 
 `README.md` "Checks and tests" says how to run tests and how to use the
