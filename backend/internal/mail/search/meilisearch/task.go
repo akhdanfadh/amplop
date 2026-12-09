@@ -16,10 +16,6 @@ const (
 	// taskPollInterval is how often a write asks whether Meilisearch has
 	// applied it: the client's own default.
 	taskPollInterval = 50 * time.Millisecond
-
-	// codeIndexMissing is Meilisearch's error code for an index that does
-	// not exist.
-	codeIndexMissing = "index_not_found"
 )
 
 // errIndexMissing is a call that named a member's index which does not
@@ -43,7 +39,7 @@ func (i *Index) wait(ctx context.Context, op string, info *meili.TaskInfo, err e
 	switch {
 	case task.Status == meili.TaskStatusSucceeded:
 		return nil
-	case task.Error.Code == codeIndexMissing:
+	case task.Error.Code == meili.APIErrCodeIndexNotFound:
 		return fmt.Errorf("%s: Meilisearch task %d: %w", op, info.TaskUID, errIndexMissing)
 	}
 	return fmt.Errorf("%s: Meilisearch task %d %s: %s", op, info.TaskUID, task.Status, task.Error.Code)
@@ -60,11 +56,13 @@ func ignoreMissing(err error) error {
 
 // describe returns err, from the client during op, without the text of
 // Meilisearch's reply or the request, which can quote a document or a
-// query. It wraps ctx's error instead when ctx is done, since the client's
-// errors do not wrap it, [errIndexMissing] when the index did not exist,
-// and [search.ErrUnavailable] when Meilisearch did not answer or answered
-// that it failed.
+// query. It wraps ctx's error instead when ctx is done, [errIndexMissing]
+// when the index did not exist, and [search.ErrUnavailable] when
+// Meilisearch did not answer, answered that it failed, or kept failing
+// after the client's retries ran out.
 func describe(ctx context.Context, op string, err error) error {
+	// The context first: the client does not document which of its errors
+	// carry the context's own.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("%s: %w", op, ctxErr)
 	}
@@ -72,7 +70,11 @@ func describe(ctx context.Context, op string, err error) error {
 	switch {
 	case !errors.As(err, &clientErr):
 		return fmt.Errorf("%s: %w", op, err)
-	case clientErr.APIError.Code == codeIndexMissing:
+	case clientErr.ErrCode == meili.MaxRetriesExceeded:
+		// The client reports it without the last answer's status or code,
+		// so only its ErrCode tells it apart.
+		return fmt.Errorf("%s: Meilisearch kept failing through %d retries: %w", op, maxRetries, search.ErrUnavailable)
+	case clientErr.HasCode(meili.APIErrCodeIndexNotFound):
 		return fmt.Errorf("%s: %w", op, errIndexMissing)
 	case clientErr.StatusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("%s: Meilisearch answered HTTP %d %s: %w", op, clientErr.StatusCode, clientErr.APIError.Code, search.ErrUnavailable)

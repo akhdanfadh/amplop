@@ -3,6 +3,7 @@ package meilisearch
 import (
 	"context"
 	"crypto/rand"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 	"uuid"
 
@@ -97,7 +99,50 @@ func proxied(t *testing.T, before func(r *http.Request)) meili.ServiceManager {
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return meili.New(server.URL, meili.WithAPIKey(masterKey), meili.DisableRetries())
+	return meili.New(server.URL, clientOptions(masterKey)...)
+}
+
+// script answers each request with the next of statuses, the last one for
+// good, without a network, and keeps each request's body. It is not safe
+// for concurrent use.
+type script struct {
+	statuses []int
+	bodies   []string
+	// broken, when set, is the error reading each answer's body returns.
+	broken error
+}
+
+// RoundTrip answers r from the script.
+func (s *script) RoundTrip(r *http.Request) (*http.Response, error) {
+	raw, err := io.ReadAll(r.Body)
+	if closeErr := r.Body.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	status := s.statuses[min(len(s.bodies), len(s.statuses)-1)]
+	s.bodies = append(s.bodies, string(raw))
+
+	// The smallest search answer Meilisearch gives, for a search that found
+	// nothing.
+	body := io.NopCloser(strings.NewReader(`{"hits":[],"totalHits":0}`))
+	if s.broken != nil {
+		body = io.NopCloser(iotest.ErrReader(s.broken))
+	}
+	header := http.Header{"Content-Type": {"application/json"}}
+	return &http.Response{StatusCode: status, Header: header, Body: body, Request: r}, nil
+}
+
+// scripted returns an index whose client is built with [clientOptions] and
+// takes its answers from answers.
+func scripted(answers *script) *Index {
+	// A name in .invalid, which RFC 2606 keeps from ever resolving: no
+	// request leaves the script.
+	const placeholder = "http://meilisearch.invalid"
+	index := New(placeholder, masterKey, newPrefix())
+	index.client = meili.New(placeholder, append(clientOptions(masterKey), meili.WithCustomClient(&http.Client{Transport: answers}))...)
+	return index
 }
 
 // assertSettings checks that owner's index has the expected settings.

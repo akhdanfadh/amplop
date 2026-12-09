@@ -307,7 +307,8 @@ func marked(text string, span search.Span) string {
 // [search.ErrUnavailable]; one it refuses is not.
 func TestSearchUnavailable(t *testing.T) {
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		// Not 503, which the client sends again: TestRetries.
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(failing.Close)
 	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
