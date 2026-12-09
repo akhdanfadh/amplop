@@ -283,7 +283,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
           // window narrowed after it opened.
           size === "docked" && !phone && "w-[min(35rem,calc(100vw-3rem))]",
           minimised && "w-[min(18rem,calc(100vw-3rem))]",
-          // It rises into place as it opens (DESIGN.md "Motion").
+          // It rises into place as it opens.
           "animate-in duration-250 ease-standard fade-in-0 slide-in-from-bottom-4 motion-reduce:slide-in-from-bottom-0",
         )}
       >

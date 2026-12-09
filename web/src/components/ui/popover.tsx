@@ -24,11 +24,10 @@ function PopoverTrigger(props: DialogTriggerProps) {
  *
  * DESIGN: amplop's copy differs from shadcn's: the popover holds a dialog,
  * so it can mix links, buttons, and a toggle group, which a menu cannot;
- * it uses DESIGN.md's menu surface (popover shadow, hairline, about 10 px
- * radius), outlined in forced colours, which drop shadows, and opens in
- * 200 ms on its easing. Taller than the room React Aria gives it, e.g. the
- * date chooser on a short phone, it scrolls, so its last button stays in
- * reach.
+ * it uses DESIGN.md's menu surface (popover shadow, hairline, rounded-xl),
+ * outlined in forced colours, which drop shadows, and opens in 200 ms on
+ * its easing. Taller than the room React Aria gives it, e.g. the date
+ * chooser on a short phone, it scrolls, so its last button stays in reach.
  */
 function Popover({
   className,

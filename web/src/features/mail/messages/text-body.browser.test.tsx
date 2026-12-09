@@ -10,7 +10,7 @@ describe("TextBody", () => {
 
     await expect.element(link).toHaveAttribute("href", "https://example.com/agenda");
     await expect.element(link).toHaveAttribute("target", "_blank");
-    // The light theme's primary (DESIGN.md "Links").
+    // The light theme's `--primary` (`src/styles.css`).
     expect(getComputedStyle(link.element()).color).toBe("rgb(37, 87, 214)");
   });
 });

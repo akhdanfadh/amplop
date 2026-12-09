@@ -19,7 +19,7 @@ const arrowTransform = {
 
 /**
  * restMs is how long the pointer rests on a trigger before the first
- * tooltip shows (DESIGN.md "Motion").
+ * tooltip shows.
  */
 export const restMs = 500;
 

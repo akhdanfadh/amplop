@@ -241,7 +241,7 @@ export function MessageStatus({
       {/* Stays mounted, so each change of status is announced. */}
       <output aria-atomic="true" className="block">
         {announced && (
-          // A new status rises into place, as a step does (DESIGN.md "Motion").
+          // A new status rises into place, as a step does (stepEnterClass).
           <span
             key={`${message.status}-${dismissed}`}
             className={cn(

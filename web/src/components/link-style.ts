@@ -1,5 +1,5 @@
-// The look of a link (DESIGN.md "Links"): primary, underlined, the
-// underline thickening on hover, with the focus ring.
+// The look of a link: primary, underlined, the underline thickening on
+// hover, with the focus ring.
 
 /**
  * textLinkClass is a link inside a sentence.

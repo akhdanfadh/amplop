@@ -31,7 +31,7 @@ export function SignedOutPage({
 }): ReactElement {
   const titleRef = useRef<HTMLHeadingElement>(null);
   // Whether the step, and the title, have changed since the page opened:
-  // new content fades in and rises 4 px (DESIGN.md "Motion"); the first is
+  // new content fades in and rises 4 px (stepEnterClass); the first is
   // there at once. Set during render, React's way to keep what an earlier
   // render saw (react.dev, "Storing information from previous renders").
   const [first] = useState({ step, title });

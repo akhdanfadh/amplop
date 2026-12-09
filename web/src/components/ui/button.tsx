@@ -7,12 +7,15 @@ import {
 } from "react-aria-components";
 
 /**
- * pressedClass scales a button to 97% while it is pressed (DESIGN.md "Motion"),
- * React Aria's on data-pressed and a router link's on :active, unless
- * motion is reduced. A keyboard press scales it too, as a pointer's does.
- * React Aria also marks a trigger pressed while the menu, dialog, or sheet
- * it opened is open (isPressed: state.isOpen), so an expanded one stays
- * full size.
+ * pressedClass scales a button to 97% while it is pressed, React Aria's on
+ * data-pressed and a router link's on :active, unless motion is reduced; a
+ * text link does not scale. A keyboard press scales it too, as a pointer's
+ * does. React Aria also marks a trigger pressed while the menu, dialog, or
+ * sheet it opened is open (isPressed: state.isOpen), so an expanded one
+ * stays full size.
+ *
+ * DESIGN: the scale shows a tap landed before any answer comes. No button
+ * here is pressed often enough for it to slow a keyboard's presses.
  */
 const pressedClass =
   "motion-safe:not-aria-expanded:data-pressed:scale-97 motion-safe:not-data-rac:active:scale-97";

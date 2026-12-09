@@ -84,37 +84,27 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
   Inside a control 8-14 px; rows in a nav or menu 2 px apart; related fields 8-12 px; groups 24-32 px; pane and page edges 24 px desktop, 16 px phone.
   Equal things get equal sizes; no one-off values such as `mt-[13px]`.
 - **Control height:** 36 px for a fine pointer, 44 px for a coarse one (`pointer-coarse:`), set in the components themselves, never per page.
-  A control inside a list row, e.g. the star, is 24 px, WCAG 2.2's smallest target (2.5.8), so it fits its 20 px line; on a touch screen its target reaches 8 px past it, moving nothing.
-  Nav rows 32 px (44 px coarse); list rows 76 px.
+  A control inside a list row is 24 px, as `StarButton` is, and says why.
+  Nav rows 32 px (44 px coarse); a list row is `rowHeight`.
   Buttons in dense bars (the sidebar's header, a toast, a drawer's close) 32 px (44 px coarse), so they sit level with the nav rows beside them.
-- **Radius:** `--radius: 0.5rem`: controls 8, menu items 6, menus about 10, cards and the message sheet 12, dialogs 14.
+- **Radius:** controls `rounded-lg`, menu items `rounded-md`, menus, cards and the message sheet `rounded-xl`, dialogs `rounded-2xl`, each a step of `--radius` in `src/styles.css`.
   Pills only for status badges, a list row's marks, and recipient chips.
 - **Elevation:** no shadow on page, panes, list, or sheet.
-  Menus and popovers share the card's surface and may open over a card, so an edge and a shadow set them apart: `0 4px 16px` at 12% black and the `border` hairline in light; `0 4px 12px` at 40% black and a `foreground` 20% hairline in dark (1.88:1 on a card, 2.11:1 on the page; `border` there is 1.11:1).
-  Not a lighter surface: dark hovers use `accent`, which would be darker than it.
-  Dialogs: `0 16px 40px` at 14% (50% in dark) over the page dimmed by `scrim`, black at 30% (60% in dark); the drawer dims it the same way.
-- **Motion:** one easing, `cubic-bezier(0.22, 1, 0.36, 1)`; 150 ms hover and press, 200 ms menus, tooltips, a toast's fade in, and the Undo bar's rise and fade, 250 ms dialogs and sheets.
+  A menu or popover takes `shadow-popover` and a hairline, since it shares the card's surface and may open over a card.
+  A dialog takes `shadow-dialog` over the page dimmed by `scrim`; the drawer dims it the same way.
+- **Motion:** one easing, `ease-standard`; hover and press take `--default-transition-duration` (`src/styles.css`), menus, tooltips, and a toast's fade in 200 ms, dialogs and sheets 250 ms.
   Animate colour, background, border, opacity, and transform only (`transition-colors`, never `transition-all`).
-  Reduced motion turns movement into fades; the Undo bar's draining line keeps draining, as it is the countdown, not decoration.
-  A theme change switches every colour at once, with no fades.
-  A message a link sends the reader to (the reading pane's "In reply to") flashes the `selection` tint: held 600 ms, then faded out over 1 s, slow at both ends (ease-in-out), 1.6 s in all, so the eye finds where it landed; the interface's easing would spend most of the fade in its first 300 ms.
-  A colour change only, so reduced motion keeps it.
-  A tooltip shows after the pointer rests 500 ms, then the next ones at once; keyboard focus shows it at once; it closes as soon as the pointer or focus leaves.
+  Reduced motion turns movement into fades.
   Nothing loops except a spinner while work is actually running.
-- **Press:** a pressed button scales to 97% over 150 ms, so a tap shows it landed before any answer; a text link does not, and reduced motion keeps buttons still.
-  A keyboard press scales it too: a press is a press, and no button here is pressed often enough for 150 ms to slow anyone.
-  A button stands back up while the menu, dialog, or sheet it opened is open.
-  A sending form's button shows a spinner before its working words ("Signing in...").
-  With reduced motion a spinner fades in and out instead of turning, so it still says that work runs where no words sit beside it.
-- **Step change:** when a signed-out page, or a settings page holding a task of several steps, moves to its next step, e.g. from the password to the code, the step's content fades in and rises 4 px over 200 ms (`stepEnterClass`); the page's first step is there at once, a step that keeps its title keeps its header still, and reduced motion keeps only the fade.
-- **Focus:** a 2 px `ring`-coloured outline, 2 px offset, on every focusable element, defined once in the components.
+- **Focus:** every control shows a ring, `focus-ring`, or `focus-ring-inset` where its own box would cut it, both in `src/styles.css`; what only code focuses follows the base rule there.
   One exception: the message editor's text fields, which have no box, show only the caret, and the editor card's border turns `input` while focus is inside it; its chips, buttons, and From keep the ring for the keyboard.
   Every page focuses its heading when it opens, the first load included, so the keyboard starts in the page, not in the sidebar, whose landmark is named.
   A step that continues what the member is typing focuses its one field instead, its instruction as the field's description: the sign-in code, so a code typed at once lands.
   No skip link: a skip button (a `#` link would change the address) is the next step if testing shows a need.
 - **Cursor:** the hand only over links, which take the member somewhere else; buttons, list rows, and every other control keep the arrow, as in desktop apps (Tailwind 4's default for buttons).
-- **Links:** primary colour, underlined; the underline thickens on hover (`textLinkClass` in `src/components/link-style.ts`; `lineLinkClass` for a link on a line of its own, 44 px tall; `smallLinkClass` for one in small text beside a label, 24 px tall, the least WCAG 2.2 allows outside a sentence).
-  An action inside a line of muted text that stays on the page, e.g. the reading pane's "In reply to", is a muted link: a button drawn as a link (`Button variant="link"`) in `muted-foreground`, underlined, with the arrow cursor of a button, 44 px tall on touch.
+  One exception, as in Gmail: a message's header, whose empty space folds the message, shows the hand.
+- **Links:** `textLinkClass`; `lineLinkClass` for a link on a line of its own; `smallLinkClass` for one in small text beside a label.
+  An action inside a line of muted text that stays on the page, e.g. the reading pane's "In reply to", is a muted link: a button drawn as a link (`Button variant="link"`) in `muted-foreground`, underlined, with the arrow cursor of a button.
 
 ### Themes
 

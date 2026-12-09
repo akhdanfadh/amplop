@@ -98,7 +98,7 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
 
 /**
  * Setup is the page while two-factor authentication is off: the setup's
- * current step, which fades in as it changes (DESIGN.md "Motion"); the
+ * current step, which fades in as it changes (stepEnterClass); the
  * first step is there at once.
  */
 function Setup({

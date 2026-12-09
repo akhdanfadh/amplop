@@ -56,8 +56,7 @@
   --success-tint: light-dark(color-mix(in srgb, #0f6630 8%, transparent), color-mix(in srgb, #4ade80 12%, transparent));
 
   /* A menu's edge: popover.tsx's ring-border, foreground at 20% in dark
-   * (dark:ring-foreground/20), where border hardly shows on a card
-   * (DESIGN.md "Elevation"). */
+   * (dark:ring-foreground/20), where border hardly shows on a card. */
   --menu-border: light-dark(var(--border), color-mix(in srgb, var(--foreground) 20%, transparent));
 
   /* Elevation, light: styles.css --popover-shadow and --dialog-shadow. */
@@ -150,8 +149,8 @@ pre {
   display: none !important;
 }
 
-/* DESIGN.md "Links": primary, underlined, the underline thickening on
- * hover (link-style.ts textLinkClass). */
+/* The app's link (web/src/components/link-style.ts textLinkClass):
+ * primary, underlined, the underline thickening on hover. */
 a {
   color: var(--primary);
   text-decoration: underline;
@@ -181,7 +180,7 @@ body[tabindex="-1"]:focus {
   width: 100%;
   max-width: 1200px;
   margin-inline: auto;
-  /* DESIGN.md "Space": page edges 24 px on a desktop, 16 px on a phone. */
+  /* DESIGN.md "Spacing": page edges 24 px on a desktop, 16 px on a phone. */
   padding-inline: 24px;
 }
 .sr-only {
@@ -908,7 +907,8 @@ h1 .ln:nth-child(3) > span {
 .demo {
   padding-top: 16px;
 }
-/* The window: a dialog's radius and shadow (DESIGN.md "Elevation"). */
+/* The window: a dialog's radius and shadow (DESIGN.md "Radius",
+ * "Elevation"). */
 .window {
   position: relative;
   overflow: hidden;

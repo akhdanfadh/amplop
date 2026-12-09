@@ -320,7 +320,8 @@ function Bar({
       <span
         aria-hidden="true"
         // The countdown keeps running through a theme switch, which ends
-        // every other animation at once (styles.css); in forced colours a
+        // every other animation at once (styles.css), and with reduced
+        // motion: it is the countdown, not decoration. In forced colours a
         // background is the page's, so the line takes the text's colour.
         data-countdown=""
         className="pointer-events-none absolute inset-x-0 top-0 h-0.5 origin-left animate-[undo-drain_10s_linear_forwards] bg-primary forced-colors:bg-[CanvasText]"
