@@ -278,15 +278,14 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	assert.Equal(t, deployment.Clock.Now().Truncate(time.Second), date.UTC())
 }
 
-// The worker counts by the test's clock: the password reset attempts'
+// A copy's jobs count by the test's clock: the password reset attempts'
 // cleanup, fired by the test while its schedule stays paused, deletes a
 // reset request's attempt only once the clock has moved past the time
 // attempts are kept.
 func TestWorkerClock(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	askResetLink(t, deployment, api, "kate@example.org")
 	deployment.WaitForJobs(t)
 	cleanup := func() {
@@ -315,15 +314,14 @@ func attempts(t *testing.T, deployment *servertest.Deployment) int64 {
 	return n
 }
 
-// The worker waits and retries as the kit's jobs say, in milliseconds: a
+// A copy's jobs wait and retry as the kit's jobs say, in milliseconds: a
 // reset link whose mail server does not answer, as the template's does
 // not, is retried until the account's link limit stops it, within the
 // wait for jobs.
 func TestWorkerJobs(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	askResetLink(t, deployment, api, servertest.MemberEmail)
 
 	deployment.WaitForJobs(t)

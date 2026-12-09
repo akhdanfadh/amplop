@@ -37,8 +37,7 @@ func accountChange(t *testing.T, api *servertest.Copy, client *http.Client, meth
 func TestConnectedAccountChange(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, admin := deployment.Member(t), deployment.Admin(t)
 	connect := connectedAccountsPath + "/google"
 	require.Equal(t, "connected", connectAs(t, deployment, api, member, connect, "alex@example.com"))

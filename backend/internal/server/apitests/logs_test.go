@@ -19,8 +19,7 @@ func TestLogs(t *testing.T) {
 
 	t.Run("deployment", func(t *testing.T) {
 		deployment = servertest.NewDeployment(t, servertest.Options{})
-		api = deployment.StartCopy(t, servertest.CopyOptions{})
-		deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+		api = deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 		resp, err := deployment.Client.Get(api.URL.JoinPath("/api/v0/health").String())
 		require.NoError(t, err)
 		resp.Body.Close()

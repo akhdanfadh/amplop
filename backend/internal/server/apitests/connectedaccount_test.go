@@ -210,8 +210,7 @@ func TestConnectedAccountCreatedAt(t *testing.T) {
 func TestSyncNotStoppedAfterRun(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
@@ -230,8 +229,7 @@ func TestSyncNotStoppedAfterRun(t *testing.T) {
 func TestConnectedAccountToken(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member := deployment.Member(t)
 	gmail := deployment.Gmail
 	require.Equal(t, "connected", connectAs(t, deployment, api, member, connectedAccountsPath+"/google", "alex@example.com"))
@@ -361,8 +359,7 @@ func TestConnectedAccountDeactivatedDuringSync(t *testing.T) {
 
 	// Given a member's first full sync, its read of the message list held.
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, admin := deployment.Member(t), deployment.Admin(t)
 	held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath)
 	require.Equal(t, "connected", connectAs(t, deployment, api, member, connectedAccountsPath+"/google", "alex@example.com"))
