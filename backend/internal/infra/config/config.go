@@ -47,11 +47,11 @@ const (
 	envS3AccessKeyID     = "AMPLOP_S3_ACCESS_KEY_ID"
 	envS3SecretAccessKey = "AMPLOP_S3_SECRET_ACCESS_KEY"
 
-	envWorkerID     = "AMPLOP_WORKER_ID"
-	defaultWorkerID = "worker"
-	// maxWorkerID and [notWorkerIDRune] are amplop's own limits: DBOS stores
-	// any text as an executor ID.
-	maxWorkerID = 64
+	envWorkerName     = "AMPLOP_WORKER_NAME"
+	defaultWorkerName = "worker"
+	// maxWorkerName and [notWorkerNameRune] are amplop's own limits: DBOS
+	// stores any text as an executor ID.
+	maxWorkerName = 64
 
 	// bucket holds all of amplop's message content; the worker creates it.
 	bucket = "amplop"
@@ -109,7 +109,7 @@ type Config struct {
 	SetupToken     sensitive.Text      // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
 	WorkerHTTPAddr string              // host:port the worker answers health checks on
-	WorkerID       string              // the name the worker resumes its unfinished work under
+	WorkerName     string              // the name the worker resumes its unfinished work under
 }
 
 // Search names the Meilisearch server members search and the key amplop
@@ -211,7 +211,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
-	cfg.WorkerID, err = workerID(getenv)
+	cfg.WorkerName, err = workerName(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -349,25 +349,25 @@ func searchIndex(getenv func(string) string) (Search, error) {
 	return Search{URL: strings.TrimSuffix(address, "/"), Key: sensitive.NewText(key), IndexPrefix: indexPrefix}, nil
 }
 
-// errWorkerID does not include the value.
-var errWorkerID = fmt.Errorf("%s must be 1 to %d letters, digits, dots, hyphens, or underscores", envWorkerID, maxWorkerID)
+// errWorkerName does not include the value.
+var errWorkerName = fmt.Errorf("%s must be 1 to %d letters, digits, dots, hyphens, or underscores", envWorkerName, maxWorkerName)
 
-// workerID reads the name the worker resumes its unfinished work under
+// workerName reads the name the worker resumes its unfinished work under
 // from getenv, or its default. Returns an error naming the setting if the
 // value is too long or has other characters.
-func workerID(getenv func(string) string) (string, error) {
-	id := getenv(envWorkerID)
-	if id == "" {
-		return defaultWorkerID, nil
+func workerName(getenv func(string) string) (string, error) {
+	name := getenv(envWorkerName)
+	if name == "" {
+		return defaultWorkerName, nil
 	}
-	if len(id) > maxWorkerID || strings.IndexFunc(id, notWorkerIDRune) >= 0 {
-		return "", errWorkerID
+	if len(name) > maxWorkerName || strings.IndexFunc(name, notWorkerNameRune) >= 0 {
+		return "", errWorkerName
 	}
-	return id, nil
+	return name, nil
 }
 
-// notWorkerIDRune reports whether r is not allowed in a worker ID.
-func notWorkerIDRune(r rune) bool {
+// notWorkerNameRune reports whether r is not allowed in a worker name.
+func notWorkerNameRune(r rune) bool {
 	switch {
 	case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9':
 		return false

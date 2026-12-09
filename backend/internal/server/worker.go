@@ -44,7 +44,7 @@ var ErrNameLost = errors.New("lost the database session holding this copy's name
 type nameHeldError struct{ name string }
 
 func (e nameHeldError) Error() string {
-	return fmt.Sprintf("a copy named %q already runs jobs on this database: stop it, or give this copy its own AMPLOP_WORKER_ID", e.name)
+	return fmt.Sprintf("a copy named %q already runs jobs on this database: stop it, or give this copy its own AMPLOP_WORKER_NAME", e.name)
 }
 
 func (e nameHeldError) Unwrap() error {
@@ -81,9 +81,9 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 
 	// 1. Take the lock on the worker's name first, so a refused copy
 	// changes nothing.
-	lock, err := postgres.HoldLock(ctx, cfg.DatabaseURL.Reveal(), "amplop name-lock "+cfg.WorkerID, nameLockPrefix+cfg.WorkerID)
+	lock, err := postgres.HoldLock(ctx, cfg.DatabaseURL.Reveal(), "amplop name-lock "+cfg.WorkerName, nameLockPrefix+cfg.WorkerName)
 	if errors.Is(err, postgres.ErrLockHeld) {
-		return nameHeldError{name: cfg.WorkerID}
+		return nameHeldError{name: cfg.WorkerName}
 	}
 	if err != nil {
 		return fmt.Errorf("take the worker's name: %w", err)
@@ -107,7 +107,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		}
 		// The loss alone when nothing else failed, so a caller can tell
 		// it from a joined failure.
-		lost := fmt.Errorf("worker %q: %w", cfg.WorkerID, ErrNameLost)
+		lost := fmt.Errorf("worker %q: %w", cfg.WorkerName, ErrNameLost)
 		if err == nil {
 			err = lost
 			return
@@ -144,7 +144,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	}
 
 	// 4. Open the database and build the services the workflows call. Its
-	// connections show as amplop worker and the worker's ID, so an operator
+	// connections show as amplop worker and the worker's name, so an operator
 	// tells them from serve's and another worker's; DBOS names its own
 	// connections after its application name, whatever the URL says. A
 	// sync write saves jobs in its transaction, e.g. the deletion of
@@ -152,7 +152,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	// workflow's own context in a caller's transaction. Not ctx: it ends
 	// once the stop begins, while running steps still unwind; step 6
 	// closes the client after them.
-	pool, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop worker "+cfg.WorkerID)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), "amplop worker "+cfg.WorkerName)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -168,7 +168,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	// Revoking and refreshing send no redirect URI, so the worker's Google
 	// client has none.
 	mailArea := mail.New(pool, client, cfg.Encryption, googleClient(cfg.Google, "", now), content, index, now, logger)
-	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, jobs.Kit, logger)
+	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerName, jobs.Kit, logger)
 	if err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())

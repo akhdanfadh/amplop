@@ -20,7 +20,7 @@ import (
 // or a failed [Worker.Launch], whose error does not say whether DBOS's
 // teardown finished. The caller exits without waiting for that work; a
 // step still running may go on saving and sending until the process
-// ends, under the worker's ID.
+// ends, under the worker's name.
 var ErrShutdownUnfinished = errors.New("DBOS may have left work running; unfinished workflows resume at the next start")
 
 // errLaunched means a worker was changed after its launch.
@@ -85,7 +85,7 @@ func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker,
 	// than applicationVersion and id select.
 	for _, name := range overrides {
 		if os.Getenv(name) != "" {
-			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_ID itself", name)
+			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_NAME itself", name)
 		}
 	}
 

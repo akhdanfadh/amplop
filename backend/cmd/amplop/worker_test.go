@@ -39,9 +39,9 @@ func TestWorkerSettings(t *testing.T) {
 		search = "http://127.0.0.1:1"
 		store  = "http://127.0.0.1:1"
 	)
-	cases := map[string]struct{ url, id, site, keys, search, store, want string }{
+	cases := map[string]struct{ url, name, site, keys, search, store, want string }{
 		"no database":     {"", "", site, keys, search, store, "AMPLOP_DATABASE_URL"},
-		"bad worker ID":   {url, "w 1", site, keys, search, store, "AMPLOP_WORKER_ID"},
+		"bad worker name": {url, "w 1", site, keys, search, store, "AMPLOP_WORKER_NAME"},
 		"no public URL":   {url, "", "", keys, search, store, "AMPLOP_PUBLIC_URL"},
 		"no keys":         {url, "", site, "", search, store, "AMPLOP_ENCRYPTION_KEYS"},
 		"no search URL":   {url, "", site, keys, "", store, "AMPLOP_MEILISEARCH_URL"},
@@ -51,7 +51,7 @@ func TestWorkerSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("AMPLOP_HTTP_ADDR", "")
 			t.Setenv("AMPLOP_DATABASE_URL", c.url)
-			t.Setenv("AMPLOP_WORKER_ID", c.id)
+			t.Setenv("AMPLOP_WORKER_NAME", c.name)
 			t.Setenv("AMPLOP_PUBLIC_URL", c.site)
 			t.Setenv("AMPLOP_ENCRYPTION_KEYS", c.keys)
 			t.Setenv("AMPLOP_MEILISEARCH_URL", c.search)
@@ -73,7 +73,7 @@ func TestWorkerSearchDown(t *testing.T) {
 	t.Setenv("AMPLOP_HTTP_ADDR", "127.0.0.1:0")
 	// A real database: the name's lock, taken first, needs one.
 	t.Setenv("AMPLOP_DATABASE_URL", postgrestest.Empty(t))
-	t.Setenv("AMPLOP_WORKER_ID", "")
+	t.Setenv("AMPLOP_WORKER_NAME", "")
 	t.Setenv("AMPLOP_PUBLIC_URL", "https://mail.example.com")
 	t.Setenv("AMPLOP_ENCRYPTION_KEYS", "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	t.Setenv("AMPLOP_MEILISEARCH_URL", "http://127.0.0.1:1")
@@ -98,7 +98,7 @@ func TestWorker(t *testing.T) {
 	setServeEnv(t, serveAddr, url)
 	t.Setenv("AMPLOP_MEILISEARCH_URL", outside)
 	t.Setenv("AMPLOP_S3_ENDPOINT", outside)
-	t.Setenv("AMPLOP_WORKER_ID", "")
+	t.Setenv("AMPLOP_WORKER_NAME", "")
 	startServe(t, serveAddr)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+serveAddr+"/api/v0/password-reset/links", strings.NewReader(`{"email":"alex@example.com"}`))
 	require.NoError(t, err)
@@ -186,11 +186,11 @@ func TestWorkerTimeZone(t *testing.T) {
 	assert.Regexp(t, `(?m)^time=\S+Z level=ERROR msg="amplop failed"`, string(output))
 }
 
-// The worker names its own connections "amplop worker" and its ID in
+// The worker names its own connections "amplop worker" and its name in
 // pg_stat_activity, so an operator tells them from serve's and from
 // another worker's.
 func TestWorkerApplicationName(t *testing.T) {
-	// Given a worker running with an ID.
+	// Given a worker running with a name.
 	url, addr := postgrestest.Migrated(t), freeAddr(t)
 	setWorkerEnv(t, addr, url, "w1")
 	startCommand(t, "worker", addr)
@@ -217,14 +217,14 @@ func TestWorkerBusyPort(t *testing.T) {
 	assert.Empty(t, out.String())
 }
 
-// setWorkerEnv sets every setting the worker reads, for a worker with id,
+// setWorkerEnv sets every setting the worker reads, for a worker named name,
 // "" for the default, answering at addr on the database at url, with a
 // stand-in for Meilisearch and the object store.
-func setWorkerEnv(t *testing.T, addr, url, id string) {
+func setWorkerEnv(t *testing.T, addr, url, name string) {
 	t.Helper()
 	outside := searchAndStore(t)
 	setServeEnv(t, addr, url)
 	t.Setenv("AMPLOP_MEILISEARCH_URL", outside)
 	t.Setenv("AMPLOP_S3_ENDPOINT", outside)
-	t.Setenv("AMPLOP_WORKER_ID", id)
+	t.Setenv("AMPLOP_WORKER_NAME", name)
 }

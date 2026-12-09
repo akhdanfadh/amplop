@@ -183,8 +183,8 @@ services:
       - content
 
   # Runs background work. Restarting or replacing it is safe: work it left
-  # unfinished resumes when it starts again under the same AMPLOP_WORKER_ID,
-  # which defaults to "worker". A second worker at once needs its own ID.
+  # unfinished resumes when it starts again under the same AMPLOP_WORKER_NAME,
+  # which defaults to "worker". A second worker at once needs its own name.
   worker:
     image: ${AMPLOP_IMAGE:-amplop:local}
     pull_policy: never

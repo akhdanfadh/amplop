@@ -67,7 +67,7 @@ type CopyOptions struct {
 	// Role is the process the copy runs.
 	Role Role
 	// Settings are environment variables, e.g. AMPLOP_SETUP_TOKEN or
-	// AMPLOP_WORKER_ID, read as amplop reads its own, over the kit's, e.g.
+	// AMPLOP_WORKER_NAME, read as amplop reads its own, over the kit's, e.g.
 	// the program's Meilisearch. AMPLOP_DATABASE_URL, AMPLOP_PUBLIC_URL,
 	// and AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
 	// deployment's database, and the template's secrets and links depend on
@@ -87,13 +87,13 @@ type Copy struct {
 	// URL is where the copy answers, e.g. http://127.0.0.1:41234: an API
 	// copy's API, or a worker's health check.
 	URL *url.URL
-	// Config is the settings the copy runs with, e.g. its worker ID. Its
+	// Config is the settings the copy runs with, e.g. its worker name. Its
 	// DatabaseURL is the copy's relay to the deployment's database.
 	Config config.Config
 
 	deployment *Deployment
 	number     int    // its place in the order the deployment's copies were launched
-	workerID   string // a worker's ID, empty for an API copy
+	workerName string // a worker's name, empty for an API copy
 	logs       *gatedio.ByteBuffer
 	run        *process
 
@@ -152,7 +152,7 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	c := &Copy{deployment: d, URL: run.url, Config: run.cfg, logs: gatedio.NewByteBuffer(), run: run}
 
 	if options.Role == Worker {
-		c.workerID = cfg.WorkerID
+		c.workerName = cfg.WorkerName
 	}
 	d.mu.Lock()
 	d.copies++
@@ -294,7 +294,7 @@ func (c *Copy) stop(crash bool) error {
 	// come a moment after the run returned, e.g. after a cut or a ping
 	// the stop cancelled: until then a new worker under the name would be
 	// refused, and a supervisor would start it again.
-	if c.workerID == "" {
+	if c.workerName == "" {
 		return nil
 	}
 	return c.waitNameFree()
@@ -339,7 +339,7 @@ SELECT EXISTS (
       AND pg_locks.classid::bigint = (lock.key >> 32) & 4294967295
       AND pg_locks.objid::bigint = lock.key & 4294967295)`
 	var held bool
-	err := c.deployment.DB.QueryRow(ctx, query, "amplop.worker-name:"+c.workerID).Scan(&held)
+	err := c.deployment.DB.QueryRow(ctx, query, "amplop.worker-name:"+c.workerName).Scan(&held)
 	return held, err
 }
 
@@ -366,8 +366,8 @@ func (c *Copy) seen() bool {
 // describe names the copy in failures, e.g. copy 2 (worker "worker",
 // http://127.0.0.1:41234).
 func (c *Copy) describe() string {
-	if c.workerID != "" {
-		return fmt.Sprintf("copy %d (worker %q, %s)", c.number, c.workerID, c.URL)
+	if c.workerName != "" {
+		return fmt.Sprintf("copy %d (worker %q, %s)", c.number, c.workerName, c.URL)
 	}
 	return fmt.Sprintf("copy %d (API, %s)", c.number, c.URL)
 }

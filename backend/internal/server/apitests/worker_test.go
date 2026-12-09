@@ -44,7 +44,7 @@ func TestNameHeld(t *testing.T) {
 	unreachable := map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1", "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
 	second := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: unreachable})
 	err := second.WaitExit(t)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_WORKER_ID": "other"}})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_WORKER_NAME": "other"}})
 	first.Stop(t)
 	deployment.StartCopy(t, workerOptions)
 

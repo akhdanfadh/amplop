@@ -52,7 +52,7 @@ func TestParseDefault(t *testing.T) {
 
 	assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
 	assert.Equal(t, "127.0.0.1:8081", cfg.WorkerHTTPAddr)
-	assert.Equal(t, "worker", cfg.WorkerID)
+	assert.Equal(t, "worker", cfg.WorkerName)
 	assert.Empty(t, cfg.TrustedProxies)
 	assert.Empty(t, cfg.SetupToken.Reveal())
 }
@@ -416,32 +416,32 @@ func TestParseBadGoogle(t *testing.T) {
 
 // Without a setting the worker is "worker", so a replaced worker resumes
 // the work its predecessor left unfinished.
-func TestParseWorkerID(t *testing.T) {
+func TestParseWorkerName(t *testing.T) {
 	cases := map[string]string{"": "worker", "worker-2": "worker-2", "a.b_C9": "a.b_C9"}
 	for value, want := range cases {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
-			e[envWorkerID] = value
+			e[envWorkerName] = value
 
 			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
-			assert.Equal(t, want, cfg.WorkerID)
+			assert.Equal(t, want, cfg.WorkerName)
 		})
 	}
 }
 
 // An ID that is too long or has other characters stops the worker and names
 // the setting.
-func TestParseBadWorkerID(t *testing.T) {
+func TestParseBadWorkerName(t *testing.T) {
 	for _, value := range []string{" ", "worker 2", "w/1", "w\n", strings.Repeat("w", 65)} {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
-			e[envWorkerID] = value
+			e[envWorkerName] = value
 
 			_, err := Parse(e.get)
 
-			require.ErrorContains(t, err, envWorkerID)
+			require.ErrorContains(t, err, envWorkerName)
 		})
 	}
 }
