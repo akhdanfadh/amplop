@@ -3809,7 +3809,8 @@ every feature of the area once, for `server` to mount.
   (which addresses count as one client), `encryption` (stored secrets
   under a rotating key list), `sensitive` (a secret that prints as a
   placeholder and that encoders refuse), `access` (the four levels an
-  operation asks of its caller), or `memberid` (a member's ID).
+  operation asks of its caller), `memberid` (a member's ID), or
+  `microtime` (the clock, at the precision PostgreSQL stores).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)
