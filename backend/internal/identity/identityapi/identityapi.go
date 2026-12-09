@@ -24,9 +24,9 @@ const (
 	tagSystemEmail       = "System Email"
 )
 
-// Services holds what identity's operations call. Fields may be nil when
-// no request is served, e.g. to export OpenAPI: registering an operation
-// calls none of them.
+// Services holds what identity's operations call. Fields may be nil where
+// no request calls them, e.g. in a test of one feature's operations:
+// registering an operation calls none of them.
 type Services struct {
 	EmailVerification       emailVerificationService
 	Members                 membersService

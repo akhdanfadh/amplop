@@ -9,34 +9,16 @@ import (
 	"net/http"
 	"time"
 
-	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity"
 	"amplop/internal/identity/identityjobs"
-	"amplop/internal/identity/identitystore"
-	"amplop/internal/identity/passwordreset"
-	"amplop/internal/identity/recovery"
-	"amplop/internal/identity/registration"
-	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp"
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
-	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail"
 	"amplop/internal/mail/mailjobs"
-	"amplop/internal/mail/mailstore"
-	"amplop/internal/mail/mailsync"
-	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/messagecontent/s3"
-	"amplop/internal/mail/outgoingmessage"
-	"amplop/internal/mail/provider/google"
-	"amplop/internal/mail/search"
-	"amplop/internal/mail/search/meilisearch"
 )
-
-// backgroundSendTimeout bounds one email the worker sends. No request
-// waits for it, so a slow server gets time to answer the message, which
-// makes a send cut short there, and so possibly sent twice, rarer: RFC 5321
-// section 4.5.3.2.6 gives a server up to 10 minutes for that answer.
-const backgroundSendTimeout = 5 * time.Minute
 
 // prepareSearchTimeout bounds applying the search index's settings at
 // startup, so a Meilisearch that never answers stops the worker with an
@@ -75,7 +57,7 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	// 1. Apply the search index's settings before any job writes to it. The
 	// worker does so, not serve: it is the index's writer, and a search
 	// index that is down then stops no one signing in.
-	index := meilisearch.New(cfg.Search.URL, cfg.Search.Key.Reveal(), cfg.Search.IndexPrefix)
+	index := searchIndex(cfg.Search)
 	prepareCtx, cancel := context.WithTimeout(ctx, prepareSearchTimeout)
 	err = index.Prepare(prepareCtx)
 	cancel()
@@ -110,53 +92,19 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
-	mailJobs := mailjobs.NewClient(client)
-	identityDB, mailDB := identitystore.New(pool, identityjobs.NewClient(client)), mailstore.New(pool, mailJobs)
 
-	// The mailer decrypts the saved SMTP password, and the public URL starts
-	// the notices' links and names amplop to mail servers.
-	sender := smtp.NewSender(cfg.PublicURL.Hostname(), now).WithTimeout(backgroundSendTimeout)
-	mailer := systememail.NewMailer(identityDB, cfg.Encryption, sender, logger)
-	identityServices := identityjobs.Services{
-		EmailVerificationCleanup:    emailverification.NewCleanup(identityDB, now),
-		RegistrationCleanup:         registration.NewCleanup(identityDB, now),
-		PasswordResetCleanup:        passwordreset.NewCleanup(identityDB, now),
-		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(identityDB, now),
-		RecoveryNotices:             recovery.NewNotices(identityDB, mailer, cfg.PublicURL),
-		PasswordResetLinks:          passwordreset.NewLinks(identityDB, mailer, cfg.PublicURL, now),
-		PasswordChangedNotices:      passwordreset.NewNotices(identityDB, mailer, cfg.PublicURL),
-	}
-	mailServices := mailjobs.Services{
-		ConnectStateCleanup:   connectedaccount.NewStateCleanup(mailDB, now),
-		MessageContent:        content,
-		MessageContentCleanup: messagecontent.NewCleanup(content, mailDB, now),
-	}
-	indexer := search.NewIndexer(index, mailDB, messagecontent.NewTexts(content, mailDB))
-	mailServices.SearchIndex = indexer
-	mailServices.SearchRebuild = search.NewRebuild(index, mailDB, indexer)
-	if cfg.Google != nil {
-		// Only when configured, so the interface stays nil: removals saved
-		// while a client was configured then wait for one. Revoking and
-		// refreshing send no redirect URI, so the worker's client has none.
-		client := google.New(google.Settings{
-			ClientID:     cfg.Google.ClientID,
-			ClientSecret: cfg.Google.ClientSecret.Reveal(),
-			BaseURL:      cfg.Google.BaseURL,
-		}, now)
-		mailServices.AccountRemovals = connectedaccount.NewRemovals(mailDB, cfg.Encryption, client)
-		access := connectedaccount.NewAccess(mailDB, cfg.Encryption, client, now)
-		mailServices.OutgoingMessages = outgoingmessage.NewSending(mailDB, access, client, now)
-		mailServices.FullSyncs = mailsync.NewFullSync(mailDB, client, access, now)
-		mailServices.Polls = mailsync.NewPoll(mailDB, client, access, now)
-		mailServices.SyncSchedule = mailsync.NewSchedule(mailDB, client, access, now)
-		mailServices.MessageBodies = messagecontent.NewFetcher(messagecontent.NewContents(content, mailDB), mailDB, client, access, now, logger)
-	}
+	// The public URL names amplop to mail servers.
+	sender := smtp.NewSender(cfg.PublicURL.Hostname(), now)
+	identityArea := identity.New(pool, client, cfg.Encryption, cfg.PublicURL, cfg.SetupToken, sender, now, logger)
+	// Revoking and refreshing send no redirect URI, so the worker's Google
+	// client has none.
+	mailArea := mail.New(pool, client, cfg.Encryption, googleClient(cfg.Google, "", now), content, index, now, logger)
 	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerID, jobs.Kit, logger)
 	if err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("open DBOS: %w", err), client.Close())
 	}
-	if err := registerJobs(w, identityServices, mailServices, jobs, logger); err != nil {
+	if err := mountJobs(w, identityArea, mailArea, jobs); err != nil {
 		pool.Close()
 		return errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown(), client.Close())
 	}
@@ -187,13 +135,13 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	return listen(ctx, listener, workerHealth(), logger)
 }
 
-// registerJobs registers each area's jobs on w, with services and the
-// waits in jobs, logging to logger, and returns the first area's error.
-func registerJobs(w *dbosutil.Worker, identity identityjobs.Services, mail mailjobs.Services, jobs Jobs, logger *slog.Logger) error {
-	if err := identityjobs.Register(w, identity, jobs.Identity, logger); err != nil {
+// mountJobs adds each area's jobs to w, with the waits in jobs, and
+// returns the first area's error.
+func mountJobs(w *dbosutil.Worker, identityArea *identity.Area, mailArea *mail.Area, jobs Jobs) error {
+	if err := identityArea.MountJobs(w, jobs.Identity); err != nil {
 		return err
 	}
-	return mailjobs.Register(w, mail, jobs.Mail, logger)
+	return mailArea.MountJobs(w, jobs.Mail)
 }
 
 // workerHealth returns a handler answering every request with 200 and no

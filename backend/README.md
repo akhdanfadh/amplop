@@ -2447,8 +2447,8 @@ A member connects Gmail accounts with Google's consent page
 (`connectedaccount`). Only an instance with a Google client offers it:
 `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET`, which the deploy
 guide's [Connecting Gmail](../deploy/README.md#connecting-gmail) section
-shows how to create. `serve` builds `connectedaccount.Connections` only
-then; without it, `GET /api/v0/connected-accounts/providers` answers
+shows how to create. `mail.New` builds `connectedaccount.Connections`
+only then; without it, `GET /api/v0/connected-accounts/providers` answers
 `{"offered": []}` instead of `["gmail"]`, and the two starts below, Sync
 Account Now, and the three sends (Send Message, Reply to Message, Send
 Message Again) answer 409 `gmail-not-configured`, the syncs and sends
@@ -3452,10 +3452,10 @@ request. An incoming `X-Request-ID` that parses as a UUID, e.g. nginx's
 `$request_id`, is reused unchanged; any other value is replaced.
 
 `cmd/amplop` builds one root logger with `logging.New`, and `server`
-passes it to every service and to `httpapi`. A line gets `request_id` when
-it is logged with the request's context, e.g.
-`logger.WarnContext(ctx, ...)`; in middleware, the `*gin.Context` itself
-serves.
+passes it to `httpapi` and to each area's `New`, which hands it to every
+service that logs. A line gets `request_id` when it is logged with the
+request's context, e.g. `logger.WarnContext(ctx, ...)`; in middleware,
+the `*gin.Context` itself serves.
 
 ## Checks
 
@@ -3600,6 +3600,12 @@ where a rule deserves a pure-function test of its own.
 6. **A pure function** tests a rule, e.g. `TestParse` in
    `internal/util/emailaddress`, which holds what counts as an email
    address.
+
+One test sits outside them: `TestNewBuildsEveryFeature` in each area's
+package checks that `New` sets every service, since a field missing from
+a struct literal compiles and a jobs package reads a nil service as a job
+to leave out. It goes once each area's `Register` refuses a nil service
+at start.
 
 In the Go tests, a stand-in plays only what is outside amplop, e.g.
 Gmail (the [Google emulator](#google-emulator)), a mail server
@@ -3764,7 +3770,8 @@ The HTTP handlers sit in each area, `identity/identityapi` and
 code, `identity/identitystore` and `mail/mailstore`, on the database kit
 `infra/postgres`, and so do the background jobs,
 `identity/identityjobs` and `mail/mailjobs`, on the job kit
-`infra/dbosutil`.
+`infra/dbosutil`. Each area's own package, at the area's root, builds
+every feature of the area once, for `server` to mount.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3815,10 +3822,10 @@ code, `identity/identitystore` and `mail/mailstore`, on the database kit
   connection pool, the migrations, audit events, and `querylint`, the
   query files' check), `httpapi`, the HTTP kit, and `webapp`.
 - A feature can use another feature through an interface it declares:
-  `emailverification` sends through a `mailer` interface, which `server`
-  fills with `systememail`'s `Mailer`. A feature may import another's plain
-  rules directly: `registration` uses `account.ValidatePassword` and
-  `account.User`.
+  `emailverification` sends through a `mailer` interface, which
+  `identity.New` fills with `systememail`'s `Mailer`. A feature may
+  import another's plain rules directly: `registration` uses
+  `account.ValidatePassword` and `account.User`.
 - `account` holds what the identity features share about one account:
   `User`, `Role`, the stored credentials and their check, and the
   password rule. `members`, `setup`, and `recovery` are features of their
@@ -3872,21 +3879,39 @@ code, `identity/identitystore` and `mail/mailstore`, on the database kit
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
   call features through interfaces each declares, in its `Services`,
-  which `server` fills, e.g. with `emailverification.Cleanup`. Each
-  `Client` saves workflows inside a storage transaction, from
-  `recover-admin`, `serve`, or a worker's own steps:
-  `identityjobs.Client` implements `identitystore.Jobs`, and
+  which the area's own package fills in `New`, e.g. with
+  `emailverification.Cleanup`. Each `Client` saves workflows inside a
+  storage transaction, from `recover-admin`, `serve`, or a worker's own
+  steps: `identityjobs.Client` implements `identitystore.Jobs`, and
   `mailjobs.Client` `mailstore.Jobs`. They meet on pgx's `pgx.Tx`, which
   DBOS's API takes. A jobs package never imports its area's store: the
-  store declares the interface, and `server` hands it the client.
-- `server` runs amplop's two processes. `Serve` builds each feature's
-  `Service`, hands it to `identityapi.Services` or `mailapi.Services`,
-  loads `webapp`'s build for `ServeWebApp`, and serves the API; `Contract`
-  builds the same API with no services, for `amplop export` and the
-  server tests' spec; `RunWorker`
-  fills each area's `Services` and runs the worker with the kit
+  store declares the interface, and the area's own package hands it the
+  client.
+- `identity` and `mail` (`internal/identity`, `internal/mail`), each
+  area's own package, build the area: `New` builds every feature's
+  `Service` once, whatever the role, fills `identityapi.Services` and
+  `identityjobs.Services`, or `mailapi.Services` and `mailjobs.Services`,
+  and keeps them unexported. It takes the database pool, the job client,
+  the connectors and the few settings the area reads, and does no I/O,
+  so `amplop export` builds the area with no database behind it.
+  `identity.New` gives a job's email a longer timeout than a request's.
+  `MountAPI` mounts the area's operations on the API, through the
+  area's `Register`, and `MountJobs` its jobs on the worker.
+  `mail.New` builds the features that call Gmail only when it gets a
+  Google client. `identity.NewRecovery` builds administrator recovery
+  alone, from the pool and the job client, for `recover-admin`.
+- `server` runs amplop's two processes. `Serve` and `RunWorker` each take
+  their settings, clock, logger, and listener as values, open the
+  database and the job client, build the connectors as their role needs
+  them, build both areas, and mount the role's half. What differs by role
+  stays here: the worker applies the search index's settings and checks
+  the content bucket at start, and only `Serve`'s Google client has a
+  redirect address. `Serve` mounts the
+  operations, loads `webapp`'s build for `ServeWebApp`, and serves the
+  API; `RunWorker` mounts the jobs and runs the worker with the kit
   settings, waits and retries it is given, `DefaultJobs` in production.
-  Each takes its settings, clock, logger, and listener as values.
+  `Contract` builds both areas with no database and connectors that
+  never connect, for `amplop export` and the server tests' spec.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
@@ -3947,7 +3972,7 @@ To add a feature, e.g. `account`:
    interface and a `registerAccount` entry point. Add an `Account` field
    to the package's `Services` and call `registerAccount` in its
    `Register`, which also adds a new tag with `api.AddTag`.
-5. `internal/server/serve.go`: set `Account` in `Serve`'s
+5. `internal/identity/identity.go`: set `Account` in `New`'s
    `identityapi.Services`.
    Test the operations through real requests on PostgreSQL, in a
    [server test](#server-tests) in `internal/server/apitests/account_test.go`.
@@ -3969,10 +3994,10 @@ resumes at the first step without one. The rules every job follows:
   copy, and record why in a comment on the step.
 - Steps call plain feature methods. The area's jobs package, e.g.
   `internal/mail/mailjobs`, declares a small interface for what it calls
-  and a field for it in its `Services`, which `internal/server/worker.go`
-  fills, as `Serve` fills `mailapi.Services`. Its `Register` registers
-  the area's workflows and schedules, as `mailapi.Register` registers the
-  area's operations.
+  and a field for it in its `Services`, which the area's own package
+  fills in `New`, e.g. `internal/mail/mail.go`, beside `mailapi.Services`.
+  Its `Register` registers the area's workflows and schedules, as
+  `mailapi.Register` registers the area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
   progress and no statement runs long.
 - Names DBOS records outlive the code: give the workflow a fixed name with
@@ -4005,7 +4030,8 @@ rows of a new table, as password reset's links and attempts were added:
    call in the feature's file, called from `Register`, as
    `identityjobs/emailverification.go` has, with a name that stays fixed
    and an interval, hourly or daily, with the reason for it.
-4. `internal/server/worker.go`: set the field to the feature's `Cleanup`.
+4. The area's own package, e.g. `internal/identity/identity.go`: set the
+   field to the feature's `Cleanup` in `New`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 
@@ -4034,7 +4060,8 @@ For a job that runs once per request, follow the recovery notice
    Gmail, a send, on `amplop.google-send` (`mailjobs.go`), so it never
    waits behind long background runs; another kind of job adds its own
    queue there.
-3. `internal/server/worker.go`: set that field.
+3. The area's own package, e.g. `internal/identity/identity.go`: set
+   that field in `New`.
 4. Save the workflow with the change that needs it, in one transaction.
    The feature's `Storage` method documents that it saves the job; its
    implementation in the area's database package calls a method of that
@@ -4051,10 +4078,10 @@ For a job that runs once per request, follow the recovery notice
    embeds a nil `Jobs` and implements only the feature's methods, as
    `fakeRecoveryJobs` does, so another feature's job changes no fake of
    yours.
-5. The command that makes the change builds its storage with the
-   client, which `New` requires, as `recover-admin` does; `serve` already
-   does, for jobs requests save, and so does the worker, for jobs its
-   steps save.
+5. The area's own package builds its storage with the client, which the
+   store's `New` requires: both roles get it from the area's `New`, for
+   jobs requests and steps save, and `recover-admin` from
+   `identity.NewRecovery`.
 
 ### Calling Gmail
 
@@ -4101,10 +4128,11 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   that must not act for an account gone since, e.g. one sending mail,
   checks again where it acts.
 
-Build `Access` in `internal/server/worker.go` only when a Google client is
-configured, as `connectedaccount.Removals` is, so the job's field in
-`mailjobs.Services` stays nil otherwise: a nil `*Access` stored in it would
-pass the worker's nil check.
+Build the job's service in `addGmail` (`internal/mail/mail.go`), as
+`connectedaccount.Removals` is, with the area's one `Access` where it
+needs a token: `addGmail` runs only when a Google client is configured,
+so the job's field in `mailjobs.Services` stays nil otherwise. A nil
+service stored in it would pass the worker's nil check.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return
