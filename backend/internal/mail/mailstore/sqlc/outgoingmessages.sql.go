@@ -325,29 +325,11 @@ FOR NO KEY UPDATE OF ca
 
 // Locks the account a message is sent from, which a send step may give
 // Gmail's address. A disconnect deletes the account, then its messages, so
-// the account is locked before the message too; no key column changes, so
-// a send being saved from the account need not wait.
+// the account is locked before the message is written; no key column
+// changes, so a send being saved from the account need not wait.
 func (q *Queries) LockOutgoingMessageAccount(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockOutgoingMessageAccount, id)
 	return err
-}
-
-const lockOutgoingMessageMember = `-- name: LockOutgoingMessageMember :one
-SELECT (NOT m.active)::boolean AS deactivated
-FROM outgoing_messages om
-JOIN connected_accounts ca ON ca.id = om.connected_account_id
-JOIN members m ON m.id = ca.user_id
-WHERE om.id = $1
-FOR SHARE OF m
-`
-
-// The share lock waits for a deactivation in progress, so the member's flag
-// is read after it, before provider work.
-func (q *Queries) LockOutgoingMessageMember(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, lockOutgoingMessageMember, id)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
 }
 
 const lockOutgoingMessageSender = `-- name: LockOutgoingMessageSender :one
@@ -527,6 +509,22 @@ func (q *Queries) ReadOutgoingMessageKey(ctx context.Context, arg ReadOutgoingMe
 	var i ReadOutgoingMessageKeyRow
 	err := row.Scan(&i.MessageID, &i.AnsweredMessageID)
 	return i, err
+}
+
+const readOutgoingMessageMember = `-- name: ReadOutgoingMessageMember :one
+SELECT (NOT m.active)::boolean AS deactivated
+FROM outgoing_messages om
+JOIN connected_accounts ca ON ca.id = om.connected_account_id
+JOIN members m ON m.id = ca.user_id
+WHERE om.id = $1
+`
+
+// Whether the member a message is sent for is deactivated.
+func (q *Queries) ReadOutgoingMessageMember(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, readOutgoingMessageMember, id)
+	var deactivated bool
+	err := row.Scan(&deactivated)
+	return deactivated, err
 }
 
 const readOutgoingMessageToSend = `-- name: ReadOutgoingMessageToSend :one

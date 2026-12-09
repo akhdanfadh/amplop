@@ -413,17 +413,14 @@ again after a crash does only what is left:
    Gmail names the account by another address than the message's `From`,
    e.g. after Google renamed it, nothing is sent: the message fails with
    `sender-changed` and the account takes Gmail's address, so the member's
-   next message shows it. Every save of a step locks the member, then the
-   account, then the message: a disconnect deletes the account and then
-   its messages, so saving the address after locking the message would
-   deadlock with it. The check is in this step because DBOS reuses an
+   next message shows it. The check is in this step because DBOS reuses an
    earlier step's result after a restart, however old. The step then marks
-   the message `sending`, reading the member's deactivation again under
-   their share lock, and calls `messages.send`, with the `threadId` a reply
-   was saved with. From that call on, a stop,
-   e.g. the worker shutting down, cancels neither the request, which keeps
-   its 30-second deadline, nor saving its answer: cutting it off would turn
-   an answered send, or one that never left, into `unknown`. Gmail's IDs end
+   the message `sending`, reading the member's deactivation again, and
+   calls `messages.send`, with the `threadId` a reply was saved with. From
+   that call on, a stop, e.g. the worker shutting down, cancels neither the
+   request, which keeps its 30-second deadline, nor saving its answer:
+   cutting it off would turn an answered send, or one that never left, into
+   `unknown`. Gmail's IDs end
    it `sent`.
    An answer that says the message was not sent ends it `failed`:
    `refused`, or `sending-limit` for Gmail's daily limit, a 429 whose text
@@ -3584,9 +3581,9 @@ where a rule deserves a pure-function test of its own.
    [server tests](#server-tests), e.g. `TestMembersJoinedAt` in
    `internal/server/apitests`.
 2. **A storage function on a real PostgreSQL** tests locks and
-   transactions that must not interleave, e.g. `TestOutgoingLockOrder`
-   in `internal/mail/mailstore`, where a connect holds the member's
-   lock while a send waits for it.
+   transactions that must not interleave, e.g.
+   `TestOutgoingSendsCounted` in `internal/mail/mailstore`, where a
+   send holds the member's lock while a second waits for it.
 3. **A job step, with a failure forced at the edge to an outside
    system,** tests that mail is not lost or sent twice when a step dies,
    e.g. `TestWorkerCrashDuringSend` in `internal/server/apitests`.

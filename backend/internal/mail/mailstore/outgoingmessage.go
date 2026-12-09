@@ -406,47 +406,50 @@ func (db *DB) ReadOutgoingMessageToSend(ctx context.Context, messageID uuid.UUID
 	return outgoingMessageFromRow(row)
 }
 
-// UpdateOutgoingMessage reads message messageID's sending member under the
-// member's share lock, then locks the account and the message, calls update
-// with the member and the message, and saves the transition update returns,
-// with the sender's address on the account when it names one, in one
-// transaction. It returns the saved message, or
-// [outgoingmessage.ErrNotFound] when there is no such message.
+// UpdateOutgoingMessage locks message messageID's account, then reads
+// whether its sending member is deactivated and the message, calls update
+// with both, and saves the transition update returns, with the sender's
+// address on the account when it names one, in one transaction. It returns
+// the saved message, or [outgoingmessage.ErrNotFound] when there is no
+// such message.
 func (db *DB) UpdateOutgoingMessage(ctx context.Context, messageID uuid.UUID, update func(outgoingmessage.SendState) (outgoingmessage.Transition, error)) (outgoingmessage.Message, error) {
 	var saved outgoingmessage.Message
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Read whether the member is deactivated, holding off a
-		// deactivation until this transaction ends. The member is locked
-		// before the message, as connecting locks them before the account
-		// and a disconnect the account before the message: the other order
-		// lets a send, a connect, and a disconnect wait on each other.
-		deactivated, err := queries.LockOutgoingMessageMember(ctx, messageID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return outgoingmessage.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock sending member: %w", err)
-		}
-
-		// 2. Lock the account before the message, the order a disconnect
-		// takes them in: step 5 may give the account Gmail's address, and
-		// locking it only then would deadlock with a disconnect holding
-		// the account and waiting for the message. A disconnect since step
-		// 1 has already deleted both.
+		// 1. Lock the account before the message is written, the order a
+		// disconnect takes them in: step 5 may give the account Gmail's
+		// address, and locking it only then would deadlock with a
+		// disconnect holding the account and waiting for the message. So
+		// two steps of one send save one after the other. A message a
+		// disconnect deleted has no account to lock; step 2 finds it gone.
 		if err := queries.LockOutgoingMessageAccount(ctx, messageID); err != nil {
 			return fmt.Errorf("lock sending account: %w", err)
 		}
 
-		// 3. Lock the message, so the steps of one send save one after
-		// the other, and a disconnect waits and then deletes it.
-		row, err := queries.LockOutgoingMessage(ctx, messageID)
+		// 2. Read whether the member is deactivated after the lock, so a
+		// deactivation that committed while this step waited stops it.
+		// No lock holds the answer: Gmail is called after this commits, so
+		// a deactivation that commits a moment later goes unseen either way.
+		deactivated, err := queries.ReadOutgoingMessageMember(ctx, messageID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("lock outgoing message: %w", err)
+			return fmt.Errorf("read sending member: %w", err)
+		}
+
+		// 3. Read the message in a statement of its own, after the lock: a
+		// statement that waited for a lock reads again only the row it
+		// locked, so one joining the message to the lock would miss the
+		// status a step before saved
+		// (https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED).
+		row, err := queries.ReadOutgoingMessageToSend(ctx, messageID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return outgoingmessage.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read outgoing message: %w", err)
 		}
 		current, err := outgoingMessageFromRow(row)
 		if err != nil {

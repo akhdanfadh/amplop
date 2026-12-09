@@ -290,8 +290,8 @@ func TestSendSenderChanged(t *testing.T) {
 	assert.Empty(t, s.provider.sends)
 }
 
-// A member deactivated after the token was taken, read again under the
-// message's lock, stops the send.
+// A member deactivated after the token was taken, read again when the
+// message is marked sending, stops the send.
 func TestSendDeactivated(t *testing.T) {
 	s := newSendTest(t)
 	s.storage.deactivated = true

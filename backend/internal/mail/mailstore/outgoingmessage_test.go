@@ -324,7 +324,8 @@ func TestOutgoingMessageToSend(t *testing.T) {
 	require.ErrorIs(t, err, outgoingmessage.ErrNotFound)
 }
 
-// A transition saves the state update decides, read under the row's lock.
+// A transition saves the state update decides, read under the account's
+// lock.
 func TestOutgoingMessageUpdate(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
@@ -496,71 +497,58 @@ func TestOutgoingStepsOneAfterAnother(t *testing.T) {
 	assert.Equal(t, outgoingmessage.StatusSending, seen)
 }
 
-// A deactivation in progress holds the read of the member until it
-// commits, so the send sees it.
+// A step reads whether the sending member is deactivated, so it does no
+// provider work for one.
 func TestOutgoingSenderDeactivated(t *testing.T) {
-	// Given a deactivation that has locked the member and not committed.
 	o := newOutgoingMessagesTest(t)
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
-	deactivation, err := o.db.pool.Begin(t.Context())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = deactivation.Rollback(context.Background()) })
-	_, err = deactivation.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", o.member)
+	_, err = o.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", o.member)
 	require.NoError(t, err)
 
-	// When a send step updates the message meanwhile, and waits.
 	var seen bool
-	done := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+	_, err = o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+		seen = state.SenderDeactivated
+		return outgoingmessage.Transition{Status: state.Status}, nil
+	})
+
+	require.NoError(t, err)
+	assert.True(t, seen)
+}
+
+// A step waiting for another step of the account sees a deactivation
+// that committed meanwhile.
+func TestOutgoingStepDeactivatedDuringWait(t *testing.T) {
+	// Given a step of one message holding the account's lock.
+	o := newOutgoingMessagesTest(t)
+	first, err := o.messages.Create(t.Context(), o.member, o.draft())
+	require.NoError(t, err)
+	second, err := o.messages.Create(t.Context(), o.member, o.draft())
+	require.NoError(t, err)
+	finish := postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
+		_, err := o.db.UpdateOutgoingMessage(t.Context(), first.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+			return outgoingmessage.Transition{Status: state.Status}, pause()
+		})
+		return err
+	})
+
+	// When a step of the other message waits for it, and the member is
+	// deactivated meanwhile.
+	var seen bool
+	step := postgrestest.Blocked(t, o.conn, func() error {
+		_, err := o.db.UpdateOutgoingMessage(t.Context(), second.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
 			seen = state.SenderDeactivated
 			return outgoingmessage.Transition{Status: state.Status}, nil
 		})
 		return err
-	})
-
-	// Then, once the deactivation commits, it sees it.
-	require.NoError(t, deactivation.Commit(t.Context()))
-	require.NoError(t, <-done)
-	assert.True(t, seen)
-}
-
-// A send, a connect, and a disconnect of the same account at once all
-// finish: the send takes the member's lock before the message's, as the
-// connect does before the account's and the disconnect the account's
-// before the message's.
-func TestOutgoingLockOrder(t *testing.T) {
-	// Given a connect holding the member's lock, and a send waiting for it.
-	o := newOutgoingMessagesTest(t)
-	created, err := o.messages.Create(t.Context(), o.member, o.draft())
+	}, "the step waits for the other step")
+	_, err = o.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", o.member)
 	require.NoError(t, err)
-	state := newConnectState(o.member, insertConnectingSession(t, o.conn, o.member), o.account)
-	finishConnect := postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
-		return o.db.InsertConnectState(t.Context(), o.member, func([]time.Time) (connectedaccount.ConnectState, error) {
-			return state, pause()
-		})
-	})
-	sendDone := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
-			return outgoingmessage.Transition{Status: outgoingmessage.StatusSending}, nil
-		})
-		return err
-	})
+	require.NoError(t, finish())
 
-	// When the account is disconnected, and then the connect goes on.
-	disconnectErr := postgrestest.NotBlocked(t, o.conn, func() error {
-		_, err := o.service.Disconnect(t.Context(), o.member, o.account)
-		return err
-	}, "the disconnect waited for the send")
-	connectErr := finishConnect()
-
-	// Then the disconnect wins without waiting, the send finds the message
-	// gone, and nothing deadlocks.
-	require.NoError(t, disconnectErr)
-	require.ErrorIs(t, <-sendDone, outgoingmessage.ErrNotFound)
-	if connectErr != nil {
-		assert.NotContains(t, connectErr.Error(), "deadlock")
-	}
+	// Then the waiting step sees the member deactivated.
+	require.NoError(t, postgrestest.Receive(t, step))
+	assert.True(t, seen)
 }
 
 // attempt returns the member's attempt to send now.

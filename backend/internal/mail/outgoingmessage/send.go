@@ -97,13 +97,12 @@ type Transition struct {
 	SenderEmail string
 }
 
-// SendState is a message as storage reads it under the message's lock,
+// SendState is a message as storage reads it under its account's lock,
 // with its sender's state.
 type SendState struct {
 	Message
 	// SenderDeactivated is whether the sending account's member is
-	// deactivated, read under the member's share lock, so no provider work is
-	// done for a deactivated member.
+	// deactivated, so no provider work is done for a deactivated member.
 	SenderDeactivated bool
 }
 
@@ -113,11 +112,11 @@ type SendStorage interface {
 	// when there is none, e.g. after its account was disconnected.
 	ReadOutgoingMessageToSend(ctx context.Context, messageID uuid.UUID) (Message, error)
 
-	// UpdateOutgoingMessage reads message messageID's sending member under
-	// the member's share lock, then locks the message's account, then the
-	// message, calls update with both, and saves the [Transition] update
-	// returns, with its sender's address on the account when it names one,
-	// in one transaction. The account comes before the message because a
+	// UpdateOutgoingMessage locks message messageID's account, then reads
+	// whether its sending member is deactivated and the message, calls
+	// update with both, and saves the [Transition] update returns, with its
+	// sender's address on the account when it names one, in one
+	// transaction. The account comes before the message because a
 	// disconnect locks them in that order. It returns the saved message, or
 	// [ErrNotFound] when there is no such message. An error from update
 	// rolls back and is returned unchanged.
@@ -234,8 +233,8 @@ func (s *Sending) Send(ctx context.Context, messageID uuid.UUID) (Status, error)
 
 	// 4. Mark it sending before the request, so a crash during it is
 	// checked, never sent again. The member's deactivation is read again
-	// here, under their share lock, so one that committed since the
-	// token's last read stops the send.
+	// here, so one that committed since the token's last read stops the
+	// send.
 	marked := false
 	latest, err := s.storage.UpdateOutgoingMessage(ctx, messageID, func(state SendState) (Transition, error) {
 		marked = false
