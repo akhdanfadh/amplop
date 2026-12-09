@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"amplop/internal/util/emailaddress"
@@ -23,39 +22,19 @@ var (
 	// ErrPasswordUnreadable means the saved password cannot be decrypted, e.g.
 	// after its key was removed.
 	ErrPasswordUnreadable = errors.New("the saved system email password cannot be decrypted")
+
+	// errReplyWithheld stands in a private message's [SendError] for the
+	// server's reply, which [Service.Send] does not return.
+	errReplyWithheld = errors.New("the server's reply to a private message is withheld")
 )
 
-// mailerStorage reads the saved settings.
-type mailerStorage interface {
-	// ReadSystemEmail returns the saved record, nil when none is saved.
-	ReadSystemEmail(ctx context.Context) (*Record, error)
-}
-
-type opener interface {
-	Open(id string, ciphertext []byte, owner string) (sensitive.Text, error)
-}
-
-// Mailer sends amplop's own messages with the saved settings.
-type Mailer struct {
-	storage    mailerStorage
-	encryption opener
-	sender     Sender
-	logger     *slog.Logger
-}
-
-// NewMailer supplies storage, the keys that decrypt the password, the sender,
-// and a logger for failed sends.
-func NewMailer(storage mailerStorage, encryption opener, sender Sender, logger *slog.Logger) *Mailer {
-	return &Mailer{storage: storage, encryption: encryption, sender: sender, logger: logger}
-}
-
-// Outgoing is one plain-text message for [Mailer.Send]. Its From address
+// Outgoing is one plain-text message for [Service.Send]. Its From address
 // and name come from the saved settings.
 type Outgoing struct {
 	Purpose string // names the message in logs, e.g. "test message"
 	To      string
 	Subject string
-	Body    string
+	Body    sensitive.Text
 
 	// Private keeps the server's reply out of a failed send's log, since a
 	// reply can quote the message. Set it exactly when [Outgoing.Body] holds
@@ -80,9 +59,10 @@ type Outgoing struct {
 // is saved, [ErrNotTested] when [Outgoing.RequireTested] is set and the
 // settings have not passed a test, [ErrPasswordUnreadable] when the
 // password cannot be decrypted, a [*SendError] when the server or network
-// fails, and the [Sender]'s other errors unchanged. Every error after the
-// settings are read comes with their revision.
-func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
+// fails, without the server's reply when outgoing is private, and the
+// [Sender]'s other errors unchanged. Every error after the settings are read
+// comes with their revision.
+func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	// 1. Refuse an invalid recipient before reading the settings.
 	to, err := emailaddress.Parse(outgoing.To)
 	if err != nil {
@@ -91,25 +71,22 @@ func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 
 	// 2. Read the settings, and refuse missing or untested ones before
 	// decrypting anything.
-	saved, err := m.storage.ReadSystemEmail(ctx)
+	saved, err := s.storage.ReadSystemEmail(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if saved == nil {
-		return 0, ErrNotConfigured
-	}
-	if outgoing.RequireTested && saved.TestedAt == nil {
-		return saved.Revision, ErrNotTested
+	if revision, err := checkSettings(saved, outgoing.RequireTested); err != nil {
+		return revision, err
 	}
 
 	// 3. Decrypt the password.
-	var password string
+	var password sensitive.Text
 	if saved.Password != nil {
-		plaintext, err := m.encryption.Open(saved.Password.KeyID, saved.Password.Ciphertext, passwordOwner(saved.Server))
+		plaintext, err := s.keys.Open(saved.Password.KeyID, saved.Password.Ciphertext, passwordOwner(saved.Server))
 		if err != nil {
 			return saved.Revision, fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
 		}
-		password = plaintext.Reveal()
+		password = plaintext
 	}
 
 	// 4. Send, and log a failure.
@@ -120,7 +97,7 @@ func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		Subject:     outgoing.Subject,
 		Body:        outgoing.Body,
 	}
-	err = m.sender.Send(ctx, saved.Server, password, message)
+	err = s.sender.Send(ctx, saved.Server, password, message)
 	if failed, ok := errors.AsType[*SendError](err); ok {
 		attrs := []any{"purpose", outgoing.Purpose, "reason", failed.Reason,
 			"host", saved.Host, "port", saved.Port, "security", saved.Security, "username", saved.Username}
@@ -135,9 +112,47 @@ func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 			// so only its start is kept.
 			attrs = append(attrs, "err", truncate(failed.Err.Error(), maxLoggedReply))
 		}
-		m.logger.WarnContext(ctx, "system email send failed", attrs...)
+		s.logger.WarnContext(ctx, "system email send failed", attrs...)
 	}
-	return saved.Revision, err
+	return saved.Revision, withheld(err, outgoing.Private)
+}
+
+// withheld returns err with a [SendError]'s Err replaced when private is
+// set: by the context's error for a caller's cancellation, and by
+// [errReplyWithheld] otherwise. It returns err as it is when private is not
+// set.
+func withheld(err error, private bool) error {
+	failed, ok := errors.AsType[*SendError](err)
+	if !private || !ok {
+		return err
+	}
+	copied := *failed
+	switch {
+	// A cancellation stays findable with errors.Is, as for any other
+	// message, but only as the context's own error, which holds no reply.
+	case errors.Is(failed.Err, context.Canceled):
+		copied.Err = context.Canceled
+	case errors.Is(failed.Err, context.DeadlineExceeded):
+		copied.Err = context.DeadlineExceeded
+	// The reply can quote the message, and a caller that logs or returns
+	// the error would carry it on, so only the step and flags leave Send.
+	default:
+		copied.Err = errReplyWithheld
+	}
+	return &copied
+}
+
+// checkSettings returns [ErrNotConfigured] when saved is nil, and
+// [ErrNotTested] when requireTested is set and saved has not passed a test.
+// It returns the revision of saved, 0 when nil, with either error.
+func checkSettings(saved *Record, requireTested bool) (int64, error) {
+	if saved == nil {
+		return 0, ErrNotConfigured
+	}
+	if requireTested && saved.TestedAt == nil {
+		return saved.Revision, ErrNotTested
+	}
+	return saved.Revision, nil
 }
 
 // truncate returns s cut to at most n bytes, keeping valid UTF-8, followed by

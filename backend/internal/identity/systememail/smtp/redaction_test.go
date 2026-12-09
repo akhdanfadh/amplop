@@ -4,6 +4,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -87,7 +88,7 @@ func TestSendRedactsReplies(t *testing.T) {
 			server.Username = testUsername
 			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
 
-			err := sender.Send(t.Context(), server, testPassword, testMessage())
+			err := sender.Send(t.Context(), server, sensitive.NewText(testPassword), testMessage())
 
 			failed, ok := errors.AsType[*systememail.SendError](err)
 			require.True(t, ok, "err = %v", err)
@@ -103,7 +104,7 @@ func TestSendRedactsReplies(t *testing.T) {
 func TestRedactionKeepsOtherErrors(t *testing.T) {
 	// LOGIN's line for the username w_4 is d180, which the server's address
 	// below holds too.
-	sent := redaction{credentials: []string{"d180"}, recipient: "admin@example.org"}
+	sent := redaction{credentials: []sensitive.Text{sensitive.NewText("d180")}, recipient: "admin@example.org"}
 	reset := &net.OpError{Op: "read", Net: "tcp",
 		Addr: &net.TCPAddr{IP: net.ParseIP("2001:db8::d180"), Port: 587}, Err: errors.New("connection reset by peer")}
 
@@ -134,7 +135,7 @@ func TestRedactionWithoutRecipient(t *testing.T) {
 func TestRedactionText(t *testing.T) {
 	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	// LOGIN's lines for the username abc and the password abcdef: YWJj starts YWJjZGVm.
-	login := redaction{credentials: []string{encode("abc"), encode("abcdef")}, recipient: "a@example.org"}
+	login := redaction{credentials: []sensitive.Text{sensitive.NewText(encode("abc")), sensitive.NewText(encode("abcdef"))}, recipient: "a@example.org"}
 	for _, c := range []struct {
 		name  string
 		sent  redaction
@@ -145,11 +146,11 @@ func TestRedactionText(t *testing.T) {
 			"500 unknown command " + encode("abcdef"), "500 unknown command [credentials]"},
 		{"both lines, apart", login,
 			encode("abc") + " then " + encode("abcdef"), "[credentials] then [credentials]"},
-		{"partial overlap", redaction{credentials: []string{"XYZ", "ZW"}},
+		{"partial overlap", redaction{credentials: []sensitive.Text{sensitive.NewText("XYZ"), sensitive.NewText("ZW")}},
 			"quoted XYZW here", "quoted [credentials] here"},
 		{"recipient touching a line", login,
 			"550 " + encode("abc") + "A@EXAMPLE.ORG unknown", "550 [credentials] unknown"},
-		{"recipient holding a line", redaction{credentials: []string{encode("w_4")}, recipient: encode("w_4") + "@example.org"},
+		{"recipient holding a line", redaction{credentials: []sensitive.Text{sensitive.NewText(encode("w_4"))}, recipient: encode("w_4") + "@example.org"},
 			"550 " + encode("w_4") + "@example.org unknown", "550 [credentials] unknown"},
 		{"recipient with regexp characters", redaction{recipient: "a+b@example.org"},
 			"550 <A+B@example.org>, not aab@example.org", "550 <[recipient]>, not aab@example.org"},

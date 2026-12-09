@@ -8,6 +8,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // Product policy: enough for a lost or slow email, too few to flood an inbox.
@@ -48,7 +49,7 @@ type RequestChange struct {
 // it there. It returns the address. It returns [ErrAlreadyVerified], an
 // [*attemptlimit.Error] wrapping [ErrThrottled], or
 // [systememail.ErrNotConfigured] without saving or sending, and the error
-// from [systememail.Mailer.Send] after saving.
+// from [systememail.Service.Send] after saving.
 func (s *Service) Request(ctx context.Context, userID int64) (string, error) {
 	// 1. Under the user's lock, refuse or save the link. Saving before
 	// sending reserves the link, so it counts toward the throttle even when
@@ -81,7 +82,7 @@ func (s *Service) Request(ctx context.Context, userID int64) (string, error) {
 		Purpose: messagePurpose,
 		To:      link.Email,
 		Subject: messageSubject,
-		Body:    s.messageBody(secret.Reveal()),
+		Body:    sensitive.NewText(s.messageBody(secret.Reveal())),
 		Private: true,
 	}); err != nil {
 		return "", err

@@ -27,12 +27,12 @@ func TestRequest(t *testing.T) {
 	assert.Equal(t, "admin@example.org", sent.To)
 	assert.Equal(t, "Verify your email address for amplop", sent.Subject)
 	assert.True(t, sent.Private, "the body holds the secret")
-	assert.Contains(t, sent.Body, "Someone asked amplop at https://mail.example.com to verify this email address.")
-	assert.Contains(t, sent.Body, "The link expires in 24 hours.")
-	assert.Contains(t, sent.Body, "If you didn't ask for this, you can ignore this email.")
+	assert.Contains(t, sent.Body.Reveal(), "Someone asked amplop at https://mail.example.com to verify this email address.")
+	assert.Contains(t, sent.Body.Reveal(), "The link expires in 24 hours.")
+	assert.Contains(t, sent.Body.Reveal(), "If you didn't ask for this, you can ignore this email.")
 
 	// The link carries the secret; storage keeps only its hash.
-	secret := secretOf(t, sent.Body)
+	secret := secretOf(t, sent.Body.Reveal())
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(secret)
 	require.NoError(t, err)
 	assert.Len(t, raw, 32)
@@ -54,7 +54,7 @@ func TestRequestAgain(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, mailer.sent, 2)
-	assert.NotEqual(t, secretOf(t, mailer.sent[0].Body), secretOf(t, mailer.sent[1].Body))
+	assert.NotEqual(t, secretOf(t, mailer.sent[0].Body.Reveal()), secretOf(t, mailer.sent[1].Body.Reveal()))
 	require.Len(t, storage.links, 2)
 	assert.NotEqual(t, storage.links[0].TokenHash, storage.links[1].TokenHash)
 }

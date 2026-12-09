@@ -11,6 +11,8 @@ import (
 
 	"github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
+
+	"amplop/internal/util/sensitive"
 )
 
 // errGarbledReply stands for a malformed reply after the sign-in, whose
@@ -21,7 +23,7 @@ var errGarbledReply = errors.New("server sent a reply that cannot be read")
 // Base64-encoded as SMTP sends it (RFC 4954).
 type recordingClient struct {
 	sasl.Client
-	sent []string
+	sent []sensitive.Text
 }
 
 // Start starts the wrapped mechanism and records its initial response.
@@ -41,14 +43,14 @@ func (c *recordingClient) Next(challenge []byte) ([]byte, error) {
 // record adds response, Base64-encoded, to c.sent, unless it is empty.
 func (c *recordingClient) record(response []byte) {
 	if len(response) > 0 {
-		c.sent = append(c.sent, base64.StdEncoding.EncodeToString(response))
+		c.sent = append(c.sent, sensitive.NewText(base64.StdEncoding.EncodeToString(response)))
 	}
 }
 
 // redaction holds what amplop sent that a later reply must not carry into
 // an error: the sign-in's Base64 lines and the recipient's address.
 type redaction struct {
-	credentials []string
+	credentials []sensitive.Text
 	recipient   string
 }
 
@@ -58,13 +60,13 @@ type redaction struct {
 // [errGarbledReply], and any other err, whose text is Go's or amplop's, is
 // returned as is.
 //
-// DESIGN: the mailer logs a reply that is not private, so an administrator
-// can see why a send failed, but a reply can quote what it answers. A server
-// out of step with the session, e.g. a proxy, can answer MAIL by quoting the
-// AUTH line, and a refused recipient is usually quoted in full. Replacing
-// only those strings keeps the rest of the reply. Dropping every reply after
-// the sign-in would also close the leak, but loses the text that explains a
-// refused sender or recipient.
+// DESIGN: [systememail.Service.Send] logs a reply that is not private, so an
+// administrator can see why a send failed, but a reply can quote what it
+// answers. A server out of step with the session, e.g. a proxy, can answer
+// MAIL by quoting the AUTH line, and a refused recipient is usually quoted
+// in full. Replacing only those strings keeps the rest of the reply.
+// Dropping every reply after the sign-in would also close the leak, but
+// loses the text that explains a refused sender or recipient.
 func (r redaction) redact(err error) error {
 	// go-smtp documents a server's error as an *SMTPError, which failed and
 	// Send label by, so a refusal keeps its type and codes.
@@ -96,7 +98,8 @@ func (r redaction) text(s string) string {
 		credentials bool
 	}
 	var matches []match
-	for _, line := range r.credentials {
+	for _, credential := range r.credentials {
+		line := credential.Reveal()
 		for at := 0; ; at++ {
 			found := strings.Index(s[at:], line)
 			if found < 0 {

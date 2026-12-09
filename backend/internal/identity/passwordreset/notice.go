@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -40,7 +41,7 @@ type Notices struct {
 	publicURL *url.URL
 }
 
-// NewNotices returns [Notices] given storage, the [systememail.Mailer] that
+// NewNotices returns [Notices] given storage, the [systememail.Service] that
 // sends, and the public URL the notice names.
 func NewNotices(storage noticeStorage, mailer mailer, publicURL *url.URL) *Notices {
 	return &Notices{storage: storage, mailer: mailer, publicURL: publicURL}
@@ -64,7 +65,7 @@ func (n *Notices) Send(ctx context.Context, userID int64, changedAt time.Time) (
 	}
 
 	_, err = n.mailer.Send(ctx, systememail.Outgoing{
-		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: n.noticeBody(changedAt),
+		Purpose: noticePurpose, To: state.Email, Subject: noticeSubject, Body: sensitive.NewText(n.noticeBody(changedAt)),
 	})
 	return sendOutcome(err, ErrNoticeNotSent)
 }

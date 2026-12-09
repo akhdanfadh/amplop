@@ -14,6 +14,7 @@ import (
 	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const linkLifetime = 24 * time.Hour
@@ -117,7 +118,7 @@ type Requests struct {
 	logger    *slog.Logger
 }
 
-// NewRequests returns [Requests] given storage, the [systememail.Mailer] that
+// NewRequests returns [Requests] given storage, the [systememail.Service] that
 // sends, the public URL links start with, a clock, and the logger that warns
 // when the limit on everyone refuses a request.
 func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Requests {
@@ -131,7 +132,7 @@ func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now 
 // [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] unless
 // registration is open, and an [*attemptlimit.Error] wrapping [ErrThrottled]
 // for a client or instance over its limit, all without recording or sending
-// anything, and the error from [systememail.Mailer.Send] after recording.
+// anything, and the error from [systememail.Service.Send] after recording.
 //
 // DESIGN: Two differences remain, and amplop accepts both. A skipped request
 // returns sooner than one that sends. While mail fails, a skipped request
@@ -219,12 +220,12 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	case OutcomeSkipped:
 		return nil
 	case OutcomeNotice:
-		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: r.noticeBody()})
+		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: sensitive.NewText(r.noticeBody())})
 		return err
 	}
 	// A failed send keeps its link: a timed-out message may still arrive, and
 	// no one else holds the secret.
-	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret.Reveal()), Private: true})
+	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: sensitive.NewText(r.linkBody(secret.Reveal())), Private: true})
 	return err
 }
 

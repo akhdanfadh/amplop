@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // NoticeOutcome is how a recovery notice ended without an error worth
@@ -65,7 +66,7 @@ type Notices struct {
 	publicURL *url.URL
 }
 
-// NewNotices returns [Notices] given storage, the [systememail.Mailer]
+// NewNotices returns [Notices] given storage, the [systememail.Service]
 // that sends, and the public URL links start with.
 func NewNotices(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *Notices {
 	return &Notices{storage: storage, mailer: mailer, publicURL: publicURL}
@@ -113,11 +114,11 @@ func (n *Notices) Send(ctx context.Context, recoveredID int64, recoveredAt time.
 	if recoveredID == recipientID {
 		outgoing.Purpose = "recovery notice"
 		outgoing.Subject = "Your amplop administrator account was recovered"
-		outgoing.Body = n.ownBody(state.RecoveredEmail, recoveredAt)
+		outgoing.Body = sensitive.NewText(n.ownBody(state.RecoveredEmail, recoveredAt))
 	} else {
 		outgoing.Purpose = "recovery alert"
 		outgoing.Subject = "An amplop administrator account was recovered"
-		outgoing.Body = n.alertBody(state.RecoveredEmail, recoveredAt)
+		outgoing.Body = sensitive.NewText(n.alertBody(state.RecoveredEmail, recoveredAt))
 	}
 
 	// 3. Send it, and turn a failure retrying cannot fix into an outcome.
@@ -146,7 +147,7 @@ func (n *Notices) Send(ctx context.Context, recoveredID int64, recoveredAt time.
 	// less than none.
 	if isSendError {
 		// The server's reply can quote what amplop sent it, the SMTP password
-		// included, and DBOS keeps this error with the run; the mailer has
+		// included, and DBOS keeps this error with the run; system email has
 		// logged the reply already.
 		state := ""
 		if failed.Unconfirmed {

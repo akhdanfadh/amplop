@@ -67,18 +67,17 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	throttle := session.NewThrottle(db, now)
 	codeThrottle := totp.NewThrottle(db, now, logger)
 	sessions := session.NewService(db, account.New(db), throttle, now)
-	requestMailer := systememail.NewMailer(db, keys, sender, logger)
-	jobMailer := systememail.NewMailer(db, keys, sender.WithTimeout(backgroundSendTimeout), logger)
+	systemMail := systememail.New(db, keys, sender, now, logger)
+	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.NewService(db, setupToken.Reveal(), now)
 
 	return &Area{
 		api: identityapi.Services{
-			EmailVerification:       emailverification.NewService(db, requestMailer, publicURL, now),
+			EmailVerification:       emailverification.NewService(db, systemMail, publicURL, now),
 			Members:                 members.NewService(db, now),
-			SystemEmail:             systememail.NewService(db, keys, now),
-			TestMessages:            systememail.NewTestMessages(db, requestMailer, now),
+			SystemEmail:             systemMail,
 			Registration:            registration.NewService(db, now),
-			RegistrationRequests:    registration.NewRequests(db, requestMailer, publicURL, now, logger),
+			RegistrationRequests:    registration.NewRequests(db, systemMail, publicURL, now, logger),
 			RegistrationCompletion:  registration.NewCompletion(db, now),
 			PasswordResetRequests:   passwordreset.NewRequests(db, now),
 			PasswordResetCompletion: passwordreset.NewCompletion(db, now),
@@ -98,9 +97,9 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			RegistrationCleanup:         registration.NewCleanup(db, now),
 			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
-			RecoveryNotices:             recovery.NewNotices(db, jobMailer, publicURL),
-			PasswordResetLinks:          passwordreset.NewLinks(db, jobMailer, publicURL, now),
-			PasswordChangedNotices:      passwordreset.NewNotices(db, jobMailer, publicURL),
+			RecoveryNotices:             recovery.NewNotices(db, jobSystemMail, publicURL),
+			PasswordResetLinks:          passwordreset.NewLinks(db, jobSystemMail, publicURL, now),
+			PasswordChangedNotices:      passwordreset.NewNotices(db, jobSystemMail, publicURL),
 		},
 		setup:  setups,
 		logger: logger,

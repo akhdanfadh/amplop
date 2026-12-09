@@ -394,6 +394,27 @@ they will go out.
 [Administrator recovery](../backend/README.md#administrator-recovery)
 explains what the command changes.
 
+## Audit log
+
+amplop records some changes to accounts and instance settings in the
+`audit_events` table, e.g. a member's deactivation or a save of the
+system email settings. Not every change is recorded. An event says what
+happened and who was involved, never the values saved or any credential.
+
+| Column | Meaning |
+|---|---|
+| `id` | The event's number, increasing with each event |
+| `occurred_at` | When it happened |
+| `action` | What happened, e.g. `system-email-saved` |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for an instance setting |
+
+To list the newest events:
+
+```sh
+docker compose exec -T postgres psql -U amplop amplop -c 'SELECT id, occurred_at, action, actor_user_id, target_user_id FROM audit_events ORDER BY id DESC LIMIT 50;'
+```
+
 ## Using your own proxy instead of Caddy
 
 If the server already runs nginx or another proxy, turn Caddy off and

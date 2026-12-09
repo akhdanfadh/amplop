@@ -210,7 +210,7 @@ func TestRecoveryNoticeOwnMessage(t *testing.T) {
 		"https://mail.example.com/sign-in", "https://mail.example.com/security",
 		"If you did not ask for this",
 	} {
-		assert.Contains(t, sent.Body, want)
+		assert.Contains(t, sent.Body.Reveal(), want)
 	}
 }
 
@@ -231,9 +231,9 @@ func TestRecoveryNoticeAlertMessage(t *testing.T) {
 		"3 November 2026 at 11:16 UTC", "admin@example.com", "you are also an administrator",
 		"If you did not expect this",
 	} {
-		assert.Contains(t, sent.Body, want)
+		assert.Contains(t, sent.Body.Reveal(), want)
 	}
-	assert.NotContains(t, sent.Body, "/security", "the steps to finish are the recovered administrator's")
+	assert.NotContains(t, sent.Body.Reveal(), "/security", "the steps to finish are the recovered administrator's")
 }
 
 // An alert still goes out when the recovered account no longer exists,
@@ -248,5 +248,5 @@ func TestRecoveryNoticeAlertRecoveredGone(t *testing.T) {
 
 	assert.Equal(t, NoticeSent, outcome)
 	require.Len(t, mailer.sent, 1)
-	assert.Contains(t, mailer.sent[0].Body, "used host recovery on an administrator account.")
+	assert.Contains(t, mailer.sent[0].Body.Reveal(), "used host recovery on an administrator account.")
 }

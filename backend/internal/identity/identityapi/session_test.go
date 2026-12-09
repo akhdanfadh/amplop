@@ -152,6 +152,13 @@ func memberSessions(role account.Role) *fakeSessions {
 	}}
 }
 
+func adminSessions() *fakeSessions {
+	return &fakeSessions{identity: session.Identity{
+		User:   account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin},
+		Access: access.Admin,
+	}}
+}
+
 // assertSessionCookieCleared checks that response clears the session cookie
 // when cleared is true, and sets no cookie otherwise.
 func assertSessionCookieCleared(t *testing.T, response *httptest.ResponseRecorder, cleared bool) {

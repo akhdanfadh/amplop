@@ -17,31 +17,17 @@ import (
 
 const systemEmailPath = "/system-email"
 
-type systemEmailService interface {
-	Settings(ctx context.Context) (*systememail.Settings, error)
-	Save(ctx context.Context, actorID int64, input systememail.Input) (systememail.Settings, error)
-}
-
-type testMessageService interface {
-	Send(ctx context.Context, recipient string) (systememail.TestMessageResult, error)
-}
-
 type systemEmailHandler struct {
-	service      systemEmailService
-	testMessages testMessageService
+	service *systememail.Service
 }
 
-func registerSystemEmail(api *httpapi.API, service systemEmailService, testMessages testMessageService) {
-	handler := systemEmailHandler{service: service, testMessages: testMessages}
+func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
+	handler := systemEmailHandler{service: service}
 
 	registerSystemEmailSettings(api, handler)
 	registerSystemEmailSave(api, handler)
 	registerSystemEmailTestMessage(api, handler)
 }
-
-// ========================
-// System email settings
-// ========================
 
 type systemEmail struct {
 	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent until an administrator saves settings."`
@@ -93,10 +79,6 @@ func systemEmailSettingsOf(settings systememail.Settings) *systemEmailSettings {
 	}
 }
 
-// ========================
-// System email save
-// ========================
-
 // newSystemEmailSettings is the save request body. The web app words its
 // limits as field errors.
 type newSystemEmailSettings struct {
@@ -104,7 +86,7 @@ type newSystemEmailSettings struct {
 	Port        int                  `json:"port" minimum:"1" maximum:"65535"`
 	Security    systememail.Security `json:"security" enum:"tls,starttls,none"`
 	Username    string               `json:"username,omitempty" maxLength:"254" doc:"Omit or leave empty for a server that needs no sign-in."`
-	Password    string               `json:"password,omitempty" writeOnly:"true" maxLength:"255" doc:"Omit or leave empty to keep the saved password, if the host, port, and username are unchanged."`
+	Password    httpapi.SecretText   `json:"password,omitempty" writeOnly:"true" maxLength:"255" doc:"Omit or leave empty to keep the saved password, if the host, port, and username are unchanged."`
 	FromAddress string               `json:"fromAddress" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
 	FromName    string               `json:"fromName" maxLength:"64" pattern:"\\S" patternDescription:"not blank"`
 }
@@ -126,14 +108,14 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 	actor := currentFrom(ctx).Identity.User
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
 	// a blank username means no sign-in. The service checks the From address.
-	saved, err := h.service.Save(ctx, actor.ID.Int64(), systememail.Input{
+	saved, err := h.service.Save(ctx, actor.ID, systememail.Input{
 		Server: systememail.Server{
 			Host:     strings.TrimSpace(in.Body.Host),
 			Port:     in.Body.Port,
 			Security: in.Body.Security,
 			Username: strings.TrimSpace(in.Body.Username),
 		},
-		Password:    in.Body.Password,
+		Password:    in.Body.Password.Text,
 		FromAddress: in.Body.FromAddress,
 		FromName:    in.Body.FromName,
 	})
@@ -180,10 +162,6 @@ func systemEmailSaveProblem(err error) error {
 	return httpapi.InvalidInput(input)
 }
 
-// ========================
-// Test message
-// ========================
-
 const systemEmailNotConfiguredType = httpapi.ProblemPrefix + "system-email-not-configured"
 
 type systemEmailTestMessageRecipient struct {
@@ -218,7 +196,7 @@ func registerSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler
 func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
 }) (*httpapi.Output[systemEmailTestMessageResult], error) {
-	result, err := h.testMessages.Send(ctx, in.Body.Recipient)
+	result, err := h.service.SendTestMessage(ctx, in.Body.Recipient)
 	if err != nil {
 		return nil, testMessageProblem(err)
 	}

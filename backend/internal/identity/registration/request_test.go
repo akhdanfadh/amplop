@@ -119,12 +119,12 @@ func TestRequestLink(t *testing.T) {
 	assert.Equal(t, visitor, sent.To)
 	assert.Equal(t, "Create your amplop account", sent.Subject)
 	assert.True(t, sent.Private, "the body holds the secret")
-	assert.Contains(t, sent.Body, "Someone asked to create an account on amplop at https://mail.example.com with this email address.")
-	assert.Contains(t, sent.Body, "The link expires in 24 hours.")
-	assert.Contains(t, sent.Body, "If you didn't ask for this, you can ignore this email.")
+	assert.Contains(t, sent.Body.Reveal(), "Someone asked to create an account on amplop at https://mail.example.com with this email address.")
+	assert.Contains(t, sent.Body.Reveal(), "The link expires in 24 hours.")
+	assert.Contains(t, sent.Body.Reveal(), "If you didn't ask for this, you can ignore this email.")
 
 	// The link carries the secret; storage keeps only its hash.
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(secretOf(t, sent.Body))
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(secretOf(t, sent.Body.Reveal()))
 	require.NoError(t, err)
 	assert.Equal(t, []Link{{
 		TokenHash: sha256.Sum256(raw), Email: visitor, CreatedAt: testNow, ExpiresAt: testNow.Add(24 * time.Hour),
@@ -150,9 +150,9 @@ func TestRequestNotice(t *testing.T) {
 	assert.Equal(t, visitor, sent.To)
 	assert.Equal(t, "Your email address already has an amplop account", sent.Subject)
 	assert.False(t, sent.Private, "the body holds no secret")
-	assert.Contains(t, sent.Body, "You already have an account there, so no new one was created.")
-	assert.Contains(t, sent.Body, "https://mail.example.com/sign-in\n")
-	assert.NotContains(t, sent.Body, "register/complete")
+	assert.Contains(t, sent.Body.Reveal(), "You already have an account there, so no new one was created.")
+	assert.Contains(t, sent.Body.Reveal(), "https://mail.example.com/sign-in\n")
+	assert.NotContains(t, sent.Body.Reveal(), "register/complete")
 	assert.Empty(t, storage.links)
 	assert.Equal(t, []Attempt{{Email: visitor, ClientPrefix: "192.0.2.1/32", Outcome: OutcomeNotice, CreatedAt: testNow}}, storage.attempts)
 }

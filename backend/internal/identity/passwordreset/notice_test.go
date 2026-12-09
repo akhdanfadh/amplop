@@ -48,8 +48,8 @@ func TestNoticeSent(t *testing.T) {
 	assert.Equal(t, "now@example.com", sent.To)
 	assert.Equal(t, "Your amplop password was changed", sent.Subject)
 	assert.False(t, sent.Private, "the notice holds no secret")
-	assert.Contains(t, sent.Body, "The password of your amplop account at https://mail.example.com was changed on 3 November 2026 at 12:00 UTC")
-	assert.Contains(t, sent.Body, "Contact your amplop administrator.")
+	assert.Contains(t, sent.Body.Reveal(), "The password of your amplop account at https://mail.example.com was changed on 3 November 2026 at 12:00 UTC")
+	assert.Contains(t, sent.Body.Reveal(), "Contact your amplop administrator.")
 }
 
 // A user who is gone, or deactivated since, is not emailed.

@@ -363,7 +363,7 @@ func TestEmailVerificationRedeemSerializes(t *testing.T) {
 type verificationMailer struct{ bodies []string }
 
 func (b *verificationMailer) Send(_ context.Context, outgoing systememail.Outgoing) (int64, error) {
-	b.bodies = append(b.bodies, outgoing.Body)
+	b.bodies = append(b.bodies, outgoing.Body.Reveal())
 	return 1, nil
 }
 

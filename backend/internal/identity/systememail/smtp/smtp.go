@@ -17,6 +17,7 @@ import (
 	gosmtp "github.com/emersion/go-smtp"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -58,7 +59,8 @@ type Sender struct {
 
 // NewSender returns a [Sender] that names itself host in EHLO, a domain or an
 // IP address, dates each message by now, and verifies servers against the
-// system's trusted certificates.
+// system's trusted certificates and the saved host name, over TLS 1.2 or
+// newer.
 func NewSender(host string, now func() time.Time) *Sender {
 	return &Sender{timeout: exchangeTimeout, hello: helloName(host), now: now}
 }
@@ -89,7 +91,7 @@ func helloName(host string) string {
 // server.Username is set. It returns nil once the server accepts the message,
 // a [*systememail.SendError] when the server or network fails, ctx's error
 // when the caller gives up, and a plain error for unsafe input.
-func (s *Sender) Send(ctx context.Context, server systememail.Server, password string, message systememail.Message) error {
+func (s *Sender) Send(ctx context.Context, server systememail.Server, password sensitive.Text, message systememail.Message) error {
 	// 1. Refuse unsafe input before connecting. It is the caller's fault,
 	// not the server's, so it is no SendError.
 	if err := validateSend(server, password, message); err != nil {
@@ -153,7 +155,7 @@ func (s *Sender) Send(ctx context.Context, server systememail.Server, password s
 // DESIGN: this follows [gosmtp.SendMail] step by step. SendMail takes no
 // context or TLS settings, has no plain mode, and returns one error for
 // every step, so it cannot meet the deadline or report a reason.
-func (s *Sender) exchange(ctx context.Context, server systememail.Server, password string, message systememail.Message, body []byte) error {
+func (s *Sender) exchange(ctx context.Context, server systememail.Server, password sensitive.Text, message systememail.Message, body []byte) error {
 	// 1. Connect.
 	dial := s.dial
 	if dial == nil {

@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -26,7 +27,7 @@ func testMessage() systememail.Message {
 		FromName:    "amplop",
 		To:          "admin@example.org",
 		Subject:     "Test message from amplop",
-		Body:        "This is a test message from amplop.\nIt needs no reply.\n",
+		Body:        sensitive.NewText("This is a test message from amplop.\nIt needs no reply.\n"),
 	}
 }
 

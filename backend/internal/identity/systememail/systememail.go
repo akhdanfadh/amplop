@@ -1,17 +1,20 @@
-// Package systememail owns the instance's own mail sender: its settings, test
-// messages, and the [Mailer] that sends amplop's messages with them. It is
-// separate from the mailboxes members connect.
+// Package systememail is the instance's own mail sender, separate from the
+// mailboxes members connect: its settings, its test messages, and the sends
+// of amplop's messages.
 package systememail
 
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -22,7 +25,11 @@ type Security string
 const (
 	SecurityTLS      Security = "tls"      // TLS from the first byte, usually port 465.
 	SecuritySTARTTLS Security = "starttls" // Required upgrade of a plain connection, usually port 587.
-	SecurityNone     Security = "none"     // No protection: local development, never with credentials.
+
+	// SecurityNone sends the whole message unencrypted and unchecked, so it
+	// suits only a server on the same host or a trusted private network. It
+	// takes no credentials.
+	SecurityNone Security = "none"
 )
 
 // Errors for settings that cannot be saved. None includes submitted values.
@@ -53,7 +60,7 @@ var (
 // removes both.
 type Input struct {
 	Server
-	Password    string
+	Password    sensitive.Text
 	FromAddress string
 	FromName    string
 }
@@ -93,34 +100,21 @@ type Change struct {
 	At     time.Time
 }
 
-// Storage keeps the one configuration row.
-type Storage interface {
-	// ReadSystemEmail returns the saved record, nil when none is saved.
-	ReadSystemEmail(ctx context.Context) (*Record, error)
-
-	// UpdateSystemEmail serializes writers, loads the record (nil if absent),
-	// calls update, saves the record it returns, and records that actorID
-	// saved the settings at its time, all in one transaction. The event holds
-	// no setting values.
-	// An error from update rolls back and is returned unchanged.
-	UpdateSystemEmail(ctx context.Context, actorID int64, update func(*Record) (Change, error)) error
-}
-
-type sealer interface {
-	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
-}
-
-// Service reads and saves the settings.
+// Service reads and saves the settings, sends amplop's messages with them,
+// and sends test messages.
 type Service struct {
-	storage    Storage
-	encryption sealer
-	now        func() time.Time
+	storage Storage
+	keys    *encryption.Keyring
+	sender  Sender
+	now     func() time.Time
+	logger  *slog.Logger
 }
 
-// NewService supplies storage, the keys that encrypt the password, and the
-// clock that dates saves.
-func NewService(storage Storage, encryption sealer, now func() time.Time) *Service {
-	return &Service{storage: storage, encryption: encryption, now: now}
+// New returns a [Service] that keeps the settings in storage, seals and
+// opens the password with keys, delivers each message through sender, dates
+// saves and passed tests by now, and logs failed sends to logger.
+func New(storage Storage, keys *encryption.Keyring, sender Sender, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, keys: keys, sender: sender, now: now, logger: logger}
 }
 
 // Settings returns the saved settings, nil when none are saved.
@@ -137,7 +131,7 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 // them, clears their tested time, and returns them. Every successful save is
 // audited, even one that changes nothing. It returns
 // [emailaddress.ErrInvalid] for an invalid From address.
-func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Settings, error) {
+func (s *Service) Save(ctx context.Context, actorID memberid.ID, input Input) (Settings, error) {
 	// 1. Refuse invalid input before any work.
 	from, err := emailaddress.Parse(input.FromAddress)
 	if err != nil {
@@ -150,8 +144,8 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 
 	// 2. Encrypt the password before the write lock is taken.
 	var sealed *Password
-	if input.Password != "" {
-		keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(input.Password), passwordOwner(input.Server))
+	if !input.Password.IsZero() {
+		keyID, ciphertext, err := s.keys.Seal(input.Password, passwordOwner(input.Server))
 		if err != nil {
 			return Settings{}, err
 		}
@@ -224,7 +218,8 @@ func validateInput(input Input) error {
 	}
 	// The username's rule, and SASL PLAIN separates its fields with NUL and
 	// guarantees only 255 octets (RFC 4616).
-	if strings.ContainsFunc(input.Password, unicode.IsControl) || len(input.Password) > maxPasswordBytes {
+	password := input.Password.Reveal()
+	if strings.ContainsFunc(password, unicode.IsControl) || len(password) > maxPasswordBytes {
 		return ErrInvalidPassword
 	}
 	// amplop's choice, stricter than RFC 5322, which allows tabs and folded
@@ -233,7 +228,7 @@ func validateInput(input Input) error {
 		return ErrInvalidFromName
 	}
 	// amplop sends a password only with a username, so one alone is a mistake.
-	if input.Username == "" && input.Password != "" {
+	if input.Username == "" && !input.Password.IsZero() {
 		return ErrPasswordWithoutUsername
 	}
 	return nil

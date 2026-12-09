@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/microtime"
 )
@@ -31,8 +32,7 @@ const (
 type Services struct {
 	EmailVerification       emailVerificationService
 	Members                 membersService
-	SystemEmail             systemEmailService
-	TestMessages            testMessageService
+	SystemEmail             *systememail.Service
 	Registration            registrationService
 	RegistrationRequests    registrationRequestService
 	RegistrationCompletion  registrationCompletionService
@@ -74,7 +74,7 @@ func Register(api *httpapi.API, services Services) {
 	registerSetup(api, services.Setup, services.Throttle, services.FirstAdminSignIn, now)
 	registerSession(api, services.Session, services.CodeSignIn, now)
 	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
-	registerSystemEmail(api, services.SystemEmail, services.TestMessages)
+	registerSystemEmail(api, services.SystemEmail)
 	registerEmailVerification(api, services.EmailVerification)
 	registerMembers(api, services.Members)
 	registerRegistration(api, services.Registration, services.RegistrationRequests, services.RegistrationCompletion)

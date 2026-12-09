@@ -55,7 +55,7 @@ type Service struct {
 	now       func() time.Time
 }
 
-// NewService supplies storage, the [systememail.Mailer] that sends with the
+// NewService supplies storage, the [systememail.Service] that sends with the
 // system email settings, the public URL links start with, and a clock.
 func NewService(storage Storage, mailer mailer, publicURL *url.URL, now func() time.Time) *Service {
 	return &Service{storage: storage, mailer: mailer, publicURL: publicURL, now: now}

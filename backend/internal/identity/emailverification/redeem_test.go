@@ -21,7 +21,7 @@ func requested(t *testing.T) (*memoryStorage, *Service, string) {
 	_, err := service.Request(t.Context(), testUserID)
 	require.NoError(t, err)
 	require.Len(t, mailer.sent, 1)
-	return storage, service, secretOf(t, mailer.sent[0].Body)
+	return storage, service, secretOf(t, mailer.sent[0].Body.Reveal())
 }
 
 // at returns service with its clock at now.

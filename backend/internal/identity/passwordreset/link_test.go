@@ -74,12 +74,12 @@ func TestLinkSent(t *testing.T) {
 	assert.Equal(t, testUser.Email, sent.To)
 	assert.Equal(t, "Reset your amplop password", sent.Subject)
 	assert.True(t, sent.Private, "the body holds the secret")
-	assert.Contains(t, sent.Body, "Someone asked to reset the password of your amplop account at https://mail.example.com.")
-	assert.Contains(t, sent.Body, "The link expires in 1 hour.")
-	assert.Contains(t, sent.Body, "Your password stays the same unless the link is used.")
+	assert.Contains(t, sent.Body.Reveal(), "Someone asked to reset the password of your amplop account at https://mail.example.com.")
+	assert.Contains(t, sent.Body.Reveal(), "The link expires in 1 hour.")
+	assert.Contains(t, sent.Body.Reveal(), "Your password stays the same unless the link is used.")
 
 	// The link carries the secret; storage keeps only its hash.
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(secretOf(t, sent.Body))
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(secretOf(t, sent.Body.Reveal()))
 	require.NoError(t, err)
 	assert.Equal(t, []Link{{
 		TokenHash: sha256.Sum256(raw), UserID: testUser.ID.Int64(), Email: testUser.Email,
@@ -185,7 +185,7 @@ func TestLinkSendFails(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSent, outcome)
 	assert.Len(t, storage.links, 2)
-	assert.NotEqual(t, secretOf(t, mailer.sent[0].Body), secretOf(t, mailer.sent[1].Body))
+	assert.NotEqual(t, secretOf(t, mailer.sent[0].Body.Reveal()), secretOf(t, mailer.sent[1].Body.Reveal()))
 	var counted int
 	for _, attempt := range storage.attempts {
 		if attempt.userID == testUser.ID.Int64() {
