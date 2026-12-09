@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -11,10 +12,72 @@ import (
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
+
+const (
+	flowClientID = "amplop-test.apps.googleusercontent.com"
+	flowSecret   = "test-secret"
+	flowRedirect = "http://localhost:5173/api/v0/connected-accounts/google/callback"
+)
+
+// connectFlowTest is the whole flow and the token access after it:
+// PostgreSQL, the Google emulator with alex and blair, and a member signed
+// in.
+//
+// newConnectFlowTest seeds the emulator with messages and labels, e.g. for
+// a full sync after connecting.
+type connectFlowTest struct {
+	connectedAccountsTest
+	emulator *googleemulator.Emulator
+	google   *google.Client
+	// access is the connected account service the features take their
+	// tokens from, which runs the connect flow too.
+	access  *connectedaccount.Service
+	session uuid.UUID
+}
+
+func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ...googleemulator.Message) connectFlowTest {
+	t.Helper()
+	c := newConnectedAccountsTest(t)
+	emulator := googleemulator.Start(t, googleemulator.Seed{
+		Users: []googleemulator.User{
+			{Email: alexIdentity.Email, Name: "Alex Rivera", UID: alexIdentity.Subject},
+			{Email: blairIdentity.Email, Name: "Blair Chen", UID: blairIdentity.Subject},
+		},
+		Clients:  []googleemulator.Client{{ID: flowClientID, Secret: flowSecret, RedirectURIs: []string{flowRedirect}}},
+		Labels:   labels,
+		Messages: messages,
+	})
+	client := google.New(google.Settings{
+		ClientID: flowClientID, ClientSecret: flowSecret, RedirectURL: flowRedirect, BaseURL: emulator.BaseURL,
+	}, microtime.Now)
+	return connectFlowTest{
+		connectedAccountsTest: c,
+		emulator:              emulator,
+		google:                client,
+		access:                connectedaccount.New(c.db, c.ring, client, microtime.Now),
+		session:               insertConnectingSession(t, c.conn, c.member),
+	}
+}
+
+// consent starts the flow for accountID, agrees on the emulator's consent
+// page as email, and finishes with what it sends back.
+func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (connectedaccount.Account, error) {
+	t.Helper()
+	page, err := f.access.Start(t.Context(), memberid.From(f.member), f.session, accountID)
+	require.NoError(t, err)
+	back := f.emulator.Consent(t, page, email).Query()
+	return f.access.Finish(t.Context(), memberid.From(f.member), f.session, connectedaccount.Callback{
+		State: sensitive.NewText(back.Get("state")), Code: sensitive.NewText(back.Get("code")), Error: back.Get("error"),
+	})
+}
 
 // runFullSync runs every step of accountID's full sync in order, as the
 // workflow does.
@@ -67,7 +130,7 @@ func (f connectFlowTest) gmailAt(t *testing.T, accountID int64) *gmail.Service {
 	token, err := f.access.Token(t.Context(), accountID)
 	require.NoError(t, err)
 	authorized := &http.Client{Transport: &oauth2.Transport{
-		Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token.Value()}),
+		Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token.Reveal()}),
 	}}
 	endpoint := f.emulator.BaseURL.Scheme + "://" + f.emulator.BaseURL.Host + "/"
 	service, err := gmail.NewService(t.Context(), option.WithHTTPClient(authorized), option.WithEndpoint(endpoint))

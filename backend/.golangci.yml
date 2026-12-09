@@ -56,9 +56,9 @@ linters:
         - pattern: ^connectedaccount\.NewAccessToken$
           pkg: ^amplop/internal/mail/connectedaccount$
           msg: >-
-            Get an account's access token from connectedaccount.Access: a
-            token NewAccessToken makes has no Access to hear Google refuse
-            it, so nothing trades the refresh token again.
+            Get an account's access token from connectedaccount.Service's
+            Token: a token NewAccessToken makes has no Service to hear Google
+            refuse it, so nothing trades the refresh token again.
         - pattern: ^(identityapi|mailapi|identityjobs|mailjobs)\.Register$
           pkg: ^amplop/internal/(identity/identity|mail/mail)(api|jobs)$
           msg: >-
@@ -143,7 +143,7 @@ linters:
         linters: [forbidigo]
         text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer|Get an account's access token)"
       # The Google connector builds an access token from each answer of
-      # Google's token endpoint; Access.Token keeps the one it trades for.
+      # Google's token endpoint; Service.Token keeps the one it trades for.
       - path: internal/mail/provider/google/
         linters: [forbidigo]
         text: "because \"Get an account's access token"
@@ -152,9 +152,11 @@ linters:
       # and members handlers. Mail's database and jobs packages make one
       # again from a number they stored: a row or a job's input or step
       # result. Mail's search engine connector and its test kit's fake
-      # engine may make one from a number the engine returns. A test makes
+      # engine may make one from a number the engine returns. Outgoing
+      # messages still carry a member as a number, and make an ID where they
+      # ask connected accounts, until their rework types them. A test makes
       # one for its fakes.
-      - path: (internal/identity/|internal/mail/mail(store|jobs)/|internal/mail/search/(meilisearch|searchtest)/|_test\.go)
+      - path: (internal/identity/|internal/mail/mail(store|jobs)/|internal/mail/search/(meilisearch|searchtest)/|internal/mail/outgoingmessage/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
       # Each area's own package mounts the area; a test mounts one feature

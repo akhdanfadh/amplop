@@ -52,13 +52,20 @@ func (f *fakeSyncs) Request(_ context.Context, userID, accountID int64) (mailsyn
 	return f.reports[accountID], nil
 }
 
+// When the account's last sync ended and when it was asked for, as the
+// reports show them.
+var (
+	alexCreated = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	alexRefused = time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC)
+)
+
 // A request starts the member's account's sync and answers 202 with where
 // it stands.
 func TestSyncAccount(t *testing.T) {
 	syncs := &fakeSyncs{reports: map[int64]mailsync.Report{
 		3: {AccountID: 3, Status: mailsync.StatusComplete, LastSyncedAt: &alexCreated, RequestedAt: &alexRefused},
 	}}
-	api := newAPI(discard, memberCheck, Services{Connections: &fakeConnections{}, Syncs: syncs})
+	api := newAPI(discard, memberCheck, Services{ConnectedAccounts: gmailOffered(), Syncs: syncs})
 
 	response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/3/sync", "")
 
@@ -83,7 +90,7 @@ func TestSyncAccountRefused(t *testing.T) {
 			http.StatusTooManyRequests, syncThrottledType, "15"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := newAPI(discard, memberCheck, Services{Connections: &fakeConnections{}, Syncs: &fakeSyncs{requestErr: c.err}})
+			api := newAPI(discard, memberCheck, Services{ConnectedAccounts: gmailOffered(), Syncs: &fakeSyncs{requestErr: c.err}})
 
 			response := requestAuthenticated(api, http.MethodPost, "/connected-accounts/3/sync", "")
 

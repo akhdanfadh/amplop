@@ -117,10 +117,6 @@ RETURNING id, connected_account_id, from_address, to_addresses, cc_addresses,
     internet_references, status, failure, provider_message_id,
     provider_thread_id, created_at, sent_at, sent_again_as, dismissed_at;
 
--- name: UpdateConnectedAccountEmail :exec
--- Gmail's address for the account, which a send found changed.
-UPDATE connected_accounts SET email = @email WHERE id = @id;
-
 -- name: LockOutgoingMessageAccount :exec
 -- Locks the account a message is sent from, which a send step may give
 -- Gmail's address. A disconnect deletes the account, then its messages, so

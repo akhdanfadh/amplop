@@ -254,6 +254,20 @@ func TestEmulatorRevoke(t *testing.T) {
 	requireRefused(t, "invalid_grant", err)
 }
 
+// Requests counts each request the proxy took by method and path: the
+// code exchange and a refresh are two token requests, and a path no one
+// asked for counts none.
+func TestEmulatorRequests(t *testing.T) {
+	e, cfg := startTestEmulator(t)
+	token := connect(t, e, cfg, "alex@example.com")
+
+	_, err := cfg.TokenSource(t.Context(), &oauth2.Token{RefreshToken: token.RefreshToken}).Token()
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, e.Requests(http.MethodPost, "/oauth2/token"))
+	assert.Zero(t, e.Requests(http.MethodPost, "/oauth2/revoke"))
+}
+
 // Two emulators running at once keep apart: each answers from its own seed,
 // names itself as the issuer, and refuses the other's tokens.
 func TestEmulatorsApart(t *testing.T) {

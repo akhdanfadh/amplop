@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/gmail/v1"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/sensitive"
 )
 
 // errorInvalidGrant is the token endpoint's error for a refresh token it
@@ -36,20 +37,20 @@ var scopes = []string{"openid", "email", gmail.GmailModifyScope}
 
 // AuthCodeURL returns Google's consent page address for state, asking for a
 // refresh token on every connect and sending an S256 challenge for verifier.
-func (c *Client) AuthCodeURL(state, verifier string) string {
-	return c.oauth.AuthCodeURL(state,
+func (c *Client) AuthCodeURL(state, verifier sensitive.Text) string {
+	return c.oauth.AuthCodeURL(state.Reveal(),
 		// Offline access and consent every time, so every connect, a
 		// reconnect included, returns a refresh token.
 		oauth2.AccessTypeOffline, oauth2.ApprovalForce,
-		oauth2.S256ChallengeOption(verifier))
+		oauth2.S256ChallengeOption(verifier.Reveal()))
 }
 
 // Exchange trades code and verifier for a grant, read from Google's token
 // response and its ID token. The grant keeps no expiry: its access token
 // is used once, at once. It returns an error when Google refuses the code,
 // or the ID token is missing or fails a check.
-func (c *Client) Exchange(ctx context.Context, code, verifier string) (connectedaccount.Grant, error) {
-	token, err := c.oauth.Exchange(c.withHTTP(ctx), code, oauth2.VerifierOption(verifier))
+func (c *Client) Exchange(ctx context.Context, code, verifier sensitive.Text) (connectedaccount.Grant, error) {
+	token, err := c.oauth.Exchange(c.withHTTP(ctx), code.Reveal(), oauth2.VerifierOption(verifier.Reveal()))
 	if err != nil {
 		return connectedaccount.Grant{}, redactToken(err)
 	}
@@ -61,7 +62,7 @@ func (c *Client) Exchange(ctx context.Context, code, verifier string) (connected
 	// consent page. Google always sends them; none counts as no Gmail.
 	granted, _ := token.Extra("scope").(string)
 	return connectedaccount.Grant{
-		RefreshToken:  token.RefreshToken,
+		RefreshToken:  sensitive.NewText(token.RefreshToken),
 		AccessToken:   connectedaccount.NewAccessToken(token.AccessToken),
 		Identity:      connectedaccount.Identity{Subject: claims.Subject, Email: claims.Email},
 		EmailVerified: bool(claims.EmailVerified),
@@ -74,14 +75,14 @@ func (c *Client) Exchange(ctx context.Context, code, verifier string) (connected
 // after the time c's clock read just before the request, so the clock that
 // later checks it is the one that set it. It returns an error wrapping
 // [connectedaccount.ErrRefreshRefused] when Google refuses refreshToken.
-func (c *Client) Refresh(ctx context.Context, refreshToken string) (connectedaccount.Renewal, error) {
+func (c *Client) Refresh(ctx context.Context, refreshToken sensitive.Text) (connectedaccount.Renewal, error) {
 	// 1. Read the clock before asking: expires_in counts from when Google
 	// issued the token (RFC 6749 section 5.1), so a time read before the
 	// request makes the expiry early, never late.
 	asked := c.now()
 
 	// 2. Ask. A token with no access token makes the source ask for one.
-	token, err := c.oauth.TokenSource(c.withHTTP(ctx), &oauth2.Token{RefreshToken: refreshToken}).Token()
+	token, err := c.oauth.TokenSource(c.withHTTP(ctx), &oauth2.Token{RefreshToken: refreshToken.Reveal()}).Token()
 	if err != nil {
 		err = redactToken(err)
 		if refused, ok := errors.AsType[*tokenRefusal](err); ok && refused.code == errorInvalidGrant {
@@ -97,8 +98,8 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (connectedacc
 		renewal.Expiry = asked.Add(time.Duration(token.ExpiresIn) * time.Second)
 	}
 	// x/oauth2 keeps the old refresh token when Google sends none.
-	if token.RefreshToken != refreshToken {
-		renewal.RefreshToken = token.RefreshToken
+	if token.RefreshToken != refreshToken.Reveal() {
+		renewal.RefreshToken = sensitive.NewText(token.RefreshToken)
 	}
 	return renewal, nil
 }
@@ -107,10 +108,10 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (connectedacc
 // token of the same Google account issued to amplop's Google project. A token
 // Google no longer knows counts as revoked. It returns an error with only the
 // HTTP status and OAuth error code when Google refuses or fails.
-func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
+func (c *Client) Revoke(ctx context.Context, refreshToken sensitive.Text) error {
 	// The token goes in the body, as RFC 7009 section 2.1 sends it, so no
 	// error that quotes the URL carries it.
-	form := url.Values{"token": {refreshToken}}
+	form := url.Values{"token": {refreshToken.Reveal()}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.revokeURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err

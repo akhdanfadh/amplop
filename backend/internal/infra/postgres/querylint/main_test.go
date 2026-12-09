@@ -16,8 +16,8 @@ var testRules = rules{
 		"sessions":           identityQueries + "sessions.sql",
 		"system_email":       identityQueries + "systememail.sql",
 		"members":            identityQueries,
-		"connected_accounts": mailQueries + "connectedaccounts.sql",
-		"outgoing_messages":  mailQueries + "outgoingmessages.sql",
+		"connected_accounts": mailQueries + "connectedaccount.sql",
+		"outgoing_messages":  mailQueries + "outgoingmessage.sql",
 		"audit_events":       kitQueries + "auditevents.sql",
 	},
 	settingsTables: []string{"system_email"},
@@ -76,7 +76,7 @@ SELECT id FROM sessions WHERE user_id = @user_id FOR UPDATE;
 -- name: UpdateUser :exec
 UPDATE users SET deactivated_at = NULL WHERE id = @id;
 `,
-	mailQueries + "connectedaccounts.sql": `-- name: LockAccountMember :one
+	mailQueries + "connectedaccount.sql": `-- name: LockAccountMember :one
 SELECT (NOT m.active)::boolean AS deactivated
 FROM connected_accounts ca
 JOIN members m ON m.id = ca.user_id
@@ -107,9 +107,9 @@ func with(fsys, more fstest.MapFS) fstest.MapFS {
 	return all
 }
 
-// mailFile returns a file system holding text as mail's connectedaccounts.sql.
+// mailFile returns a file system holding text as mail's connectedaccount.sql.
 func mailFile(text string) fstest.MapFS {
-	return files(map[string]string{mailQueries + "connectedaccounts.sql": text})
+	return files(map[string]string{mailQueries + "connectedaccount.sql": text})
 }
 
 // noOwner is the end of the message for a relation with no owner.
@@ -187,21 +187,21 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			name: "a content table read elsewhere", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: CountAccountBodies :one\nSELECT count(*) FROM outgoing_messages om\nJOIN connected_accounts ca ON ca.id = om.connected_account_id;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: CountAccountBodies names outgoing_messages, which holds message content only " + mailQueries + "outgoingmessages.sql names: move the query there and call it through the database package.",
+				mailQueries + "connectedaccount.sql: CountAccountBodies names outgoing_messages, which holds message content only " + mailQueries + "outgoingmessage.sql names: move the query there and call it through the database package.",
 			},
 		},
 		{
 			name: "a mail query that names users", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: ReadAccountMember :one\nSELECT u.deactivated_at\nFROM connected_accounts ca\nJOIN users u ON u.id = ca.user_id\nWHERE ca.id = @id;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: ReadAccountMember names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
+				mailQueries + "connectedaccount.sql: ReadAccountMember names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
 			},
 		},
 		{
 			name: "a table hidden behind a common table expression", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: ReadUserIDs :many\nWITH users AS (SELECT 1 AS id) SELECT id FROM public.users;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: ReadUserIDs names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
+				mailQueries + "connectedaccount.sql: ReadUserIDs names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
 			},
 		},
 		{
@@ -217,21 +217,21 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			name: "a write to members", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: DeleteMember :exec\nDELETE FROM members WHERE id = @id;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: DeleteMember writes members, a view nothing writes: write the table under it through the query file that owns that table.",
+				mailQueries + "connectedaccount.sql: DeleteMember writes members, a view nothing writes: write the table under it through the query file that owns that table.",
 			},
 		},
 		{
 			name: "an area that writes the audit table", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: InsertAccountAudit :exec\nINSERT INTO audit_events (id, action) VALUES (@id, 'connected');\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: InsertAccountAudit writes audit_events, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.",
+				mailQueries + "connectedaccount.sql: InsertAccountAudit writes audit_events, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.",
 			},
 		},
 		{
 			name: "an area that reads the audit table", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: CountAudits :one\nSELECT count(*) FROM audit_events;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: CountAudits names audit_events, which the database kit owns: add the query to " + kitQueries + "auditevents.sql and call it through the kit.",
+				mailQueries + "connectedaccount.sql: CountAudits names audit_events, which the database kit owns: add the query to " + kitQueries + "auditevents.sql and call it through the kit.",
 			},
 		},
 		{
@@ -247,7 +247,7 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			name: "a write to a table with no owner", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: InsertDraft :exec\nINSERT INTO drafts (id, body) VALUES (@id, @body);\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: InsertDraft writes drafts, which " + noOwner,
+				mailQueries + "connectedaccount.sql: InsertDraft writes drafts, which " + noOwner,
 			},
 		},
 		{
@@ -262,15 +262,15 @@ SELECT count(*) FROM connected_accounts;
 SELECT id FROM users;
 `),
 			want: []string{
-				mailQueries + `connectedaccounts.sql: SQL before the first query's "-- name:" line: start each query with a "-- name:" line, the form querylint reads.`,
-				mailQueries + `connectedaccounts.sql: CountAccounts holds 2 statements: give each query its own "-- name:" line, the form querylint reads.`,
+				mailQueries + `connectedaccount.sql: SQL before the first query's "-- name:" line: start each query with a "-- name:" line, the form querylint reads.`,
+				mailQueries + `connectedaccount.sql: CountAccounts holds 2 statements: give each query its own "-- name:" line, the form querylint reads.`,
 			},
 		},
 		{
 			name: "a name line with no name", migrations: schema, exceptions: []exception{},
 			queries: mailFile("-- name: CountAccounts :one\nSELECT count(*) FROM connected_accounts;\n\n-- name: \n"),
 			want: []string{
-				mailQueries + `connectedaccounts.sql: a "-- name:" line names no query: give it the query's name.`,
+				mailQueries + `connectedaccount.sql: a "-- name:" line names no query: give it the query's name.`,
 			},
 		},
 		{
@@ -284,7 +284,7 @@ SELECT id FROM users;
 			name: "an exception's query name in another file", migrations: schema,
 			queries: mailFile("-- name: DeactivateSessionUser :exec\nUPDATE users SET deactivated_at = now() WHERE id = @id;\n"),
 			want: []string{
-				mailQueries + "connectedaccounts.sql: DeactivateSessionUser writes users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
+				mailQueries + "connectedaccount.sql: DeactivateSessionUser writes users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
 				`querylint's rules.go: the exception "writes users" of DeactivateSessionUser in ` + identityQueries + `sessions.sql is no longer needed: remove it from exceptions.`,
 			},
 		},

@@ -1,11 +1,4 @@
-// Package connectedaccount owns the Gmail accounts members connect. [Service]
-// holds the account rules: saving one once its identity is checked,
-// reconnecting it, listing a member's accounts, and disconnecting one.
-// [Connections] runs the connect flow that feeds them: a state per start, the
-// callback's checks, and the save. [Access] hands the jobs that call Gmail an
-// access token per account, saving what Google says about the refresh
-// token. Google's side sits behind interfaces the google package
-// implements.
+// Package connectedaccount owns the mail accounts members connect and the access tokens their mailbox calls take.
 package connectedaccount
 
 import (
@@ -14,11 +7,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -40,29 +36,24 @@ var (
 	// ErrNameInvalid means an account's name holds a control character or
 	// another line break.
 	ErrNameInvalid = errors.New("account name has a control character")
+	// ErrNotConfigured means the provider has no credentials, i.e. no
+	// administrator set up its client, so no account of it can be connected
+	// or used.
+	ErrNotConfigured = errors.New("provider not configured")
 )
 
 // MaxNameLength is the most characters an account's name may have:
 // amplop's choice, enough for a name beside the address in the sidebar.
 const MaxNameLength = 64
 
-// Input [Connections] never sends; they guard other callers.
-var (
-	errNoSubject      = errors.New("identity has no subject")
-	errNoRefreshToken = errors.New("no refresh token")
-)
-
-// Provider is the service a connected account belongs to.
-type Provider string
+// ProviderName names the service a connected account belongs to.
+type ProviderName string
 
 // ProviderGmail is a Google account's Gmail, reached through the Gmail API.
-const ProviderGmail Provider = "gmail"
+const ProviderGmail ProviderName = "gmail"
 
 // Identity is a Google account as Google's side of the flow read it from an
-// ID token: Google's lasting ID for it and its email. [Connections] passes it
-// on only with the refresh token from the same exchange; [Service] cannot
-// check
-// that pairing.
+// ID token: Google's lasting ID for it and its email.
 type Identity struct {
 	Subject string
 	Email   string
@@ -88,8 +79,8 @@ const (
 // refresh token.
 type Account struct {
 	ID       int64
-	UserID   int64
-	Provider Provider
+	UserID   memberid.ID
+	Provider ProviderName
 	Email    string
 	// Subject is the provider's sub, which stays the same for the account's
 	// life.
@@ -169,8 +160,8 @@ type Credential struct {
 
 // NewAccount is an account to save, before it has an ID.
 type NewAccount struct {
-	UserID    int64
-	Provider  Provider
+	UserID    memberid.ID
+	Provider  ProviderName
 	Email     string
 	Subject   string
 	CreatedAt time.Time // when it is connected
@@ -183,95 +174,98 @@ type Reconnection struct {
 	Credential Credential
 }
 
-// Storage keeps connected accounts.
-type Storage interface {
-	// InsertConnectedAccount gives account an ID, calls seal with it, and
-	// saves account with the credential seal returns, its sync state,
-	// waiting, and the job of its first full sync, in one transaction. It
-	// returns the saved account, or [ErrAlreadyConnected] when
-	// account.UserID already has account.Subject from account.Provider. An
-	// error from seal is returned unchanged; any error saves nothing.
-	InsertConnectedAccount(ctx context.Context, account NewAccount, seal func(accountID int64) (Credential, error)) (Account, error)
-
-	// UpdateConnectedAccount locks userID's account accountID, calls update
-	// with it, saves the email and credential update returns, clears
-	// NeedsReconnectSince, and returns the saved account, in one
-	// transaction. It returns [ErrNotFound] when userID has no such account.
-	// An error from update rolls back and is returned unchanged.
-	UpdateConnectedAccount(ctx context.Context, userID, accountID int64, update func(Account) (Reconnection, error)) (Account, error)
-
-	// ListConnectedAccounts returns userID's accounts with their
-	// credentials, oldest first.
-	ListConnectedAccounts(ctx context.Context, userID int64) ([]StoredAccount, error)
-
-	// RenameConnectedAccount sets the name of userID's account accountID,
-	// clearing it when empty, and returns the account with its credential,
-	// or [ErrNotFound] when userID has no such account.
-	RenameConnectedAccount(ctx context.Context, userID, accountID int64, name string) (StoredAccount, error)
-
-	// DeleteConnectedAccount deletes userID's account accountID, keeps its
-	// credential as a removal, and saves the jobs that revoke it, delete its
-	// stored content, and remove its messages from the search index, in one
-	// transaction. It returns the deleted account with its credential, or
-	// [ErrNotFound] when userID has no such account.
-	DeleteConnectedAccount(ctx context.Context, userID, accountID int64) (StoredAccount, error)
-}
-
-type sealer interface {
-	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
-}
-
-// Service applies the rules for connected accounts.
+// Service applies the rules for connected accounts: the connect flow, the
+// accounts it saves, the access tokens the jobs that call Gmail take for
+// them, and what a disconnect leaves to do.
+//
+// DESIGN: Each account's access token is kept in memory and handed out again
+// until shortly before it expires, while every call still reads the account:
+// a schedule that checks every account each minute would otherwise trade
+// every refresh token at Google each minute. It is never stored. So a
+// process builds one Service, which every feature that calls Gmail takes.
 type Service struct {
-	storage    Storage
-	encryption keyring
-	now        func() time.Time
+	storage  Storage
+	keys     *encryption.Keyring
+	provider Provider
+	now      func() time.Time
+
+	mu   sync.Mutex
+	kept map[int64]keptToken
 }
 
-// NewService supplies storage, the keys that seal refresh tokens and open
-// them to check they still can be, and the clock that dates connects.
-func NewService(storage Storage, encryption keyring, now func() time.Time) *Service {
-	return &Service{storage: storage, encryption: encryption, now: now}
+// New returns the service given storage, the keys that seal refresh tokens
+// and open them, the provider's connector, and the clock that dates
+// connects and expiries.
+func New(storage Storage, keys *encryption.Keyring, provider Provider, now func() time.Time) *Service {
+	return &Service{storage: storage, keys: keys, provider: provider, now: now, kept: make(map[int64]keptToken)}
 }
 
-// Connect saves identity as a new account of userID, with refreshToken
-// sealed, as a Gmail account, and returns it. It returns [ErrAlreadyConnected]
-// when userID has already connected identity.Subject's Gmail, and
+// Offers reports whether accounts of name can be connected and used, i.e.
+// an administrator set up the provider's client.
+func (s *Service) Offers(name ProviderName) bool {
+	return name == ProviderGmail && s.provider.Configured()
+}
+
+// configured returns the provider, or [ErrNotConfigured] when it has no
+// credentials.
+//
+// DESIGN: every method that reaches the provider takes it from here, so
+// none calls it unchecked: a client built without credentials still points
+// at Google's real hosts.
+func (s *Service) configured() (Provider, error) {
+	if !s.provider.Configured() {
+		return nil, ErrNotConfigured
+	}
+	return s.provider, nil
+}
+
+// connect saves identity as a new Gmail account of userID, with
+// refreshToken sealed, and returns it. It returns [ErrAlreadyConnected] when
+// userID has already connected identity.Subject's Gmail, and
 // [emailaddress.ErrInvalid] for an invalid email.
-func (s *Service) Connect(ctx context.Context, userID int64, identity Identity, refreshToken string) (Account, error) {
-	// 1. Refuse an identity or token that cannot be saved before any storage.
-	email, err := parseIdentity(identity, refreshToken)
+func (s *Service) connect(ctx context.Context, userID memberid.ID, identity Identity, refreshToken sensitive.Text) (Account, error) {
+	// 1. Refuse an email that cannot be saved before any storage.
+	email, err := emailaddress.Parse(identity.Email)
 	if err != nil {
 		return Account{}, err
 	}
 
 	// 2. Seal the token for the ID storage gives the account, and save it.
+	// A member deactivated since the callback took the state still gets the
+	// account: both orders, connect then deactivate and deactivate then
+	// connect, leave the same rows, and a deactivation keeps a member's mail
+	// on purpose. No provider work runs for it, since [Service.Token]
+	// refuses a deactivated member and the due syncs skip them. Refusing
+	// would throw away amplop's only copy of a refresh token whose grant
+	// stays at Google, as [Service.Finish] leaves an unsaved grant unrevoked.
 	account := NewAccount{UserID: userID, Provider: ProviderGmail, Email: email, Subject: identity.Subject, CreatedAt: s.now().UTC()}
 	return usable(s.storage.InsertConnectedAccount(ctx, account, func(accountID int64) (Credential, error) {
-		return seal(s.encryption, userID, accountID, refreshToken)
+		return s.seal(userID, accountID, refreshToken)
 	}))
 }
 
-// Reconnect replaces the refresh token of userID's account accountID with
+// reconnect replaces the refresh token of userID's account accountID with
 // refreshToken, takes identity's email as the account's, and returns the
 // account, no longer needing a reconnect. It returns [ErrNotFound] when userID
 // has no such account, [ErrDifferentAccount] when identity is another Google
 // account, and [emailaddress.ErrInvalid] for an invalid email.
-func (s *Service) Reconnect(ctx context.Context, userID, accountID int64, identity Identity, refreshToken string) (Account, error) {
-	// 1. Refuse an identity or token that cannot be saved before any storage.
-	email, err := parseIdentity(identity, refreshToken)
+func (s *Service) reconnect(ctx context.Context, userID memberid.ID, accountID int64, identity Identity, refreshToken sensitive.Text) (Account, error) {
+	// 1. Refuse an email that cannot be saved before any storage.
+	email, err := emailaddress.Parse(identity.Email)
 	if err != nil {
 		return Account{}, err
 	}
 
 	// 2. Seal the token before storage locks the row; the account's ID is
 	// already known.
-	credential, err := seal(s.encryption, userID, accountID, refreshToken)
+	credential, err := s.seal(userID, accountID, refreshToken)
 	if err != nil {
 		return Account{}, err
 	}
 
-	// 3. Under the lock, refuse another Google account, and replace.
+	// 3. Under the lock, refuse another Google account, and replace. A
+	// member deactivated meanwhile keeps the new token, for the reasons
+	// [Service.connect] gives.
 	return usable(s.storage.UpdateConnectedAccount(ctx, userID, accountID, func(current Account) (Reconnection, error) {
 		// Another Google account's token would read and send another
 		// mailbox under this account's name and history.
@@ -283,7 +277,7 @@ func (s *Service) Reconnect(ctx context.Context, userID, accountID int64, identi
 }
 
 // List returns userID's accounts, oldest first, each with its status now.
-func (s *Service) List(ctx context.Context, userID int64) ([]Account, error) {
+func (s *Service) List(ctx context.Context, userID memberid.ID) ([]Account, error) {
 	stored, err := s.storage.ListConnectedAccounts(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -300,7 +294,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Account, error) {
 // and returns the account. It returns [ErrNameTooLong] past
 // [MaxNameLength] characters, [ErrNameInvalid] for a control character or
 // line break, and [ErrNotFound] when userID has no such account.
-func (s *Service) Rename(ctx context.Context, userID, accountID int64, name string) (Account, error) {
+func (s *Service) Rename(ctx context.Context, userID memberid.ID, accountID int64, name string) (Account, error) {
 	parsed, err := parseName(name)
 	if err != nil {
 		return Account{}, err
@@ -334,10 +328,10 @@ func breaksLine(r rune) bool {
 }
 
 // Disconnect deletes userID's account accountID with its credential, which a
-// job then revokes at Google ([Removals.Revoke]), and returns the deleted
+// job then revokes at Google ([Service.Revoke]), and returns the deleted
 // account with the status it had. It returns [ErrNotFound] when userID has
 // no such account.
-func (s *Service) Disconnect(ctx context.Context, userID, accountID int64) (Account, error) {
+func (s *Service) Disconnect(ctx context.Context, userID memberid.ID, accountID int64) (Account, error) {
 	deleted, err := s.storage.DeleteConnectedAccount(ctx, userID, accountID)
 	if err != nil {
 		return Account{}, err
@@ -348,8 +342,8 @@ func (s *Service) Disconnect(ctx context.Context, userID, accountID int64) (Acco
 // CheckToken returns [ErrTokenUnreadable] when no configured key opens
 // credential, the sealed refresh token of userID's account accountID, and
 // nil when one does.
-func (s *Service) CheckToken(userID, accountID int64, credential Credential) error {
-	_, err := openToken(s.encryption, userID, accountID, credential)
+func (s *Service) CheckToken(userID memberid.ID, accountID int64, credential Credential) error {
+	_, err := s.open(userID, accountID, credential)
 	return err
 }
 
@@ -378,36 +372,23 @@ func usable(account Account, err error) (Account, error) {
 	return account, nil
 }
 
-// seal returns refreshToken sealed with encryption for userID's account
-// accountID.
-func seal(encryption sealer, userID, accountID int64, refreshToken string) (Credential, error) {
-	keyID, ciphertext, err := encryption.Seal(sensitive.NewText(refreshToken), tokenOwner(userID, accountID))
+// seal returns refreshToken sealed for userID's account accountID.
+func (s *Service) seal(userID memberid.ID, accountID int64, refreshToken sensitive.Text) (Credential, error) {
+	keyID, ciphertext, err := s.keys.Seal(refreshToken, tokenOwner(userID, accountID))
 	if err != nil {
 		return Credential{}, err
 	}
 	return Credential{KeyID: keyID, Ciphertext: ciphertext}, nil
 }
 
-// openToken returns credential, the sealed refresh token of userID's account
-// accountID, opened with keys, or an error wrapping [ErrTokenUnreadable].
-func openToken(keys opener, userID, accountID int64, credential Credential) (sensitive.Text, error) {
-	token, err := keys.Open(credential.KeyID, credential.Ciphertext, tokenOwner(userID, accountID))
+// open returns credential, the sealed refresh token of userID's account
+// accountID, opened, or an error wrapping [ErrTokenUnreadable].
+func (s *Service) open(userID memberid.ID, accountID int64, credential Credential) (sensitive.Text, error) {
+	token, err := s.keys.Open(credential.KeyID, credential.Ciphertext, tokenOwner(userID, accountID))
 	if err != nil {
 		return sensitive.Text{}, fmt.Errorf("%w: %w", ErrTokenUnreadable, err)
 	}
 	return token, nil
-}
-
-// parseIdentity returns identity's email as [emailaddress.Parse] spells it,
-// or an error when identity or refreshToken cannot be saved.
-func parseIdentity(identity Identity, refreshToken string) (string, error) {
-	if identity.Subject == "" {
-		return "", errNoSubject
-	}
-	if refreshToken == "" {
-		return "", errNoRefreshToken
-	}
-	return emailaddress.Parse(identity.Email)
 }
 
 // tokenOwner returns the owner that binds a sealed refresh token to its user,
@@ -415,6 +396,8 @@ func parseIdentity(identity Identity, refreshToken string) (string, error) {
 //
 // NOTE: A ciphertext copied to another account or user fails to decrypt.
 // Changing the format makes every stored refresh token unreadable.
-func tokenOwner(userID, accountID int64) string {
-	return "connected-account:" + strconv.FormatInt(userID, 10) + ":" + strconv.FormatInt(accountID, 10) + ":google-refresh-token"
+func tokenOwner(userID memberid.ID, accountID int64) string {
+	// The number is written here rather than through fmt, so the bytes do
+	// not depend on how a memberid.ID prints.
+	return "connected-account:" + strconv.FormatInt(userID.Int64(), 10) + ":" + strconv.FormatInt(accountID, 10) + ":google-refresh-token"
 }

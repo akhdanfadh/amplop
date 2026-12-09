@@ -17,6 +17,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
 )
@@ -278,8 +279,8 @@ func TestClientOutgoingRollback(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member,
+	accounts := connectedaccount.New(db, ring, google.New(google.Settings{}, microtime.Now), microtime.Now)
+	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), `CREATE FUNCTION reject_message() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'message rejected'; END $$`)
@@ -313,8 +314,8 @@ func TestClientOutgoingMessage(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member,
+	accounts := connectedaccount.New(db, ring, google.New(google.Settings{}, microtime.Now), microtime.Now)
+	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 

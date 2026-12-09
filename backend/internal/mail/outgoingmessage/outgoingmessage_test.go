@@ -17,6 +17,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 // memoryAccount is a connected account as storage reads it for a send.
@@ -232,17 +233,17 @@ type memoryAccounts struct {
 	storage *memoryStorage
 }
 
-func (memoryAccounts) CheckToken(_, _ int64, credential connectedaccount.Credential) error {
+func (memoryAccounts) CheckToken(_ memberid.ID, _ int64, credential connectedaccount.Credential) error {
 	if credential.KeyID == lostKeyID {
 		return fmt.Errorf("%w: no key %s", connectedaccount.ErrTokenUnreadable, lostKeyID)
 	}
 	return nil
 }
 
-func (a memoryAccounts) List(_ context.Context, userID int64) ([]connectedaccount.Account, error) {
+func (a memoryAccounts) List(_ context.Context, userID memberid.ID) ([]connectedaccount.Account, error) {
 	var accounts []connectedaccount.Account
 	for id, account := range a.storage.accounts {
-		if account.userID != userID {
+		if account.userID != userID.Int64() {
 			continue
 		}
 		status := connectedaccount.StatusUsable
@@ -263,7 +264,7 @@ type failingAccounts struct {
 	fail *bool
 }
 
-func (a failingAccounts) List(ctx context.Context, userID int64) ([]connectedaccount.Account, error) {
+func (a failingAccounts) List(ctx context.Context, userID memberid.ID) ([]connectedaccount.Account, error) {
 	if *a.fail {
 		return nil, errors.New("accounts unavailable")
 	}

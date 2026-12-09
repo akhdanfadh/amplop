@@ -21,7 +21,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/util/encryption"
-	"amplop/internal/util/microtime"
+	"amplop/internal/util/memberid"
 )
 
 // fakeContent records what it is asked to delete, and answers err.
@@ -144,7 +144,7 @@ func TestClientAccountContent(t *testing.T) {
 
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
-	_, err := s.db.DeleteConnectedAccount(t.Context(), member, s.account)
+	_, err := s.db.DeleteConnectedAccount(t.Context(), memberid.From(member), s.account)
 	require.NoError(t, err)
 
 	store := &fakeContent{}
@@ -172,7 +172,7 @@ func newContentStack(t *testing.T) contentStack {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	account, err := connectedaccount.NewService(db, ring, microtime.Now).Connect(t.Context(), member,
+	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 

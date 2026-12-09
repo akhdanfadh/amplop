@@ -9,11 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // testNow is the clock stub clients read.
@@ -46,13 +48,13 @@ func startEmulator(t *testing.T) (*googleemulator.Emulator, *Client) {
 
 // consent runs the consent page for email and returns the code Google sends
 // back, with the verifier it was asked for with.
-func consent(t *testing.T, e *googleemulator.Emulator, client *Client, email string) (string, string) {
+func consent(t *testing.T, e *googleemulator.Emulator, client *Client, email string) (sensitive.Text, sensitive.Text) {
 	t.Helper()
 	state, _ := randomsecret.New()
 	verifier, _ := randomsecret.New()
-	back := e.Consent(t, client.AuthCodeURL(state.Reveal(), verifier.Reveal()), email)
+	back := e.Consent(t, client.AuthCodeURL(state, verifier), email)
 	require.Equal(t, state.Reveal(), back.Query().Get("state"))
-	return back.Query().Get("code"), verifier.Reveal()
+	return sensitive.NewText(back.Query().Get("code")), verifier
 }
 
 // idToken returns an unsigned JWT with claims, as a token response carries
@@ -111,5 +113,25 @@ func tokenResponse(t *testing.T, idClaims map[string]any) map[string]any {
 		"access_token": "access-1", "token_type": "Bearer", "expires_in": 3600,
 		"refresh_token": "refresh-1", "scope": "openid email https://www.googleapis.com/auth/gmail.modify",
 		"id_token": idToken(t, idClaims),
+	}
+}
+
+// A client is configured only with both a client ID and a secret.
+func TestConfigured(t *testing.T) {
+	cases := []struct {
+		name     string
+		settings Settings
+		want     bool
+	}{
+		{"both", Settings{ClientID: testClientID, ClientSecret: testSecret}, true},
+		{"none", Settings{}, false},
+		{"no secret", Settings{ClientID: testClientID}, false},
+		{"no ID", Settings{ClientSecret: testSecret}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, New(tc.settings, microtime.Now).Configured())
+		})
 	}
 }

@@ -129,7 +129,12 @@ type Emulator struct {
 
 	mu    sync.Mutex
 	holds []*HeldReply // the holds no request has matched yet, oldest first
+	// requests counts the requests the proxy took, by method and path.
+	requests map[request]int
 }
+
+// request is one kind of request the proxy takes: a method and a path.
+type request struct{ method, path string }
 
 // Start starts an emulator with seed and stops it when the test ends. The
 // first Start in a test program builds the image from google-emulator/
@@ -149,7 +154,7 @@ func Start(t testing.TB, seed Seed) *Emulator {
 	// at once and takes its handler later; NewTestServer has no loopback
 	// address until it starts.
 	proxy := httptest.NewUnstartedServer(nil)
-	e := &Emulator{BaseURL: &url.URL{Scheme: "http", Host: proxy.Listener.Addr().String()}}
+	e := &Emulator{BaseURL: &url.URL{Scheme: "http", Host: proxy.Listener.Addr().String()}, requests: map[request]int{}}
 
 	// 2. Start the emulator with that address.
 	id, err := c.startEmulator(seed, e.BaseURL)
@@ -219,6 +224,16 @@ func (e *Emulator) Revoke(t testing.TB, token string) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// Requests returns how many requests with method and path, e.g. "POST"
+// and "/oauth2/token", reached the emulator's proxy so far, held ones
+// included. A test counts with it what amplop asked of Google, e.g. that
+// a stopped account made no token request.
+func (e *Emulator) Requests(method, path string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.requests[request{method, path}]
 }
 
 // seedConfig returns seed as emulate takes it, in the shape of amplop's

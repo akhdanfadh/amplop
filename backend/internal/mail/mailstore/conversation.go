@@ -169,7 +169,7 @@ func (db *DB) ReadConversation(ctx context.Context, userID int64, id uuid.UUID) 
 			return fmt.Errorf("read conversation source: %w", err)
 		}
 		read.Source = conversation.Source{
-			Provider: connectedaccount.Provider(source.Provider),
+			Provider: connectedaccount.ProviderName(source.Provider),
 			Address:  source.Email,
 			ThreadID: source.ProviderThreadID,
 		}

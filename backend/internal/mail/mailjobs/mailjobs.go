@@ -13,18 +13,21 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/mail/connectedaccount"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
 // fills it, beside mailapi.Services. A nil field leaves its part of a
 // workflow out, e.g. in tests, or a Gmail one without a Google client.
 type Services struct {
-	ConnectStateCleanup expired
-	AccountRemovals     accountRemovals
-	OutgoingMessages    outgoingMessages
-	FullSyncs           fullSyncs
-	Polls               polls
-	SyncSchedule        dueSyncs
+	// Accounts cleans up connect states and, while it offers Gmail, revokes
+	// disconnected accounts' tokens; the worker then takes runs from
+	// googleQueue.
+	Accounts         *connectedaccount.Service
+	OutgoingMessages outgoingMessages
+	FullSyncs        fullSyncs
+	Polls            polls
+	SyncSchedule     dueSyncs
 	// MessageContent is the store the content deletions delete from.
 	MessageContent        contentStore
 	MessageContentCleanup expired
@@ -56,7 +59,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("register queue %s: %w", searchQueue, err)
 	}
 
-	if err := addConnectStateCleanup(w, services.ConnectStateCleanup); err != nil {
+	if err := addConnectStateCleanup(w, services.Accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addUnusedContentCleanup(w, services.MessageContentCleanup); err != nil {
@@ -72,9 +75,6 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("schedule search rebuild: %w", err)
 	}
 
-	if err := registerAccountRemoval(w, services.AccountRemovals, waits.RevokeRetries, logger); err != nil {
-		return err
-	}
 	if err := registerContentDeletion(w, services.MessageContent, waits.ContentRetries, logger); err != nil {
 		return err
 	}
@@ -84,17 +84,23 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
 		return err
 	}
-	if err := registerSync(w, services.FullSyncs, services.Polls, waits.SyncRetries, logger); err != nil {
+	registerSync(w, services.FullSyncs, services.Polls, waits.SyncRetries, logger)
+	registerMessageBodies(w, services.MessageBodies, logger)
+	if err := registerSearch(w, services.SearchIndex, waits.SearchRetries, logger); err != nil {
 		return err
 	}
-	if err := registerMessageBodies(w, services.MessageBodies, logger); err != nil {
-		return err
+
+	// googleQueue carries removal, sync and body runs: a worker without
+	// Gmail that listened would claim runs it cannot run.
+	if services.Accounts == nil || !services.Accounts.Offers(connectedaccount.ProviderGmail) {
+		return nil
 	}
-	return registerSearch(w, services.SearchIndex, waits.SearchRetries, logger)
+	registerAccountRemoval(w, services.Accounts, waits.RevokeRetries, logger)
+	return w.Listen(googleQueue)
 }
 
 // expired deletes one bounded batch of a feature's expired rows, e.g.
-// [connectedaccount.StateCleanup].
+// messagecontent.Cleanup.
 type expired interface {
 	// DeleteExpired returns how many rows it deleted and whether more may
 	// remain.

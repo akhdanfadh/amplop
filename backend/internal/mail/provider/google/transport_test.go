@@ -17,6 +17,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // A redirect from the token endpoint is not followed, so the code and
@@ -33,7 +34,7 @@ func TestExchangeNoRedirect(t *testing.T) {
 	require.NoError(t, err)
 	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
-	_, err = client.Exchange(t.Context(), "code-1", "verifier-1")
+	_, err = client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
 	require.Error(t, err)
 	assert.False(t, followed)
@@ -72,8 +73,8 @@ func TestClientLoopbackOnly(t *testing.T) {
 	require.NoError(t, err)
 	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
-	_, exchangeErr := client.Exchange(t.Context(), "code-1", "verifier-1")
-	_, refreshErr := client.Refresh(t.Context(), "refresh-1")
+	_, exchangeErr := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
+	_, refreshErr := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
 	_, profileErr := client.Profile(t.Context(), connectedaccount.NewAccessToken("access-1"))
 
 	require.ErrorIs(t, exchangeErr, errNotLoopback)

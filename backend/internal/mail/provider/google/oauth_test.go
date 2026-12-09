@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 func TestAuthCodeURL(t *testing.T) {
@@ -22,7 +23,7 @@ func TestAuthCodeURL(t *testing.T) {
 	require.NoError(t, err)
 	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
-	consentURL, err := url.Parse(client.AuthCodeURL("state-1", "verifier-1"))
+	consentURL, err := url.Parse(client.AuthCodeURL(sensitive.NewText("state-1"), sensitive.NewText("verifier-1")))
 	require.NoError(t, err)
 
 	assert.Equal(t, "http://127.0.0.1:4000/o/oauth2/v2/auth", consentURL.Scheme+"://"+consentURL.Host+consentURL.Path)
@@ -42,7 +43,7 @@ func TestAuthCodeURL(t *testing.T) {
 func TestAuthCodeURLGoogle(t *testing.T) {
 	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, microtime.Now)
 
-	consentURL, err := url.Parse(client.AuthCodeURL("state-1", "verifier-1"))
+	consentURL, err := url.Parse(client.AuthCodeURL(sensitive.NewText("state-1"), sensitive.NewText("verifier-1")))
 	require.NoError(t, err)
 
 	assert.Equal(t, "https://accounts.google.com/o/oauth2/v2/auth", consentURL.Scheme+"://"+consentURL.Host+consentURL.Path)
@@ -56,7 +57,7 @@ func TestExchange(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, grant.RefreshToken)
-	assert.NotEmpty(t, grant.AccessToken.Value())
+	assert.NotEmpty(t, grant.AccessToken.Reveal())
 	assert.Equal(t, alexSubject, grant.Identity.Subject)
 	assert.Equal(t, "alex@example.com", grant.Identity.Email)
 	assert.True(t, grant.EmailVerified)
@@ -80,7 +81,7 @@ func TestExchangeWrongVerifier(t *testing.T) {
 	code, _ := consent(t, e, client, "alex@example.com")
 	other, _ := randomsecret.New()
 
-	_, err := client.Exchange(t.Context(), code, other.Reveal())
+	_, err := client.Exchange(t.Context(), code, other)
 
 	var refused *tokenRefusal
 	require.ErrorAs(t, err, &refused)
@@ -96,7 +97,7 @@ func TestExchangeGmailUnticked(t *testing.T) {
 		return response
 	})
 
-	grant, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+	grant, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 	require.NoError(t, err)
 
 	assert.False(t, grant.GmailGranted)
@@ -110,7 +111,7 @@ func TestExchangeNoRefreshToken(t *testing.T) {
 		return response
 	})
 
-	grant, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+	grant, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 	require.NoError(t, err)
 
 	assert.Empty(t, grant.RefreshToken)
@@ -124,7 +125,7 @@ func TestExchangeNoIDToken(t *testing.T) {
 		return response
 	})
 
-	_, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+	_, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
 	require.ErrorIs(t, err, errNoIDToken)
 }
@@ -140,7 +141,7 @@ func TestExchangeRefusalRedacted(t *testing.T) {
 	require.NoError(t, err)
 	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
-	_, err = client.Exchange(t.Context(), "code-1", "verifier-1")
+	_, err = client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
 	var refused *tokenRefusal
 	require.ErrorAs(t, err, &refused)
@@ -169,7 +170,7 @@ func TestRefreshRevoked(t *testing.T) {
 	code, verifier := consent(t, e, client, "alex@example.com")
 	grant, err := client.Exchange(t.Context(), code, verifier)
 	require.NoError(t, err)
-	e.Revoke(t, grant.RefreshToken)
+	e.Revoke(t, grant.RefreshToken.Reveal())
 
 	_, err = client.Refresh(t.Context(), grant.RefreshToken)
 
@@ -199,7 +200,7 @@ func TestRefreshExpiry(t *testing.T) {
 		"access_token": "access-2", "token_type": "Bearer", "expires_in": 3599,
 	})
 
-	renewal, err := client.Refresh(t.Context(), "refresh-1")
+	renewal, err := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
 	require.NoError(t, err)
 
 	assert.Equal(t, testNow.Add(3599*time.Second), renewal.Expiry)
@@ -210,11 +211,11 @@ func TestRefreshReplacement(t *testing.T) {
 		"access_token": "access-2", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "refresh-2",
 	})
 
-	renewal, err := client.Refresh(t.Context(), "refresh-1")
+	renewal, err := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-2", renewal.AccessToken.Value())
-	assert.Equal(t, "refresh-2", renewal.RefreshToken)
+	assert.Equal(t, "access-2", renewal.AccessToken.Reveal())
+	assert.Equal(t, "refresh-2", renewal.RefreshToken.Reveal())
 }
 
 // The same refresh token sent back is no replacement.
@@ -223,7 +224,7 @@ func TestRefreshSameToken(t *testing.T) {
 		"access_token": "access-2", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "refresh-1",
 	})
 
-	renewal, err := client.Refresh(t.Context(), "refresh-1")
+	renewal, err := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
 	require.NoError(t, err)
 
 	assert.Empty(t, renewal.RefreshToken)
@@ -248,7 +249,7 @@ func TestRefreshOtherRefusals(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			client := stubRefresh(t, test.status, map[string]any{"error": test.code, "error_description": "secret page body"})
 
-			_, err := client.Refresh(t.Context(), "refresh-1")
+			_, err := client.Refresh(t.Context(), sensitive.NewText("refresh-1"))
 
 			var refused *tokenRefusal
 			require.ErrorAs(t, err, &refused)
@@ -301,7 +302,7 @@ func stubRevoke(t *testing.T, status int, body map[string]any) (*Client, *http.R
 func TestRevokeSendsTokenInBody(t *testing.T) {
 	client, got := stubRevoke(t, http.StatusOK, map[string]any{})
 
-	require.NoError(t, client.Revoke(t.Context(), "refresh-1"))
+	require.NoError(t, client.Revoke(t.Context(), sensitive.NewText("refresh-1")))
 
 	assert.Equal(t, "refresh-1", got.PostForm.Get("token"))
 	assert.Empty(t, got.URL.RawQuery)
@@ -312,7 +313,7 @@ func TestRevokeSendsTokenInBody(t *testing.T) {
 func TestRevokeUnknownToken(t *testing.T) {
 	client, _ := stubRevoke(t, http.StatusBadRequest, map[string]any{"error": "invalid_token", "error_description": "Token expired or revoked"})
 
-	require.NoError(t, client.Revoke(t.Context(), "refresh-1"))
+	require.NoError(t, client.Revoke(t.Context(), sensitive.NewText("refresh-1")))
 }
 
 // Any other refusal fails with its status and code, and none of the body.
@@ -329,7 +330,7 @@ func TestRevokeRefused(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			client, _ := stubRevoke(t, test.status, map[string]any{"error": test.code, "error_description": "secret page body"})
 
-			err := client.Revoke(t.Context(), "refresh-1")
+			err := client.Revoke(t.Context(), sensitive.NewText("refresh-1"))
 
 			var refused *tokenRefusal
 			require.ErrorAs(t, err, &refused)

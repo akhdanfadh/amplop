@@ -1,6 +1,7 @@
 package google
 
 import (
+	"amplop/internal/util/sensitive"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ func TestExchangeIDTokenChecks(t *testing.T) {
 				return tokenResponse(t, alexClaims(issuer, now, tc.changes(issuer)))
 			})
 
-			_, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+			_, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
 			require.ErrorIs(t, err, tc.want)
 		})
@@ -52,7 +53,7 @@ func TestExchangeSpellings(t *testing.T) {
 		}))
 	})
 
-	grant, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+	grant, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 	require.NoError(t, err)
 
 	assert.True(t, grant.EmailVerified)
@@ -64,7 +65,7 @@ func TestExchangeAudienceList(t *testing.T) {
 		return tokenResponse(t, alexClaims(issuer, testNow, map[string]any{"aud": []string{testClientID}}))
 	})
 
-	_, err := client.Exchange(t.Context(), "code-1", "verifier-1")
+	_, err := client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
 	require.NoError(t, err)
 }

@@ -76,7 +76,7 @@ type Provider interface {
 }
 
 // tokens hands out access tokens for connected accounts, e.g.
-// [connectedaccount.Access].
+// [connectedaccount.Service].
 type tokens interface {
 	Token(ctx context.Context, accountID int64) (connectedaccount.AccessToken, error)
 }
@@ -326,7 +326,7 @@ func (s *Sending) GiveUp(ctx context.Context, messageID uuid.UUID) (Status, erro
 	return statusOf(ended, err), ignoreGone(err)
 }
 
-// stopped handles err, from [connectedaccount.Access.Token] for message
+// stopped handles err, from [connectedaccount.Service.Token] for message
 // messageID's account. When err stops all work for the account, it ends
 // the message as status, failed with the reason or unknown, and returns its
 // status and true; when the account, and so the message, is gone, it
@@ -376,7 +376,7 @@ func (s *Sending) end(ctx context.Context, messageID uuid.UUID, next Transition)
 }
 
 // stopFailure returns the failure for err, an error of
-// [connectedaccount.Access.Token] that stops all work for the account, and
+// [connectedaccount.Service.Token] that stops all work for the account, and
 // whether it is one.
 func stopFailure(err error) (Failure, bool) {
 	switch {

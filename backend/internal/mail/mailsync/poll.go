@@ -295,7 +295,7 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 		// A message names a mailbox made since they were listed, or one
 		// deleted since the change was recorded: listing them again mends
 		// the first, and leaving out what is still unknown the second.
-		if token.Value() == "" {
+		if token.IsZero() {
 			token, err = p.access.Token(ctx, accountID)
 			if err != nil {
 				return false, err

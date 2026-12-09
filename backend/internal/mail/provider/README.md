@@ -1,0 +1,37 @@
+# Mail providers
+
+A mail provider is a service that keeps a member's mailbox, e.g. Gmail.
+A connector is the one package that talks to one provider: `google` talks to Gmail and to Google's sign-in.
+Each mail feature declares in its own package the interface of what it asks a provider, and `mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
+
+```mermaid
+flowchart LR
+    Accounts["connectedaccount"] --> Google["provider/google"]
+    Sync["mailsync"] --> Google
+    Content["messagecontent"] --> Google
+    Conversations["conversation"] --> Google
+    Labels["label"] --> Google
+    Outgoing["outgoingmessage"] --> Google
+    Google --> Gmail["Gmail and Google sign-in"]
+```
+
+## What holds for every connector
+
+Every call to a saved account's mailbox takes its `connectedaccount.AccessToken`, which `connectedaccount.Service.Token` hands out after it checked that the account may still be used.
+The one call before an account is saved, the connect flow's profile read, takes the grant's own access token, which no `Token` checked.
+A connector reports a token the provider refused by calling the token's `Refused`, so the next `Token` trades the refresh token again; no feature handles that refusal itself, and a token no `Token` handed out reports to no one.
+`google` does it in one place, the transport of its Gmail client.
+
+A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in `mailsync.ErrProviderBusy` when the tries run out.
+These return the provider's error at once: the call that creates a label (Gmail may have made it before failing; the label list read before it is retried), the send's calls (the send, the sending mailbox's address, and the check after an unanswered send), the connect flow's profile read, and the OAuth calls (the code exchange, a refresh, a revoke).
+
+An error from a connector carries the provider's status or error code, never a token or the body of the provider's answer, since errors are logged.
+
+The provider's own IDs are words the features share: the message and thread IDs that `mailsync` saves are what `conversation`, `label`, `messagecontent` and `outgoingmessage` give back to the provider.
+
+## One interface for everything, rejected
+
+One interface in this folder that every feature takes would list in one place what a connector must do.
+It cannot compile: the connector returns the features' own types, e.g. `mailsync.MessagePage`, so this folder would import the features while the features import it, and Go refuses an import cycle ([Import declarations](https://go.dev/ref/spec#Import_declarations)).
+An interface that no feature imports compiles, but then nothing uses it.
+What a connector implements is each feature's interface, e.g. `go doc amplop/internal/mail/mailsync Provider`.

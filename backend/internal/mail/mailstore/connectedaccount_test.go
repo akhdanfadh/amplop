@@ -2,11 +2,13 @@ package mailstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strconv"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -15,17 +17,17 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
-// connectedAccountsTest is a migrated database with two members and the
-// connected account service on it.
+// connectedAccountsTest is a migrated database with two members, and the
+// key that seals their accounts' refresh tokens.
 type connectedAccountsTest struct {
 	db          *DB
 	conn        *pgx.Conn
 	ring        *encryption.Keyring
-	service     *connectedaccount.Service
 	member      int64
 	otherMember int64
 }
@@ -135,7 +137,6 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 		db:          db,
 		conn:        conn,
 		ring:        ring,
-		service:     connectedaccount.NewService(db, ring, microtime.Now),
 		member:      insertConnectingMember(t, conn, "member@example.com"),
 		otherMember: insertConnectingMember(t, conn, "other@example.com"),
 	}
@@ -170,6 +171,45 @@ func (c connectedAccountsTest) storedToken(t *testing.T, userID, accountID int64
 	return token.Reveal()
 }
 
+// insert saves identity as a Gmail account of userID, with refreshToken
+// sealed for it, through storage, and returns the account or storage's
+// error.
+func (c connectedAccountsTest) insert(t *testing.T, userID int64, identity connectedaccount.Identity, refreshToken string) (connectedaccount.Account, error) {
+	t.Helper()
+	account := connectedaccount.NewAccount{
+		UserID: memberid.From(userID), Provider: connectedaccount.ProviderGmail,
+		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
+	}
+	return c.db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {
+		return c.seal(t, userID, accountID, refreshToken), nil
+	})
+}
+
+// reconnect saves identity's email and refreshToken, sealed, as userID's
+// account accountID's through storage, and returns the account or
+// storage's error.
+func (c connectedAccountsTest) reconnect(t *testing.T, userID, accountID int64, identity connectedaccount.Identity, refreshToken string) (connectedaccount.Account, error) {
+	t.Helper()
+	return c.db.UpdateConnectedAccount(t.Context(), memberid.From(userID), accountID, func(connectedaccount.Account) (connectedaccount.Reconnection, error) {
+		return connectedaccount.Reconnection{Email: identity.Email, Credential: c.seal(t, userID, accountID, refreshToken)}, nil
+	})
+}
+
+// list returns userID's accounts, oldest first, as storage lists them,
+// without their credentials.
+func (c connectedAccountsTest) list(t *testing.T, userID int64) ([]connectedaccount.Account, error) {
+	t.Helper()
+	stored, err := c.db.ListConnectedAccounts(t.Context(), memberid.From(userID))
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]connectedaccount.Account, 0, len(stored))
+	for _, account := range stored {
+		accounts = append(accounts, account.Account)
+	}
+	return accounts, nil
+}
+
 // countConnectedAccounts returns how many accounts are saved for anyone.
 func (c connectedAccountsTest) countConnectedAccounts(t *testing.T) int64 {
 	t.Helper()
@@ -186,12 +226,17 @@ var (
 func TestConnectedAccountStorage(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	connectedAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
-	service := connectedaccount.NewService(c.db, c.ring, func() time.Time { return connectedAt })
+	saved := connectedaccount.NewAccount{
+		UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail,
+		Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: connectedAt,
+	}
 
-	account, err := service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.db.InsertConnectedAccount(t.Context(), saved, func(accountID int64) (connectedaccount.Credential, error) {
+		return c.seal(t, c.member, accountID, "refresh-1"), nil
+	})
 	require.NoError(t, err)
 
-	assert.Equal(t, c.member, account.UserID)
+	assert.Equal(t, memberid.From(c.member), account.UserID)
 	assert.Equal(t, connectedaccount.ProviderGmail, account.Provider)
 	assert.Equal(t, "alex@example.com", account.Email)
 	assert.Equal(t, alexIdentity.Subject, account.Subject)
@@ -200,17 +245,17 @@ func TestConnectedAccountStorage(t *testing.T) {
 	_, ciphertext := c.storedCiphertext(t, account.ID)
 	assert.NotContains(t, string(ciphertext), "refresh-1", "the token is stored sealed")
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
-	accounts, err := c.service.List(t.Context(), c.member)
+	accounts, err := c.list(t, c.member)
 	require.NoError(t, err)
 	assert.Equal(t, []connectedaccount.Account{account}, accounts)
 }
 
 func TestConnectedAccountConnectTwice(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	first, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	first, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	_, err = c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-2")
+	_, err = c.insert(t, c.member, alexIdentity, "refresh-2")
 
 	require.ErrorIs(t, err, connectedaccount.ErrAlreadyConnected)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
@@ -223,7 +268,7 @@ func TestConnectedAccountConnectTwice(t *testing.T) {
 func TestConnectedAccountSyncSaved(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 
 	require.NoError(t, err)
 	assert.Equal(t, "waiting", c.syncStatus(t, account.ID))
@@ -236,7 +281,10 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	failed := errors.New("queue unavailable")
 
-	_, err := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{syncErr: failed}), c.ring, microtime.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	failing := c
+	failing.db = New(c.db.pool, fakeAccountJobs{syncErr: failed})
+
+	_, err := failing.insert(t, c.member, alexIdentity, "refresh-1")
 
 	require.ErrorIs(t, err, failed)
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
@@ -249,10 +297,10 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 // token.
 func TestConnectedAccountSameAccountTwoMembers(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	first, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	first, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	second, err := c.service.Connect(t.Context(), c.otherMember, alexIdentity, "refresh-2")
+	second, err := c.insert(t, c.otherMember, alexIdentity, "refresh-2")
 	require.NoError(t, err)
 
 	assert.Equal(t, int64(2), c.countConnectedAccounts(t))
@@ -276,7 +324,7 @@ func TestConnectedAccountConnectDuringConnect(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member connects it again meanwhile, and the first commits.
-	account := connectedaccount.NewAccount{UserID: c.member, Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
+	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	second := postgrestest.Blocked(t, c.conn, func() error {
 		_, err := c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
 			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}, nil
@@ -293,14 +341,14 @@ func TestConnectedAccountConnectDuringConnect(t *testing.T) {
 func TestConnectedAccountReconnect(t *testing.T) {
 	// Given an account whose token Google refused.
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	_, err = c.conn.Exec(t.Context(), "UPDATE connected_accounts SET needs_reconnect_since = now() WHERE id = $1", account.ID)
 	require.NoError(t, err)
 
 	// When the member reconnects it, and Google now reports another email.
 	renamed := connectedaccount.Identity{Subject: alexIdentity.Subject, Email: "alex.rivera@example.com"}
-	reconnected, err := c.service.Reconnect(t.Context(), c.member, account.ID, renamed, "refresh-2")
+	reconnected, err := c.reconnect(t, c.member, account.ID, renamed, "refresh-2")
 	require.NoError(t, err)
 
 	// Then it is the same account, working again with the new token.
@@ -311,16 +359,20 @@ func TestConnectedAccountReconnect(t *testing.T) {
 	assert.Equal(t, "refresh-2", c.storedToken(t, c.member, account.ID))
 }
 
-// Another Google account cannot take an account's place.
-func TestConnectedAccountReconnectDifferentAccount(t *testing.T) {
+// An update that refuses the account it is given saves nothing and
+// returns its error.
+func TestConnectedAccountUpdateRefused(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
+	refused := errors.New("another Google account")
 
-	_, err = c.service.Reconnect(t.Context(), c.member, account.ID, blairIdentity, "refresh-2")
+	_, err = c.db.UpdateConnectedAccount(t.Context(), memberid.From(c.member), account.ID, func(current connectedaccount.Account) (connectedaccount.Reconnection, error) {
+		return connectedaccount.Reconnection{Email: blairIdentity.Email, Credential: c.seal(t, c.member, account.ID, "refresh-2")}, refused
+	})
 
-	require.ErrorIs(t, err, connectedaccount.ErrDifferentAccount)
-	accounts, err := c.service.List(t.Context(), c.member)
+	require.ErrorIs(t, err, refused)
+	accounts, err := c.list(t, c.member)
 	require.NoError(t, err)
 	assert.Equal(t, []connectedaccount.Account{account}, accounts)
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
@@ -328,10 +380,10 @@ func TestConnectedAccountReconnectDifferentAccount(t *testing.T) {
 
 func TestConnectedAccountReconnectOtherMembersAccount(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	_, err = c.service.Reconnect(t.Context(), c.otherMember, account.ID, alexIdentity, "refresh-2")
+	_, err = c.reconnect(t, c.otherMember, account.ID, alexIdentity, "refresh-2")
 
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
@@ -353,7 +405,7 @@ func TestConnectedAccountReconnectDuringDisconnect(t *testing.T) {
 	// When the member reconnects it meanwhile, and the disconnect commits.
 	called := false
 	reconnected := postgrestest.Blocked(t, c.conn, func() error {
-		_, err := c.db.UpdateConnectedAccount(t.Context(), c.member, account.ID, func(connectedaccount.Account) (connectedaccount.Reconnection, error) {
+		_, err := c.db.UpdateConnectedAccount(t.Context(), memberid.From(c.member), account.ID, func(connectedaccount.Account) (connectedaccount.Reconnection, error) {
 			called = true
 			return connectedaccount.Reconnection{Email: alexIdentity.Email, Credential: connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}}, nil
 		})
@@ -369,14 +421,14 @@ func TestConnectedAccountReconnectDuringDisconnect(t *testing.T) {
 
 func TestConnectedAccountList(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	first, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	first, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	_, err = c.service.Connect(t.Context(), c.otherMember, alexIdentity, "refresh-2")
+	_, err = c.insert(t, c.otherMember, alexIdentity, "refresh-2")
 	require.NoError(t, err)
-	second, err := c.service.Connect(t.Context(), c.member, blairIdentity, "refresh-3")
+	second, err := c.insert(t, c.member, blairIdentity, "refresh-3")
 	require.NoError(t, err)
 
-	accounts, err := c.service.List(t.Context(), c.member)
+	accounts, err := c.list(t, c.member)
 	require.NoError(t, err)
 
 	assert.Equal(t, []connectedaccount.Account{first, second}, accounts)
@@ -389,7 +441,7 @@ func TestConnectedAccountColor(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	connect := func(userID int64, n int) connectedaccount.Account {
 		identity := connectedaccount.Identity{Subject: fmt.Sprintf("2000000000000000000%02d", n), Email: fmt.Sprintf("a%d@example.com", n)}
-		account, err := c.service.Connect(t.Context(), userID, identity, "refresh")
+		account, err := c.insert(t, userID, identity, "refresh")
 		require.NoError(t, err)
 		return account
 	}
@@ -400,7 +452,7 @@ func TestConnectedAccountColor(t *testing.T) {
 		accounts = append(accounts, account)
 		colors = append(colors, account.Color)
 	}
-	_, err := c.service.Disconnect(t.Context(), c.member, accounts[1].ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), accounts[1].ID)
 	require.NoError(t, err)
 
 	colors = append(colors, connect(c.member, 3).Color, connect(c.otherMember, 4).Color)
@@ -410,25 +462,25 @@ func TestConnectedAccountColor(t *testing.T) {
 
 	assert.Equal(t, []int{1, 2, 3, 2, 1, 4, 5, 6, 7, 8, 1}, colors,
 		"a freed colour is reused; another member's accounts count apart; the ninth wraps")
-	listed, err := c.service.List(t.Context(), c.member)
+	listed, err := c.list(t, c.member)
 	require.NoError(t, err)
 	assert.Equal(t, 1, listed[0].Color, "the list carries the colour")
 }
 
 func TestConnectedAccountRename(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	renamed, err := c.service.Rename(t.Context(), c.member, account.ID, "Studio")
+	renamed, err := c.db.RenameConnectedAccount(t.Context(), memberid.From(c.member), account.ID, "Studio")
 	require.NoError(t, err)
-	listed, err := c.service.List(t.Context(), c.member)
+	listed, err := c.list(t, c.member)
 	require.NoError(t, err)
-	cleared, err := c.service.Rename(t.Context(), c.member, account.ID, "")
+	cleared, err := c.db.RenameConnectedAccount(t.Context(), memberid.From(c.member), account.ID, "")
 	require.NoError(t, err)
 
 	account.Name = "Studio"
-	assert.Equal(t, account, renamed)
+	assert.Equal(t, account, renamed.Account)
 	assert.Equal(t, []connectedaccount.Account{account}, listed)
 	assert.Empty(t, cleared.Name)
 	var stored *string
@@ -438,10 +490,10 @@ func TestConnectedAccountRename(t *testing.T) {
 
 func TestAccountRenameOtherMember(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.otherMember, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.otherMember, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	_, err = c.service.Rename(t.Context(), c.member, account.ID, "Studio")
+	_, err = c.db.RenameConnectedAccount(t.Context(), memberid.From(c.member), account.ID, "Studio")
 
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 }
@@ -462,7 +514,7 @@ func TestAccountColorDuringConnect(t *testing.T) {
 
 	// When this connect starts, and the other commits once it waits.
 	var connected connectedaccount.Account
-	account := connectedaccount.NewAccount{UserID: c.member, Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
+	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
 		connected, err = c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
 			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{1}}, nil
@@ -479,7 +531,7 @@ func TestAccountColorDuringConnect(t *testing.T) {
 func TestConnectedAccountListEmpty(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 
-	accounts, err := c.service.List(t.Context(), c.member)
+	accounts, err := c.list(t, c.member)
 	require.NoError(t, err)
 
 	assert.NotNil(t, accounts)
@@ -490,27 +542,27 @@ func TestConnectedAccountListEmpty(t *testing.T) {
 // saves the job that revokes it, which needs only the removal's ID.
 func TestConnectedAccountDisconnect(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	keyID, ciphertext := c.storedCiphertext(t, account.ID)
 
-	disconnected, err := c.service.Disconnect(t.Context(), c.member, account.ID)
+	disconnected, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, account, disconnected)
+	assert.Equal(t, account, disconnected.Account)
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
 	jobs := c.removalJobs(t)
 	require.Len(t, jobs, 1)
 	removal, err := c.db.ReadAccountRemoval(t.Context(), jobs[0])
 	require.NoError(t, err)
 	assert.Equal(t, connectedaccount.Removal{
-		UserID: c.member, AccountID: account.ID,
+		UserID: memberid.From(c.member), AccountID: account.ID,
 		Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
 	}, removal)
 	assert.Equal(t, []int64{account.ID}, c.contentJobs(t))
 
 	t.Run("again", func(t *testing.T) {
-		_, err := c.service.Disconnect(t.Context(), c.member, account.ID)
+		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 
 		require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 		assert.Len(t, c.removalJobs(t), 1)
@@ -519,10 +571,10 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 
 func TestConnectedAccountDisconnectOtherMembersAccount(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
-	_, err = c.service.Disconnect(t.Context(), c.otherMember, account.ID)
+	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.otherMember), account.ID)
 
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
@@ -533,12 +585,12 @@ func TestConnectedAccountDisconnectOtherMembersAccount(t *testing.T) {
 // removal and no content deletion.
 func TestDisconnectRollback(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	failed := errors.New("enqueue failed")
 
-	_, removalErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{removalErr: failed}), c.ring, microtime.Now).Disconnect(t.Context(), c.member, account.ID)
-	_, contentErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{contentErr: failed}), c.ring, microtime.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, removalErr := New(c.db.pool, fakeAccountJobs{removalErr: failed}).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	_, contentErr := New(c.db.pool, fakeAccountJobs{contentErr: failed}).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 
 	require.ErrorIs(t, removalErr, failed)
 	require.ErrorIs(t, contentErr, failed)
@@ -553,7 +605,7 @@ func TestDisconnectRollback(t *testing.T) {
 // Deleting a member deletes their accounts and tokens with them.
 func TestConnectedAccountUserDeleted(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	_, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 
 	_, err = c.conn.Exec(t.Context(), "DELETE FROM users WHERE id = $1", c.member)
@@ -593,7 +645,7 @@ func TestConnectedAccountsChecks(t *testing.T) {
 // account and its ciphertext.
 func (c connectedAccountsTest) connectAlex(t *testing.T) (connectedaccount.Account, []byte) {
 	t.Helper()
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	_, ciphertext := c.storedCiphertext(t, account.ID)
 	return account, ciphertext
@@ -609,7 +661,7 @@ func TestAccountAccess(t *testing.T) {
 
 		keyID, _ := c.storedCiphertext(t, account.ID)
 		assert.Equal(t, connectedaccount.AccessState{
-			UserID:     c.member,
+			UserID:     memberid.From(c.member),
 			Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
 		}, state)
 	})
@@ -661,7 +713,7 @@ func TestTokenReplace(t *testing.T) {
 		err := c.db.ReplaceConnectedAccountToken(t.Context(), account.ID, current, c.seal(t, c.member, account.ID, "refresh-2"))
 		require.NoError(t, err)
 
-		accounts, err := c.service.List(t.Context(), c.member)
+		accounts, err := c.list(t, c.member)
 		require.NoError(t, err)
 		assert.Nil(t, accounts[0].NeedsReconnectSince)
 	})
@@ -671,7 +723,7 @@ func TestTokenReplace(t *testing.T) {
 	t.Run("changed", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, read := c.connectAlex(t)
-		_, err := c.service.Reconnect(t.Context(), c.member, account.ID, alexIdentity, "refresh-3")
+		_, err := c.reconnect(t, c.member, account.ID, alexIdentity, "refresh-3")
 		require.NoError(t, err)
 
 		err = c.db.ReplaceConnectedAccountToken(t.Context(), account.ID, read, c.seal(t, c.member, account.ID, "refresh-2"))
@@ -683,7 +735,7 @@ func TestTokenReplace(t *testing.T) {
 	t.Run("gone", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, read := c.connectAlex(t)
-		_, err := c.service.Disconnect(t.Context(), c.member, account.ID)
+		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 		require.NoError(t, err)
 
 		err = c.db.ReplaceConnectedAccountToken(t.Context(), account.ID, read, c.seal(t, c.member, account.ID, "refresh-2"))
@@ -703,11 +755,11 @@ func TestReconnectMark(t *testing.T) {
 		require.NoError(t, c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, current, first))
 		require.NoError(t, c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, current, first.Add(time.Hour)))
 
-		accounts, err := c.service.List(t.Context(), c.member)
+		accounts, err := c.list(t, c.member)
 		require.NoError(t, err)
 		require.NotNil(t, accounts[0].NeedsReconnectSince)
 		assert.Equal(t, first, *accounts[0].NeedsReconnectSince)
-		reconnected, err := c.service.Reconnect(t.Context(), c.member, account.ID, alexIdentity, "refresh-2")
+		reconnected, err := c.reconnect(t, c.member, account.ID, alexIdentity, "refresh-2")
 		require.NoError(t, err)
 		assert.Nil(t, reconnected.NeedsReconnectSince)
 	})
@@ -717,13 +769,13 @@ func TestReconnectMark(t *testing.T) {
 	t.Run("changed", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, read := c.connectAlex(t)
-		_, err := c.service.Reconnect(t.Context(), c.member, account.ID, alexIdentity, "refresh-2")
+		_, err := c.reconnect(t, c.member, account.ID, alexIdentity, "refresh-2")
 		require.NoError(t, err)
 
 		err = c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, read, microtime.Now())
 
 		require.ErrorIs(t, err, connectedaccount.ErrCredentialChanged)
-		accounts, err := c.service.List(t.Context(), c.member)
+		accounts, err := c.list(t, c.member)
 		require.NoError(t, err)
 		assert.Nil(t, accounts[0].NeedsReconnectSince)
 	})
@@ -739,7 +791,9 @@ func (c connectedAccountsTest) seal(t *testing.T, userID, accountID int64, refre
 }
 
 // refreshTokenOwner returns the owner that userID's account accountID's
-// refresh token is bound to.
+// refresh token is bound to. It repeats connectedaccount's tokenOwner,
+// whose bytes that package's TestTokenOwner holds: outgoing messages'
+// tests here need a token connectedaccount opens.
 func refreshTokenOwner(userID, accountID int64) string {
 	return "connected-account:" + strconv.FormatInt(userID, 10) + ":" + strconv.FormatInt(accountID, 10) + ":google-refresh-token"
 }
@@ -758,23 +812,15 @@ func (c connectedAccountsTest) keepRemoval(t *testing.T, accountID int64) int64 
 	return id
 }
 
-// fakeRevoker records the tokens it is asked to revoke.
-type fakeRevoker struct{ revoked []string }
-
-func (f *fakeRevoker) Revoke(_ context.Context, refreshToken string) error {
-	f.revoked = append(f.revoked, refreshToken)
-	return nil
-}
-
 // A removal reads back its token and whether another member connected the
 // same Google account, and deleting it twice is no error.
 func TestAccountRemovalStorage(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	shared, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	shared, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	_, err = c.service.Connect(t.Context(), c.otherMember, alexIdentity, "refresh-2")
+	_, err = c.insert(t, c.otherMember, alexIdentity, "refresh-2")
 	require.NoError(t, err)
-	alone, err := c.service.Connect(t.Context(), c.member, blairIdentity, "refresh-3")
+	alone, err := c.insert(t, c.member, blairIdentity, "refresh-3")
 	require.NoError(t, err)
 	keyID, ciphertext := c.storedCiphertext(t, alone.ID)
 	sharedID, aloneID := c.keepRemoval(t, shared.ID), c.keepRemoval(t, alone.ID)
@@ -786,7 +832,7 @@ func TestAccountRemovalStorage(t *testing.T) {
 
 	assert.True(t, sharedRemoval.Shared)
 	assert.Equal(t, connectedaccount.Removal{
-		UserID: c.member, AccountID: alone.ID,
+		UserID: memberid.From(c.member), AccountID: alone.ID,
 		Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
 	}, aloneRemoval)
 	for range 2 {
@@ -796,29 +842,240 @@ func TestAccountRemovalStorage(t *testing.T) {
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 }
 
-// A kept token opens with the owner it was sealed for, and is revoked at
-// Google only when no other connection is the same Google account.
-func TestAccountRemoval(t *testing.T) {
+// insertConnectingSession adds a session for userID and returns its public
+// ID.
+func insertConnectingSession(t *testing.T, conn *pgx.Conn, userID int64) uuid.UUID {
+	t.Helper()
+	token := sha256.Sum256([]byte(uuid.New().String()))
+	var id uuid.UUID
+	require.NoError(t, conn.QueryRow(t.Context(),
+		"INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES ($1, $2, now(), now(), now() + interval '1 day') RETURNING id",
+		token[:], userID).Scan(&id))
+	return id
+}
+
+// countConnectStates returns how many connect states are saved.
+func countConnectStates(t *testing.T, conn *pgx.Conn) int64 {
+	t.Helper()
+	var count int64
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM connect_states").Scan(&count))
+	return count
+}
+
+// newConnectState returns a state for userID's session, reconnecting
+// accountID unless it is 0.
+func newConnectState(userID int64, session uuid.UUID, accountID int64) connectedaccount.ConnectState {
+	now := microtime.Now().UTC()
+	return connectedaccount.ConnectState{
+		StateHash:    sha256.Sum256([]byte(uuid.New().String())),
+		UserID:       memberid.From(userID),
+		SessionID:    session,
+		AccountID:    accountID,
+		CodeVerifier: sensitive.NewText("verifier-1"),
+		CreatedAt:    now,
+		ExpiresAt:    now.Add(time.Hour),
+	}
+}
+
+// saveConnectState saves state as a start of its user that the throttle
+// lets through.
+func saveConnectState(t *testing.T, db *DB, state connectedaccount.ConnectState) error {
+	t.Helper()
+	return db.InsertConnectState(t.Context(), state.UserID, func([]time.Time) (connectedaccount.ConnectState, error) {
+		return state, nil
+	})
+}
+
+func TestConnectStateStorage(t *testing.T) {
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	state := newConnectState(member, insertConnectingSession(t, conn, member), 0)
+	require.NoError(t, saveConnectState(t, db, state))
+
+	taken, err := db.DeleteConnectState(t.Context(), state.StateHash)
+	require.NoError(t, err)
+
+	assert.Equal(t, state, taken)
+}
+
+// A callback taking a state another callback is taking waits for it, then
+// finds the state gone: a state is taken once.
+func TestConnectStateTakeWaits(t *testing.T) {
+	// Given a callback that has deleted the state and not committed,
+	// imitating DeleteConnectState's delete.
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	state := newConnectState(member, insertConnectingSession(t, conn, member), 0)
+	require.NoError(t, saveConnectState(t, db, state))
+	first, err := db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = first.Rollback(context.Background()) })
+	_, err = first.Exec(t.Context(), "DELETE FROM connect_states WHERE state_hash = $1", state.StateHash[:])
+	require.NoError(t, err)
+
+	// When a second callback takes it meanwhile, and the first commits.
+	second := postgrestest.Blocked(t, conn, func() error {
+		_, err := db.DeleteConnectState(t.Context(), state.StateHash)
+		return err
+	}, "the second callback waits for the first")
+	require.NoError(t, first.Commit(t.Context()))
+
+	// Then the second finds no state.
+	require.ErrorIs(t, postgrestest.Receive(t, second), connectedaccount.ErrStateInvalid)
+}
+
+func TestConnectStateReconnect(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	// Member and other member both connect alex; member also connects blair.
-	shared, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	_, err = c.service.Connect(t.Context(), c.otherMember, alexIdentity, "refresh-2")
-	require.NoError(t, err)
-	alone, err := c.service.Connect(t.Context(), c.member, blairIdentity, "refresh-3")
-	require.NoError(t, err)
-	sharedID, aloneID := c.keepRemoval(t, shared.ID), c.keepRemoval(t, alone.ID)
-	google := &fakeRevoker{}
-	removals := connectedaccount.NewRemovals(c.db, c.ring, google)
+	state := newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)
+	require.NoError(t, saveConnectState(t, c.db, state))
 
-	sharedOutcome, err := removals.Revoke(t.Context(), sharedID)
-	require.NoError(t, err)
-	aloneOutcome, err := removals.Revoke(t.Context(), aloneID)
+	taken, err := c.db.DeleteConnectState(t.Context(), state.StateHash)
 	require.NoError(t, err)
 
-	assert.Equal(t, connectedaccount.RevokeShared, sharedOutcome)
-	assert.Equal(t, connectedaccount.RevokeRevoked, aloneOutcome)
-	assert.Equal(t, []string{"refresh-3"}, google.revoked)
-	_, err = c.db.ReadAccountRemoval(t.Context(), aloneID)
-	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
+	assert.Equal(t, account.ID, taken.AccountID)
+}
+
+// Signing out, or disconnecting the account a state reconnects, ends the
+// flow: the state goes with the row it names.
+func TestConnectStateDeletedWithItsRows(t *testing.T) {
+	// Given a state for a new account in one session, and one reconnecting
+	// an account in another.
+	c := newConnectedAccountsTest(t)
+	session := insertConnectingSession(t, c.conn, c.member)
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+	require.NoError(t, err)
+	require.NoError(t, saveConnectState(t, c.db, newConnectState(c.member, session, 0)))
+	require.NoError(t, saveConnectState(t, c.db, newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)))
+
+	// When the first session signs out and the account is disconnected.
+	_, err = c.conn.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+	require.NoError(t, err)
+	_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	require.NoError(t, err)
+
+	// Then both states are gone.
+	assert.Equal(t, int64(0), countConnectStates(t, c.conn))
+}
+
+// The start sees when each of the user's states was created, and no other
+// user's.
+func TestConnectStateTimes(t *testing.T) {
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	other := insertConnectingMember(t, conn, "other@example.com")
+	session := insertConnectingSession(t, conn, member)
+	first := newConnectState(member, session, 0)
+	require.NoError(t, saveConnectState(t, db, first))
+	require.NoError(t, saveConnectState(t, db, newConnectState(other, insertConnectingSession(t, conn, other), 0)))
+
+	var seen []time.Time
+	err := db.InsertConnectState(t.Context(), memberid.From(member), func(started []time.Time) (connectedaccount.ConnectState, error) {
+		seen = started
+		return newConnectState(member, session, 0), nil
+	})
+	require.NoError(t, err)
+
+	require.Len(t, seen, 1, "only the member's own states")
+	assert.True(t, first.CreatedAt.Equal(seen[0]))
+}
+
+// A start during another start of the member waits for it, and counts
+// its state: with room for one, the second is refused.
+func TestConnectStateStartsCounted(t *testing.T) {
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	session := insertConnectingSession(t, conn, member)
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
+		return db.InsertConnectState(t.Context(), memberid.From(member), func([]time.Time) (connectedaccount.ConnectState, error) {
+			return newConnectState(member, session, 0), pause()
+		})
+	})
+
+	refused := errors.New("no room")
+	second := postgrestest.Blocked(t, conn, func() error {
+		return db.InsertConnectState(t.Context(), memberid.From(member), func(started []time.Time) (connectedaccount.ConnectState, error) {
+			if len(started) > 0 {
+				return connectedaccount.ConnectState{}, refused
+			}
+			return newConnectState(member, session, 0), nil
+		})
+	}, "the second start waits for the first")
+	require.NoError(t, finish())
+
+	require.ErrorIs(t, postgrestest.Receive(t, second), refused)
+	assert.Equal(t, int64(1), countConnectStates(t, conn))
+}
+
+// A deactivated or missing member starts nothing.
+func TestConnectStateDeactivated(t *testing.T) {
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	session := insertConnectingSession(t, conn, member)
+	_, err := conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", member)
+	require.NoError(t, err)
+
+	for _, userID := range []int64{member, missingUserID} {
+		err := db.InsertConnectState(t.Context(), memberid.From(userID), func([]time.Time) (connectedaccount.ConnectState, error) {
+			return newConnectState(member, session, 0), nil
+		})
+
+		require.ErrorIs(t, err, connectedaccount.ErrDeactivated)
+	}
+	assert.Equal(t, int64(0), countConnectStates(t, conn))
+}
+
+// The cleanup deletes states that expired by its cutoff, up to its limit.
+func TestConnectStateCleanup(t *testing.T) {
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	session := insertConnectingSession(t, conn, member)
+	cutoff := microtime.Now().UTC()
+	for _, expiresAt := range []time.Time{cutoff.Add(-2 * time.Hour), cutoff.Add(-time.Hour), cutoff, cutoff.Add(time.Second)} {
+		state := newConnectState(member, session, 0)
+		state.ExpiresAt = expiresAt
+		require.NoError(t, saveConnectState(t, db, state))
+	}
+
+	deleted, err := db.DeleteExpiredConnectStates(t.Context(), cutoff, 2)
+	require.NoError(t, err)
+	assert.Equal(t, 2, deleted)
+
+	deleted, err = db.DeleteExpiredConnectStates(t.Context(), cutoff, 2)
+	require.NoError(t, err)
+	assert.Equal(t, 1, deleted, "the state expiring at the cutoff")
+	assert.Equal(t, int64(1), countConnectStates(t, conn))
+}
+
+// The cleanup leaves an expired state that a sign-out in progress is
+// deleting with its session, and does not wait for it.
+func TestConnectStateCleanupSkipsHeld(t *testing.T) {
+	// Given two expired states, one of them in a session a sign-out is
+	// deleting.
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	signingOut := insertConnectingSession(t, conn, member)
+	cutoff := microtime.Now().UTC()
+	for _, session := range []uuid.UUID{signingOut, insertConnectingSession(t, conn, member)} {
+		state := newConnectState(member, session, 0)
+		state.ExpiresAt = cutoff.Add(-time.Hour)
+		require.NoError(t, saveConnectState(t, db, state))
+	}
+	signOut, err := db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = signOut.Rollback(context.Background()) })
+	_, err = signOut.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", signingOut)
+	require.NoError(t, err)
+
+	// When the cleanup runs meanwhile.
+	var deleted int
+	err = postgrestest.NotBlocked(t, conn, func() (err error) {
+		deleted, err = db.DeleteExpiredConnectStates(t.Context(), cutoff, 10)
+		return err
+	}, "the cleanup waited for the sign-out")
+
+	// Then it deletes only the other state.
+	require.NoError(t, err)
+	assert.Equal(t, 1, deleted)
 }

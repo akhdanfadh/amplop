@@ -45,14 +45,14 @@ type Area struct {
 // New builds the mail area on the database behind pool, saving its jobs
 // through client. keys seals and opens stored tokens, content holds
 // message content, and index is the search index. gmail is the Google
-// client; nil leaves every feature that calls Gmail unbuilt, so Gmail is
-// not offered. Its services count expiries by now and log to logger.
+// client, built with or without credentials: without them Gmail is not
+// offered. Its services count expiries by now and log to logger.
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, gmail *google.Client, content *s3.Store, index *meilisearch.Index, now func() time.Time, logger *slog.Logger) *Area {
 	jobClient := mailjobs.NewClient(client)
 	db := mailstore.New(pool, jobClient)
 
 	// Shared by several features.
-	accounts := connectedaccount.NewService(db, keys, now)
+	accounts := connectedaccount.New(db, keys, gmail, now)
 	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
 
 	area := &Area{
@@ -66,7 +66,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			MessageContent: messagecontent.NewReader(content, db, nil),
 		},
 		jobs: mailjobs.Services{
-			ConnectStateCleanup:   connectedaccount.NewStateCleanup(db, now),
+			Accounts:              accounts,
 			MessageContent:        content,
 			MessageContentCleanup: messagecontent.NewCleanup(content, db, now),
 			SearchIndex:           indexer,
@@ -75,37 +75,31 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		logger: logger,
 	}
 
-	// Asked of the concrete pointer, once. A Gmail field left unset is a nil
-	// interface, which the operations and the jobs read as "Gmail is not
-	// set up": Gmail is not offered, and removals saved while a client was
-	// configured wait for one. A nil service stored in a field would pass
-	// their nil checks.
-	if gmail != nil {
-		area.addGmail(db, keys, accounts, gmail, content, now)
+	// Two sources of "Gmail is configured", accounts.Offers and the nil
+	// fields of the features not yet rebuilt, both from gmail.Configured,
+	// until each feature's rework removes its own nil check here.
+	if gmail.Configured() {
+		area.addGmail(db, accounts, gmail, content, now)
 	}
 	return area
 }
 
-// addGmail builds the features that call Gmail through gmail, which is
-// not nil, and sets them in a's services.
-func (a *Area) addGmail(db *mailstore.DB, keys *encryption.Keyring, accounts *connectedaccount.Service, gmail *google.Client, content *s3.Store, now func() time.Time) {
-	// One Access for every Gmail service the process runs: it keeps each
-	// account's access token in memory.
-	access := connectedaccount.NewAccess(db, keys, gmail, now)
-	fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, gmail, access, now, a.logger)
+// addGmail builds the features that call Gmail through gmail, which has
+// credentials, with accounts' access tokens, and sets them in a's
+// services.
+func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gmail *google.Client, content *s3.Store, now func() time.Time) {
+	fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, gmail, accounts, now, a.logger)
 
-	a.api.Connections = connectedaccount.NewConnections(db, accounts, gmail, now)
 	// Content a member opens before the worker stored it is fetched in the
 	// request, at this process's own Gmail pace.
 	a.api.MessageContent = messagecontent.NewReader(content, db, fetcher)
-	a.api.ConversationActions = conversation.NewActionService(db, access, gmail, a.logger)
-	a.api.Labels = label.NewService(db, access, gmail, a.logger)
+	a.api.ConversationActions = conversation.NewActionService(db, accounts, gmail, a.logger)
+	a.api.Labels = label.NewService(db, accounts, gmail, a.logger)
 
-	a.jobs.AccountRemovals = connectedaccount.NewRemovals(db, keys, gmail)
-	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, access, gmail, now)
-	a.jobs.FullSyncs = mailsync.NewFullSync(db, gmail, access, now)
-	a.jobs.Polls = mailsync.NewPoll(db, gmail, access, now)
-	a.jobs.SyncSchedule = mailsync.NewSchedule(db, gmail, access, now)
+	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, accounts, gmail, now)
+	a.jobs.FullSyncs = mailsync.NewFullSync(db, gmail, accounts, now)
+	a.jobs.Polls = mailsync.NewPoll(db, gmail, accounts, now)
+	a.jobs.SyncSchedule = mailsync.NewSchedule(db, gmail, accounts, now)
 	a.jobs.MessageBodies = fetcher
 }
 

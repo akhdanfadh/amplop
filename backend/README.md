@@ -337,7 +337,7 @@ Google work in the background runs on `amplop.google`;
 members' sends have a queue of their own, so they never wait behind it
 (see [Sending a message](#sending-a-message)).
 
-Its step, `revoke token` (`connectedaccount.Removals.Revoke`), first
+Its step, `revoke token` (`connectedaccount.Service.Revoke`), first
 checks whether another member has connected the same Google account: a
 revocation ends the Google account's whole grant to amplop's Google
 project, theirs included, so it is then left alone (`shared`). Otherwise it
@@ -353,7 +353,8 @@ its outcome, or `account removal failed` with an error holding only
 Google's status and OAuth error code.
 
 The worker registers the workflow, and listens to `amplop.google`, only
-when `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET` are set.
+when `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET` are set
+(`connectedaccount.Service.Offers`), once for the queue's three jobs.
 DBOS would otherwise claim a removal it cannot run for that worker, and
 no other worker could take it. Removals saved while the settings were set
 wait in the queue, with their sealed tokens, until a worker that has them
@@ -480,8 +481,8 @@ history it no longer keeps, goes on into a full sync in the same run. The
 run's output names the kind it ran, `poll` or `full`, and the status it
 left. Each step that calls Gmail takes its own access token
 ([Calling Gmail](#calling-gmail)), so none is ever saved, and one that
-writes only amplop's data asks `Access.Check`, which reads the same state
-without calling Google.
+writes only amplop's data asks `connectedaccount.Service.Check`, which
+reads the same state without calling Google.
 
 **The schedule.** The workflow `amplop.sync-schedule` runs at the start of
 every minute, in UTC (the schedule `amplop.sync.minutely`), and does not
@@ -609,8 +610,9 @@ a step's error ends the sync is `mailsync.EndingOf`:
 
 Gmail's 401 for an access token it no longer accepts is retried like
 Gmail failing. The `google` client has already dropped the token from
-`Access` (below), so the retry trades the refresh token again: a grant
-the member revoked then ends as needing a reconnect.
+`connectedaccount.Service` (below), so the retry trades the refresh
+token again: a grant the member revoked then ends as needing a
+reconnect.
 
 A failure records its time, `failed_at`, and fails the run, so DBOS keeps
 it 30 days. The run logs `sync step failed` with the step and an error
@@ -2434,8 +2436,8 @@ A member connects Gmail accounts with Google's consent page
 (`connectedaccount`). Only an instance with a Google client offers it:
 `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET`, which the deploy
 guide's [Connecting Gmail](../deploy/README.md#connecting-gmail) section
-shows how to create. `mail.New` builds `connectedaccount.Connections`
-only then; without it, `GET /api/v0/connected-accounts/providers` answers
+shows how to create. Without them, `connectedaccount.Service.Offers`
+answers false, and `GET /api/v0/connected-accounts/providers` answers
 `{"offered": []}` instead of `["gmail"]`, and the two starts below, Sync
 Account Now, and the three sends (Send Message, Reply to Message, Send
 Message Again) answer 409 `gmail-not-configured`, the syncs and sends
@@ -2505,7 +2507,7 @@ everywhere, 404 `connected-account-not-found`, like a missing one.
    Without a Google client, e.g. one removed while a member was at
    Google, it answers `failed` and leaves the state, which the flow never
    used, to expire.
-3. `connectedaccount.Connections.Finish` deletes the state before any
+3. `connectedaccount.Service.Finish` deletes the state before any
    check, so it is used up whatever follows; trades the code with the
    verifier; checks the refresh token, the granted Gmail scope, and the
    ID token's verified email; calls Gmail's `users.getProfile`, whose
@@ -2534,7 +2536,7 @@ refresh token to `account_removals`, and saves the
 [account removal](#account-removal) job and the job that deletes the
 account's stored content ([Content deletion](#content-deletion)).
 Jobs already running for the
-account stop when `Access.Token` finds it gone.
+account stop when `connectedaccount.Service.Token` finds it gone.
 
 ### Sending mail
 
@@ -3631,11 +3633,14 @@ would show nothing.
 
 A server test checks what a client sees, over HTTP, from amplop's real
 server and worker on a PostgreSQL database of the test's own. It lives
-in `internal/server/apitests`: one file per feature, and one per part of
-the kit for the kit's own tests. Every test there calls `t.Parallel()`
-itself, so the package's tests run side by side, and the package's
-`TestMain` calls `servertest.Main`. A rule on the whole exported contract
-needs no server and sits in `internal/server/contract_test.go`.
+in `internal/server/apitests`, in a file named for what it tests: the
+handler file whose operations it calls, e.g.
+`connectedaccount_connect_test.go` for `connectedaccount_connect.go`,
+or a part of the server or the kit, e.g. `worker_test.go`. Every test
+there calls `t.Parallel()` itself, so the package's tests run side by
+side, and the package's `TestMain` calls `servertest.Main`. A rule on
+the whole exported contract needs no server and sits in
+`internal/server/contract_test.go`.
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
@@ -3895,9 +3900,9 @@ every feature of the area once, for `server` to mount.
   `identity.New` gives a job's email a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
-  `mail.New` builds the features that call Gmail only when it gets a
-  Google client. `identity.NewRecovery` builds administrator recovery
-  alone, from the pool and the job client, for `recover-admin`.
+  `mail.New` builds the features that call Gmail only when its Google
+  client has credentials. `identity.NewRecovery` builds administrator
+  recovery alone, from the pool and the job client, for `recover-admin`.
 - `server` runs amplop's two processes. `Serve` and `RunWorker` each take
   their settings, clock, logger, and listener as values, open the
   database and the job client, build the connectors as their role needs
@@ -4078,7 +4083,7 @@ For a job that runs once per request, follow the recovery notice
 ### Calling Gmail
 
 A job that calls Gmail, e.g. synchronization or sending, takes an access
-token for the account from `connectedaccount.Access.Token` in each step
+token for the account from `connectedaccount.Service.Token` in each step
 that calls Gmail, and passes it to the `google` client's Gmail methods.
 A token lasts as long as Google's `expires_in` said, usually an hour.
 `Token` does what Google's refresh tokens need:
@@ -4090,9 +4095,9 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   error comes as before, and drops the token of an account found stopped;
   keeping a new token drops the expired ones. When any Gmail call
   answers 401, the `google` client's transport calls the token's
-  `Refused`, which drops it from `Access` unless a newer one replaced it,
-  so the job's next try, a send's or a sync's, trades the refresh token
-  again. No feature handles the 401 itself.
+  `Refused`, which drops it from `connectedaccount.Service` unless a
+  newer one replaced it, so the job's next try, a send's or a sync's,
+  trades the refresh token again. No feature handles the 401 itself.
 
 - It saves a replacement refresh token Google sends before handing out
   the access token, and never revokes the one replaced.
@@ -4105,7 +4110,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 - When Google's token endpoint fails instead, e.g. in an outage, its
   error wraps `connectedaccount.ErrRefreshFailed`, so a job can tell
   Google's failure from its own storage's, which `Token` returns as is.
-- `Access.Check` answers the same stop errors, `ErrTokenUnreadable`
+- `Service.Check` answers the same stop errors, `ErrTokenUnreadable`
   included, without asking Google, for a step that writes only amplop's
   data but must still stop for a stopped account.
 - It writes only against the token it read, so a reconnect or another
@@ -4119,11 +4124,12 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   that must not act for an account gone since, e.g. one sending mail,
   checks again where it acts.
 
-Build the job's service in `addGmail` (`internal/mail/mail.go`), as
-`connectedaccount.Removals` is, with the area's one `Access` where it
-needs a token: `addGmail` runs only when a Google client is configured,
-so the job's field in `mailjobs.Services` stays nil otherwise. A nil
-service stored in it would pass the worker's nil check.
+Build the job's service in `addGmail` (`internal/mail/mail.go`) with the
+area's one `connectedaccount.Service` where it needs a token: `addGmail`
+runs only when the Google client has credentials, so the job's field in
+`mailjobs.Services` stays nil otherwise. The worker listens to
+`amplop.google` only while `Service.Offers` is true for Gmail, so a job
+on that queue needs no listen of its own.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return
