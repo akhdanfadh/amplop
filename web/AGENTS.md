@@ -39,6 +39,7 @@ Two messages need more than they say:
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
 - A feature with its own advice after a write whose outcome is unknown uses the helpers beside `userMessage`, e.g. `uncertainMessage`, instead of repeating their rules.
+- After a form's `send`, code acts on `"done"`, or on `"refused"` for what that refusal means to this form, e.g. an expired link; `"left"` means the form was gone when the answer came, and nothing acts on it.
 
 ## Routes and links
 

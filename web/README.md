@@ -375,22 +375,10 @@ const form = useAppForm({
   `revalidateLogic()` runs the check from the first submit, then on every change, so errors appear after a submit and update as the member types.
 - **Sending.**
   `request.send` awaits the generated mutation hook's `mutateAsync`, and `onSubmit` awaits `send`, so TanStack Form's `isSubmitting` lasts as long as the request: the fields lock, the button shows its `working` words and ignores presses (React Aria's `isPending`), and `Form` ignores Enter.
-  A submit started from a field moves focus to the button, which stays focusable while pending; after a submit, `Form` moves focus to the first invalid field.
-  `send` returns the outcome: `"done"` with the answer, `"refused"` with the `ApiError`, or `"left"` when the form was gone when the answer came (`useMounted`), so a late answer cannot navigate from a page the member has left.
-  Code after it acts only on `"done"`, or on `"refused"` for a form-specific end, e.g. an expired link.
-  A failure that is not the request's `ApiError` is a fault: `send` throws it, and `Form` shows it on the app's crash screen.
+  `Form`'s doc comment says where focus goes on a submit.
 - **Request failures** stay in the mutation (`create.error`), and an edit clears one with `create.reset()`.
-  `request.summary` builds the summary under the button from a function that words the failure, which `RequestError` (`src/components/request-error.tsx`) shows as an alert, announced as it appears: the request's message, then rejected inputs no field shows.
-  When every rejected input shows on a field, the summary is empty and no request reference shows, since the fields tell the whole refusal.
-  `request.reference` is the failure's request reference only for a fault (a 5xx or a lost answer), so a refusal, e.g. a wrong password, shows none.
-- **Field kinds** are `TextField`, `EmailField`, `PasswordField`, `ChoiceField`, radios with a line about each, `SelectField`, one choice from a list that opens under it, each option stepped in by its `depth`, and `CodeField`, a one-time code in boxes.
-  Each takes a `label` and an optional `description` shown before the control; all but `ChoiceField` also take `optional`, and all but `ChoiceField` and `SelectField` also take `labelAction`, a link or button beside the label, e.g. "Forgot password?".
-  `TextField` takes `text="literal"` for a value typed exactly, e.g. a host name, and `inputMode="numeric"` with `width="short"` for a number that names something, e.g. a port; the form keeps it as typed and the schema turns it into the number the API takes.
-  `autoComplete="off"`, for a value that is not the member's own, e.g. a mail server's username and password, also asks password managers to stay out; `fields.tsx` says which do.
-- **Several submit buttons**, e.g. "Save and send test" and "Save only", each name an `action`; `onSubmit` gets the pressed one's as `meta.action`, with `onSubmitMeta` as the default, and Enter in a field presses the first.
-  Only the pressed button shows its `working` words; the others wait.
-- **Message editor rows** are `FromField`, the quiet select of the member's connected accounts (a value of 0 while none is chosen, an account whose `allowedActions` lack `send` listed but not choosable, and a `description` under the row); `RecipientsField`, chips by the `isAddress` it is given, with `after` for the row's end and `onTyping` for typed text not yet a chip; `SubjectField`; and `MessageField`, with `focus="mount"` to start in it.
-  They render through `RowFrame`: a muted label on the left, a hairline under the row, the error under the value.
-  A part several forms share, e.g. both editors' recipient rows, is a `withFieldGroup` over the fields each form names.
-- **A new field kind** goes in `src/components/form/fields.tsx` with its first form: render the control through `FieldFrame` for a stacked field, or `RowFrame` for a message editor's row (a React Aria control that holds its own label, as `ChoiceField`'s radio group and `SelectField`'s select do, builds the same parts in its own `Field`); each reads the field from `useFieldContext` and gives the control its id, name, value, lock, `aria-invalid`, and `aria-describedby`, and a function that sets the value; then add it to `fieldComponents` in `app-form.ts`.
-  Its browser test joins `app-form.browser.test.tsx`.
+  `request.summary` builds what `RequestError` shows under the button, from a function that words the failure.
+- **Field kinds** are the members of `fieldComponents`.
+- **Several submit buttons**, e.g. "Save and send test" and "Save only", each name an `action`, with `onSubmitMeta` as the default; `Form`'s and `SubmitButton`'s doc comments say how `onSubmit` gets it and which button shows its `working` words.
+- **A new field kind** goes in `src/components/form/fields.tsx` with its first form: render the control through `FieldFrame` for a stacked field, or `RowFrame` for a message editor's row (a React Aria control that holds its own label, as `ChoiceField`'s radio group and `SelectField`'s select do, builds the same parts in its own `Field`); each reads the field from `useFieldContext` and gives the control its id, name, value, lock, `aria-invalid`, and `aria-describedby`, and a function that sets the value; then add it to `fieldComponents`.
+  Its browser test joins `src/components/form/app-form.browser.test.tsx`.
