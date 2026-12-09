@@ -35,10 +35,10 @@ import {
 } from "./text";
 
 /**
- * OutboxPage is the Outbox (DESIGN.md "Outbox"): its list of the member's
- * messages beside reader, the reading pane, as a place's mail. openId is
- * the message reader holds; pane says what was opened: the list, with
- * nothing in the reading pane, or the reader.
+ * OutboxPage is the Outbox: its list of the member's messages beside
+ * reader, the reading pane, as a place's mail. openId is the message reader
+ * holds; pane says what was opened: the list, with nothing in the reading
+ * pane, or the reader.
  *
  * DESIGN: no search box and no picking: search finds mail, which these
  * messages are not until Gmail has them, and the Outbox has no action on
@@ -97,8 +97,8 @@ export function OutboxPage({
 /**
  * OutboxList lists the member's messages from amplop in two sections, those
  * not sent yet (the API's outstanding) and those done, in the order the API
- * lists them, each opening in the reading pane (DESIGN.md "Outbox"). An
- * empty section is left out. openId is the message the pane shows.
+ * lists them, each opening in the reading pane. An empty section is left
+ * out. openId is the message the pane shows.
  *
  * DESIGN: the list has no aria-busy: it is read again every 2 s while a
  * message is being sent, and marking each read busy would make screen

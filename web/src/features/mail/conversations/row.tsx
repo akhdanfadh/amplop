@@ -62,8 +62,8 @@ export function rowHeight(): number {
 
 /**
  * headingHeight returns a list section heading's height in pixels: 2 rem,
- * 32 px at the browser's usual 16 px text, a nav row's (DESIGN.md "List
- * sections"); in rem as rowHeight is.
+ * 32 px at the browser's usual 16 px text, a nav row's; in rem as rowHeight
+ * is.
  */
 export function headingHeight(): number {
   return 2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);

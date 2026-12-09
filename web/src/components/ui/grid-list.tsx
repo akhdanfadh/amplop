@@ -109,11 +109,12 @@ function GridListLoadMore({ className, ...props }: GridListLoadMoreItemProps) {
 }
 
 /**
- * GridListSectionHeader names the rows of the GridListSection it opens
- * (DESIGN.md "List sections"): a muted band, the sidebar's surface, with
- * the name in small text from the rows' edge, as tall as the list's
- * headingSize. React Aria names the section by it, and arrow keys pass it
- * by, from row to row.
+ * GridListSectionHeader names the rows of the GridListSection it opens: a
+ * muted band, the sidebar's surface, with the name in small text from the
+ * rows' edge, as tall as the list's headingSize. React Aria names the
+ * section by it, and arrow keys pass it by, from row to row.
+ *
+ * DESIGN: the one section header, so every list with sections looks alike.
  */
 function GridListSectionHeader({ children }: { children: string }) {
   return (

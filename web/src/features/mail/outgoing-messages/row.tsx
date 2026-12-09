@@ -18,13 +18,13 @@ import { outboxRowName, rowReason, rowTo } from "./text";
 export type RowAccount = { color: AccountColor; email: string; name: string | null };
 
 /**
- * OutboxRow is one message in the Outbox's list (DESIGN.md "Outbox"): To
- * and its recipients, by mail's rules for names, and the date it was
- * saved; its subject; its status as an icon and word, then a short reason.
- * It is led by its first recipient's initials, ringed in account's colour
- * unless the list shows one account (ringed false). It opens the message
- * in the reading pane, as a conversation's row does; openStore says which
- * message the pane shows; now is the day its date is shown at.
+ * OutboxRow is one message in the Outbox's list: To and its recipients, by
+ * mail's rules for names, and the date it was saved; its subject; its
+ * status as an icon and word, then a short reason. It is led by its first
+ * recipient's initials, ringed in account's colour unless the list shows
+ * one account (ringed false). It opens the message in the reading pane, as
+ * a conversation's row does; openStore says which message the pane shows;
+ * now is the day its date is shown at.
  *
  * DESIGN: no unread weight and no checkbox: the member wrote each message,
  * and the Outbox has no action on several at once.

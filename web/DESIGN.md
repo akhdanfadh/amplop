@@ -138,32 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Outbox
-
-The member's messages from amplop, as a mail place: the list beside the reading pane, one shown at a time on a phone ("Panes and widths").
-Its heading, Outbox, heads the list, or sits in the top bar on a phone.
-No search box, no picking, and no row actions: search finds mail, which these messages are not until Gmail has them, and nothing acts on several messages at once.
-Statuses read again every 2 s while one is waiting or sending (`useOutbox`).
-
-- **List:** two sections, each newest first by when each was saved: "Not sent yet", the messages the API calls outstanding (waiting, sending, or failed or unconfirmed and neither sent again nor dismissed: what the sidebar counts), then "Done", the rest, Sent, Tried again, and Dismissed.
-  A section with no messages is left out, heading and all.
-  A message changes section as soon as a read gives its new status, with no animation, as mail lists' rows come and go; the open one stays open, and keyboard focus stays on its row.
-  The API keeps at most 50, outstanding ones first, so newer done messages never push out one that needs the member; the list's end says "amplop keeps up to 50 messages here, dropping the oldest done ones first. What you send from Gmail itself is in Sent, not here."
-- **Section heading** (`GridListSectionHeader`): a 32 px band (2 rem, so it grows with the text) in `muted`, the sidebar's surface, a step off the page in both themes; its name in 12 px `foreground`, weight 500, from the rows' 16 px edge.
-  React Aria's `GridListSection` names its rows by it for a screen reader; arrow keys pass it by.
-  A list that ever needs sections uses this one.
-- **Row, three lines,** a conversation's row's size: "To" in `muted-foreground`, then the recipients by mail's rules for names (To, Cc, then Bcc; "no one" for none), and the date it was saved / subject / the status as its icon and word in its tone's colour, without a pill (`StatusWord`, "Status badges"), then "·" and a short reason in muted text: why it failed, what an unconfirmed one asks, "You sent it again as a new message.", or, once dismissed, "It wasn't sent." or "It may have been sent."; nothing after Waiting, Sending, or Sent, which say it alone.
-  One recipient shows as its address, left to right whatever its letters; several each keep their own direction, as a conversation's senders do.
-  A 36 px initials avatar of the first recipient leads, ringed in the sending account's colour where accounts mix.
-  No unread weight and no checkbox: the member wrote each message.
-  A message sent again reads Tried again, neutral: its copy carries the status that matters.
-  A dismissed one reads Dismissed, neutral, its bell off (`BellOff`): the member chose to leave it; sent again after, it reads Tried again.
-- **States:** placeholder rows while the list loads; a `ReadError` with Try again when it can't; a failed reread keeps the rows under a `ReadError` saying they may be out of date; an empty Outbox says "Nothing sent from amplop yet", what will show, and to write one with Compose.
-- **Reading pane:** a conversation's frame ("Reading pane"): the pinned toolbar, with Back on a phone and later the message's own actions; the subject; the sending account's mark, or its address once the account is gone.
-  Then the status in a `card`, the compose window's summary ("Compose and reply") without Open in Outbox: a mark, one line, the reason or the account and time, and the actions in a bar (Send again or Edit and send, then Dismiss, then Open Connected accounts; or See how the new try went); the status shows in place as a message opens and rises only when it changes while open.
-  Then the message, open, as in a conversation, without folding, its details naming the account as "Sent from".
-  With nothing open, "No message open."
-
 ### Search
 
 - **The box** heads the list ("Search mail", a search input in an `input-group`), from 1024 px; below that the top bar's search icon turns the bar into the box, with a Back arrow ("Phones").

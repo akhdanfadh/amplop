@@ -27,11 +27,11 @@ import {
 const notFound = 404;
 
 /**
- * OutgoingReader is the Outbox's reading pane for the message id
- * (DESIGN.md "Outbox"): as a conversation's, a toolbar with Back on a
- * phone, the subject and the sending account, then the status in a card
- * with what the member can do next, then the message, open. valid false
- * means id is no message's ID, which is never read.
+ * OutgoingReader is the Outbox's reading pane for the message id: as a
+ * conversation's, a toolbar with Back on a phone, the subject and the
+ * sending account, then the status in a card with what the member can do
+ * next, then the message, open. valid false means id is no message's ID,
+ * which is never read.
  */
 export function OutgoingReader({ id, valid }: { id: string; valid: boolean }): ReactElement {
   const navigate = useNavigate();

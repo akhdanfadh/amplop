@@ -54,7 +54,7 @@ const statusLink = cn(lineLinkClass, "text-sm");
  * after Send: a mark, one line, and the sending account in its colour, with
  * the actions in a bar when there are any, and Open in Outbox; "pane" is
  * that summary in a card, for the Outbox's reading pane, which leaves out
- * Open in Outbox (DESIGN.md "Outbox").
+ * Open in Outbox.
  */
 export function MessageStatus({
   message,
