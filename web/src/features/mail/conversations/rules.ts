@@ -217,7 +217,7 @@ export function countChanges(before: Conversation, after: Conversation): UnreadC
 /**
  * Changers is the accounts, by ID, whose conversations take actions:
  * those whose allowedActions list change-mail, as the API offers them
- * (AGENTS.md, "API contract").
+ * (the root AGENTS.md, "API contract").
  */
 export type Changers = ReadonlySet<number>;
 

@@ -6,7 +6,9 @@ the area you change before editing it:
 
 - Go code: `backend/README.md`, especially Package layout and Adding a
   feature.
-- Web code: `web/README.md`.
+- Web code: `web/AGENTS.md`, the rules for writing web code and its
+  tests, then `web/README.md`. If your tool did not load `web/AGENTS.md`
+  by itself, read it before editing under `web/`.
 - A screen, component, or interface text: `web/DESIGN.md`.
 - Setup, Make commands, an API change, or an issue or pull request:
   `CONTRIBUTING.md`.
@@ -142,32 +144,6 @@ The web app reads these from the contract; keep them stable:
   `/security`, and `/connected-accounts`. The web keeps each a page, or a
   redirect to one, wherever its pages move; a new one joins the list in
   `web/src/entry-paths.browser.test.tsx`.
-
-## Web
-
-- Writes go through generated mutation hooks, e.g.
-  `useCreateLabel()`; `useQuery` is for GET operations. Mail
-  actions are the exception: `runAction` (`web/src/features/mail/conversations/actions.ts`)
-  writes through the mail's TanStack DB collection, so every list shows
-  the change at once and a refusal puts it back.
-- A page never handles a 401 itself: `transport` tells the one
-  session-end rule (`watchSessionEnd`, web/README.md "Routes"). A read's
-  401 is left out of what the page shows; a write the member pressed
-  says why it failed, as any failure does.
-- `ApiError.status` is the actual HTTP status. Its optional `problem` is
-  received data; use `status` for request decisions and preserve missing
-  problems as missing.
-- No test declares an app route again (its id, path, guard, or loader).
-  A page's test opens it through `appRouter`
-  (`web/src/test/app-router.ts`), the app's own router, and fakes only the
-  server, with `fakeServer` (`web/src/test/server.ts`); a component's test
-  renders the component alone; only a test of the router's own machinery
-  (`route-states`, the setup gate, the root) makes up routes.
-  web/README.md "Checks and tests" has the rest.
-- `src/components/ui` is our code: edit a component to pass lint. Add
-  one with `make web-add-ui NAME=dialog`.
-- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
-  comments in `web/pnpm-workspace.yaml`.
 
 ## Docs
 

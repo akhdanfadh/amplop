@@ -2,7 +2,8 @@
 
 How work is tracked, and how to set up a development machine and change
 amplop. The Go server is
-described in `backend/README.md`, the browser app in `web/README.md`.
+described in `backend/README.md`, the browser app in `web/README.md`,
+and the rules for writing web code and its tests in `web/AGENTS.md`.
 `AGENTS.md` lists the repository's rules for code, comments, the API
 contract, and docs, for people and coding agents alike.
 

@@ -34,8 +34,8 @@ const unauthorizedListeners = new Set<() => void>();
  * caller sees the failure, and returns the function that stops it.
  *
  * DESIGN: a signed-in operation answers 401 only when no session is left
- * (AGENTS.md "API contract"), so this is where the app learns that a
- * session ended, for every request alike.
+ * (the root AGENTS.md, "API contract"), so this is where the app learns
+ * that a session ended, for every request alike.
  */
 export function onUnauthorized(heard: () => void): () => void {
   unauthorizedListeners.add(heard);

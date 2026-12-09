@@ -5,9 +5,9 @@ import { fakeServer } from "@/test/server";
 import type { FileRouteTypes } from "./routeTree.gen";
 
 /**
- * The addresses the server writes into emails and redirects (AGENTS.md
- * "API contract"): each stays a page however the app's pages move, and
- * TypeScript fails here when one is no longer a route.
+ * The addresses the server writes into emails and redirects (the root
+ * AGENTS.md, "API contract"): each stays a page however the app's pages
+ * move, and TypeScript fails here when one is no longer a route.
  */
 const entryPaths = [
   "/sign-in",

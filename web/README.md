@@ -328,7 +328,7 @@ signed-out page a 401 is that page's own answer, e.g. a wrong password,
 and before the first page draws it is the guard's, for a visitor who
 never had a session, whom sign-in tells nothing; a page's own read that
 finds the session ended then shows `RouteError`'s signed-out view. A signed-in operation answers 401 only
-when no session is left (AGENTS.md, "API contract").
+when no session is left (`../AGENTS.md`, "API contract").
 
 - **Nothing to lose:** it clears the member's data (`clearAccountData`)
   and opens sign-in with `redirect`, the page's address, and history
@@ -1361,23 +1361,16 @@ origin with the headers the Go server's body route sends.
 
 ### Which harness a test uses
 
-No test declares an app route again: its id, path, guard, or loader. A
-page's test opens the page through
-`appRouter` (`src/test/app-router.ts`), the app's own router, and fakes
-only the server. A component's test renders the component alone, inside
-`stubRouter` when it needs a router around it. Only a test of the
-router's own machinery (`route-states`, the setup gate, the root's React
-Aria bridge) makes up routes.
-
-`appRouter(address, server)` is the app's router, built by `buildRouter`
-in `src/router.tsx` as `getRouter` builds the app's, loaded at the
-address; the test renders it in a `RouterProvider`. It differs from the
-app's in three ways: its history is in memory, at the address the test
-gives; a failed read is not tried again, which would wait 1 s and then
-2 s (`src/api/retry.test.ts` holds those rules); and the test mounts it
-in a `<div>`, not on the document as the app does. So it renders the
-root route's `AppShell` without the `<html>` and `<body>` around it:
-React's own `<body>` there makes a later event loop forever
+`appRouter(address, server)` (`src/test/app-router.ts`) is the app's
+router, built by `buildRouter` in `src/router.tsx` as `getRouter` builds
+the app's, loaded at the address; the test renders it in a
+`RouterProvider`. It differs from the app's in three ways: its history
+is in memory, at the address the test gives; a failed read is not tried
+again, which would wait 1 s and then 2 s (`src/api/retry.test.ts`
+holds those rules); and the test mounts it in a `<div>`, not on the
+document as the app does. So it renders the root route's `AppShell`
+without the `<html>` and `<body>` around it: React's own `<body>` there
+makes a later event loop forever
 ([react#35480](https://github.com/react/react/issues/35480)), and a
 hanging test never fails by itself, since its timer runs on the frozen
 page. `src/test/app-router.browser.test.tsx` checks that React leaves the
