@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
 )
 
@@ -30,20 +29,14 @@ type Credentials struct {
 	PasswordHash passwordhash.Hash
 }
 
-// Authenticate returns the verified credentials so sign-in can detect a
+// Authenticate returns the verified credentials of the account whose email
+// is email, as emailaddress.Parse returns it, so sign-in can detect a
 // password replacement before issuing a session or challenge.
 // Unknown accounts do the same password work and receive the same error as
-// wrong passwords. It returns [emailaddress.ErrInvalid] for an invalid email.
-// Callers must reserve a throttle attempt before calling it.
+// wrong passwords. Callers must reserve a throttle attempt before calling it.
 func (s *Service) Authenticate(ctx context.Context, email string, password sensitive.Text) (Credentials, error) {
-	// 1. Refuse an invalid email before any password work.
-	email, err := emailaddress.Parse(email)
-	if err != nil {
-		return Credentials{}, err
-	}
-
-	// 2. Read the credentials. An unknown account gets a dummy hash, so it
-	// costs the same password work as a known one.
+	// An unknown account gets a dummy hash, so it costs the same password
+	// work as a known one.
 	credentials, err := s.storage.ReadCredentials(ctx, email)
 	missing := errors.Is(err, ErrUserNotFound)
 	if err != nil && !missing {
@@ -53,7 +46,6 @@ func (s *Service) Authenticate(ctx context.Context, email string, password sensi
 		credentials.PasswordHash = passwordhash.From(dummyPasswordHash)
 	}
 
-	// 3. Verify the password.
 	match, err := credentials.PasswordHash.Verify(ctx, password)
 	if err != nil {
 		return Credentials{}, err

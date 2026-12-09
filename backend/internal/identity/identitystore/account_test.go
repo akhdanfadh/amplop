@@ -11,7 +11,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 )
 
-// Storage matches emails exactly; the account service normalizes them first.
+// Storage matches emails exactly; sign-in normalizes them first.
 func TestReadCredentials(t *testing.T) {
 	db, _ := setupStorage(t)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
