@@ -55,6 +55,11 @@ type Options struct {
 	// a request still working then answers 503. Zero or less is amplop's
 	// own limit; only a test sets another.
 	RequestTimeout time.Duration
+	// WithoutDocs leaves out the API's documentation page and its OpenAPI
+	// documents, at /api/v0/docs, /api/v0/openapi.json,
+	// /api/v0/openapi.yaml, /api/v0/openapi-3.0.json, and
+	// /api/v0/openapi-3.0.yaml, e.g. for a copy that serves no API.
+	WithoutDocs bool
 }
 
 // New returns the kit with its own operation, the health check. logger
@@ -113,6 +118,10 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	// schemas from the OpenAPI document instead.
 	config.CreateHooks = nil
 	config.SchemasPath = ""
+	if options.WithoutDocs {
+		config.DocsPath = ""
+		config.OpenAPIPath = ""
+	}
 
 	// The callback runs after api is assigned; normalization needs its schemas
 	// to format safe input messages before Huma converts the response to JSON.

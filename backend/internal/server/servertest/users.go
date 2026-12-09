@@ -256,7 +256,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 		return err
 	}
 	defer worker.relay.Stop()
-	// serve stops in the deferred call above, once the sessions are read.
+	// The copy stops in the deferred call above, once the sessions are read.
 	jobsErr := waitForJobs(client, jobsWait)
 	if err := errors.Join(jobsErr, failedRuns(client), worker.stop(), checks.err()); err != nil {
 		return err

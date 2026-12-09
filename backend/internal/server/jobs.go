@@ -1,0 +1,146 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"amplop/internal/identity"
+	"amplop/internal/identity/identityjobs"
+	"amplop/internal/infra/config"
+	"amplop/internal/infra/dbosutil"
+	"amplop/internal/mail"
+	"amplop/internal/mail/mailjobs"
+	"amplop/internal/mail/search/meilisearch"
+)
+
+// prepareSearchTimeout bounds one attempt to apply the search index's
+// settings, so an attempt that never ends is logged and asked again. A
+// change to the settings reindexes every message, so it allows far more
+// than a request's time.
+const prepareSearchTimeout = time.Minute
+
+// searchSettingsRetry is the wait after a failed attempt to apply the
+// search index's settings before the next one.
+const searchSettingsRetry = time.Minute
+
+// Jobs is how a copy's background work runs: the kit's settings, how each
+// area's jobs wait and retry, and how the search index's settings are
+// retried. [DefaultJobs] returns amplop's values; a test shortens them.
+type Jobs struct {
+	Kit      dbosutil.Settings
+	Identity identityjobs.Waits
+	Mail     mailjobs.Waits
+	// SearchAttempt bounds one attempt to apply the search index's
+	// settings, and SearchRetry is the wait after a failed one.
+	SearchAttempt time.Duration
+	SearchRetry   time.Duration
+}
+
+// DefaultJobs returns amplop's settings, waits, and retries.
+func DefaultJobs() Jobs {
+	return Jobs{
+		Kit: dbosutil.DefaultSettings(), Identity: identityjobs.DefaultWaits(), Mail: mailjobs.DefaultWaits(),
+		SearchAttempt: prepareSearchTimeout, SearchRetry: searchSettingsRetry,
+	}
+}
+
+// startJobs opens DBOS on the database in cfg under the copy's name, with
+// each area's jobs and the waits in jobs, and launches it: DBOS resumes
+// the runs the name left unfinished, then takes queued and scheduled ones.
+// It returns the launched worker, or the first error, joined with any
+// error stopping DBOS; a failed launch wraps
+// [dbosutil.ErrShutdownUnfinished].
+func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, logger *slog.Logger) (*dbosutil.Worker, error) {
+	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerName, jobs.Kit, logger)
+	if err != nil {
+		return nil, fmt.Errorf("open DBOS: %w", err)
+	}
+	if err := mountJobs(w, identityArea, mailArea, jobs); err != nil {
+		return nil, errors.Join(fmt.Errorf("register jobs: %w", err), w.Shutdown())
+	}
+	// Launch shuts DBOS down itself when it fails.
+	if err := w.Launch(); err != nil {
+		return nil, fmt.Errorf("launch DBOS: %w", err)
+	}
+	return w, nil
+}
+
+// mountJobs adds each area's jobs to w, with the waits in jobs, and
+// returns the first area's error.
+func mountJobs(w *dbosutil.Worker, identityArea *identity.Area, mailArea *mail.Area, jobs Jobs) error {
+	if err := identityArea.MountJobs(w, jobs.Identity); err != nil {
+		return err
+	}
+	return mailArea.MountJobs(w, jobs.Mail)
+}
+
+// stopJobs stops runner once ctx ends, which leaves unfinished runs
+// pending for the name's next start, and returns a channel that receives
+// the error stopping it. Without a runner the channel holds nil at once.
+func stopJobs(ctx context.Context, runner *dbosutil.Worker) <-chan error {
+	stopped := make(chan error, 1)
+	if runner == nil {
+		stopped <- nil
+		return stopped
+	}
+	go func() {
+		<-ctx.Done()
+		stopped <- runner.Shutdown()
+	}()
+	return stopped
+}
+
+// applySearchSettings applies the search index's settings to every
+// member's index in the background, until an attempt succeeds or ctx
+// ends, each attempt bounded by jobs.SearchAttempt. It logs each failed
+// attempt as an error, naming Meilisearch's task and its error code when a
+// task failed, or as a warning when the attempt ran out of time, and tries
+// again jobs.SearchRetry later. It returns a function that ends the
+// attempts and waits for them.
+//
+// DESIGN: the copy serves and runs jobs without waiting for the settings.
+// Meilisearch processes tasks in the order they were enqueued, and a
+// settings change reindexes the documents an index holds, so a write sent
+// meanwhile is neither lost nor misordered. Until Meilisearch has applied
+// them, a search on a field the settings add fails.
+func applySearchSettings(ctx context.Context, index *meilisearch.Index, jobs Jobs, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			attempt, cancelAttempt := context.WithTimeout(ctx, jobs.SearchAttempt)
+			err := index.Prepare(attempt)
+			cancelAttempt()
+			if err == nil {
+				logger.InfoContext(ctx, "search settings applied")
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// A reindex can outlast an attempt with nothing wrong, so a
+			// timed-out attempt is a warning; Meilisearch goes on with the
+			// task, and the next attempt sends the settings again and waits
+			// for that task, queued behind it.
+			level := slog.LevelError
+			if errors.Is(err, context.DeadlineExceeded) {
+				level = slog.LevelWarn
+			}
+			logger.Log(ctx, level, "search settings not applied; trying again later", "err", err, "retry_in", jobs.SearchRetry)
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(jobs.SearchRetry):
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}

@@ -20,7 +20,7 @@ import (
 // or a failed [Worker.Launch], whose error does not say whether DBOS's
 // teardown finished. The caller exits without waiting for that work; a
 // step still running may go on saving and sending until the process
-// ends, under the worker's name.
+// ends, under the worker's ID.
 var ErrShutdownUnfinished = errors.New("DBOS may have left work running; unfinished workflows resume at the next start")
 
 // errLaunched means a worker was changed after its launch.
@@ -78,7 +78,7 @@ type Worker struct {
 // executor with the same id launches. A replaced or restarted worker keeps
 // its id, so it resumes its predecessor's work; two workers running at
 // once need different ids, or each would resume the other's. DBOS does not
-// refuse the second one: the caller must, as server's RunWorker does with a
+// refuse the second one: the caller must, as server's Run does with a
 // lock on id.
 func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work

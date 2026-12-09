@@ -59,7 +59,7 @@ func TestPoolConfigName(t *testing.T) {
 func TestPoolConfigNameEnvironment(t *testing.T) {
 	t.Setenv("PGAPPNAME", "mail-jobs")
 
-	cfg, err := poolConfig("postgres://u:p@db/amplop", "amplop serve")
+	cfg, err := poolConfig("postgres://u:p@db/amplop", "amplop api")
 	require.NoError(t, err)
 
 	assert.Equal(t, "mail-jobs", cfg.ConnConfig.RuntimeParams["application_name"])

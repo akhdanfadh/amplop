@@ -29,7 +29,7 @@ type command struct {
 // commands lists every command, in the order the usage text prints them.
 //
 // A command's name says what it does, verb first: one verb when that is
-// enough, e.g. serve, or a verb then its object, as lower-case words
+// enough, e.g. start, or a verb then its object, as lower-case words
 // joined by single hyphens, e.g. recover-admin. What a command acts on
 // follows it as an argument, e.g. recover-admin <email>. An option is two
 // dashes and hyphenated words, and changes how a command does its work,
@@ -40,11 +40,8 @@ type command struct {
 // search command holding a rebuild command would be. With about ten, a
 // flat list is short, and groups would give two ways to name one command.
 var commands = []command{
-	{name: "serve", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
-		return serve(ctx, logger)
-	}},
-	{name: "worker", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
-		return worker(ctx, logger)
+	{name: "start", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
+		return start(ctx, logger)
 	}},
 	{name: "migrate", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
 		return migrate(ctx, logger)

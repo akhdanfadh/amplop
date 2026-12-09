@@ -150,6 +150,8 @@ services:
       context: ..
     restart: unless-stopped
     environment:
+      # The API alone: the worker service runs the background work.
+      AMPLOP_ROLE: api
       AMPLOP_DATABASE_URL: *database-url
       AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
       AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
@@ -188,16 +190,16 @@ services:
   worker:
     image: ${AMPLOP_IMAGE:-amplop:local}
     pull_policy: never
-    command: worker
     restart: unless-stopped
     # Its shutdown takes up to 12 seconds, past Docker's default 10 before
     # it kills. A kill is safe, just less tidy: unfinished work resumes.
     stop_grace_period: 15s
     environment:
+      AMPLOP_ROLE: worker
       AMPLOP_DATABASE_URL: *database-url
       # The image's health check asks this address. Loopback: nothing else
-      # needs to reach the worker. 8081 is the worker's port everywhere,
-      # though its own container would allow serve's 8080 too.
+      # needs to reach the worker. Port 8081 keeps it apart from amplop's
+      # 8080, though its own container would allow 8080 too.
       AMPLOP_HTTP_ADDR: 127.0.0.1:8081
       # It sends amplop's email: the keys decrypt the saved SMTP password,
       # and links in its messages start with the public URL.

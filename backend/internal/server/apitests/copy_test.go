@@ -54,42 +54,43 @@ func TestLaunchCopy(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
 	holder := takeLocks(t, deployment, "LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
 
-	// A setup token makes serve read the setup state at its start.
+	// A setup token makes an API copy read the setup state at its start.
 	api := deployment.LaunchCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": "a-setup-token-of-at-least-32-characters"}})
 
-	postgrestest.WaitForLockBy(t, deployment.DB, "amplop serve", "the copy's start did not wait for the users table")
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the copy's start did not wait for the users table")
 	require.NoError(t, holder.Rollback(t.Context()))
 	api.WaitReady(t)
 }
 
-// A copy whose run ends by itself, here a worker whose search engine does
-// not answer, gives the run's error: [servertest.Copy.WaitExit] returns
-// it, [servertest.Deployment.StartCopy] fails the test with it, and a copy
-// that ended so, unwaited for, fails the test when the test ends.
+// A copy whose run ends by itself, here one that runs jobs, whose object
+// store does not answer, gives the run's error: [servertest.Copy.WaitExit]
+// returns it, [servertest.Deployment.StartCopy] fails the test with it,
+// and a copy that ended so, unwaited for, fails the test when the test
+// ends.
 func TestCopyExit(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	searchDown := servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1"}}
+	storeDown := servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}}
 
-	err := deployment.LaunchCopy(t, searchDown).WaitExit(t)
-	started := record(t, func(t testing.TB) { deployment.StartCopy(t, searchDown) })
+	err := deployment.LaunchCopy(t, storeDown).WaitExit(t)
+	started := record(t, func(t testing.TB) { deployment.StartCopy(t, storeDown) })
 	var unwaited *failureRecorder
 	t.Run("unwaited", func(t *testing.T) {
 		unwaited = &failureRecorder{TB: t}
-		left := deployment.LaunchCopy(unwaited, searchDown)
+		left := deployment.LaunchCopy(unwaited, storeDown)
 		// The run closes its listener as it returns, which fails a request
 		// waiting there.
 		resp, err := http.Get(left.URL.String())
 		if err == nil {
 			resp.Body.Close()
 		}
-		require.Error(t, err, "the copy answered with its search engine down")
+		require.Error(t, err, "the copy answered with its object store down")
 	})
 
 	require.Error(t, err)
-	assert.Contains(t, started.Messages(), `copy 2 (worker "worker", http://`)
+	assert.Contains(t, started.Messages(), `copy 2 (all "worker", http://`)
 	assert.Contains(t, started.Messages(), "stopped before it answered: "+err.Error())
-	assert.Contains(t, unwaited.Messages(), `copy 3 (worker "worker", http://`)
+	assert.Contains(t, unwaited.Messages(), `copy 3 (all "worker", http://`)
 	assert.Contains(t, unwaited.Messages(), "stopped by itself: "+err.Error())
 }
 
@@ -119,7 +120,7 @@ func TestCopyCrash(t *testing.T) {
 		}
 		answered <- err
 	}()
-	postgrestest.WaitForLockBy(t, deployment.DB, "amplop serve", "the deactivation did not wait for the member's row")
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the deactivation did not wait for the member's row")
 
 	// When the copy crashes, and the row is let go.
 	api.Crash(t)

@@ -34,24 +34,18 @@ func testConfig(t *testing.T) config.Config {
 	return cfg
 }
 
-// [server.Serve] and [server.RunWorker] close the listener they were given
-// when they fail before serving, so the port is free again.
+// [server.Run] closes the listener it was given when it fails before
+// serving, in every role, so the port is free again.
 func TestListenerClosedOnFailure(t *testing.T) {
-	run := map[string]func(net.Listener) error{
-		"serve": func(listener net.Listener) error {
-			return server.Serve(t.Context(), testConfig(t), microtime.Now, discard, listener)
-		},
-		"worker": func(listener net.Listener) error {
-			return server.RunWorker(t.Context(), testConfig(t), server.DefaultJobs(), microtime.Now, discard, listener)
-		},
-	}
-	for name, start := range run {
-		t.Run(name, func(t *testing.T) {
+	for _, role := range []config.Role{config.RoleAll, config.RoleAPI, config.RoleWorker} {
+		t.Run(string(role), func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { listener.Close() })
+			cfg := testConfig(t)
+			cfg.Role = role
 
-			err = start(listener)
+			err = server.Run(t.Context(), cfg, server.DefaultJobs(), microtime.Now, discard, listener)
 			require.Error(t, err)
 
 			_, err = net.Dial("tcp", listener.Addr().String())

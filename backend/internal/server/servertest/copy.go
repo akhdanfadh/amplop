@@ -34,45 +34,59 @@ import (
 const loopback = "127.0.0.1"
 
 // readyWait bounds the wait for a copy to answer its health check, which a
-// worker does once DBOS has launched.
+// copy that runs jobs does once DBOS has launched.
 const readyWait = 30 * time.Second
 
-// stopWait bounds the wait for a copy to stop. It outlasts the time serve
-// gives requests to finish, and, for a worker, that time and the time the
-// worker gives DBOS to shut down together.
+// stopWait bounds the wait for a copy to stop. It outlasts the time a copy
+// gives requests to finish and, for a copy that runs jobs, the time it
+// gives DBOS to shut down and its name lock to be let go.
 const stopWait = 20 * time.Second
 
-// nameFreePoll is the wait between two looks at whether a stopped
-// worker's name lock is free.
+// nameFreePoll is the wait between two looks at whether a stopped copy's
+// name lock is free.
 const nameFreePoll = 5 * time.Millisecond
 
 // errByItself reports a run that returned before it was asked to stop.
 var errByItself = errors.New("stopped by itself")
 
-// Role says which of amplop's processes a copy runs. The zero value is
-// [API].
+// Role says which part of amplop a copy runs, as [server.Run] takes it.
+// The kit's zero value is [API], while amplop start runs all when
+// AMPLOP_ROLE is unset.
 type Role int
 
 const (
-	// API runs [server.Serve]: the API, as amplop serve does.
+	// API answers the API, as the role api does.
 	API Role = iota
-	// Worker runs [server.RunWorker]: background work, as amplop worker
-	// does.
+	// Worker runs background work, as the role worker does.
 	Worker
+	// All does both, as the role all does.
+	All
 )
+
+// configRole returns amplop's role for r.
+func (r Role) configRole() config.Role {
+	switch r {
+	case Worker:
+		return config.RoleWorker
+	case All:
+		return config.RoleAll
+	}
+	return config.RoleAPI
+}
 
 // CopyOptions says how [Deployment.LaunchCopy] starts a copy. The zero
 // value starts an API copy with the kit's settings.
 type CopyOptions struct {
-	// Role is the process the copy runs.
+	// Role is the part of amplop the copy runs.
 	Role Role
 	// Settings are environment variables, e.g. AMPLOP_SETUP_TOKEN or
 	// AMPLOP_WORKER_NAME, read as amplop reads its own, over the kit's, e.g.
 	// the program's Meilisearch. AMPLOP_DATABASE_URL, AMPLOP_PUBLIC_URL,
 	// and AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
 	// deployment's database, and the template's secrets and links depend on
-	// the keys and the public URL. The search index prefix and the bucket,
-	// which no variable sets, are always the deployment's.
+	// the keys and the public URL. AMPLOP_ROLE is [CopyOptions.Role]. The
+	// search index prefix and the bucket, which no variable sets, are always
+	// the deployment's.
 	Settings map[string]string
 	// RequestTimeout, if set, is each request's time, which the copy's
 	// settings carry to its API, e.g. for a test of a request that runs out
@@ -80,20 +94,21 @@ type CopyOptions struct {
 	RequestTimeout time.Duration
 }
 
-// Copy is one run of amplop's server or worker in a deployment. A run
-// that ended stays ended: a test starts a new copy with the same options
-// instead, as Go's exec.Cmd cannot be started twice.
+// Copy is one run of amplop in a role in a deployment. A run that ended
+// stays ended: a test starts a new copy with the same options instead, as
+// Go's exec.Cmd cannot be started twice.
 type Copy struct {
-	// URL is where the copy answers, e.g. http://127.0.0.1:41234: an API
-	// copy's API, or a worker's health check.
+	// URL is where the copy answers, e.g. http://127.0.0.1:41234: its API,
+	// or a worker's health check.
 	URL *url.URL
-	// Config is the settings the copy runs with, e.g. its worker name. Its
-	// DatabaseURL is the copy's relay to the deployment's database.
+	// Config is the settings the copy runs with, e.g. its role and its
+	// worker name. Its DatabaseURL is the copy's relay to the deployment's
+	// database.
 	Config config.Config
 
 	deployment *Deployment
 	number     int    // its place in the order the deployment's copies were launched
-	workerName string // a worker's name, empty for an API copy
+	workerName string // the name of a copy that runs jobs, empty for an API copy
 	logs       *gatedio.ByteBuffer
 	run        *process
 
@@ -122,19 +137,21 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // records failures for a test to check reports them there, after the
 // check.
 //
-// It fails the test if the settings set one the kit keeps, or if amplop
-// refuses them.
+// It fails the test if the settings set one the kit keeps or AMPLOP_ROLE,
+// or if amplop refuses them.
 //
-// A worker pauses every schedule it saves before it starts, so none fires
-// on its own; a test fires one by name with [dbos.TriggerSchedule] through
-// [Deployment.Jobs]. A worker waits and retries as amplop does, with
-// every wait shortened to milliseconds.
+// A copy that runs jobs pauses every schedule it saves before it starts,
+// so none fires on its own; a test fires one by name with
+// [dbos.TriggerSchedule] through [Deployment.Jobs]. It waits and retries
+// as amplop does, with every wait shortened to milliseconds.
 //
 // DESIGN: every copy reaches PostgreSQL through a relay of its own, so
 // [Copy.Crash] can cut it off as a crashed process is cut off.
 func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	t.Helper()
-	require.Contains(t, []Role{API, Worker}, options.Role, "servertest has no such role")
+	require.Contains(t, []Role{API, Worker, All}, options.Role, "servertest has no such role")
+	_, set := options.Settings["AMPLOP_ROLE"]
+	require.False(t, set, "servertest sets AMPLOP_ROLE from CopyOptions.Role")
 	for _, name := range fixedSettings {
 		_, set := options.Settings[name]
 		require.False(t, set, "servertest keeps %s the same in every copy", name)
@@ -151,7 +168,7 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	require.NoError(t, err)
 	c := &Copy{deployment: d, URL: run.url, Config: run.cfg, logs: gatedio.NewByteBuffer(), run: run}
 
-	if options.Role == Worker {
+	if options.Role != API {
 		c.workerName = cfg.WorkerName
 	}
 	d.mu.Lock()
@@ -228,8 +245,8 @@ func (c *Copy) WaitExit(t testing.TB) error {
 }
 
 // Stop stops the copy as a signal stops it, and fails the test unless its
-// run returns nil, or if it had stopped already. A worker's Stop returns
-// once its name's lock is free.
+// run returns nil, or if it had stopped already. For a copy that runs jobs,
+// Stop returns once its name's lock is free.
 func (c *Copy) Stop(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(false))
@@ -238,19 +255,19 @@ func (c *Copy) Stop(t testing.TB) {
 // Crash cuts the copy's database connections, as a crash does, then stops
 // it: its relay closes every connection to PostgreSQL and refuses new
 // ones, then its context is cancelled, so the work it was doing stays
-// unfinished, e.g. a job's run for a new worker under its ID to resume.
+// unfinished, e.g. a job's run for a new worker under its name to resume.
 // Calls to other systems already in flight, e.g. a send to Gmail, go on
 // until the cancel reaches them. It fails the test as [Copy.Stop] does.
 //
-// NOTE: the run returns nil, as after a stop: stopping serve, DBOS, and
-// their clients needs no database. A crash differs from a stop in what the
-// copy can still save once it is cut off: on a stop, a step that runs on
-// past the cancel, e.g. a Gmail send saving Gmail's answer, still writes,
-// as does a request still being served; after a crash it can send nothing
-// more, though a statement PostgreSQL received before the cut may still
-// commit. A worker whose name lock's connection the cut reaches before the
-// cancel returns the loss, wrapping [server.ErrNameLost], instead of nil;
-// that alone passes too.
+// NOTE: the run returns nil, as after a stop: stopping the HTTP server,
+// DBOS, and its client needs no database. A crash differs from a stop in
+// what the copy can still save once it is cut off: on a stop, a step that
+// runs on past the cancel, e.g. a Gmail send saving Gmail's answer, still
+// writes, as does a request still being served; after a crash it can send
+// nothing more, though a statement PostgreSQL received before the cut may
+// still commit. A copy that runs jobs whose name lock's connection the
+// cut reaches before the cancel returns the loss, wrapping
+// [server.ErrNameLost], instead of nil; that alone passes too.
 func (c *Copy) Crash(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(true))
@@ -276,7 +293,7 @@ func (c *Copy) stop(crash bool) error {
 		c.run.relay.Stop()
 	}
 	err := c.run.stop()
-	// The cut may reach a worker's name lock before the cancel does, and
+	// The cut may reach a copy's name lock before the cancel does, and
 	// that loss alone is a clean crash. errors.Unwrap sees only a single
 	// wrapped loss, so a joined error or a run that stopped by itself
 	// still fails.
@@ -292,7 +309,7 @@ func (c *Copy) stop(crash bool) error {
 
 	// PostgreSQL frees the lock when the lock's session ends, which may
 	// come a moment after the run returned, e.g. after a cut or a ping
-	// the stop cancelled: until then a new worker under the name would be
+	// the stop cancelled: until then a new copy under the name would be
 	// refused, and a supervisor would start it again.
 	if c.workerName == "" {
 		return nil
@@ -363,20 +380,20 @@ func (c *Copy) seen() bool {
 	return c.observed
 }
 
-// describe names the copy in failures, e.g. copy 2 (worker "worker",
-// http://127.0.0.1:41234).
+// describe names the copy in failures by its role and, for a copy that
+// runs jobs, its name, e.g. copy 2 (all "worker", http://127.0.0.1:41234)
+// or copy 1 (api, http://127.0.0.1:41233).
 func (c *Copy) describe() string {
 	if c.workerName != "" {
-		return fmt.Sprintf("copy %d (worker %q, %s)", c.number, c.workerName, c.URL)
+		return fmt.Sprintf("copy %d (%s %q, %s)", c.number, c.Config.Role, c.workerName, c.URL)
 	}
-	return fmt.Sprintf("copy %d (API, %s)", c.number, c.URL)
+	return fmt.Sprintf("copy %d (%s, %s)", c.number, c.Config.Role, c.URL)
 }
 
-// process is one run of serve or a worker: what a [Copy] runs, and what
+// process is one run of amplop in a role: what a [Copy] runs, and what
 // makes the "with users" template.
 type process struct {
-	role     Role
-	cfg      config.Config // with the relay's database URL
+	cfg      config.Config // with the role and the relay's database URL
 	listener net.Listener
 	url      *url.URL
 	// relay carries the run's connections to PostgreSQL. It stays up after
@@ -398,8 +415,8 @@ type process struct {
 // listener it wraps.
 //
 // DESIGN: a run decides whether it stopped by itself when it closes its
-// listener, not when it returns. Serve and RunWorker close their listener
-// on every return, a stop's cancel comes before that close, and the close
+// listener, not when it returns. Run closes its listener on every
+// return, a stop's cancel comes before that close, and the close
 // is what a test or a wait for the run's answer sees first: a test that
 // saw a run end by itself and then stops it must not find the stop asked
 // for before the run returned.
@@ -421,7 +438,7 @@ var relayServer = sync.OnceValue(func() *toxiproxy.ApiServer {
 })
 
 // newProcess opens a relay to the database cfg names and a loopback
-// listener for a run of role with cfg, which [process.start] starts. It
+// listener for a run in role with cfg, which [process.start] starts. It
 // returns an error if either cannot open.
 func newProcess(role Role, cfg config.Config) (*process, error) {
 	dbURL, err := url.Parse(cfg.DatabaseURL.Reveal())
@@ -435,13 +452,13 @@ func newProcess(role Role, cfg config.Config) (*process, error) {
 	relayed := *dbURL
 	relayed.Host = relay.Listen
 	cfg.DatabaseURL = sensitive.NewText(relayed.String())
+	cfg.Role = role.configRole()
 	listener, err := net.Listen("tcp", loopback+":0")
 	if err != nil {
 		relay.Stop()
 		return nil, err
 	}
 	p := &process{
-		role:  role,
 		cfg:   cfg,
 		url:   &url.URL{Scheme: "http", Host: listener.Addr().String()},
 		relay: relay,
@@ -456,14 +473,7 @@ func (p *process) start(now func() time.Time, logger *slog.Logger) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	go func() {
-		var err error
-		switch p.role {
-		case API:
-			err = server.Serve(ctx, p.cfg, now, logger, p.listener)
-		case Worker:
-			err = server.RunWorker(ctx, p.cfg, testJobs(), now, logger, p.listener)
-		}
-		p.err = err
+		p.err = server.Run(ctx, p.cfg, testJobs(), now, logger, p.listener)
 		close(p.done)
 	}()
 }
@@ -490,16 +500,11 @@ func (p *process) stop() error {
 // error with the run's if the run returns first, or one if no answer comes
 // within readyWait.
 func (p *process) waitReady() error {
-	path := "/api/v0/health"
-	if p.role == Worker {
-		// The worker answers every path.
-		path = "/"
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), readyWait)
 	defer cancel()
 	// The run listens before it serves, so the request waits in the
 	// listener's queue until it serves, or fails once it stops.
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url.JoinPath(path).String(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url.JoinPath("/api/v0/health").String(), nil)
 	if err != nil {
 		return err
 	}

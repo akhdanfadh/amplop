@@ -182,7 +182,7 @@ deps:
       - identity
       - identityjobs # only Waits and DefaultWaits, for Jobs
       - mail
-      - mailapi # only GoogleCallbackURL, for serve's Google client
+      - mailapi # only GoogleCallbackURL, for the Google client Run builds
       - mailjobs # only Waits and DefaultWaits, for Jobs
       - meilisearch
       - postgres

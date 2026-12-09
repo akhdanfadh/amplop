@@ -35,7 +35,7 @@ func TestLogs(t *testing.T) {
 	if err == nil {
 		resp.Body.Close()
 	}
-	assert.Error(t, err, "serve still answers after its test ended")
+	assert.Error(t, err, "the copy still answers after its test ended")
 }
 
 // A copy's logs hold its own lines only; the deployment's hold every

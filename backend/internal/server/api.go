@@ -25,14 +25,14 @@ func newAPI(logger *slog.Logger, identityArea *identity.Area, mailArea *mail.Are
 }
 
 // Contract returns the API's OpenAPI document as amplop export-openapi writes it.
-// It builds both areas as [Serve] does, but with no database and no setting
+// It builds both areas as [Run] does, but with no database and no setting
 // behind them, and with connectors that never connect. Without settings
 // Gmail is not configured, which changes no operation: each is registered
 // either way.
 //
 // DESIGN: building an area and mounting its operations do no I/O, so
 // export-openapi needs no running service, and runs the same building code as
-// serve.
+// amplop start.
 func Contract(logger *slog.Logger) ([]byte, error) {
 	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
 	// s3.New reads its endpoint, so it gets an empty one in place of nil.

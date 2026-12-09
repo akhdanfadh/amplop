@@ -49,7 +49,7 @@ func TestWaitForJobsStuck(t *testing.T) {
 // A run that ended in error and that no wait for jobs reported fails the
 // test when the test ends. A run the test expected does not, nor one still
 // unfinished, nor one that a worker's stop or crash cut: DBOS leaves those
-// pending, for a worker under the ID to resume.
+// pending, for a worker under the name to resume.
 func TestJobsFailedAtEnd(t *testing.T) {
 	t.Parallel()
 	// A reset link job, waiting for the member's row when cut is given.

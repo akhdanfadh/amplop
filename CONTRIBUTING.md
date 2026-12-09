@@ -99,8 +99,8 @@ letter case keep their own spelling.
 
 The `Makefile` runs every command in these files from the repository
 root. Run `make` to list them, e.g. `make services-start`,
-`make db-migrate`, then `make dev` for the Go server, its background
-worker, and the web app together. `make check` runs what a commit must
+`make db-migrate`, then `make dev` for the Go server, which runs the
+background work too, and the web app together. `make check` runs what a commit must
 pass. `make check-backend` and `make check-web` run the Go half and the web
 half of it, each without its linters; `make check-backend-race` runs
 `check-backend` with the Go tests under Go's race detector, which
@@ -405,14 +405,14 @@ Meilisearch's, and SeaweedFS's data live in Docker volumes and survive
 changing the user or password in `.env`, run `docker compose down -v`. A
 `.env` from before Meilisearch lacks `AMPLOP_MEILISEARCH_KEY` and
 `AMPLOP_MEILISEARCH_URL`: Compose then stops with an error naming the key,
-and the worker with one naming the URL. Copy both lines from
+and `amplop start` with one naming the URL. Copy both lines from
 `.env.example`.
 
 SeaweedFS holds message content and answers on `127.0.0.1:8333`
 (`AMPLOP_SEAWEEDFS_PORT`); [Message content
 store](backend/README.md#message-content-store) explains its settings. A
-`.env` from before it lacks the `AMPLOP_S3_*` settings, which Compose,
-serve, and the worker need: Compose stops with an error naming a key.
+`.env` from before it lacks the `AMPLOP_S3_*` settings, which Compose
+and `amplop start` need: Compose stops with an error naming a key.
 Copy them, and `AMPLOP_SEAWEEDFS_PORT`, from `.env.example`.
 
 Mailpit catches mail sent to `127.0.0.1:1025` (`AMPLOP_MAILPIT_SMTP_PORT`)

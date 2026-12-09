@@ -16,8 +16,8 @@ import (
 )
 
 // Client saves workflows for a worker to run, e.g. in a caller's
-// transaction from amplop recover-admin, serve, or a worker's own step,
-// whose workflow context DBOS refuses in a caller's transaction. Each
+// transaction from amplop recover-admin, a request, or a worker's own
+// step, whose workflow context DBOS refuses in a caller's transaction. Each
 // area's jobs package wraps it in its own client.
 type Client struct {
 	client dbos.Client

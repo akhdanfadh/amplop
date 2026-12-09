@@ -47,9 +47,9 @@ type Services struct {
 // logging to logger, and their cleanups and schedules. It returns an error
 // once w has launched, and DBOS's error saving a queue or a schedule.
 func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.Logger) error {
-	// Every queue is saved whatever is configured: serve saves runs on
-	// them whether or not a worker runs them. A saved one keeps the limits
-	// an operator gave it.
+	// Every queue is saved whatever is configured: a copy in the role api
+	// saves runs on them whether or not a worker runs them. A saved one
+	// keeps the limits an operator gave it.
 	for _, queue := range []string{googleQueue, googleSendQueue, contentQueue, searchRebuildQueue} {
 		if err := w.AddQueue(queue, dbos.QueueConflictNeverUpdate); err != nil {
 			return fmt.Errorf("register queue %s: %w", queue, err)

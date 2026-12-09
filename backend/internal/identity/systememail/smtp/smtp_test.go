@@ -83,9 +83,9 @@ func TestNewSenderHello(t *testing.T) {
 	}
 }
 
-// A sender built as serve builds it, trusting the system's certificates,
-// reaches a server behind TLS: TestMain makes the test authority that signs
-// the server's certificate the system's only one.
+// A sender built as amplop start builds it, trusting the system's
+// certificates, reaches a server behind TLS: TestMain makes the test
+// authority that signs the server's certificate the system's only one.
 func TestNewSenderSystemCertificates(t *testing.T) {
 	for _, security := range []systememail.Security{systememail.SecurityTLS, systememail.SecuritySTARTTLS} {
 		t.Run(string(security), func(t *testing.T) {

@@ -47,9 +47,9 @@ type expired interface {
 // logging to logger, and their cleanups. It returns an error once w has
 // launched, and DBOS's error saving the queue or a schedule.
 func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.Logger) error {
-	// The queue is saved whatever is configured: serve saves runs on it
-	// whether or not a worker runs them. A saved one keeps the limits an
-	// operator gave it.
+	// The queue is saved whatever is configured: a copy in the role api
+	// saves runs on it whether or not a worker runs them. A saved one
+	// keeps the limits an operator gave it.
 	if err := w.AddQueue(emailQueue, dbos.QueueConflictNeverUpdate); err != nil {
 		return fmt.Errorf("register queue %s: %w", emailQueue, err)
 	}

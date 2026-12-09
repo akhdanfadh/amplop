@@ -24,8 +24,8 @@ WITH_ENV = set -a; . "$(abspath $(ENV_FILE))"; set +a;
 # `# renovate:` line, which tells Renovate where to look the tool up
 # (.github/renovate.jsonc).
 
-# Rebuilds and restarts serve or the worker when a Go file changes, as
-# backend/.air.toml and backend/.air.worker.toml set.
+# Rebuilds and restarts amplop start when a Go file changes, as
+# backend/.air.toml sets.
 # renovate: datasource=go depName=github.com/air-verse/air
 AIR_VERSION := v1.67.4
 AIR := go -C backend run github.com/air-verse/air@$(AIR_VERSION)
@@ -104,32 +104,21 @@ install: ## Install web dependencies (Go downloads its own)
 
 ##@ Run
 
-.PHONY: dev dev-backend dev-worker dev-web backend-serve backend-worker
+.PHONY: dev dev-backend dev-web backend-start
 
-# -j3 runs all three at once; Ctrl+C stops them all.
-dev: ## Run serve and the worker (restarting on change) and Vite together
-	@$(MAKE) -f $(firstword $(MAKEFILE_LIST)) --no-print-directory -j3 \
-		dev-backend dev-worker dev-web
+# -j2 runs both at once; Ctrl+C stops them both.
+dev: ## Run Go (restarting on change) and Vite together
+	@$(MAKE) -f $(firstword $(MAKEFILE_LIST)) --no-print-directory -j2 \
+		dev-backend dev-web
 
 dev-backend: $(ENV_FILE) ## Run Go, restarting on change (Air)
 	$(WITH_ENV) $(AIR)
 
-# The worker answers health checks on its own address beside serve's. A
-# .env from before the worker lacks AMPLOP_WORKER_HTTP_ADDR; the default
-# covers it.
-WORKER_ENV = AMPLOP_HTTP_ADDR="$${AMPLOP_WORKER_HTTP_ADDR:-127.0.0.1:8081}"
-
-dev-worker: $(ENV_FILE) ## Run the worker, restarting on change (Air)
-	$(WITH_ENV) $(WORKER_ENV) $(AIR) -c .air.worker.toml
-
 dev-web: $(ENV_FILE) ## Run Vite on http://localhost:5173
 	$(WITH_ENV) cd web && pnpm dev
 
-backend-serve: $(ENV_FILE) ## Run Go once, without restarts
-	$(WITH_ENV) go -C backend run ./cmd/amplop serve
-
-backend-worker: $(ENV_FILE) ## Run the worker once, without restarts
-	$(WITH_ENV) $(WORKER_ENV) go -C backend run ./cmd/amplop worker
+backend-start: $(ENV_FILE) ## Run Go once, without restarts
+	$(WITH_ENV) go -C backend run ./cmd/amplop start
 
 ##@ Build
 

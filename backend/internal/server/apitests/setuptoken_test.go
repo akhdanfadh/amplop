@@ -8,9 +8,10 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// serve warns at its start when setup is done and its token is still set,
-// so the operator removes a secret that no longer does anything, and says
-// nothing while setup is still open or once the token is removed.
+// A copy that answers the API warns at its start when setup is done and
+// its token is still set, so the operator removes a secret that no longer
+// does anything, and says nothing while setup is still open or once the
+// token is removed.
 func TestSetupTokenLeftSet(t *testing.T) {
 	t.Parallel()
 	const warning = "setup is complete; remove AMPLOP_SETUP_TOKEN"
@@ -21,8 +22,8 @@ func TestSetupTokenLeftSet(t *testing.T) {
 	done := servertest.NewDeployment(t, servertest.Options{})
 	open := servertest.NewDeployment(t, servertest.Options{Empty: true})
 
-	// When serve starts on each with a setup token, and on the first again
-	// without one.
+	// When an API copy starts on each with a setup token, and on the first
+	// again without one.
 	afterSetup := done.StartCopy(t, withToken)
 	beforeSetup := open.StartCopy(t, withToken)
 	tokenRemoved := done.StartCopy(t, servertest.CopyOptions{})

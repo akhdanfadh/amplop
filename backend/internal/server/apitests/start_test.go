@@ -15,9 +15,9 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// Each role starts without a Google client and leaves Gmail out: serve
-// offers members no provider, refuses every operation that needs Gmail
-// with 409 gmail-not-configured before it reads or saves anything, a
+// Each role starts without a Google client and leaves Gmail out: an api
+// copy offers members no provider, refuses every operation that needs
+// Gmail with 409 gmail-not-configured before it reads or saves anything, a
 // reconnect of an account that does not exist included, and lands Google's
 // redirect on a failure; the worker saves none of Gmail's two schedules,
 // so no run asks a Gmail that is not set up. [TestGmail] holds the start
@@ -25,7 +25,7 @@ import (
 func TestStartWithoutGmail(t *testing.T) {
 	t.Parallel()
 
-	// Given a server and a worker started without a Google client.
+	// Given an api copy and a worker started without a Google client.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
