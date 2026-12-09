@@ -6,12 +6,18 @@ the area you change before editing it:
 
 - Go code: `backend/README.md`, especially Package layout and Adding a
   feature.
-- Web code: `web/README.md`.
+- Web code: `web/AGENTS.md`, the rules for writing web code and its
+  tests, then `web/README.md`. If your tool did not load `web/AGENTS.md`
+  by itself, read it before editing under `web/`.
 - A screen, component, or interface text: `web/DESIGN.md`.
 - Setup, Make commands, an API change, or an issue or pull request:
   `CONTRIBUTING.md`.
 - The public site (landing page and demo): `site/README.md`.
 - The icon, the logo, and their copies: `brand/README.md`.
+
+Then read the `README.md` of the folder you change and of each folder
+above it, up to `backend/` or `web/`, where one exists: it says how that
+folder's parts fit together. No tool loads a README by itself.
 
 ## Done
 
@@ -131,45 +137,28 @@ The web app reads these from the contract; keep them stable:
 - A signed-in operation answers 401 only when no session is left: the
   web reads every 401 on a signed-in page as an ended session
   (`watchSessionEnd`). A wrong password or code there is a 403 or 422.
-- A 204 response needs transport work first: `web/src/api/transport.ts`
-  requires a response schema.
 - The server links only these web addresses, in emails and redirects:
   `/sign-in`, `/verify-email`, `/reset-password`, `/register/complete`,
   `/security`, and `/connected-accounts`. The web keeps each a page, or a
   redirect to one, wherever its pages move; a new one joins the list in
   `web/src/entry-paths.browser.test.tsx`.
 
-## Web
-
-- Writes go through generated mutation hooks, e.g.
-  `useCreateLabel()`; `useQuery` is for GET operations. Mail
-  actions are the exception: `runAction` (`web/src/features/mail/conversations/actions.ts`)
-  writes through the mail's TanStack DB collection, so every list shows
-  the change at once and a refusal puts it back.
-- A page never handles a 401 itself: `transport` tells the one
-  session-end rule (`watchSessionEnd`, web/README.md "Routes"). A read's
-  401 is left out of what the page shows; a write the member pressed
-  says why it failed, as any failure does.
-- `ApiError.status` is the actual HTTP status. Its optional `problem` is
-  received data; use `status` for request decisions and preserve missing
-  problems as missing.
-- No test declares an app route again (its id, path, guard, or loader).
-  A page's test opens it through `appRouter`
-  (`web/src/test/app-router.ts`), the app's own router, and fakes only the
-  server, with `fakeServer` (`web/src/test/server.ts`); a component's test
-  renders the component alone; only a test of the router's own machinery
-  (`route-states`, the setup gate, the root) makes up routes.
-  web/README.md "Checks and tests" has the rest.
-- `src/components/ui` is our code: edit a component to pass lint. Add
-  one with `make web-add-ui NAME=dialog`.
-- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
-  comments in `web/pnpm-workspace.yaml`.
-
 ## Docs
 
-- The code is the source of truth. A fact lives in one place: in code or
-  its comment, or in the technical doc section that owns it. Any other doc
-  describes the behaviour and links to that place instead of copying it.
+- The code is the source of truth, and a fact is written once. What code
+  does and why, and what one component draws, sits in the comment beside
+  it. What every screen shares, and a behaviour or rule that crosses many
+  files, sits in the doc. The other side links and does not repeat, and
+  neither does a second doc.
+- A doc says about one screen only what no comment, test title or API
+  description already states: how several files together give one
+  behaviour, naming each, and a decision across files with its reason,
+  or a choice rejected or left for later. What one component draws or
+  does is said once, in its comment, and each behaviour a member sees is
+  named by a test's title. Before a sentence stays, search the comments
+  and test titles for it; one that holds it takes its place.
+- A doc says what is. A description of something not built yet lives in
+  the issue that asks for it.
 - A rule a tool holds, e.g. a lint setting or a test, stays with it: its
   message says what to do instead, and a comment beside it says why. No
   doc restates it.
@@ -196,19 +185,8 @@ The web app reads these from the contract; keep them stable:
   gopls jumps to it. The comment on any other exported declaration
   writes such a name plainly. See
   https://tip.golang.org/doc/comment#links.
-- In `web/`, a doc comment is Markdown prose in a block, `/**` and
-  `*/` on lines of their own even for one line, the form of the
-  "Comments and documentation" section of
-  https://google.github.io/styleguide/tsguide.html without its tags:
-  the types say what a tag would, so none, `{@link}` included. Text
-  Markdown would read as markup, e.g. `<body>`, a glob, or a line that
-  starts with `@`, goes in backticks; a declaration's name stays plain.
-  A comment about several declarations stays `//`, with a blank line
-  between it and the first, so no hover shows it for that one alone. A
-  comment names the declaration it means, not the file it is in; a path
-  is fine where what is meant is no declaration of this code, e.g. a
-  doc, a stylesheet, a config, a test or setup file, a folder, a
-  script, or backend code.
+- In `web/`, the form of a doc comment and of a lint exception is in
+  `web/AGENTS.md`, "Comments and lint exceptions".
 - A check that holds input to a rule names the rule's source above it,
   unless the code already says it: an RFC, a library's behaviour, an
   attack, or amplop's own choice, e.g. `// SASL PLAIN guarantees only 255

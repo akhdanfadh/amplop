@@ -59,30 +59,8 @@ that runs the built app under the policy. Its walk (`e2e/app.spec.ts`)
 visits every page but those that need mail, and fails on anything
 blocked on them; after a change to a conversation, the outbox, or
 compose with an account, check its console in the built app by hand.
-What the policy lets through:
-
-- Scripts: only the build's own files and the shell's inline scripts run.
-  No inline event attributes such as `onclick`.
-  A `script` in the root route's `head` (`src/routes/__root.tsx`) lands
-  in the shell and is allowed automatically; one in any other route's
-  `head` is added in the browser and blocked.
-- Styles: stylesheets and React `style` props work. Any `<style>`
-  element, or a `style` attribute in the shell's HTML, is blocked. A
-  library that adds its own `<style>` needs its rules in a stylesheet, as
-  `src/components/ui/input-otp.tsx` does for input-otp. The policy names
-  nothing in the web app's code, so it never changes with a library.
-  React Aria's iOS scroll lock adds a `<style>` while an overlay is open,
-  which the policy blocks, and an iPhone's console logs that violation;
-  the rule's effect, `overscroll-behavior: contain`, comes instead from
-  `overscroll-contain` on each overlay's scrolling area (the sidebar's
-  content, a dialog), so scrolling past its end never moves the page
-  behind.
-- Images, fonts, and requests: only amplop's own origin. No `data:` URLs,
-  no CDNs, and no calls to other sites.
-- Framing: no site, amplop included, may show a page of the app in a
-  frame. A page may frame amplop's own URLs; the message view frames a
-  message body, whose response allows it (see
-  [Message view](#message-view)).
+`AGENTS.md` "Under the Content-Security-Policy" says what the policy lets
+through.
 
 ## Vite+
 
@@ -224,20 +202,6 @@ What this layout costs:
 - A route and its page are two files, so a change to what a page takes
   from its route edits both.
 
-Keep feature folders flat until they need more structure. File names can omit
-what the folder already says, e.g. `features/identity/setup/form.tsx` exports
-`SetupForm`. Keep names that identify a particular operation, such as
-`features/identity/auth/sign-in-form.tsx`. A feature's own page, the one
-its folder is named for, is `page.tsx`, e.g.
-`features/identity/members/page.tsx` exports `MembersPage`, and
-`features/identity/totp/page.tsx` is two-factor's. Any other page takes
-its route file's name, e.g. `forgot-password-page.tsx`, or
-`sign-in-page.tsx` in `auth`, which holds more than sign-in. A page's
-file exports only the page: its route's guard and head, and its loader
-unless the route splits it off, are in the app's first download, and
-one that imported from the page's file would bring the whole page with
-it. Tests stay beside the code they test.
-
 ## Routes
 
 Each file in `src/routes` is one route. `pnpm dev` and `pnpm build`
@@ -328,7 +292,7 @@ signed-out page a 401 is that page's own answer, e.g. a wrong password,
 and before the first page draws it is the guard's, for a visitor who
 never had a session, whom sign-in tells nothing; a page's own read that
 finds the session ended then shows `RouteError`'s signed-out view. A signed-in operation answers 401 only
-when no session is left (AGENTS.md, "API contract").
+when no session is left (`../AGENTS.md`, "API contract").
 
 - **Nothing to lose:** it clears the member's data (`clearAccountData`)
   and opens sign-in with `redirect`, the page's address, and history
@@ -1291,14 +1255,8 @@ pnpm fix
 ```
 
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
-`config/lint.ts`; unused code is a lint error, not a type error.
-`pnpm lint`, which `make lint` runs, checks lint rules and types without
-formatting. A lint exception gives its reason on the same line, after
-`--`:
-
-```ts
-// oxlint-disable-next-line no-await-in-loop -- one page at a time.
-```
+`config/lint.ts`. `pnpm lint`, which `make lint` runs, checks lint rules
+and types without formatting.
 
 To format on save and see lint errors while typing, install the Oxc
 extension in your editor (VS Code: `oxc.oxc-vscode`; others:
@@ -1307,10 +1265,9 @@ extension in your editor (VS Code: `oxc.oxc-vscode`; others:
 The project uses TypeScript 7. If your VS Code still checks types with
 TypeScript 6, install the `TypeScriptTeam.native-preview` extension.
 
-Tests use [Vitest](https://vitest.dev), included in Vite+. Import its
-functions from `vite-plus/test`, not `vitest`; `pnpm check` flags the
-latter. They run in two Vitest projects, set in `vite.config.ts`; the
-file names each takes are in `config/test-code.ts`:
+Tests use [Vitest](https://vitest.dev), included in Vite+. They run in
+two Vitest projects, set in `vite.config.ts`; the file names each takes
+are in `config/test-code.ts`:
 
 - `unit`: runs in Node, for code without a page.
 - `browser`: runs in a real Chromium that
@@ -1361,23 +1318,16 @@ origin with the headers the Go server's body route sends.
 
 ### Which harness a test uses
 
-No test declares an app route again: its id, path, guard, or loader. A
-page's test opens the page through
-`appRouter` (`src/test/app-router.ts`), the app's own router, and fakes
-only the server. A component's test renders the component alone, inside
-`stubRouter` when it needs a router around it. Only a test of the
-router's own machinery (`route-states`, the setup gate, the root's React
-Aria bridge) makes up routes.
-
-`appRouter(address, server)` is the app's router, built by `buildRouter`
-in `src/router.tsx` as `getRouter` builds the app's, loaded at the
-address; the test renders it in a `RouterProvider`. It differs from the
-app's in three ways: its history is in memory, at the address the test
-gives; a failed read is not tried again, which would wait 1 s and then
-2 s (`src/api/retry.test.ts` holds those rules); and the test mounts it
-in a `<div>`, not on the document as the app does. So it renders the
-root route's `AppShell` without the `<html>` and `<body>` around it:
-React's own `<body>` there makes a later event loop forever
+`appRouter(address, server)` (`src/test/app-router.ts`) is the app's
+router, built by `buildRouter` in `src/router.tsx` as `getRouter` builds
+the app's, loaded at the address; the test renders it in a
+`RouterProvider`. It differs from the app's in three ways: its history
+is in memory, at the address the test gives; a failed read is not tried
+again, which would wait 1 s and then 2 s (`src/api/retry.test.ts`
+holds those rules); and the test mounts it in a `<div>`, not on the
+document as the app does. So it renders the root route's `AppShell`
+without the `<html>` and `<body>` around it: React's own `<body>` there
+makes a later event loop forever
 ([react#35480](https://github.com/react/react/issues/35480)), and a
 hanging test never fails by itself, since its timer runs on the frozen
 page. `src/test/app-router.browser.test.tsx` checks that React leaves the
@@ -1476,21 +1426,16 @@ Before every test file, `src/test/setup.ts` loads the app's Zod settings
 (`src/zod-config.ts`), as `src/router.tsx` does for the app, so a
 schema's errors read in the app's words in every test.
 
-Cleanup is central. Before each test Vitest puts back every stubbed
-global and every spied method (`unstubGlobals` and `restoreMocks` in
-`vite.config.ts`), and after each test `src/test/setup.ts` puts back the
-real timers and checks the fake server's unanswered requests. So a test
-file calls none of `vi.unstubAllGlobals()`,
-`vi.restoreAllMocks()`, or `vi.useRealTimers()`, and makes its stubs and
-spies in the test or a `beforeEach`: one made once for the file lasts
-only until its first test. The three exceptions put the real thing back
-before their test ends, because something reads it before the next
-test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears
-the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
+Cleanup is central (`AGENTS.md` "Setup and cleanup"). Three test files
+are the exception: each calls `vi.restoreAllMocks()` or
+`vi.unstubAllGlobals()` itself, to put a real global or method back
+before its test ends, because something reads it before the next test:
+`src/lib/local-store.browser.test.tsx` (the cleanup below clears the
+real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the
 browser's language), and `src/features/mail/conversations/folds.browser.test.tsx`
 (the page gets its real `sessionStorage` back before the test goes on).
 
-After each browser test `src/test/browser-setup.ts` also, in this order:
+After each browser test `src/test/browser-setup.ts`, in this order:
 unmounts what the test rendered; ends the member's data in every query
 client the harness made, as the end of a session does
 (`clearTabAccountData`: mail's collections, the undo bar, the folds),
@@ -1498,19 +1443,14 @@ and cancels the reads still running (`endQueryClients` in
 `src/test/query-client.ts`); closes the toasts; sets the connection
 back online; and clears `localStorage` and `sessionStorage`. The harness
 knows the clients `testQueryClient()` made and the client of
-`appRouter`'s router. So a test file adds no cleanup for rendering,
-query clients, toasts, the connection, or storage, and its own
-`afterEach` holds only what no other file needs, e.g. a class it put on
-`<html>` or its own module's state. Vitest runs the hooks after a test
-in reverse order of registration: the file's own, then
-`browser-setup.ts`'s, then `setup.ts`'s, so the page is gone and its
+`appRouter`'s router. Vitest runs the hooks after a test in reverse
+order of registration: the file's own, then `browser-setup.ts`'s, then
+`setup.ts`'s, so the page is gone and its
 reads are cancelled before the unanswered requests are checked.
 
 ### Time
 
-A test never sleeps or waits out one of the app's timers in real time: a
-poll, a delay, a press guard, a timeout. It fakes the clock with
-`fakeClock()` (`src/test/clock.ts`) and moves it:
+A test that uses the fake clock (`src/test/clock.ts`):
 
 ```ts
 const clock = fakeClock();
@@ -1530,17 +1470,8 @@ a browser test or a unit test, and leaves frames
 (`requestAnimationFrame`), `performance.now`, and microtasks real, since
 React and React Aria draw on those. Time then stands still until the
 test moves it. `clock.advance(ms)` runs each timer that comes due, in
-order, and returns once the page has drawn what they changed. The setup
-puts the real clock back after each test. Only two kinds of test call
-`vi.useFakeTimers` themselves: the transport's unit tests
-(`src/api/retry.test.ts`, `retry-after.test.ts`, `timeout.test.ts`,
-`offline.test.ts`), and `src/features/mail/messages/frame.browser.test.tsx`,
-which fakes only the date, with its reason beside the call.
-
-A wait that proves nothing happened moves the clock past where it would
-have happened, then checks with a plain `expect`, as the last two lines
-above do. It never sleeps: a sleep as long as the app's own window comes
-up short on a busy machine.
+order, and returns once the page has drawn what they changed. The last
+two lines above prove that nothing happened.
 
 What a test author must know about a fake clock in browser mode
 (`clock.ts` says how each was checked):
@@ -1573,59 +1504,17 @@ confirming button ignores a mouse or touch press within a double-click
 (`doubleClickTime`) of the dialog opening, by `performance.now`. A test
 gets past it with `pressInDialog("Discard")` (`src/test/dialog.ts`),
 which waits for the button named exactly that in the open alert dialog,
-focuses it, and presses Enter: a keyboard press counts at once. No test
-sleeps through the guard or clicks that button, except the guard's own
-tests (`src/components/ui/alert-dialog.browser.test.tsx`), which set
-`performance.now` themselves.
-
-A CSS transition or animation is real time too. A test waits for its
-end by what React Aria marks, e.g. nothing `data-entering` before a
-size is read, and a position that moves is read inside a retried
-assertion. Escape closes an open tooltip first, and the pointer rests
-where the last click was, so a test that closes a drawer or dialog it
-opened by a click presses its button, or moves the pointer away first.
-
-### What a test asserts
-
-A test checks what a member sees or what the server got, so it still
-passes after a change no member could notice.
-
-- A test finds an element the way a member would: by role and name, by
-  label, or by text. A CSS selector is only for something none of these
-  finds, e.g. a scroll container or an element inside a message's frame.
-- A test asserts what the screen shows. It reads the query cache, a
-  collection, a hook's result, a class, or a library's `data-*` state
-  only where nothing visible says the same fact, e.g. the theme's `dark`
-  class on the page.
-- A request count is asserted only where the request is the outcome: a
-  write the server must get once, an `Idempotency-Key`, a read that must
-  not repeat. The test names the README rule it protects when there is
-  one.
-- An exact pixel value names the `DESIGN.md` rule it comes from, in a
-  comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar
-  is 240 px, its rail 56 px.` A number with no such rule becomes a
-  relation: inside, left of, not wider than, as far above the Undo bar
-  as above the window's edge.
-- A test's name says the behaviour, not the mechanism: "shows the focus
-  ring after the keyboard, not after a click", not "sets
-  data-focus-visible".
+focuses it, and presses Enter: a keyboard press counts at once. The
+guard's own tests (`src/components/ui/alert-dialog.browser.test.tsx`)
+set `performance.now` themselves.
 
 ### Where tests live
 
-Tests sit next to the code they test. A page's test sits in its
-feature's folder, e.g. `features/identity/members/page.browser.test.tsx`, or
-`features/identity/password-reset/pages.browser.test.tsx` for a feature's several
-pages. Tests of the whole app sit in `src`: `entry-paths` (the addresses
+The tests of the whole app, in `src`: `entry-paths` (the addresses
 the server links), `session-end` (a session that ends on an open page),
 `guards` (the route table's guards), `signed-out-pages` (what every
 signed-out page does), and `router` and `root` (the app router's options
-and the root route). A test of how the frame lays out what features put
-in it sits in `src/app` beside the frame, whether it draws the frame or
-opens the app: `mail-top-bar` (a mail place's bar in the frame's top
-bar) and `setup-reminders` (the reminders under a phone's top bar). The
-test kit's own tests sit in `src/test`. Helpers that only one feature's
-tests use sit in that feature's `test` folder, e.g.
-`features/identity/totp/test/helpers.ts`.
+and the root route).
 
 ## Styling and components
 
@@ -1651,8 +1540,7 @@ pnpm exec shadcn add dialog
 pnpm fix
 ```
 
-After adding one, read it: some aria-nova files lag React Aria. Ours differ
-from the registry here:
+Ours differ from the registry here:
 
 - `checkbox`, `radio-group`: built on React Aria's
   `CheckboxField`/`CheckboxButton` (and the Radio pair), which replace the
@@ -1665,16 +1553,14 @@ from the registry here:
   description slot, so the dialog is described by it; Cancel takes focus.
 - `table`, `native-select`, `input-otp`: plain HTML (the registry's
   `table` is React Aria's interactive grid, wrong for read-only rows).
-- The shell's components each say how they differ in a `DESIGN:`
-  paragraph on their main part; read it before `shadcn add --overwrite`,
-  which would bring the registry's version back. In short:
+- The shell's components, in short:
   - `sidebar`: one left sidebar that collapses to a rail; the window's
     layout (`useLayout`), not CSS breakpoints, picks sidebar, rail, or
     drawer; in the rail layout the rail expands into the drawer, over the
     content; its owner stores the open state (no cookie). `Sidebar` is a
     named `nav`, its menus are lists, `SidebarInset` is a `div`. No
-    variants, `SidebarRail`, `SidebarInput`, `SidebarGroupAction`, or
-    `sm`/`lg` sizes. `useSidebar()` gives the app `rail`, `isDrawer`, and
+    variants, `SidebarRail`, or `sm`/`lg` sizes. `useSidebar()` gives
+    the app `rail`, `isDrawer`, and
     `dismiss()`, which closes the drawer. The drawer also closes when the
     window's layout moves it, and a layout change that takes away the
     focused part, e.g. the open drawer or the top bar's button, gives
@@ -1721,33 +1607,13 @@ from the registry here:
   bottom, and the React Aria registry's still builds it on Base UI, a
   second component library. The sidebar's drawer is shadcn's `sheet`, a
   side panel on React Aria's `ModalOverlay`. React Aria's own `Sheet`
-  (1.22) adds swiping, but is new and built on scroll-driven animations,
-  which not every browser has yet.
+  (1.22) adds swiping, but is new.
 - Enter and exit animations use DESIGN.md's easing; with reduced motion,
   `src/styles.css` keeps their fades and drops their movement.
-- Focus rings use React Aria's `data-focus-visible` and the `focus-ring`
-  utility from `src/styles.css`, never `:focus-visible` on a React Aria
-  part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
-  Text fields ring on any focus (`data-focused`), a click included.
-  `focus-ring-inset` draws it inside the edge, for a toast, whose dark
-  surface the outer ring would not stand out on.
-- A mark made of a fill or a shadow (the open item's bar, the chosen
-  theme, a popover's outline) gets a `forced-colors:` variant that keeps
-  it in Windows' contrast themes, which drop both.
 
-React Aria components take React Aria props: `isDisabled`, not `disabled`;
-`onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or
-switch. A disabled button leaves the tab order, so on a page whose
-confirmation closes at once (all but Members and Registration, which use
-`ConfirmDialog` below), the button that opened it gets `isPending` while the
-write it started runs: it keeps focus, so focus has a place when the dialog
-closes, and ignores presses. Its label says what is running, e.g.
-"Disconnecting...": React Aria announces the label, not a busy state
-([Button, Pending](https://react-aria.adobe.com/Button#pending)). Other
-buttons the write blocks get `isDisabled`. A form's `SubmitButton` is
-pending the same way while its form sends, and disables the form's other
-submit buttons; `ReadError`'s Try again uses `isDisabled` while it reads
-again.
+A form's `SubmitButton` gets `isPending` while its form sends, and
+disables the form's other submit buttons; `ReadError`'s Try again uses
+`isDisabled` while it reads again.
 
 `AlertDialogAction`, the confirming button of a dialog that asks first,
 ignores a mouse or touch press that starts within 500 ms of the dialog
@@ -1772,25 +1638,10 @@ before the first paint; the shell's Content-Security-Policy allows it by
 hash.
 
 Data tables use [TanStack Table](https://tanstack.com/table), which supplies
-the rows and columns while shadcn's `Table` components render them. It is
-used even for a plain list, so every table shares typed column definitions
-and cell data, and sorting or paging can be added without a rewrite. A table
-used in one place calls `useTable` directly, with its column definitions and
-features at module scope in a `columns.tsx` beside it, as
-`src/features/identity/members` does. Values that cells need from the component,
-such as handlers, go through the table's typed `meta`. Move to
-`createTableHook` once several tables share features or cells. The package
-ships agent guides for its installed version in
-`node_modules/@tanstack/react-table/skills`.
+the rows and columns while shadcn's `Table` components render them.
 
 Imports starting with `@/` point into `src`, e.g.
-`@/components/ui/button` is `src/components/ui/button.tsx`. The `cn` class
-helper is `@/lib/cn`, the `cn` package's engine with merge tables that
-`pnpm generate` compiles from `src/styles.css`'s `@theme` into
-`src/lib/generated/cn-tables.ts`. The package's own `cn` knows only
-Tailwind's scales: it takes `text-snippet` for a colour and drops it beside
-`text-muted-foreground`, and keeps both of `text-sm` and `text-snippet`,
-leaving the stylesheet's order to pick.
+`@/components/ui/button` is `src/components/ui/button.tsx`.
 
 ## API client
 
@@ -1869,12 +1720,11 @@ rejection keeps its normal explanation. Failed submissions keep the form's
 values; the request reference remains available when received, except
 under a refusal the fields show in full (see Forms).
 
-A feature with its own advice for that case uses the helpers in
-`src/api/problem.ts` instead of repeating the rules. `uncertainOutcome(err)`
-says whether a write's outcome is unknown; a read's never is, so a failed
-query never asks for a check. `problemExplanation(err)` returns the
-detail-else-title text, and `uncertainMessage(err, advice)` puts that text
-before the feature's advice, e.g. "Check the list before trying again."
+In `src/api/problem.ts`, `uncertainOutcome(err)` says whether a write's
+outcome is unknown; a read's never is, so a failed query never asks for
+a check. `problemExplanation(err)` returns the detail-else-title text,
+and `uncertainMessage(err, advice)` puts that text before the feature's
+advice, e.g. "Check the list before trying again."
 
 Zod's messages are developer text: `src/zod-config.ts`
 replaces them app-wide with `src/api/validation.ts`, which states the
@@ -1885,8 +1735,9 @@ field's rule, e.g. "Enter a whole number from 1 to 10.".
 Components call the API through generated
 [TanStack Query](https://tanstack.com/query) hooks, e.g. `useGetHealth()`.
 Query sends the request, caches the result, tracks loading and errors, and
-refetches when the browser tab regains focus. `src/api/retry.ts` supplies Query's
-retry defaults through `src/router.tsx`; transport sends each attempt once.
+by default refetches when the browser tab regains focus; five reads turn
+that off. `src/api/retry.ts` supplies Query's retry defaults through
+`src/router.tsx`; transport sends each attempt once.
 `src/api/retry-after.ts` handles header parsing separately from retry policy.
 
 Reads retry connection failures, interrupted successful bodies, and actual HTTP
@@ -2010,63 +1861,6 @@ The package ships agent guides for its installed version in
 Under `pnpm dev`, a page sends each read twice and cancels the first:
 React's development mode mounts every component twice to expose bugs.
 The `pnpm build` output sends it once.
-
-## Kept in the browser
-
-Any script on amplop's origin can read `localStorage` and
-`sessionStorage`, and another site cannot
-([MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy#cross-origin_data_storage_access)).
-What guards them is what guards the whole page: the Content-Security-Policy
-above and the message body's frame, which runs no script. A script that
-got in could already call the API with the member's session, so a value
-is kept in the browser by what it would reveal at rest, not to hide it
-from scripts. First, what may be kept
-([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)):
-
-- Never a secret: a session, password, code, or key. The server keeps the
-  session in an `HttpOnly` cookie, which no script reads.
-- A choice, or an ID that means nothing without the API, in
-  `localStorage` for the browser or `sessionStorage` for one tab.
-- Text the member wrote or received only in `sessionStorage`, and gone
-  from every tab when the session ends. A tab's storage outlives the
-  reload that `onAccountDataClearedElsewhere` makes, and a tab the browser
-  restores later heard nothing, so such a store, e.g. drafts, clears
-  itself in each tab that hears the session end, and shows nothing
-  until it knows the signed-in member wrote it.
-
-Then the way to keep it, by the value's shape. Keys start with `amplop-`,
-which is how sign-out finds them (below).
-
-- Read before the first paint: a plain key that the root route's head
-  script reads, in its own module, as `lib/theme.ts` does.
-- One value, replaced whole: a plain key through `localStore`
-  (`lib/local-store.ts`); a tab reads it when it loads, and the last write
-  holds.
-- Rows changed one at a time: a TanStack DB collection from
-  `localStorageCollectionOptions`, read through a live query. In
-  `sessionStorage` the rows are the tab's own, as `features/mail/conversations/folds.ts`
-  keeps them. In `localStorage`, give it `window.localStorage` itself: each
-  tab then takes the others' writes into its rows, so its next write
-  keeps them, where a whole set written by hand from an old copy would
-  drop them. Two tabs writing at the same moment can still lose one
-  change; the collection takes no lock
-  ([TanStack DB](https://tanstack.com/db/latest/docs/collections/local-storage-collection#synchronization)).
-
-Every sign-in, sign-out, and ended session removes each `amplop-` key from
-localStorage and the tab's `sessionStorage`, except the browser's own
-(`browserKeys` in `lib/local-store.ts`), so a new value is the member's
-unless it joins that list. A signed-in page in another tab clears its own
-`sessionStorage` when it hears the session end; a tab that heard nothing
-keeps it until it signs in or closes: harmless for IDs, which match no
-other member's accounts, not for text. A value also held in memory, e.g. a
-collection's rows, empties that copy with `onAccountDataClear`.
-
-| Key                         | Holds                                                                                               | Way                         | At sign-out         |
-| --------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------- | ------------------- |
-| `amplop-theme`              | `light` or `dark`; none is the system's                                                             | head script, `lib/theme.ts` | kept                |
-| `amplop-sidebar-open`       | `true` or `false`: the full layout's sidebar open                                                   | `localStore`                | kept                |
-| `amplop-sidebar-folds`      | in `sessionStorage`: this tab's unfolded account IDs and label IDs                                  | collection                  | cleared in this tab |
-| `amplop-sidebar-last-folds` | the same, as the member last pressed them in any tab; a tab without folds of its own starts from it | `localStore`                | cleared             |
 
 ## Forms
 

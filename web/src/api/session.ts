@@ -21,7 +21,7 @@ export const sessionFreshMs = 5_000;
 
 /**
  * isSessionEnded reports whether err is a request's 401: on a signed-in
- * page, a session that ended (AGENTS.md "API contract").
+ * page, a session that ended (the root AGENTS.md, "API contract").
  */
 export function isSessionEnded(err: unknown): boolean {
   return err instanceof ApiError && err.status === unauthorized;

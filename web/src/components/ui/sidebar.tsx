@@ -462,8 +462,8 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
 function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
   // Scrolling past its end stops there, so in the drawer the page behind
   // never moves: the part of React Aria's iOS scroll lock the
-  // Content-Security-Policy blocks (web/README.md). Its edge fades while
-  // more is there to scroll (scroll-fade-y, styles.css).
+  // Content-Security-Policy blocks. Its edge fades while more is there
+  // to scroll (scroll-fade-y, styles.css).
   return (
     <div
       data-slot="sidebar-content"
