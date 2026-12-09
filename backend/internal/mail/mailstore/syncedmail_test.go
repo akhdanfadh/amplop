@@ -672,15 +672,16 @@ func TestSyncedMailWriteDisconnect(t *testing.T) {
 func TestSyncedMailChecks(t *testing.T) {
 	s := newSyncedMailTest(t)
 	failedAt := time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC)
+	internalDate := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
 	for name, change := range map[string]mailsync.Change{
 		"failed without a failure":    {State: mailsync.SyncState{Status: mailsync.StatusFailed, Generation: 1}},
 		"a failure without its time":  {State: mailsync.SyncState{Status: mailsync.StatusRunning, Generation: 1, Failure: mailsync.FailureInternal}},
 		"a time without a failure":    {State: mailsync.SyncState{Status: mailsync.StatusComplete, Generation: 1, FailedAt: &failedAt}},
 		"a negative delete":           {State: running(1), DeleteEarlier: -1},
 		"an unknown status":           {State: mailsync.SyncState{Status: "paused"}},
-		"a save before a full sync":   {State: mailsync.SyncState{Status: mailsync.StatusWaiting}, Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", Version: 1}}},
-		"a message without an ID":     {State: running(1), Saved: []mailsync.Message{{ThreadID: "t1", Version: 1}}},
-		"a save without a version":    {State: running(1), Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1"}}},
+		"a save before a full sync":   {State: mailsync.SyncState{Status: mailsync.StatusWaiting}, Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", InternalDate: internalDate, Version: 1}}},
+		"a message without an ID":     {State: running(1), Saved: []mailsync.Message{{ThreadID: "t1", InternalDate: internalDate, Version: 1}}},
+		"a save without a version":    {State: running(1), Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", InternalDate: internalDate}}},
 		"an update without a version": {State: running(1), Updated: []mailsync.MessageUpdate{{ProviderID: "m1"}}},
 		"a version past a bigint":     {State: running(1), Updated: []mailsync.MessageUpdate{{ProviderID: "m1", Version: math.MaxInt64 + 1}}},
 		"a mailbox without an ID":     {State: running(1), Mailboxes: []mailsync.Mailbox{{Name: "INBOX", Role: mailsync.RoleInbox}}},

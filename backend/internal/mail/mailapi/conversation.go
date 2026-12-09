@@ -241,7 +241,8 @@ type newConversationCountInput struct {
 // Resolve refuses an after that equals Go's zero time.
 func (in *newConversationCountInput) Resolve(ctx huma.Context) []error {
 	u := ctx.URL()
-	// A missing after reads as zero too, but Huma reports it.
+	// Storage refuses a time never set, which would answer 500. A missing
+	// after reads as zero too, but Huma reports it.
 	if u.Query().Get("after") == "" || !in.After.IsZero() {
 		return nil
 	}

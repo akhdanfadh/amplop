@@ -228,7 +228,7 @@ func TestTOTPEnrollmentSerializes(t *testing.T) {
 			if current.Factor != nil {
 				return totp.Change{}, errors.New("expected no factor")
 			}
-			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1}}, pause()
+			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("first ciphertext"), LastStep: -1, StartedAt: fixtureTime}}, pause()
 		})
 	})
 	secondDone := postgrestest.Blocked(t, conn, func() error {
@@ -236,7 +236,7 @@ func TestTOTPEnrollmentSerializes(t *testing.T) {
 			if current.Factor == nil || string(current.Factor.Ciphertext) != "first ciphertext" {
 				return totp.Change{}, errors.New("did not see committed factor")
 			}
-			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("second ciphertext"), LastStep: -1}}, nil
+			return totp.Change{Factor: &totp.Factor{KeyID: "1", Ciphertext: []byte("second ciphertext"), LastStep: -1, StartedAt: fixtureTime}}, nil
 		})
 	})
 	require.NoError(t, finish())

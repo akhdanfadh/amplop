@@ -117,7 +117,7 @@ func TestStartSignInExpiredSessions(t *testing.T) {
 	issued.CreatedAt, issued.LastUsedAt = now, now
 
 	err := f.db.StartSignIn(t.Context(), f.current.UserID, func(session.SignInState) (session.SignInChange, error) {
-		return session.SignInChange{Step: session.SignInStepComplete, Session: issued, Expiry: expiry}, nil
+		return session.SignInChange{Step: session.SignInStepComplete, Session: issued, Expiry: expiry, Cutoff: now}, nil
 	})
 
 	require.NoError(t, err)
