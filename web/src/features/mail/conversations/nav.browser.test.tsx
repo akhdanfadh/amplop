@@ -118,7 +118,8 @@ describe("MailNav", () => {
 
     const inbox = nav().getByRole("link", { name: "Inbox 12,849 unread" });
     await expect.element(inbox).toBeVisible();
-    // DESIGN.md "Sidebar": unread is the name and count in 600 weight.
+    // NavCount and SidebarMenuBadge: unread is the name and count in 600
+    // weight.
     await expect.element(inbox).toHaveStyle({ fontWeight: "600" });
     expect(
       getComputedStyle(nav().getByRole("link", { name: "Spam" }).element()).fontWeight,

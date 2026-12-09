@@ -710,7 +710,7 @@ export function moreMarks(count: number): string {
   return `+${formatCount(count)}`;
 }
 
-// Making labels (DESIGN.md "Sidebar").
+// Making labels.
 
 export const newLabelName = "New label";
 export const createText = "Create";
@@ -761,8 +761,8 @@ export const labelGoneBody =
   "It may have been deleted, in amplop or in Gmail, or its account disconnected.";
 export const openInbox = "Open Inbox";
 
-// Editing and deleting labels (DESIGN.md "Sidebar"). The provider is
-// named, as the change happens there too.
+// Editing and deleting labels. The provider is named, as the change
+// happens there too.
 
 export const editItem = "Edit";
 export const deleteLabelItem = "Delete label";

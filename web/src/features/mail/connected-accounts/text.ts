@@ -289,8 +289,7 @@ export function syncNotice(err: ApiError, name: string): PageNotice {
   return { tone: "problem", text: `Couldn't check ${name} for mail. ${userMessage(err)}` };
 }
 
-// The account name: its pencil's tooltip, and its field (DESIGN.md
-// "Sidebar").
+// The account name: its pencil's tooltip, and its field.
 
 export const renameText = "Rename";
 export const nameLabel = "Name";

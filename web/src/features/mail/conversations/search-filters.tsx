@@ -69,8 +69,7 @@ const phraseClass =
 
 /**
  * Phrase is one of the sentence's menu words, text; cut short, it shows
- * whole in a tooltip on hover and focus (DESIGN.md "Sidebar" does the same
- * for names).
+ * whole in a tooltip on hover and focus, as the sidebar's names do.
  */
 function Phrase({ children: text }: { children: string }): ReactElement {
   const [ref, cut] = useOverflow(text);

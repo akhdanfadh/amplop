@@ -83,13 +83,12 @@ const placeIcon: Record<ViewPlace, LucideIcon> = {
 };
 
 /**
- * MailNav is the mail sidebar's content (DESIGN.md "Sidebar"): Compose;
- * the views, the Inbox with its unread count, and after Sent the Outbox
- * with how many of its messages are not sent yet; then the accounts, each
- * filtering every view, with its inbox's unread count, its status, and its
- * labels, and New label. The items of the open place and account filter
- * are marked. New label, and a label's Edit and Delete, open their dialog
- * over the page.
+ * MailNav is the mail sidebar's content: Compose; the views, the Inbox with
+ * its unread count, and after Sent the Outbox with how many of its messages
+ * are not sent yet; then the accounts, each filtering every view, with its
+ * inbox's unread count, its status, and its labels, and New label. The
+ * items of the open place and account filter are marked. New label, and a
+ * label's Edit and Delete, open their dialog over the page.
  */
 export function MailNav(): ReactElement {
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -163,9 +162,10 @@ export function MailNav(): ReactElement {
                 }
               />
               {/* What is on its way to Sent, beside it and above the
-                  accounts' labels, so its count stays in sight. It is
-                  amplop's record, not Gmail's mail: every account's, so
-                  the account filter doesn't reach it. */}
+                  accounts' labels, so its count stays in sight; always,
+                  so the sidebar stays still. It is amplop's record, not
+                  Gmail's mail: every account's, so the account filter
+                  doesn't reach it. */}
               {place === "sent" && (
                 <NavItem
                   href={linkOptions({ to: "/mail/outbox" })}
@@ -467,8 +467,8 @@ function AccountItem({
       detail={detail || undefined}
       onPress={onPress}
       // Every row keeps the chevron's column, folding or not, so the
-      // counts end at one edge (DESIGN.md "Sidebar"). Two lines fit a
-      // touch's 44 px row with 4 px above and below.
+      // counts end at one edge. Two lines fit a touch's 44 px row with
+      // 4 px above and below.
       className={cn(
         "pr-8 pointer-coarse:pr-8",
         status && "pointer-coarse:py-1",
@@ -483,8 +483,7 @@ function AccountItem({
         // With a mouse, the status's icon alone follows the name, so the
         // name keeps the room, and hover tells the words. A touch has no
         // hover, so the icon and words take a line under the name, which
-        // keeps the row's width (DESIGN.md "Sidebar"). Screen readers
-        // always hear the words.
+        // keeps the row's width. Screen readers always hear the words.
         <span className="flex min-w-0 flex-1 items-center gap-2 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0">
           <span
             ref={nameRef}
@@ -546,7 +545,8 @@ function AccountItem({
 /**
  * FoldButton is the chevron, called name, at a row's end that folds or
  * unfolds the labels under the row; Disclosure gives it its expanded
- * state. className places it, e.g. a nested one back in its column.
+ * state. className places it, e.g. a nested one back in its column. It
+ * shows at rest on every device.
  */
 function FoldButton({
   name,
@@ -573,8 +573,8 @@ function FoldButton({
 /**
  * LabelList lists labels, each with its unread count and its own labels
  * under it, nested is true for a list under a label. A label opens in its
- * account, accountId, its filter (DESIGN.md "Sidebar"); onTask, when given,
- * gives each its menu.
+ * account, accountId, its filter; onTask, when given, gives each its
+ * menu.
  */
 function LabelList({
   labels,

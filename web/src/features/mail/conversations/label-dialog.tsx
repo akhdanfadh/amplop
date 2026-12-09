@@ -76,8 +76,8 @@ type LabelSave =
 export type LabelStart = { accountId: number; name: string; parent: string | null };
 
 /**
- * LabelDialog is New label or Edit label (DESIGN.md "Sidebar", "Reading
- * pane"), over the page while isOpen; onOpenChange closes it, as Cancel and
+ * LabelDialog is New label or Edit label (DESIGN.md "Reading pane"),
+ * over the page while isOpen; onOpenChange closes it, as Cancel and
  * Escape do, which send nothing. New label makes a label in one of
  * accountIds, the accounts whose mail can change, starting from start; its
  * Account field shows only with several, named and marked as the sidebar

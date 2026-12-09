@@ -46,3 +46,7 @@ Every file that offers a mail action or a label task leaves out the accounts wit
 
 A conversation changed elsewhere, below the first page of a list, keeps its old state there until the member opens it or reloads the page.
 Ends with the change feed.
+
+On a touch screen, a sidebar name cut short stays cut, e.g. a label three levels deep in the drawer: touch has no hover or focus to show it whole.
+The page it opens names it again, with more room: a label in its heading, an account in the list's header.
+Reopened when a member on a phone can't tell two labels apart.
