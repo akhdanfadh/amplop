@@ -57,6 +57,26 @@ func TestWorkerLaunch(t *testing.T) {
 	require.NoError(t, worker.Shutdown())
 }
 
+// A failed launch reports [ErrShutdownUnfinished]: DBOS's error does not
+// say whether its teardown of the launch finished, so the caller must not
+// wait for work it may have left running. Launch on a derived context fails, as
+// DBOS documents.
+func TestWorkerLaunchFailed(t *testing.T) {
+	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	require.NoError(t, err)
+	root := worker.ctx
+	t.Cleanup(func() { assert.NoError(t, dbos.Shutdown(root, stageTimeout)) })
+	worker.ctx = dbos.WithValue(root, launchFailedKey{}, true)
+
+	err = worker.Launch()
+
+	assert.ErrorIs(t, err, ErrShutdownUnfinished)
+}
+
+// launchFailedKey is the key of the value that derives a context in
+// [TestWorkerLaunchFailed].
+type launchFailedKey struct{}
+
 // Nothing is added to a worker once it has launched: the cleanup
 // workflow's runs read its cleanups from DBOS's goroutines.
 func TestWorkerLaunched(t *testing.T) {
