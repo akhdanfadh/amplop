@@ -59,28 +59,24 @@ No account colour is blue, red, or pure green, so an account never reads as a li
 
 ### Type
 
-IBM Plex Sans Variable (`@fontsource-variable/ibm-plex-sans`), one family, bundled with the app (the Content-Security-Policy allows fonts from amplop's own origin only).
+IBM Plex Sans Variable (`@fontsource-variable/ibm-plex-sans`), one family, bundled with the app.
 It tells `I`, `l`, `1`, `O`, and `0` apart, which sender addresses and codes need.
 
-| Use                                                                    | Size / line height | Weight                                          |
-| ---------------------------------------------------------------------- | ------------------ | ----------------------------------------------- |
-| Meta: dates, counts, field help                                        | 12 / 16            | 400                                             |
-| Snippets, secondary text                                               | 13 / 20            | 400                                             |
-| Interface body: rows, nav, forms, buttons, settings leads and sections | 14 / 20            | 400; 500 for buttons, nav, and a picker's title |
-| Unread sender, subject, date                                           | 14 / 20            | 600; 650 in dark                                |
-| Plain-text message body                                                | 15 / 24            | 400                                             |
-| Settings section headings                                              | 16 / 24            | 600                                             |
-| Pane and dialog titles                                                 | 18 / 24            | 600                                             |
-| Message subject in the reading pane                                    | 22 / 28            | 600                                             |
-| Page titles                                                            | 24 / 32            | 600                                             |
+| Use                                                                    | Class                          | Weight                                                        |
+| ---------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------- |
+| Meta: dates, counts                                                    | `text-xs`                      | regular                                                       |
+| Snippets, secondary text                                               | `text-snippet`                 | regular                                                       |
+| Interface body: rows, nav, forms, buttons, settings leads and sections | `text-sm`                      | regular; `font-medium` for buttons, nav, and a picker's title |
+| Unread sender and subject                                              | `text-sm`                      | `font-semibold`, `dark:font-[650]`                            |
+| Plain-text message body                                                | `text-message`                 | regular                                                       |
+| Settings section headings                                              | the page's base size, no class | `font-semibold`                                               |
+| Pane and dialog titles                                                 | `text-lg`                      | `font-semibold`                                               |
+| Message subject in the reading pane                                    | `text-subject`                 | `font-semibold`                                               |
+| Page titles                                                            | `text-2xl`                     | `font-semibold`                                               |
 
-Sentence case everywhere; no uppercase or letter-spaced labels; no negative letter spacing below 16 px; `tabular-nums` on every number that lines up; lines under about 75 characters (the message sheet caps near 640 px of text).
+Sentence case everywhere; no uppercase or letter-spaced labels; no negative letter spacing below 16 px; `tabular-nums` on every number that lines up.
 
-Dates and times are amplop's British English on the browser's 12 or 24 hour clock and in its time zone, everywhere: "2:32 pm" or "14:32", "14 Nov 2026", "14 Nov 2026, 2:32 pm" (`src/lib/datetime.ts`).
-The browser's language never changes the words or the digits.
-
-In dark, text is drawn with grayscale smoothing: macOS browsers otherwise thicken every stroke by the same amount, most visibly light on dark, which brings 400 and 600 close.
-Unread rows also take 650 there.
+A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `src/features/mail/conversations/dates.ts`, so every screen writes them alike; `retryAdvice` alone names a weekday with a formatter of its own.
 
 ### Space, size, shape, motion
 

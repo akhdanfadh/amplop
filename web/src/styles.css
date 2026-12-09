@@ -81,7 +81,7 @@
 }
 
 /* The type scale and motion. Tailwind's text-xs (12/16), text-sm (14/20),
- * and text-2xl (24/32) already match DESIGN.md; these add the rest. */
+ * and text-2xl (24/32) are used as they come; these add the rest. */
 @theme {
   --text-snippet: 0.8125rem;
   --text-snippet--line-height: 1.25rem;
