@@ -68,8 +68,9 @@ function SheetOverlay({
  * and duration are DESIGN.md's dialog ones; it slides only where motion is
  * welcome; the title is a dialog title (18/24, 600). It stays on React
  * Aria's ModalOverlay: React Aria's own Sheet (react-aria-components 1.22)
- * adds swiping but is new and built on scroll-driven animations, which not
- * every browser has yet.
+ * adds swiping, but is new. There is no drawer component: shadcn's drawer
+ * is a swipeable panel, usually from the bottom, and the React Aria
+ * registry still builds it on Base UI, a second component library.
  */
 function Sheet({
   className,

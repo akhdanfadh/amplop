@@ -25,6 +25,10 @@ export const Route = createFileRoute("/_app")({
   // before the page first draws, or it would appear later and push the
   // page down. It is only a reminder: a failed read leaves it out and the
   // page draws anyway.
+  //
+  // DESIGN: a first read that hangs holds the first draw until the request
+  // times out (requestTimeoutMs), as a page's own read does. Accepted for an
+  // administrator alone; reopened by a report of a slow first load.
   loader: async ({ context }) => {
     const options = getGetSystemEmailQueryOptions();
     // Only the page load's first try: after it, answered or not, the

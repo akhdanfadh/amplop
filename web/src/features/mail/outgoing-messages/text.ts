@@ -157,6 +157,9 @@ const dismissedText = "You dismissed it, so the Outbox no longer counts it.";
  * load; the sending account's address now names where Send again sends
  * from. A dismissed message keeps its reason and offers, and says it was
  * dismissed.
+ *
+ * DESIGN: one function works out both, so what a message's page says and
+ * what it offers cannot disagree.
  */
 export function nextSteps(message: MessageState, accounts?: readonly SendingAccount[]): NextSteps {
   const again = message.sentAgainAs === null ? undefined : sentAgainTexts[message.status];

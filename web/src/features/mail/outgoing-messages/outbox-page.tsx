@@ -119,7 +119,7 @@ function OutboxList({ openId }: { openId: string | undefined }): ReactElement {
   const ringed = (accountList?.length ?? 0) > 1;
   // A page kept signed out to copy from (watchSessionEnd): its banner says
   // why nothing refreshes, so the list keeps what it read and says nothing
-  // more (web/README.md "Routes").
+  // more (web/AGENTS.md "Reading and writing data").
   const keptSignedOut = useKeptSignedOut();
 
   const messages = list.data?.data.messages;

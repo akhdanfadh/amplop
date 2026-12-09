@@ -46,8 +46,8 @@ export const Route = createFileRoute("/_app/_mail/mail/$place/$conversationId")(
     const options = getGetConversationQueryOptions(conversationId);
     if (currentMail(queryClient)?.conversations.has(conversationId)) {
       // Not cachedRead, and not awaited: this read only refreshes the
-      // messages, which the pane shows in place once they come (web/README.md
-      // "Routes"). A failed read shows in the reading pane, which reads again.
+      // messages, which the pane shows in place once they come. A failed read
+      // shows in the reading pane, which reads again.
       void queryClient.query(options).catch(() => undefined);
       return;
     }

@@ -5,8 +5,7 @@ import { isViewPlace, type Place } from "./places";
  * placeSearch reads a mail address's search: account, the one connected
  * account a list shows, e.g. /mail/inbox?account=3. An account that is no
  * ID, e.g. ?account=abc, is dropped, as an old link should be: a view then
- * shows every account's mail, and a label its own account's (web/README.md
- * "Routes").
+ * shows every account's mail, and a label its own account's.
  */
 export const placeSearch = z.object({ account: z.int().positive().optional().catch(undefined) });
 

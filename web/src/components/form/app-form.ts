@@ -26,6 +26,10 @@ import { fieldContext, formContext } from "./form-context";
  * form.SubmitButton inside form.AppForm. withFieldGroup builds a part
  * several forms share, e.g. a message editor's recipient rows, over fields
  * each names. web/README.md "Forms" shows a whole form.
+ *
+ * DESIGN: the form kit, src/components/form, is one folder because its
+ * parts only work as one: useAppForm, the field kinds and form parts it
+ * is built from, and useFormRequest, whose check plugs into it.
  */
 export const { useAppForm, withFieldGroup } = createFormHook({
   fieldContext,

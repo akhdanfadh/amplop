@@ -1,0 +1,43 @@
+# Mail conversations
+
+The mail sidebar, its places and lists, search, labels, actions and the reading pane's conversation, in one flat folder.
+
+## The parts
+
+Every source file is under one part.
+
+- **Sidebar and places.** The mail sidebar, the places it lists, a place's address and page.
+  `nav.tsx`, `account-status.ts`, `folds.ts`, `overflow.ts`, `places.ts`, `address.ts`, `place-page.tsx`, `panes.tsx`, `check-mail.tsx`
+- **List and rows.** One place's conversations and how a row shows one.
+  `list.tsx`, `list-state.ts`, `row.tsx`, `people.ts`, `dates.ts`, `sender-avatar.tsx`, `focus-request.ts`, `press-guard.ts`
+- **Picking.** Choosing several rows and the bar that acts on them.
+  `picking.ts`, `picking-bar.tsx`
+- **Actions and undo.** What an action may do and which conversations a place holds, an action's guess, sending it, and taking it back.
+  `rules.ts`, `actions.ts`, `perform.ts`, `act.ts`, `slots.ts`, `undo.tsx`
+- **Search.** The box, the filters, and the results in a list's place.
+  `search.ts`, `search-box.tsx`, `search-filters.tsx`, `search-dates.tsx`, `search-results.tsx`, `marks.tsx`
+- **Labels.** The member's labels and every way to move, label, make, edit or delete.
+  `labels.ts`, `label-menu.tsx`, `label-chips.tsx`, `label-dialog.tsx`, `label-actions.tsx`, `label-gone.tsx`
+- **Reader.** The open conversation in the reading pane, and its toolbar.
+  `reader.tsx`, `toolbar.tsx`
+- **Data.** Mail's collections and the counts read from them; the rules they follow are in [`DESIGN.md` "Data for mail"](../../../../DESIGN.md#data-for-mail).
+  `mail-data.ts`, `place-counts.ts`
+- **Words.** What the folder says to a member.
+  `text.ts`, `words.ts`
+
+A new file joins its part, and a deleted one leaves it, in the commit that does it.
+From this folder, this prints every file the list misses:
+
+```sh
+for f in *; do [ -f "$f" ] || continue; case $f in *.test.*|README.md) continue;; esac; sed '/^## An action/q' README.md | grep -qF "\`$f\`" || echo "$f"; done
+```
+
+## An action
+
+[The mail action walk](../../../../README.md#a-mail-action-archive-from-a-row) follows Archive from a row to every list.
+What it leaves out, e.g. the Undo, a refusal, or going back from the reading pane, is in the comments of `perform` and `useAct`.
+
+## What `change-mail` switches off
+
+Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
+`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.

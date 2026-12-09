@@ -144,7 +144,8 @@ describe("Move to after the session ended", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "Clients/Acme" }));
 
     // The session-end rule keeps the page for the message; the move, like
-    // any failed action, rolls back and says why (web/README.md "Routes").
+    // any failed action, rolls back and says why (web/AGENTS.md "Reading
+    // and writing data").
     await expect.element(page.getByRole("region", { name: "Signed out" })).toBeVisible();
     await expect.element(page.getByText(/Couldn't move/)).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Lunch");
