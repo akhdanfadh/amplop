@@ -2,9 +2,12 @@ package mailstore
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres"
@@ -15,8 +18,33 @@ func TestMain(m *testing.M) {
 	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
 }
 
-// checkViolation is PostgreSQL's error code for a failed CHECK.
-const checkViolation = "23514"
+// refusal is the rule PostgreSQL refused a write for: a constraint, by
+// name, or a column's NOT NULL, which has no name.
+type refusal struct {
+	Constraint string
+	// NotNull is the column whose NOT NULL refused the write.
+	NotNull string
+}
+
+// refusedBy returns the rule PostgreSQL refused err's write for, or the
+// zero refusal when err is no refusal of PostgreSQL's.
+//
+// DESIGN: It reads the error's own fields, which PostgreSQL fills so that
+// a program need not read its possibly translated text
+// (https://www.postgresql.org/docs/current/errcodes-appendix.html). Most
+// names are those PostgreSQL gives a constraint written beside its column,
+// e.g. mailboxes_made_by_check, a form its docs do not promise: a renamed
+// one fails the test that names it.
+func refusedBy(err error) refusal {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok {
+		return refusal{}
+	}
+	if pgErr.Code == pgerrcode.NotNullViolation {
+		return refusal{NotNull: pgErr.ColumnName}
+	}
+	return refusal{Constraint: pgErr.ConstraintName}
+}
 
 // missingUserID is the ID of no user: IDs start at 1.
 const missingUserID int64 = -1

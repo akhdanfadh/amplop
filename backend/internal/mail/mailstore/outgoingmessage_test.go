@@ -7,9 +7,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -164,13 +162,14 @@ func TestOutgoingMessageBuildError(t *testing.T) {
 func TestOutgoingMessageSender(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	var got outgoingmessage.CreateState
+	stop := errors.New("stop")
 
 	_, err := o.db.InsertOutgoingMessage(t.Context(), o.attempt(), outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		got = state
-		return outgoingmessage.NewMessage{}, errors.New("stop")
+		return outgoingmessage.NewMessage{}, stop
 	})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, stop)
 	assert.Equal(t, o.account, got.Sender.ConnectedAccountID)
 	assert.Equal(t, "alex@example.com", got.Sender.Email)
 	assert.False(t, got.Sender.NeedsReconnect)
@@ -222,30 +221,33 @@ func TestOutgoingMessageRenamed(t *testing.T) {
 // thread, which a reply has from when it is saved.
 func TestOutgoingMessageSentState(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	created, err := o.messages.Create(t.Context(), o.member, o.draft())
-	require.NoError(t, err)
 	cases := []struct {
-		name, set string
+		name, set, constraint string
 	}{
-		{"waiting with a sent time", "sent_at = now()"},
-		{"waiting with a Gmail ID", "provider_message_id = 'gmail-1'"},
-		{"sent without a Gmail ID", "status = 'sent', sent_at = now(), provider_thread_id = 'thread-1'"},
-		{"sent without a thread ID", "status = 'sent', sent_at = now(), provider_message_id = 'gmail-1'"},
-		{"sent without a sent time", "status = 'sent', provider_message_id = 'gmail-1', provider_thread_id = 'thread-1'"},
-		{"failed without a reason", "status = 'failed'"},
-		{"waiting with a reason", "failure = 'refused'"},
+		{"waiting with a sent time", "sent_at = now()", "outgoing_messages_sent_at"},
+		{"waiting with a Gmail ID", "provider_message_id = 'gmail-1'", "outgoing_messages_provider_message_id"},
+		{"sent without a Gmail ID", "status = 'sent', sent_at = now(), provider_thread_id = 'thread-1'", "outgoing_messages_provider_message_id"},
+		{"sent without a thread ID", "status = 'sent', sent_at = now(), provider_message_id = 'gmail-1'", "outgoing_messages_provider_thread_id"},
+		{"sent without a sent time", "status = 'sent', provider_message_id = 'gmail-1', provider_thread_id = 'thread-1'", "outgoing_messages_sent_at"},
+		{"failed without a reason", "status = 'failed'", "outgoing_messages_failure"},
+		{"waiting with a reason", "failure = 'refused'", "outgoing_messages_failure"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET "+c.set+" WHERE id = $1", created.ID)
+			// A message of the case's own, so a case its rule stops
+			// refusing changes no other case's row.
+			created, err := o.messages.Create(t.Context(), o.member, o.draft())
+			require.NoError(t, err)
 
-			var pgErr *pgconn.PgError
-			require.ErrorAs(t, err, &pgErr)
-			assert.Equal(t, "23514", pgErr.Code, "check violation")
+			_, err = o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET "+c.set+" WHERE id = $1", created.ID)
+
+			assert.Equal(t, refusal{Constraint: c.constraint}, refusedBy(err))
 		})
 	}
 
+	created, err := o.messages.Create(t.Context(), o.member, o.draft())
+	require.NoError(t, err)
 	_, err = o.conn.Exec(t.Context(), `UPDATE outgoing_messages SET status = 'sent', sent_at = now(),
 		provider_message_id = 'gmail-1', provider_thread_id = 'thread-1' WHERE id = $1`, created.ID)
 	require.NoError(t, err)
@@ -678,13 +680,14 @@ func TestOutgoingAttemptTimes(t *testing.T) {
 		o.member, recent, attempt.Since, o.otherMember)
 	require.NoError(t, err)
 	var got []time.Time
+	stop := errors.New("stop")
 
 	_, err = o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		got = state.Attempts
-		return outgoingmessage.NewMessage{}, errors.New("stop")
+		return outgoingmessage.NewMessage{}, stop
 	})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, stop)
 	require.Len(t, got, 1, "the one at Since no longer counts")
 	assert.True(t, recent.Equal(got[0]))
 }
@@ -772,13 +775,14 @@ func TestOutgoingMessageCopyState(t *testing.T) {
 	_, err := o.conn.Exec(t.Context(), "UPDATE connected_accounts SET email = 'alex.new@example.com' WHERE id = $1", o.account)
 	require.NoError(t, err)
 	var got outgoingmessage.CopyState
+	stop := errors.New("stop")
 
 	_, err = o.db.InsertOutgoingMessageCopy(t.Context(), o.attempt(), original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 		got = state
-		return outgoingmessage.NewMessage{}, errors.New("stop")
+		return outgoingmessage.NewMessage{}, stop
 	})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, stop)
 	assert.Equal(t, original.ID, got.Original.ID)
 	assert.Equal(t, outgoingmessage.StatusFailed, got.Original.Status)
 	assert.Equal(t, "alex.new@example.com", got.Sender.Email)
@@ -809,9 +813,7 @@ func TestOutgoingMessageCopyCheck(t *testing.T) {
 
 	_, err = o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET sent_again_as = $1 WHERE id = $2", other.ID, created.ID)
 
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, "23514", pgErr.Code, "check violation")
+	assert.Equal(t, refusal{Constraint: "outgoing_messages_sent_again_as"}, refusedBy(err))
 }
 
 // Dismissing saves when on the member's own failed message, once, and the
@@ -939,9 +941,7 @@ func TestOutgoingMessageDismissCheck(t *testing.T) {
 
 	_, err = o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET dismissed_at = now() WHERE id = $1", created.ID)
 
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, "23514", pgErr.Code, "check violation")
+	assert.Equal(t, refusal{Constraint: "outgoing_messages_dismissed_at"}, refusedBy(err))
 }
 
 // The list is the member's newest messages first, without bodies.
@@ -1196,23 +1196,24 @@ func TestOutgoingReplyThreadKept(t *testing.T) {
 // decides which msg-ids are written.
 func TestOutgoingReplyColumns(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	created, err := o.messages.Create(t.Context(), o.member, o.draft())
-	require.NoError(t, err)
 	cases := []struct {
 		name, set string
+		refusal   refusal
 	}{
-		{"in-reply-to without brackets", "in_reply_to = 'a@example.com'"},
-		{"references not a list", "internet_references = NULL"},
-		{"too many references", "internet_references = array_fill('<a@example.com>'::text, ARRAY[51])"},
+		{"in-reply-to without brackets", "in_reply_to = 'a@example.com'", refusal{Constraint: "outgoing_messages_in_reply_to_check"}},
+		{"references not a list", "internet_references = NULL", refusal{NotNull: "internet_references"}},
+		{"too many references", "internet_references = array_fill('<a@example.com>'::text, ARRAY[51])", refusal{Constraint: "outgoing_messages_internet_references_check"}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET "+c.set+" WHERE id = $1", created.ID)
+			// A message of the case's own, as in TestOutgoingMessageSentState.
+			created, err := o.messages.Create(t.Context(), o.member, o.draft())
+			require.NoError(t, err)
 
-			var pgErr *pgconn.PgError
-			require.ErrorAs(t, err, &pgErr)
-			assert.Contains(t, []string{pgerrcode.CheckViolation, pgerrcode.NotNullViolation}, pgErr.Code)
+			_, err = o.conn.Exec(t.Context(), "UPDATE outgoing_messages SET "+c.set+" WHERE id = $1", created.ID)
+
+			assert.Equal(t, c.refusal, refusedBy(err))
 		})
 	}
 }

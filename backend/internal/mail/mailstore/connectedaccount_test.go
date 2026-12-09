@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -563,21 +562,20 @@ func TestConnectedAccountsChecks(t *testing.T) {
 	cases := []struct {
 		name, provider, email, subject string
 		ciphertext                     []byte
+		constraint                     string
 	}{
-		{"unknown provider", "imap", "alex@example.com", "1", []byte{1}},
-		{"uppercase ASCII in email", "gmail", "Alex@example.com", "1", []byte{1}},
-		{"short email", "gmail", "a@", "1", []byte{1}},
-		{"empty subject", "gmail", "alex@example.com", "", []byte{1}},
-		{"empty ciphertext", "gmail", "alex@example.com", "1", []byte{}},
+		{"unknown provider", "imap", "alex@example.com", "1", []byte{1}, "connected_accounts_provider_check"},
+		{"uppercase ASCII in email", "gmail", "Alex@example.com", "1", []byte{1}, "connected_accounts_email_lowercase"},
+		{"short email", "gmail", "a@", "1", []byte{1}, "connected_accounts_email_check"},
+		{"empty subject", "gmail", "alex@example.com", "", []byte{1}, "connected_accounts_oauth_subject_check"},
+		{"empty ciphertext", "gmail", "alex@example.com", "1", []byte{}, "connected_accounts_refresh_token_ciphertext_check"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := c.conn.Exec(t.Context(), insert, c.member, tc.provider, tc.email, tc.subject, tc.ciphertext)
 
-			var pgErr *pgconn.PgError
-			require.ErrorAs(t, err, &pgErr)
-			assert.Equal(t, checkViolation, pgErr.Code)
+			assert.Equal(t, refusal{Constraint: tc.constraint}, refusedBy(err))
 		})
 	}
 }

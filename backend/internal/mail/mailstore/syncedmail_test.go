@@ -274,9 +274,10 @@ func TestSyncedMailCrossAccount(t *testing.T) {
 	_, underStranger := s.conn.Exec(t.Context(), "INSERT INTO message_mailboxes (connected_account_id, message_id, mailbox_id) VALUES ($1, $2, $3)", stranger, message, inbox)
 	_, underOwner := s.conn.Exec(t.Context(), "INSERT INTO message_mailboxes (connected_account_id, message_id, mailbox_id) VALUES ($1, $2, $3)", s.account, message, inbox)
 
-	// Then the database refuses both.
-	require.Error(t, underStranger)
-	require.Error(t, underOwner)
+	// Then the database refuses both: the message is not the stranger's,
+	// and the mailbox is not the account's.
+	assert.Equal(t, refusal{Constraint: "message_mailboxes_connected_account_id_message_id_fkey"}, refusedBy(underStranger))
+	assert.Equal(t, refusal{Constraint: "message_mailboxes_connected_account_id_mailbox_id_fkey"}, refusedBy(underOwner))
 }
 
 func TestSyncedMailUnknownMailbox(t *testing.T) {
@@ -670,31 +671,117 @@ func TestSyncedMailWriteDisconnect(t *testing.T) {
 	assert.Equal(t, 0, left)
 }
 
+// Each change storage refuses differs from one it accepts by one fault,
+// and names the rule that refuses it: a constraint, or the Go check made
+// before the write, for a value SQL cannot hold or would skip.
 func TestSyncedMailChecks(t *testing.T) {
 	s := newSyncedMailTest(t)
 	failedAt := time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC)
-	internalDate := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
-	for name, change := range map[string]mailsync.Change{
-		"failed without a failure":    {State: mailsync.SyncState{Status: mailsync.StatusFailed, Generation: 1}},
-		"a failure without its time":  {State: mailsync.SyncState{Status: mailsync.StatusRunning, Generation: 1, Failure: mailsync.FailureInternal}},
-		"a time without a failure":    {State: mailsync.SyncState{Status: mailsync.StatusComplete, Generation: 1, FailedAt: &failedAt}},
-		"a negative delete":           {State: running(1), DeleteEarlier: -1},
-		"an unknown status":           {State: mailsync.SyncState{Status: "paused"}},
-		"a save before a full sync":   {State: mailsync.SyncState{Status: mailsync.StatusWaiting}, Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", InternalDate: internalDate, Version: 1}}},
-		"a message without an ID":     {State: running(1), Saved: []mailsync.Message{{ThreadID: "t1", InternalDate: internalDate, Version: 1}}},
-		"a save without a version":    {State: running(1), Saved: []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", InternalDate: internalDate}}},
-		"an update without a version": {State: running(1), Updated: []mailsync.MessageUpdate{{ProviderID: "m1"}}},
-		"a version past a bigint":     {State: running(1), Updated: []mailsync.MessageUpdate{{ProviderID: "m1", Version: math.MaxInt64 + 1}}},
-		"a mailbox without an ID":     {State: running(1), Mailboxes: []mailsync.Mailbox{{Name: "INBOX", Role: mailsync.RoleInbox}}},
-		"an unknown role":             {State: running(1), Mailboxes: []mailsync.Mailbox{{ProviderID: "INBOX", Role: "starred"}}},
+	// accepted returns a change storage accepts: a running state, one
+	// mailbox, and one message.
+	accepted := func() mailsync.Change {
+		return mailsync.Change{
+			State:     running(1),
+			Mailboxes: []mailsync.Mailbox{{ProviderID: "INBOX", Name: "INBOX", Role: mailsync.RoleInbox, MadeBy: mailsync.MadeByProvider}},
+			Saved:     []mailsync.Message{{ProviderID: "m1", ThreadID: "t1", InternalDate: time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC), Version: 1}},
+		}
+	}
+	write := func(t *testing.T, change mailsync.Change) error {
+		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
+			return change, nil
+		})
+		return err
+	}
+
+	t.Run("accepted without a fault", func(t *testing.T) {
+		require.NoError(t, write(t, accepted()))
+	})
+	for name, c := range map[string]struct {
+		fault func(*mailsync.Change)
+		// constraint is the constraint that refuses the change, or err the
+		// Go check that does.
+		constraint string
+		err        error
+	}{
+		"failed without a failure": {
+			fault:      func(change *mailsync.Change) { change.State.Status = mailsync.StatusFailed },
+			constraint: "sync_states_failed_failure",
+		},
+		"a failure without its time": {
+			fault:      func(change *mailsync.Change) { change.State.Failure = mailsync.FailureInternal },
+			constraint: "sync_states_failure_time",
+		},
+		"a time without a failure": {
+			fault:      func(change *mailsync.Change) { change.State.FailedAt = &failedAt },
+			constraint: "sync_states_failure_time",
+		},
+		"a negative delete": {
+			fault: func(change *mailsync.Change) { change.DeleteEarlier = -1 },
+			err:   errStateRange,
+		},
+		"an unknown status": {
+			fault:      func(change *mailsync.Change) { change.State.Status = "paused" },
+			constraint: "sync_states_status_check",
+		},
+		"a save before a full sync": {
+			fault:      func(change *mailsync.Change) { change.State = mailsync.SyncState{Status: mailsync.StatusWaiting} },
+			constraint: "messages_sync_generation_check",
+		},
+		"a message without an ID": {
+			fault:      func(change *mailsync.Change) { change.Saved[0].ProviderID = "" },
+			constraint: "messages_provider_message_id_check",
+		},
+		"a save without a version": {
+			fault: func(change *mailsync.Change) { change.Saved[0].Version = 0 },
+			err:   errVersionRange,
+		},
+		"an update without a version": {
+			fault: func(change *mailsync.Change) { change.Updated = []mailsync.MessageUpdate{{ProviderID: "m1"}} },
+			err:   errVersionRange,
+		},
+		"a version past a bigint": {
+			fault: func(change *mailsync.Change) {
+				change.Updated = []mailsync.MessageUpdate{{ProviderID: "m1", Version: math.MaxInt64 + 1}}
+			},
+			err: errVersionRange,
+		},
+		"a mailbox without an ID": {
+			fault:      func(change *mailsync.Change) { change.Mailboxes[0].ProviderID = "" },
+			constraint: "mailboxes_provider_mailbox_id_check",
+		},
+		"an unknown role": {
+			fault:      func(change *mailsync.Change) { change.Mailboxes[0].Role = "starred" },
+			constraint: "mailboxes_role_check",
+		},
+		"a mailbox without its maker": {
+			fault:      func(change *mailsync.Change) { change.Mailboxes[0].MadeBy = "" },
+			constraint: "mailboxes_made_by_check",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
-				return change, nil
-			})
-			assert.Error(t, err)
+			change := accepted()
+			c.fault(&change)
+
+			err := write(t, change)
+
+			if c.err != nil {
+				require.ErrorIs(t, err, c.err)
+				return
+			}
+			assert.Equal(t, refusal{Constraint: c.constraint}, refusedBy(err))
 		})
 	}
+
+	// A save's version of 0 is refused twice: by the Go check above, which
+	// runs first, and by the column, which holds for every writer.
+	t.Run("a stored version of 0", func(t *testing.T) {
+		_, err := s.conn.Exec(t.Context(), `INSERT INTO messages (connected_account_id, provider_message_id, provider_thread_id,
+			internal_date, subject, from_addresses, reply_to_addresses, to_addresses, cc_addresses, preview, seen, flagged,
+			provider_version, internet_message_id, in_reply_to, internet_references, sync_generation)
+			VALUES ($1, 'm2', 't2', now(), '', '[]', '[]', '[]', '[]', '', false, false, 0, '', '{}', '{}', 1)`, s.account)
+
+		assert.Equal(t, refusal{Constraint: "messages_provider_version_check"}, refusedBy(err))
+	})
 }
 
 // keys returns the keys of byID, e.g. messages' provider IDs, sorted.
