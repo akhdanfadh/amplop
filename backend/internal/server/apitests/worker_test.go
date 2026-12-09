@@ -137,7 +137,8 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	require.NoError(t, err)
 	date, err := message.Header.Date()
 	require.NoError(t, err)
-	assert.Equal(t, deployment.Clock.Now(), date.UTC())
+	// A Date header has whole seconds (RFC 5322, section 3.3).
+	assert.Equal(t, deployment.Clock.Now().Truncate(time.Second), date.UTC())
 }
 
 // The worker counts by the test's clock: the password reset attempts'

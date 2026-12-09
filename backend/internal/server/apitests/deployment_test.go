@@ -11,12 +11,12 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// Every deployment's clock starts at the program's start time, cut to the
-// second, in UTC; the template signed its users in a minute before, by its
-// own clock. Every copy counts by the deployment's clock: past a session's
-// 30-day lifetime, the session ends on each, here the member's on one copy
-// and the administrator's on the other, as a copy that finds a session
-// ended deletes it.
+// Every deployment's clock starts at the program's start time, in UTC,
+// with digits below the millisecond; the template signed its users in a
+// minute before, by its own clock. Every copy counts by the deployment's
+// clock: past a session's 30-day lifetime, the session ends on each, here
+// the member's on one copy and the administrator's on the other, as a copy
+// that finds a session ended deletes it.
 func TestClock(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -48,7 +48,7 @@ func TestClock(t *testing.T) {
 
 	assert.Equal(t, start, other.Clock.Now())
 	assert.Equal(t, time.UTC, start.Location())
-	assert.Equal(t, start.Truncate(time.Second), start)
+	assert.NotEqual(t, start.Truncate(time.Millisecond), start, "the start has digits below the millisecond")
 	require.Len(t, sessions.Data.Sessions, 1)
 	assert.True(t, start.Add(-time.Minute).Equal(sessions.Data.Sessions[0].SignedInAt), "signed in at %v", sessions.Data.Sessions[0].SignedInAt)
 	assert.Equal(t, map[string]int{"first copy": http.StatusUnauthorized, "second copy": http.StatusUnauthorized}, ended)
