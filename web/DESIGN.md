@@ -215,29 +215,6 @@ A status shows with `StatusBadge`, or `StatusWord` in a line with no room for a 
 Deactivated, Open, and Closed are an admin's choice, not a fault, so neutral; Paused (registration opened, but system email untested) asks for a look.
 Up to date shows only on the page whose job is that status (Connected accounts); elsewhere the usual state shows nothing.
 
-## Data for mail
-
-Mail lists, the reading pane, and mail actions use TanStack DB collections over the generated client functions; everything else uses TanStack Query hooks.
-A message's content is the exception inside the reading pane: it never changes, so each open message reads it with its generated Query hook, cached for good (`mail/messages/content.ts`).
-Rules confirmed against the real API:
-
-- Sort by the date as a number (`dateMs`), then the ID (`stringSort: "lexical"`); dates are never null; one fixed order.
-  The API's date text does not sort by time.
-- Refresh with amplop's own timer that re-reads only each open list's newest page; the built-in `refetchInterval` re-reads every loaded page.
-- Apply the "N new conversations" cut-off when drawing, never in the query.
-- One live query per view, each with an explicit key; no joins in paged lists (look account details up instead).
-- Each page asks for one row more than it shows, so the next load of that date's ties needs no request; "older than a date" is asked as the date alone, without an ID.
-- A mail list that cannot read its rows in order says so, with Try again, never that its place is empty.
-- Action handlers store the rows the server returns (`writeUpsert`).
-  An action whose guess changes no row sends its request itself, since TanStack DB sends nothing for an unchanged row.
-  A list read in flight never lands over those rows: TanStack DB keeps a direct write over a read that started before it.
-- Which places a conversation is in comes from one table of flags (`rules.ts`), which both filters the lists (`placeWhere`) and guesses an action's unread counts (`countChanges`), so a count and its list agree.
-  The counts change at once, in the action's transaction; the answer's counts go into List Places' query cache, after cancelling a read of them in flight, which that cache would let land over them.
-- The reading pane reads its row by ID (`eq(id)`): the list's, or loaded from Get Conversation through the shared query cache, which joins the pane's own read, so a link costs no extra request.
-  That load holds the row while the pane is open, after its list drops it.
-  A failed load gives no row, never the collection's error, which every list would show.
-  It is read again with each list's newest page, every 30 s, when the tab shows again, and back online, so a row the pane holds after its list let it go is as current as the list.
-
 ## Wording
 
 - Plain and exact, in the second person.

@@ -20,7 +20,10 @@ Every source file is under one part.
   `labels.ts`, `label-menu.tsx`, `label-chips.tsx`, `label-dialog.tsx`, `label-actions.tsx`, `label-gone.tsx`
 - **Reader.** The open conversation in the reading pane, and its toolbar.
   `reader.tsx`, `toolbar.tsx`
-- **Data.** Mail's collections and the counts read from them; the rules they follow are in [`DESIGN.md` "Data for mail"](../../../../DESIGN.md#data-for-mail).
+- **Data.** Mail's collections and the counts read from them.
+  Mail lists, the reading pane, and mail actions read and write TanStack DB collections over the generated client functions; a message's content is read through its generated Query hook, in `useMessageContent`.
+  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList` and `runAction`.
+  A paged list's live query joins no other collection; it looks account details up instead.
   `mail-data.ts`, `place-counts.ts`
 - **Words.** What the folder says to a member.
   `text.ts`, `words.ts`
