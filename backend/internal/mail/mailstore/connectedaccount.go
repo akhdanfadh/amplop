@@ -2,14 +2,17 @@ package mailstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
+	"amplop/internal/util/memberid"
 )
 
 // InsertConnectedAccount saves account with the credential seal returns for
@@ -37,14 +40,14 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 		// 3. Wait for another connect of the user to end. The insert's
 		// colour then counts that connect's account, which a statement
 		// started before its commit would not see.
-		if err := queries.LockAccountColors(ctx, account.UserID); err != nil {
+		if err := queries.LockAccountColors(ctx, account.UserID.Int64()); err != nil {
 			return fmt.Errorf("lock account colours: %w", err)
 		}
 
 		// 4. Insert, unless the user already has the provider's subject.
 		row, err := queries.InsertConnectedAccount(ctx, sqlc.InsertConnectedAccountParams{
 			ID:                     id,
-			UserID:                 account.UserID,
+			UserID:                 account.UserID.Int64(),
 			Provider:               string(account.Provider),
 			Email:                  account.Email,
 			OauthSubject:           account.Subject,
@@ -80,14 +83,14 @@ func (db *DB) InsertConnectedAccount(ctx context.Context, account connectedaccou
 // credential update returns, clears its need to reconnect, and returns it,
 // in one transaction. It returns [connectedaccount.ErrNotFound] when userID has
 // no such account.
-func (db *DB) UpdateConnectedAccount(ctx context.Context, userID, accountID int64, update func(connectedaccount.Account) (connectedaccount.Reconnection, error)) (connectedaccount.Account, error) {
+func (db *DB) UpdateConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64, update func(connectedaccount.Account) (connectedaccount.Reconnection, error)) (connectedaccount.Account, error) {
 	var saved connectedaccount.Account
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the account, so two reconnects of it save one after the
 		// other.
-		row, err := queries.LockConnectedAccount(ctx, sqlc.LockConnectedAccountParams{ID: accountID, UserID: userID})
+		row, err := queries.LockConnectedAccount(ctx, sqlc.LockConnectedAccountParams{ID: accountID, UserID: userID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return connectedaccount.ErrNotFound
 		}
@@ -104,7 +107,7 @@ func (db *DB) UpdateConnectedAccount(ctx context.Context, userID, accountID int6
 		// 3. Save the email and token update returns.
 		updated, err := queries.UpdateConnectedAccount(ctx, sqlc.UpdateConnectedAccountParams{
 			ID:                     accountID,
-			UserID:                 userID,
+			UserID:                 userID.Int64(),
 			Email:                  next.Email,
 			RefreshTokenKeyID:      next.Credential.KeyID,
 			RefreshTokenCiphertext: next.Credential.Ciphertext,
@@ -122,8 +125,8 @@ func (db *DB) UpdateConnectedAccount(ctx context.Context, userID, accountID int6
 }
 
 // ListConnectedAccounts returns userID's accounts, oldest first.
-func (db *DB) ListConnectedAccounts(ctx context.Context, userID int64) ([]connectedaccount.StoredAccount, error) {
-	rows, err := sqlc.New(db.pool).ListConnectedAccounts(ctx, userID)
+func (db *DB) ListConnectedAccounts(ctx context.Context, userID memberid.ID) ([]connectedaccount.StoredAccount, error) {
+	rows, err := sqlc.New(db.pool).ListConnectedAccounts(ctx, userID.Int64())
 	if err != nil {
 		return nil, fmt.Errorf("list connected accounts: %w", err)
 	}
@@ -140,13 +143,13 @@ func (db *DB) ListConnectedAccounts(ctx context.Context, userID int64) ([]connec
 // from the search index, in one transaction. It returns
 // the deleted account, or [connectedaccount.ErrNotFound] when userID has
 // no such account.
-func (db *DB) DeleteConnectedAccount(ctx context.Context, userID, accountID int64) (connectedaccount.StoredAccount, error) {
+func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64) (connectedaccount.StoredAccount, error) {
 	var deleted connectedaccount.StoredAccount
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Delete the account, which deletes its connect states with it.
-		row, err := queries.DeleteConnectedAccount(ctx, sqlc.DeleteConnectedAccountParams{ID: accountID, UserID: userID})
+		row, err := queries.DeleteConnectedAccount(ctx, sqlc.DeleteConnectedAccountParams{ID: accountID, UserID: userID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return connectedaccount.ErrNotFound
 		}
@@ -194,8 +197,8 @@ func (db *DB) DeleteConnectedAccount(ctx context.Context, userID, accountID int6
 // RenameConnectedAccount sets the name of userID's account accountID,
 // clearing it when empty, and returns the account with its credential. It
 // returns [connectedaccount.ErrNotFound] when userID has no such account.
-func (db *DB) RenameConnectedAccount(ctx context.Context, userID, accountID int64, name string) (connectedaccount.StoredAccount, error) {
-	row, err := sqlc.New(db.pool).RenameConnectedAccount(ctx, sqlc.RenameConnectedAccountParams{Name: name, ID: accountID, UserID: userID})
+func (db *DB) RenameConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64, name string) (connectedaccount.StoredAccount, error) {
+	row, err := sqlc.New(db.pool).RenameConnectedAccount(ctx, sqlc.RenameConnectedAccountParams{Name: name, ID: accountID, UserID: userID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return connectedaccount.StoredAccount{}, connectedaccount.ErrNotFound
 	}
@@ -217,7 +220,7 @@ func (db *DB) ReadAccountRemoval(ctx context.Context, removalID int64) (connecte
 		return connectedaccount.Removal{}, fmt.Errorf("read account removal: %w", err)
 	}
 	return connectedaccount.Removal{
-		UserID:     row.UserID,
+		UserID:     memberid.From(row.UserID),
 		AccountID:  row.AccountID,
 		Credential: connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
 		Shared:     row.Shared,
@@ -245,7 +248,7 @@ func (db *DB) ReadConnectedAccountAccess(ctx context.Context, accountID int64) (
 		return connectedaccount.AccessState{}, fmt.Errorf("read access state: %w", err)
 	}
 	return connectedaccount.AccessState{
-		UserID:         row.UserID,
+		UserID:         memberid.From(row.UserID),
 		Credential:     connectedaccount.Credential{KeyID: row.RefreshTokenKeyID, Ciphertext: row.RefreshTokenCiphertext},
 		NeedsReconnect: row.NeedsReconnect,
 		Deactivated:    row.Deactivated,
@@ -309,8 +312,8 @@ func storedAccountFromRow(row sqlc.ListConnectedAccountsRow) connectedaccount.St
 func connectedAccountFromRow(row sqlc.InsertConnectedAccountRow) connectedaccount.Account {
 	account := connectedaccount.Account{
 		ID:        row.ID,
-		UserID:    row.UserID,
-		Provider:  connectedaccount.Provider(row.Provider),
+		UserID:    memberid.From(row.UserID),
+		Provider:  connectedaccount.ProviderName(row.Provider),
 		Email:     row.Email,
 		Subject:   row.OauthSubject,
 		CreatedAt: row.CreatedAt.UTC(),
@@ -324,4 +327,88 @@ func connectedAccountFromRow(row sqlc.InsertConnectedAccountRow) connectedaccoun
 		account.NeedsReconnectSince = &since
 	}
 	return account
+}
+
+// InsertConnectState locks userID, calls create with when each of its saved
+// states was created, and saves the state create returns, in one transaction;
+// an AccountID of 0 is saved as no account. It returns
+// [connectedaccount.ErrDeactivated] when userID is deactivated or gone.
+func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create func([]time.Time) (connectedaccount.ConnectState, error)) error {
+	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		queries := sqlc.New(tx)
+
+		// 1. Lock the user, so two starts count each other's states.
+		deactivated, err := queries.LockMember(ctx, userID.Int64())
+		// A deactivation ended the session this start was checked with.
+		if errors.Is(err, pgx.ErrNoRows) || deactivated {
+			return connectedaccount.ErrDeactivated
+		}
+		if err != nil {
+			return fmt.Errorf("lock member: %w", err)
+		}
+
+		// 2. Let create count the user's states and decide.
+		createdAt, err := queries.ListConnectStateTimes(ctx, userID.Int64())
+		if err != nil {
+			return fmt.Errorf("list connect state times: %w", err)
+		}
+		state, err := create(createdAt)
+		if err != nil {
+			return err
+		}
+
+		// 3. Save the state. The locked user owns it, whatever create put in it.
+		params := sqlc.InsertConnectStateParams{
+			StateHash:    state.StateHash[:],
+			UserID:       userID.Int64(),
+			SessionID:    state.SessionID,
+			CodeVerifier: state.CodeVerifier,
+			CreatedAt:    state.CreatedAt,
+			ExpiresAt:    state.ExpiresAt,
+		}
+		if state.AccountID != 0 {
+			params.AccountID = &state.AccountID
+		}
+		if err := queries.InsertConnectState(ctx, params); err != nil {
+			return fmt.Errorf("insert connect state: %w", err)
+		}
+		return nil
+	})
+}
+
+// DeleteExpiredConnectStates deletes up to limit states of any user expiring
+// at or before expiredBy, skipping states another transaction holds, and
+// returns how many it deleted.
+func (db *DB) DeleteExpiredConnectStates(ctx context.Context, expiredBy time.Time, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteExpiredConnectStateBatch(ctx, sqlc.DeleteExpiredConnectStateBatchParams{
+		ExpiredBy: expiredBy, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired connect states: %w", err)
+	}
+	return int(deleted), nil
+}
+
+// DeleteConnectState deletes the state saved under stateHash and returns
+// it, or [connectedaccount.ErrStateInvalid] when there is none.
+func (db *DB) DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byte) (connectedaccount.ConnectState, error) {
+	row, err := sqlc.New(db.pool).DeleteConnectState(ctx, stateHash[:])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connectedaccount.ConnectState{}, connectedaccount.ErrStateInvalid
+	}
+	if err != nil {
+		return connectedaccount.ConnectState{}, fmt.Errorf("delete connect state: %w", err)
+	}
+	state := connectedaccount.ConnectState{
+		StateHash:    stateHash,
+		UserID:       memberid.From(row.UserID),
+		SessionID:    row.SessionID,
+		CodeVerifier: row.CodeVerifier,
+		CreatedAt:    row.CreatedAt.UTC(),
+		ExpiresAt:    row.ExpiresAt.UTC(),
+	}
+	if row.AccountID != nil {
+		state.AccountID = *row.AccountID
+	}
+	return state, nil
 }

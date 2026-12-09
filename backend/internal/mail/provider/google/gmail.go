@@ -80,7 +80,7 @@ func (c *Client) authorized(accessToken connectedaccount.AccessToken, limit int6
 	return &http.Client{
 		Transport: refusalTransport{
 			base: &oauth2.Transport{
-				Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: accessToken.Value()}),
+				Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: accessToken.Reveal()}),
 				Base:   cappedTransport{base: c.http.Transport, limit: limit},
 			},
 			refused: accessToken.Refused,

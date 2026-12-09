@@ -190,11 +190,11 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 	db, conn, url := clientStack(t)
 	account, err := connectAdmin(t, db, conn)
 	require.NoError(t, err)
-	member := account.UserID
+	member := account.UserID.Int64()
 	require.NotEqual(t, member, account.ID, "a run keyed by the account would pass")
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), account.UserID, account.ID)
 	require.NoError(t, err)
 
 	// Then one removal is saved in the member's partition.

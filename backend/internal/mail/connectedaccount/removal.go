@@ -1,6 +1,7 @@
 package connectedaccount
 
 import (
+	"amplop/internal/util/memberid"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ const (
 type Removal struct {
 	// UserID and [Removal.AccountID] are the disconnected account's, which
 	// the sealed token is bound to.
-	UserID     int64
+	UserID     memberid.ID
 	AccountID  int64
 	Credential Credential
 	// Shared is whether a connected account in the instance is the same

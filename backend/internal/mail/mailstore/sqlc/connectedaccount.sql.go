@@ -338,21 +338,6 @@ func (q *Queries) LockAccountColors(ctx context.Context, userID int64) error {
 	return err
 }
 
-const lockConnectStateUser = `-- name: LockConnectStateUser :one
-SELECT (NOT active)::boolean AS deactivated
-FROM members WHERE id = $1 FOR NO KEY UPDATE
-`
-
-// Serializes a member's starts, so the throttle counts every state, and
-// reads whether a deactivation committed first. No key column changes, so
-// rows referencing the member need not wait.
-func (q *Queries) LockConnectStateUser(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, lockConnectStateUser, userID)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
-}
-
 const lockConnectedAccount = `-- name: LockConnectedAccount :one
 SELECT id, user_id, provider, email, oauth_subject, needs_reconnect_since, created_at, name, color
 FROM connected_accounts
@@ -393,6 +378,21 @@ func (q *Queries) LockConnectedAccount(ctx context.Context, arg LockConnectedAcc
 		&i.Color,
 	)
 	return i, err
+}
+
+const lockMember = `-- name: LockMember :one
+SELECT (NOT active)::boolean AS deactivated
+FROM members WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Serializes a member's starts, so the throttle counts every state, and
+// reads whether a deactivation committed first. No key column changes, so
+// rows referencing the member need not wait.
+func (q *Queries) LockMember(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, lockMember, userID)
+	var deactivated bool
+	err := row.Scan(&deactivated)
+	return deactivated, err
 }
 
 const markConnectedAccountReconnect = `-- name: MarkConnectedAccountReconnect :execrows

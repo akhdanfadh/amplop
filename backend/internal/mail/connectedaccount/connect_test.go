@@ -16,11 +16,12 @@ import (
 
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
 
-func (m *memoryStorage) InsertConnectState(_ context.Context, userID int64, create func([]time.Time) (ConnectState, error)) error {
+func (m *memoryStorage) InsertConnectState(_ context.Context, userID memberid.ID, create func([]time.Time) (ConnectState, error)) error {
 	if m.deactivated[userID] {
 		return ErrDeactivated
 	}
@@ -233,7 +234,7 @@ func TestStartThrottlePerMember(t *testing.T) {
 
 func TestStartDeactivated(t *testing.T) {
 	c := newConnectTest(t)
-	c.storage.deactivated = map[int64]bool{member: true}
+	c.storage.deactivated = map[memberid.ID]bool{member: true}
 
 	_, err := c.connections.Start(t.Context(), member, c.session, 0)
 
@@ -263,7 +264,7 @@ func TestFinishConnects(t *testing.T) {
 	assert.Equal(t, alexSubject, account.Subject)
 	assert.Equal(t, testCode, c.google.code)
 	assert.Equal(t, c.google.verifier, c.google.exchangeVerifier)
-	assert.Equal(t, "access-1", c.google.accessToken.Value())
+	assert.Equal(t, "access-1", c.google.accessToken.Reveal())
 	assert.Equal(t, "refresh-1", storedToken(t, c.ring, c.storage, member, account.ID), "the refresh token is saved, not the access token")
 	assert.Empty(t, c.storage.states, "the state is used up")
 }
@@ -328,7 +329,7 @@ func TestFinishAlreadyConnected(t *testing.T) {
 func TestFinishStateRefused(t *testing.T) {
 	cases := []struct {
 		name    string
-		userID  int64
+		userID  memberid.ID
 		session func(c *connectTest) uuid.UUID
 		state   func(state string) string
 		advance time.Duration

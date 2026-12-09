@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -29,7 +30,7 @@ type memoryStorage struct {
 	lastID   int64
 	states   map[[sha256.Size]byte]ConnectState
 	// deactivated are the deactivated members.
-	deactivated map[int64]bool
+	deactivated map[memberid.ID]bool
 	// removals are the disconnected accounts' tokens, by removal ID.
 	removals      map[int64]storedRemoval
 	lastRemovalID int64
@@ -65,7 +66,7 @@ func (m *memoryStorage) InsertConnectedAccount(_ context.Context, account NewAcc
 	return saved, nil
 }
 
-func (m *memoryStorage) UpdateConnectedAccount(_ context.Context, userID, accountID int64, update func(Account) (Reconnection, error)) (Account, error) {
+func (m *memoryStorage) UpdateConnectedAccount(_ context.Context, userID memberid.ID, accountID int64, update func(Account) (Reconnection, error)) (Account, error) {
 	i := m.find(userID, accountID)
 	if i < 0 {
 		return Account{}, ErrNotFound
@@ -80,7 +81,7 @@ func (m *memoryStorage) UpdateConnectedAccount(_ context.Context, userID, accoun
 	return m.accounts[i].account, nil
 }
 
-func (m *memoryStorage) ListConnectedAccounts(_ context.Context, userID int64) ([]StoredAccount, error) {
+func (m *memoryStorage) ListConnectedAccounts(_ context.Context, userID memberid.ID) ([]StoredAccount, error) {
 	// Empty, not nil, as PostgreSQL storage returns it.
 	accounts := []StoredAccount{}
 	for _, s := range m.accounts {
@@ -91,7 +92,7 @@ func (m *memoryStorage) ListConnectedAccounts(_ context.Context, userID int64) (
 	return accounts, nil
 }
 
-func (m *memoryStorage) RenameConnectedAccount(_ context.Context, userID, accountID int64, name string) (StoredAccount, error) {
+func (m *memoryStorage) RenameConnectedAccount(_ context.Context, userID memberid.ID, accountID int64, name string) (StoredAccount, error) {
 	i := m.find(userID, accountID)
 	if i < 0 {
 		return StoredAccount{}, ErrNotFound
@@ -100,7 +101,7 @@ func (m *memoryStorage) RenameConnectedAccount(_ context.Context, userID, accoun
 	return StoredAccount{Account: m.accounts[i].account, Credential: m.accounts[i].credential}, nil
 }
 
-func (m *memoryStorage) DeleteConnectedAccount(_ context.Context, userID, accountID int64) (StoredAccount, error) {
+func (m *memoryStorage) DeleteConnectedAccount(_ context.Context, userID memberid.ID, accountID int64) (StoredAccount, error) {
 	i := m.find(userID, accountID)
 	if i < 0 {
 		return StoredAccount{}, ErrNotFound
@@ -112,7 +113,7 @@ func (m *memoryStorage) DeleteConnectedAccount(_ context.Context, userID, accoun
 
 // keepRemoval deletes userID's account accountID and keeps its token as a
 // removal, as a disconnect does, and returns the removal's ID.
-func (m *memoryStorage) keepRemoval(userID, accountID int64) int64 {
+func (m *memoryStorage) keepRemoval(userID memberid.ID, accountID int64) int64 {
 	i := m.find(userID, accountID)
 	deleted := m.accounts[i]
 	m.accounts = append(m.accounts[:i], m.accounts[i+1:]...)
@@ -128,7 +129,7 @@ func (m *memoryStorage) keepRemoval(userID, accountID int64) int64 {
 }
 
 // find returns the index of userID's account accountID, or -1.
-func (m *memoryStorage) find(userID, accountID int64) int {
+func (m *memoryStorage) find(userID memberid.ID, accountID int64) int {
 	for i, s := range m.accounts {
 		if s.account.ID == accountID && s.account.UserID == userID {
 			return i
@@ -138,15 +139,15 @@ func (m *memoryStorage) find(userID, accountID int64) int {
 }
 
 const (
-	member       int64 = 7
-	otherMember  int64 = 8
-	alexSubject        = "100000000000000000001"
-	blairSubject       = "100000000000000000002"
+	alexSubject  = "100000000000000000001"
+	blairSubject = "100000000000000000002"
 )
 
 var (
-	alex  = Identity{Subject: alexSubject, Email: "alex@example.com"}
-	blair = Identity{Subject: blairSubject, Email: "blair@example.com"}
+	member      = memberid.From(7)
+	otherMember = memberid.From(8)
+	alex        = Identity{Subject: alexSubject, Email: "alex@example.com"}
+	blair       = Identity{Subject: blairSubject, Email: "blair@example.com"}
 )
 
 // accountsNow is the time [newTestService]'s service reads.
@@ -167,7 +168,7 @@ func newTestService(t *testing.T) (*Service, *memoryStorage, *encryption.Keyring
 
 // storedToken returns the refresh token in storage's account accountID,
 // opened as that account of userID.
-func storedToken(t *testing.T, ring *encryption.Keyring, storage *memoryStorage, userID, accountID int64) string {
+func storedToken(t *testing.T, ring *encryption.Keyring, storage *memoryStorage, userID memberid.ID, accountID int64) string {
 	t.Helper()
 	i := storage.find(userID, accountID)
 	require.GreaterOrEqual(t, i, 0, "account not stored")
@@ -461,7 +462,7 @@ func TestRenameRefused(t *testing.T) {
 // A refresh token is sealed under these bytes: one changed byte makes
 // every stored token unreadable.
 func TestTokenOwner(t *testing.T) {
-	assert.Equal(t, "connected-account:7:42:google-refresh-token", tokenOwner(7, 42))
+	assert.Equal(t, "connected-account:7:42:google-refresh-token", tokenOwner(memberid.From(7), 42))
 }
 
 func TestParseNameLength(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -67,8 +68,8 @@ func NewAccessToken(value string) AccessToken {
 	return AccessToken{value: value}
 }
 
-// Value returns the token itself, for the request that carries it.
-func (t AccessToken) Value() string {
+// Reveal returns the token itself, for the request that carries it.
+func (t AccessToken) Reveal() string {
 	return t.value
 }
 
@@ -118,7 +119,7 @@ func (r Renewal) GoString() string {
 // AccessState is what [Access.Token] reads about an account before calling
 // Google.
 type AccessState struct {
-	UserID     int64
+	UserID     memberid.ID
 	Credential Credential
 	// NeedsReconnect is whether Google has refused the saved refresh token.
 	NeedsReconnect bool

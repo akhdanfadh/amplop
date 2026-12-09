@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 // Errors a caller shows the member. None includes an address or any other
@@ -430,9 +431,9 @@ type sendingAccounts interface {
 	// CheckToken returns an error wrapping
 	// [connectedaccount.ErrTokenUnreadable] when no key opens credential,
 	// the token of userID's account accountID.
-	CheckToken(userID, accountID int64, credential connectedaccount.Credential) error
+	CheckToken(userID memberid.ID, accountID int64, credential connectedaccount.Credential) error
 	// List returns userID's accounts, each with its status now.
-	List(ctx context.Context, userID int64) ([]connectedaccount.Account, error)
+	List(ctx context.Context, userID memberid.ID) ([]connectedaccount.Account, error)
 }
 
 // Service applies the rules for outgoing messages.
@@ -669,7 +670,7 @@ func (s *Service) withAccount(ctx context.Context, userID int64, message Message
 // account as read now, in one read of userID's accounts, or returns the
 // error of that read.
 func (s *Service) withAccounts(ctx context.Context, userID int64, messages []Message) error {
-	accounts, err := s.accounts.List(ctx, userID)
+	accounts, err := s.accounts.List(ctx, memberid.From(userID))
 	if err != nil {
 		return fmt.Errorf("read sending accounts: %w", err)
 	}
@@ -700,7 +701,7 @@ func (s *Service) checkSender(userID int64, sender Sender) error {
 	if sender.NeedsReconnect {
 		return ErrNeedsReconnect
 	}
-	if err := s.accounts.CheckToken(userID, sender.ConnectedAccountID, sender.Credential); err != nil {
+	if err := s.accounts.CheckToken(memberid.From(userID), sender.ConnectedAccountID, sender.Credential); err != nil {
 		if errors.Is(err, connectedaccount.ErrTokenUnreadable) {
 			return ErrTokenUnreadable
 		}

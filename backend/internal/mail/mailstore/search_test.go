@@ -14,6 +14,7 @@ import (
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // fakeSearchJobs saves each search indexing job as rows of
@@ -224,7 +225,7 @@ func TestConnectedAccountSearchRemoval(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	account, _ := c.connectAlex(t)
 
-	_, err := c.db.DeleteConnectedAccount(t.Context(), c.member, account.ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	require.NoError(t, err)
 	var owner, accountID int64
 	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT owner, account_id FROM test_search_account_jobs").Scan(&owner, &accountID))
@@ -239,8 +240,8 @@ func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	failed := errors.New("queue refused")
 	jobs := fakeAccountJobs{fakeSearchJobs: fakeSearchJobs{err: failed}}
 
-	_, err := New(c.db.pool, jobs).DeleteConnectedAccount(t.Context(), c.member, account.ID)
-	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), c.member)
+	_, err := New(c.db.pool, jobs).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), memberid.From(c.member))
 
 	require.ErrorIs(t, err, failed)
 	require.NoError(t, listErr)

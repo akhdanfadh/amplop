@@ -226,8 +226,8 @@ type fakeProvider struct {
 func (f *fakeProvider) Version(_ context.Context, token connectedaccount.AccessToken) (uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.order = append(f.order, "version/"+token.Value())
-	if version, ok := f.versions[token.Value()]; ok {
+	f.order = append(f.order, "version/"+token.Reveal())
+	if version, ok := f.versions[token.Reveal()]; ok {
 		return version, f.versionErr
 	}
 	return f.version, f.versionErr
@@ -236,8 +236,8 @@ func (f *fakeProvider) Version(_ context.Context, token connectedaccount.AccessT
 func (f *fakeProvider) ChangeThread(ctx context.Context, token connectedaccount.AccessToken, thread Thread, action Action) ([]mailsync.MessageUpdate, error) {
 	threadID := thread.ProviderThreadID
 	f.mu.Lock()
-	f.calls = append(f.calls, fmt.Sprint(token.Value(), "/", threadID, "/", action))
-	f.order = append(f.order, "change/"+token.Value())
+	f.calls = append(f.calls, fmt.Sprint(token.Reveal(), "/", threadID, "/", action))
+	f.order = append(f.order, "change/"+token.Reveal())
 	f.threads = append(f.threads, thread)
 	f.inFlight++
 	f.most = max(f.most, f.inFlight)

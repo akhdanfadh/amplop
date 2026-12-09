@@ -146,7 +146,7 @@ func (c Conversation) In(place Place) bool {
 // Source is where a conversation comes from: its account's provider and
 // address, and its thread there.
 type Source struct {
-	Provider connectedaccount.Provider
+	Provider connectedaccount.ProviderName
 	Address  string
 	ThreadID string
 }

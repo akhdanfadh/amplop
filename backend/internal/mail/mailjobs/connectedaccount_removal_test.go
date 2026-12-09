@@ -18,6 +18,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard
@@ -153,7 +154,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID)
 	require.NoError(t, err)
 
 	// Then its removal waits in the Google queue, holding no token or
@@ -191,12 +192,12 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID)
 
 	// Then the disconnect fails, the account stays, and no job is saved,
 	// the search index's removal included.
 	require.ErrorContains(t, err, "removal rejected")
-	listed, err := db.ListConnectedAccounts(t.Context(), member)
+	listed, err := db.ListConnectedAccounts(t.Context(), memberid.From(member))
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, account, listed[0].Account)

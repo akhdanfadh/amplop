@@ -119,7 +119,7 @@ VALUES (@state_hash, @user_id, @session_id, @account_id,
 DELETE FROM connect_states WHERE state_hash = @state_hash
 RETURNING user_id, session_id, account_id, code_verifier, created_at, expires_at;
 
--- name: LockConnectStateUser :one
+-- name: LockMember :one
 -- Serializes a member's starts, so the throttle counts every state, and
 -- reads whether a deactivation committed first. No key column changes, so
 -- rows referencing the member need not wait.

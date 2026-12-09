@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -179,7 +180,7 @@ func TestOutgoingMessageSender(t *testing.T) {
 	assert.Equal(t, "alex@example.com", got.Sender.Email)
 	assert.False(t, got.Sender.NeedsReconnect)
 	// The sealed token, which the service checks a key still opens.
-	require.NoError(t, o.accounts.CheckToken(o.member, o.account, got.Sender.Credential))
+	require.NoError(t, o.accounts.CheckToken(memberid.From(o.member), o.account, got.Sender.Credential))
 	assert.Empty(t, got.Attempts)
 }
 
@@ -198,7 +199,7 @@ func TestOutgoingMessageDisconnect(t *testing.T) {
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 
-	_, err = o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+	_, err = o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 	require.NoError(t, err)
 
 	_, err = o.messages.Get(t.Context(), o.member, created.ID)
@@ -399,7 +400,7 @@ func TestOutgoingSenderEmail(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "alex@example.com", saved.From)
-	accounts, err := o.accounts.List(t.Context(), o.member)
+	accounts, err := o.accounts.List(t.Context(), memberid.From(o.member))
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
 	assert.Equal(t, "alex.renamed@example.com", accounts[0].Email)
@@ -458,7 +459,7 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 
 	// When the member disconnects the account meanwhile.
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 		return err
 	}, "the disconnect waits for the step")
 	updateErr := finish()
@@ -700,7 +701,7 @@ func TestOutgoingDisconnectDuringSend(t *testing.T) {
 	finish := o.holdSend(t, uuid.New())
 
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 		return err
 	}, "the disconnect waits for the send")
 	require.NoError(t, finish())
@@ -786,7 +787,7 @@ func TestOutgoingMessageAttempts(t *testing.T) {
 	_, err = o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 
-	_, err = o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+	_, err = o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 	require.NoError(t, err)
 
 	var mine, others int64
@@ -914,7 +915,7 @@ func TestOutgoingDisconnectDuringCopy(t *testing.T) {
 	finish := o.holdCopy(t, original.ID)
 
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 		return err
 	}, "the disconnect waits for the Send again")
 	require.NoError(t, finish())

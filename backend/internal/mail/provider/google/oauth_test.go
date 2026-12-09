@@ -56,7 +56,7 @@ func TestExchange(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, grant.RefreshToken)
-	assert.NotEmpty(t, grant.AccessToken.Value())
+	assert.NotEmpty(t, grant.AccessToken.Reveal())
 	assert.Equal(t, alexSubject, grant.Identity.Subject)
 	assert.Equal(t, "alex@example.com", grant.Identity.Email)
 	assert.True(t, grant.EmailVerified)
@@ -213,7 +213,7 @@ func TestRefreshReplacement(t *testing.T) {
 	renewal, err := client.Refresh(t.Context(), "refresh-1")
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-2", renewal.AccessToken.Value())
+	assert.Equal(t, "access-2", renewal.AccessToken.Reveal())
 	assert.Equal(t, "refresh-2", renewal.RefreshToken)
 }
 

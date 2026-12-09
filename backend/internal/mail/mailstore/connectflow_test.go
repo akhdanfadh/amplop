@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/memberid"
 )
 
 func TestConnectFlow(t *testing.T) {
@@ -62,13 +63,13 @@ func TestConnectFlowAlreadyConnected(t *testing.T) {
 // given directly.
 func TestConnectFlowCancelled(t *testing.T) {
 	f := newConnectFlowTest(t, nil)
-	page, err := f.connections.Start(t.Context(), f.member, f.session, 0)
+	page, err := f.connections.Start(t.Context(), memberid.From(f.member), f.session, 0)
 	require.NoError(t, err)
 	consentURL, err := url.Parse(page)
 	require.NoError(t, err)
 	state := consentURL.Query().Get("state")
 
-	_, err = f.connections.Finish(t.Context(), f.member, f.session, connectedaccount.Callback{State: state, Error: "access_denied"})
+	_, err = f.connections.Finish(t.Context(), memberid.From(f.member), f.session, connectedaccount.Callback{State: state, Error: "access_denied"})
 
 	require.ErrorIs(t, err, connectedaccount.ErrCancelled)
 	assert.Equal(t, int64(0), countConnectStates(t, f.conn))
@@ -101,7 +102,7 @@ func TestConnectFlowTokenRevoked(t *testing.T) {
 
 	// Then the account needs reconnecting, and reconnecting mends it.
 	require.ErrorIs(t, err, connectedaccount.ErrNeedsReconnect)
-	accounts, err := f.accounts.List(t.Context(), f.member)
+	accounts, err := f.accounts.List(t.Context(), memberid.From(f.member))
 	require.NoError(t, err)
 	assert.NotNil(t, accounts[0].NeedsReconnectSince)
 	_, err = f.consent(t, account.ID, alexIdentity.Email)

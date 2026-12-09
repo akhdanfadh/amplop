@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -103,7 +104,7 @@ type googleClient interface {
 // ConnectState is one start of the flow, saved until its callback.
 type ConnectState struct {
 	StateHash [sha256.Size]byte
-	UserID    int64
+	UserID    memberid.ID
 	SessionID uuid.UUID
 	// AccountID is the account to reconnect; 0 connects a new one.
 	AccountID    int64
@@ -114,7 +115,7 @@ type ConnectState struct {
 
 // String returns s without its verifier.
 func (s ConnectState) String() string {
-	return fmt.Sprintf("ConnectState{UserID: %d, AccountID: %d, ExpiresAt: %s}", s.UserID, s.AccountID, s.ExpiresAt)
+	return fmt.Sprintf("ConnectState{UserID: %d, AccountID: %d, ExpiresAt: %s}", s.UserID.Int64(), s.AccountID, s.ExpiresAt)
 }
 
 // GoString returns the same for %#v.
@@ -128,7 +129,7 @@ type connectStorage interface {
 	// saved states was created, and saves the state create returns, in one
 	// transaction. It returns [ErrDeactivated] when userID is deactivated or
 	// gone. An error from create saves nothing and is returned unchanged.
-	InsertConnectState(ctx context.Context, userID int64, create func(started []time.Time) (ConnectState, error)) error
+	InsertConnectState(ctx context.Context, userID memberid.ID, create func(started []time.Time) (ConnectState, error)) error
 	// DeleteConnectState deletes the state saved under stateHash and returns
 	// it, or [ErrStateInvalid] when there is none.
 	DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byte) (ConnectState, error)
@@ -165,7 +166,7 @@ func NewConnections(storage connectStorage, accounts *Service, google googleClie
 // [ErrStartThrottled] when userID has too many unfinished starts, and
 // [ErrDeactivated] when userID was deactivated since its session was
 // checked.
-func (c *Connections) Start(ctx context.Context, userID int64, sessionID uuid.UUID, accountID int64) (string, error) {
+func (c *Connections) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
 	if sessionID == (uuid.UUID{}) {
 		return "", errNoSession
 	}
@@ -224,7 +225,7 @@ func (c *Connections) Start(ctx context.Context, userID int64, sessionID uuid.UU
 // Revoking any token ends the Google account's whole grant to amplop's
 // Google project, which another connection of the same account in the
 // instance may be using.
-func (c *Connections) Finish(ctx context.Context, userID int64, sessionID uuid.UUID, callback Callback) (Account, error) {
+func (c *Connections) Finish(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, callback Callback) (Account, error) {
 	// 1. Take the state, so it cannot be used again whatever follows.
 	hash, err := randomsecret.Hash(sensitive.NewText(callback.State))
 	if err != nil {
@@ -290,7 +291,7 @@ func (c *Connections) Finish(ctx context.Context, userID int64, sessionID uuid.U
 
 // save connects grant as a new account of userID, or, when accountID is not
 // 0, reconnects that account with it, and returns the account.
-func (c *Connections) save(ctx context.Context, userID, accountID int64, grant Grant) (Account, error) {
+func (c *Connections) save(ctx context.Context, userID memberid.ID, accountID int64, grant Grant) (Account, error) {
 	if accountID == 0 {
 		return c.accounts.Connect(ctx, userID, grant.Identity, grant.RefreshToken)
 	}
@@ -320,7 +321,7 @@ func (c *Connections) validateMailbox(ctx context.Context, grant Grant) error {
 
 // checkState returns [ErrStateInvalid] unless state was started by userID's
 // session sessionID and has not expired at now.
-func checkState(state ConnectState, userID int64, sessionID uuid.UUID, now time.Time) error {
+func checkState(state ConnectState, userID memberid.ID, sessionID uuid.UUID, now time.Time) error {
 	if state.UserID != userID || state.SessionID != sessionID || !now.Before(state.ExpiresAt) {
 		return ErrStateInvalid
 	}

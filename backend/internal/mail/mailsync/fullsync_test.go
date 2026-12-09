@@ -264,7 +264,7 @@ func (f *fakeProvider) record(call string) {
 func (f *fakeProvider) Mailboxes(_ context.Context, token connectedaccount.AccessToken) ([]Mailbox, error) {
 	f.record("mailboxes")
 	// The provider refuses a call without a token, as Gmail does.
-	if token.Value() == "" {
+	if token.Reveal() == "" {
 		return nil, errors.New("no access token")
 	}
 	return slices.Clone(f.mailboxes), f.err
@@ -277,7 +277,7 @@ func (f *fakeProvider) Position(_ context.Context, token connectedaccount.Access
 	if f.positionErr != nil {
 		return "", f.positionErr
 	}
-	if position, ok := f.positions[token.Value()]; ok {
+	if position, ok := f.positions[token.Reveal()]; ok {
 		return position, f.err
 	}
 	return f.position, f.err

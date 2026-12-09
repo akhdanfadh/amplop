@@ -152,9 +152,11 @@ linters:
       # and members handlers. Mail's database and jobs packages make one
       # again from a number they stored: a row or a job's input or step
       # result. Mail's search engine connector and its test kit's fake
-      # engine may make one from a number the engine returns. A test makes
+      # engine may make one from a number the engine returns. Outgoing
+      # messages still carry a member as a number, and make an ID where they
+      # ask connected accounts, until their rework types them. A test makes
       # one for its fakes.
-      - path: (internal/identity/|internal/mail/mail(store|jobs)/|internal/mail/search/(meilisearch|searchtest)/|_test\.go)
+      - path: (internal/identity/|internal/mail/mail(store|jobs)/|internal/mail/search/(meilisearch|searchtest)/|internal/mail/outgoingmessage/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
       # Each area's own package mounts the area; a test mounts one feature

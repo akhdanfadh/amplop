@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -137,7 +138,7 @@ func TestToken(t *testing.T) {
 	token, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-1", token.Value())
+	assert.Equal(t, "access-1", token.Reveal())
 	assert.Equal(t, []string{"refresh-1"}, a.google.refreshed)
 	assert.Equal(t, before, a.storage.accounts[0].credential, "no replacement, no write")
 }
@@ -196,7 +197,7 @@ func TestTokenRefusedRace(t *testing.T) {
 	token, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-2", token.Value())
+	assert.Equal(t, "access-2", token.Reveal())
 	assert.Equal(t, []string{"refresh-1", "refresh-2"}, a.google.refreshed)
 	assert.Nil(t, a.needsReconnectSince(t))
 }
@@ -216,7 +217,7 @@ func TestTokenReplacedRace(t *testing.T) {
 	token, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-3", token.Value())
+	assert.Equal(t, "access-3", token.Reveal())
 	assert.Equal(t, "refresh-3", storedToken(t, a.ring, a.storage, member, a.account.ID))
 }
 
@@ -279,7 +280,7 @@ func TestTokenGoneMidway(t *testing.T) {
 func TestTokenDeactivatedMidway(t *testing.T) {
 	a := newAccessTest(t)
 	a.google.answer = func(int) (Renewal, error) {
-		a.storage.deactivated = map[int64]bool{member: true}
+		a.storage.deactivated = map[memberid.ID]bool{member: true}
 		return Renewal{AccessToken: NewAccessToken("access-1"), RefreshToken: "refresh-2"}, nil
 	}
 
@@ -317,14 +318,14 @@ func TestTokenRotationRace(t *testing.T) {
 	token, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-1", token.Value())
+	assert.Equal(t, "access-1", token.Reveal())
 	assert.Nil(t, a.needsReconnectSince(t))
 	assert.Equal(t, "refresh-2", storedToken(t, a.ring, a.storage, member, a.account.ID))
 }
 
 func TestTokenDeactivated(t *testing.T) {
 	a := newAccessTest(t)
-	a.storage.deactivated = map[int64]bool{member: true}
+	a.storage.deactivated = map[memberid.ID]bool{member: true}
 
 	_, err := a.access.Token(t.Context(), a.account.ID)
 
@@ -399,9 +400,9 @@ func TestTokenKept(t *testing.T) {
 	renewed, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	assert.Equal(t, "access-1", first.Value())
-	assert.Equal(t, "access-1", again.Value())
-	assert.Equal(t, "access-2", renewed.Value())
+	assert.Equal(t, "access-1", first.Reveal())
+	assert.Equal(t, "access-1", again.Reveal())
+	assert.Equal(t, "access-2", renewed.Reveal())
 	assert.Equal(t, []string{"refresh-1", "refresh-1"}, a.google.refreshed)
 }
 
@@ -412,7 +413,7 @@ func TestTokenKeptStopped(t *testing.T) {
 	_, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	a.storage.deactivated = map[int64]bool{member: true}
+	a.storage.deactivated = map[memberid.ID]bool{member: true}
 	_, err = a.access.Token(t.Context(), a.account.ID)
 
 	require.ErrorIs(t, err, ErrDeactivated)
@@ -431,7 +432,7 @@ func TestTokenKeptReconnect(t *testing.T) {
 	token, err := a.access.Token(t.Context(), a.account.ID)
 
 	require.NoError(t, err)
-	assert.Equal(t, "access-2", token.Value())
+	assert.Equal(t, "access-2", token.Reveal())
 	assert.Equal(t, []string{"refresh-1", "refresh-2"}, a.google.refreshed)
 }
 
@@ -470,7 +471,7 @@ func TestTokenKeptDropped(t *testing.T) {
 	_, err := a.access.Token(t.Context(), a.account.ID)
 	require.NoError(t, err)
 
-	a.storage.deactivated = map[int64]bool{member: true}
+	a.storage.deactivated = map[memberid.ID]bool{member: true}
 	_, err = a.access.Token(t.Context(), a.account.ID)
 	require.ErrorIs(t, err, ErrDeactivated)
 	assert.Empty(t, a.access.kept)
@@ -516,7 +517,7 @@ func TestAccessTokenRefusedOlder(t *testing.T) {
 	again, err := a.access.Token(t.Context(), a.account.ID)
 
 	require.NoError(t, err)
-	assert.Equal(t, newer.Value(), again.Value())
+	assert.Equal(t, newer.Reveal(), again.Reveal())
 	assert.Len(t, a.google.refreshed, 2)
 }
 
@@ -536,7 +537,7 @@ func TestCheck(t *testing.T) {
 	}{
 		"usable": {stop: func(a *accessTest) *Access { return a.access }},
 		"deactivated": {stop: func(a *accessTest) *Access {
-			a.storage.deactivated = map[int64]bool{member: true}
+			a.storage.deactivated = map[memberid.ID]bool{member: true}
 			return a.access
 		}, want: ErrDeactivated},
 		"needs reconnecting": {stop: func(a *accessTest) *Access {

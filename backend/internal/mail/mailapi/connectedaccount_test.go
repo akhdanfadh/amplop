@@ -21,24 +21,26 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 type fakeConnectedAccounts struct {
 	accounts []connectedaccount.Account
 	err      error
 
-	userID, accountID int64
-	name              string
-	calls             int
+	userID    memberid.ID
+	accountID int64
+	name      string
+	calls     int
 }
 
-func (f *fakeConnectedAccounts) List(_ context.Context, userID int64) ([]connectedaccount.Account, error) {
+func (f *fakeConnectedAccounts) List(_ context.Context, userID memberid.ID) ([]connectedaccount.Account, error) {
 	f.calls++
 	f.userID = userID
 	return f.accounts, f.err
 }
 
-func (f *fakeConnectedAccounts) Rename(_ context.Context, userID, accountID int64, name string) (connectedaccount.Account, error) {
+func (f *fakeConnectedAccounts) Rename(_ context.Context, userID memberid.ID, accountID int64, name string) (connectedaccount.Account, error) {
 	f.calls++
 	f.userID, f.accountID, f.name = userID, accountID, name
 	if f.err != nil {
@@ -49,7 +51,7 @@ func (f *fakeConnectedAccounts) Rename(_ context.Context, userID, accountID int6
 	return renamed, nil
 }
 
-func (f *fakeConnectedAccounts) Disconnect(_ context.Context, userID, accountID int64) (connectedaccount.Account, error) {
+func (f *fakeConnectedAccounts) Disconnect(_ context.Context, userID memberid.ID, accountID int64) (connectedaccount.Account, error) {
 	f.calls++
 	f.userID, f.accountID = userID, accountID
 	if f.err != nil {
@@ -62,19 +64,20 @@ type fakeConnections struct {
 	startErr  error
 	finishErr error
 
-	userID, accountID int64
-	sessionID         uuid.UUID
-	callback          connectedaccount.Callback
-	starts, finishes  int
+	userID           memberid.ID
+	accountID        int64
+	sessionID        uuid.UUID
+	callback         connectedaccount.Callback
+	starts, finishes int
 }
 
-func (f *fakeConnections) Start(_ context.Context, userID int64, sessionID uuid.UUID, accountID int64) (string, error) {
+func (f *fakeConnections) Start(_ context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
 	f.starts++
 	f.userID, f.sessionID, f.accountID = userID, sessionID, accountID
 	return "https://accounts.google.com/o/oauth2/v2/auth?state=s1", f.startErr
 }
 
-func (f *fakeConnections) Finish(_ context.Context, userID int64, sessionID uuid.UUID, callback connectedaccount.Callback) (connectedaccount.Account, error) {
+func (f *fakeConnections) Finish(_ context.Context, userID memberid.ID, sessionID uuid.UUID, callback connectedaccount.Callback) (connectedaccount.Account, error) {
 	f.finishes++
 	f.userID, f.sessionID, f.callback = userID, sessionID, callback
 	return connectedaccount.Account{}, f.finishErr
@@ -84,7 +87,7 @@ var (
 	alexCreated = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	alexRefused = time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC)
 	alexAccount = connectedaccount.Account{
-		ID: 3, UserID: 42, Provider: connectedaccount.ProviderGmail, Email: "alex@example.com",
+		ID: 3, UserID: memberid.From(42), Provider: connectedaccount.ProviderGmail, Email: "alex@example.com",
 		Subject: "100000000000000000001", CreatedAt: alexCreated, Status: connectedaccount.StatusUsable, Color: 2,
 	}
 )
@@ -148,7 +151,7 @@ func TestListConnectedAccounts(t *testing.T) {
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, c.want, response.Body.String())
 			assert.NotContains(t, response.Body.String(), "100000000000000000001")
-			assert.Equal(t, int64(42), accounts.userID)
+			assert.Equal(t, memberid.From(42), accounts.userID)
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		})
 	}
@@ -237,7 +240,7 @@ func TestConnectGmail(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, `{"data":{"url":"https://accounts.google.com/o/oauth2/v2/auth?state=s1"}}`, response.Body.String())
-			assert.Equal(t, int64(42), connections.userID)
+			assert.Equal(t, memberid.From(42), connections.userID)
 			assert.Equal(t, check.caller.SessionID, connections.sessionID)
 			assert.Equal(t, c.accountID, connections.accountID)
 		})
@@ -334,7 +337,7 @@ func TestGoogleCallback(t *testing.T) {
 
 	assertLanding(t, response, outcomeConnected)
 	assert.Equal(t, "session-secret", asked)
-	assert.Equal(t, int64(42), connections.userID)
+	assert.Equal(t, memberid.From(42), connections.userID)
 	assert.Equal(t, check.caller.SessionID, connections.sessionID)
 	assert.Equal(t, connectedaccount.Callback{State: "state-secret-1", Code: "code-secret-1"}, connections.callback)
 }
@@ -451,7 +454,7 @@ func TestDisconnectAccount(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"account":`+alexJSON+`}}`, response.Body.String())
-	assert.Equal(t, int64(42), accounts.userID)
+	assert.Equal(t, memberid.From(42), accounts.userID)
 	assert.Equal(t, int64(3), accounts.accountID)
 }
 
@@ -467,7 +470,7 @@ func TestRenameAccount(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"account":`+strings.Replace(alexJSON, `"name":null`, `"name":"Studio"`, 1)+`}}`, response.Body.String())
-	assert.Equal(t, int64(42), accounts.userID)
+	assert.Equal(t, memberid.From(42), accounts.userID)
 	assert.Equal(t, int64(3), accounts.accountID)
 	assert.Equal(t, "Studio", accounts.name)
 }

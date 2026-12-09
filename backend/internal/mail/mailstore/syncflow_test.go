@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -72,10 +73,10 @@ func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ..
 // page as email, and finishes with what it sends back.
 func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (connectedaccount.Account, error) {
 	t.Helper()
-	page, err := f.connections.Start(t.Context(), f.member, f.session, accountID)
+	page, err := f.connections.Start(t.Context(), memberid.From(f.member), f.session, accountID)
 	require.NoError(t, err)
 	back := f.emulator.Consent(t, page, email).Query()
-	return f.connections.Finish(t.Context(), f.member, f.session, connectedaccount.Callback{
+	return f.connections.Finish(t.Context(), memberid.From(f.member), f.session, connectedaccount.Callback{
 		State: back.Get("state"), Code: back.Get("code"), Error: back.Get("error"),
 	})
 }
@@ -131,7 +132,7 @@ func (f connectFlowTest) gmailAt(t *testing.T, accountID int64) *gmail.Service {
 	token, err := f.access.Token(t.Context(), accountID)
 	require.NoError(t, err)
 	authorized := &http.Client{Transport: &oauth2.Transport{
-		Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token.Value()}),
+		Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token.Reveal()}),
 	}}
 	endpoint := f.emulator.BaseURL.Scheme + "://" + f.emulator.BaseURL.Host + "/"
 	service, err := gmail.NewService(t.Context(), option.WithHTTPClient(authorized), option.WithEndpoint(endpoint))

@@ -18,6 +18,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -42,9 +43,9 @@ func GoogleCallbackURL(publicURL *url.URL) string {
 }
 
 type connectedAccountService interface {
-	List(ctx context.Context, userID int64) ([]connectedaccount.Account, error)
-	Rename(ctx context.Context, userID, accountID int64, name string) (connectedaccount.Account, error)
-	Disconnect(ctx context.Context, userID, accountID int64) (connectedaccount.Account, error)
+	List(ctx context.Context, userID memberid.ID) ([]connectedaccount.Account, error)
+	Rename(ctx context.Context, userID memberid.ID, accountID int64, name string) (connectedaccount.Account, error)
+	Disconnect(ctx context.Context, userID memberid.ID, accountID int64) (connectedaccount.Account, error)
 }
 
 // syncService reports where accounts' synchronization stands and starts an
@@ -58,8 +59,8 @@ type syncService interface {
 // connectionService runs the Gmail connect flow. It is nil when no Google
 // client is configured, and Gmail is then not offered.
 type connectionService interface {
-	Start(ctx context.Context, userID int64, sessionID uuid.UUID, accountID int64) (string, error)
-	Finish(ctx context.Context, userID int64, sessionID uuid.UUID, callback connectedaccount.Callback) (connectedaccount.Account, error)
+	Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error)
+	Finish(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, callback connectedaccount.Callback) (connectedaccount.Account, error)
 }
 
 type connectedAccountHandler struct {
@@ -95,14 +96,14 @@ const (
 // connectedAccount is one of the member's connected accounts. Google's ID
 // for the account stays on the server.
 type connectedAccount struct {
-	ID                  int64                     `json:"id"`
-	Provider            connectedaccount.Provider `json:"provider" enum:"gmail"`
-	Email               string                    `json:"email"`
-	NeedsReconnectSince *time.Time                `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
-	Status              connectedaccount.Status   `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
-	CreatedAt           time.Time                 `json:"createdAt"`
-	Name                *string                   `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
-	Color               int                       `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
+	ID                  int64                         `json:"id"`
+	Provider            connectedaccount.ProviderName `json:"provider" enum:"gmail"`
+	Email               string                        `json:"email"`
+	NeedsReconnectSince *time.Time                    `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
+	Status              connectedaccount.Status       `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
+	CreatedAt           time.Time                     `json:"createdAt"`
+	Name                *string                       `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
+	Color               int                           `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
 }
 
 func connectedAccountOf(account connectedaccount.Account) connectedAccount {
@@ -163,15 +164,15 @@ type connectedAccounts struct {
 // NOTE: Huma documents no field of an embedded struct whose type is
 // unexported, so the fields are repeated rather than embedded.
 type listedAccount struct {
-	ID                  int64                     `json:"id"`
-	Provider            connectedaccount.Provider `json:"provider" enum:"gmail"`
-	Email               string                    `json:"email"`
-	NeedsReconnectSince *time.Time                `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
-	Status              connectedaccount.Status   `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
-	CreatedAt           time.Time                 `json:"createdAt"`
-	Name                *string                   `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
-	Color               int                       `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
-	Sync                accountSync               `json:"sync"`
+	ID                  int64                         `json:"id"`
+	Provider            connectedaccount.ProviderName `json:"provider" enum:"gmail"`
+	Email               string                        `json:"email"`
+	NeedsReconnectSince *time.Time                    `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
+	Status              connectedaccount.Status       `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
+	CreatedAt           time.Time                     `json:"createdAt"`
+	Name                *string                       `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
+	Color               int                           `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
+	Sync                accountSync                   `json:"sync"`
 	// Listed here, so every client offers only what the server accepts
 	// instead of restating its rule (AGENTS.md, "API contract").
 	AllowedActions []connectedaccount.Action `json:"allowedActions" nullable:"false" doc:"What the member can ask of this account now: sync (Sync Account Now), send (Send Message, Reply to Message, and Send Message Again from it), change-mail (Apply Conversation Action and Change Conversations on its conversations, and Create Label, Edit Label, and Delete Label in it), reconnect (Reconnect Account), rename (Rename Account), and disconnect (Disconnect Account). sync is missing while the account needs reconnecting, send and change-mail while its status is not usable, and sync, send, change-mail, and reconnect while its provider is not offered (see List Account Providers). A listed action can still be refused when the account or the instance's settings changed since this read. Clients ignore values they don't know."`
@@ -216,7 +217,7 @@ func registerConnectedAccountList(api *httpapi.API, handler connectedAccountHand
 }
 
 func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context, _ *struct{}) (*httpapi.Output[connectedAccounts], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 
 	// 1. List the member's accounts, which says whose sync states may be
 	// read.
@@ -263,7 +264,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 
 // accountProviders is which providers members can connect accounts with.
 type accountProviders struct {
-	Offered []connectedaccount.Provider `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
+	Offered []connectedaccount.ProviderName `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
 func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
@@ -278,7 +279,7 @@ func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler)
 }
 
 func (h connectedAccountHandler) handleListAccountProviders(_ context.Context, _ *struct{}) (*httpapi.Output[accountProviders], error) {
-	providers := accountProviders{Offered: []connectedaccount.Provider{}}
+	providers := accountProviders{Offered: []connectedaccount.ProviderName{}}
 	if h.providers.offered(connectedaccount.ProviderGmail) {
 		providers.Offered = append(providers.Offered, connectedaccount.ProviderGmail)
 	}
@@ -293,7 +294,7 @@ type offeredProviders struct {
 
 // offered reports whether accounts can be connected with provider, and its
 // accounts reconnected, synced, and sent from.
-func (p offeredProviders) offered(provider connectedaccount.Provider) bool {
+func (p offeredProviders) offered(provider connectedaccount.ProviderName) bool {
 	return provider == connectedaccount.ProviderGmail && p.gmail
 }
 
@@ -331,7 +332,7 @@ func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*h
 		return nil, connectStartProblem(errGmailNotConfigured)
 	}
 	caller := httpapi.CallerFrom(ctx)
-	consentURL, err := h.connections.Start(ctx, caller.MemberID.Int64(), caller.SessionID, accountID)
+	consentURL, err := h.connections.Start(ctx, caller.MemberID, caller.SessionID, accountID)
 	if err != nil {
 		return nil, connectStartProblem(err)
 	}
@@ -506,14 +507,14 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 	// 1. Identify the session. Without one, or when the check fails, the
 	// state is still taken below, so it cannot be used again; it then fails
 	// the session check.
-	var userID int64
+	var userID memberid.ID
 	var sessionID uuid.UUID
 	var sessionErr error
 	if in.secret != "" {
 		caller, found, err := h.lookup(ctx, in.secret)
 		switch {
 		case found:
-			userID, sessionID = caller.MemberID.Int64(), caller.SessionID
+			userID, sessionID = caller.MemberID, caller.SessionID
 		case err != nil:
 			// No session to finish with; the state is still taken below.
 			h.logger.ErrorContext(ctx, "gmail connect failed", "err", err)
@@ -590,7 +591,7 @@ func registerAccountRename(api *httpapi.API, handler connectedAccountHandler) {
 }
 
 func (h connectedAccountHandler) handleRenameAccount(ctx context.Context, in *accountRenameInput) (*httpapi.Output[renamedAccount], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	account, err := h.accounts.Rename(ctx, memberID, in.ID, in.Body.Name)
 	if err != nil {
 		return nil, accountRenameProblem(err)
@@ -639,7 +640,7 @@ func registerAccountDisconnect(api *httpapi.API, handler connectedAccountHandler
 }
 
 func (h connectedAccountHandler) handleDisconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[disconnectedAccount], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	account, err := h.accounts.Disconnect(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, connectedAccountProblem(err)
