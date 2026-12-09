@@ -4134,8 +4134,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   returns `ErrCredentialChanged` if the token changed again. Saving a
   replacement clears a refusal another job recorded against the same
   token, since Google accepted that token to send the replacement.
-- It reads the account under the member's share lock, which waits for a
-  deactivation in progress, and reads it again just before returning, so
+- It reads the account, and reads it again just before returning, so
   an account disconnected, deactivated, or refused while Google answered
   gets no token. Its checks hold at that last read; a job
   that must not act for an account gone since, e.g. one sending mail,

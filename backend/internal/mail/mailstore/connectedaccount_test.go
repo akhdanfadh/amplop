@@ -638,29 +638,6 @@ func TestAccountAccess(t *testing.T) {
 
 		require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	})
-
-	// A deactivation in progress holds the user lock; the read waits for it
-	// and sees the member deactivated.
-	t.Run("deactivating", func(t *testing.T) {
-		c := newConnectedAccountsTest(t)
-		account, _ := c.connectAlex(t)
-		tx, err := c.conn.Begin(t.Context())
-		require.NoError(t, err)
-		defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-		_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
-		require.NoError(t, err)
-		_, err = tx.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
-		require.NoError(t, err)
-		var state connectedaccount.AccessState
-		done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
-			state, err = c.db.ReadConnectedAccountAccess(t.Context(), account.ID)
-			return err
-		})
-		require.NoError(t, tx.Commit(t.Context()))
-
-		require.NoError(t, <-done)
-		assert.True(t, state.Deactivated)
-	})
 }
 
 func TestTokenReplace(t *testing.T) {
