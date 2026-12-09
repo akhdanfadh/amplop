@@ -682,6 +682,18 @@ Rules confirmed against the real API:
 | Trash, Spam, Archive      | As Gmail names them                            | Bin, Junk        |
 | two-factor authentication | Short: two-factor                              | 2FA, MFA, TOTP   |
 
+## Known limits
+
+What amplop accepts today on every screen, and what would reopen each.
+A limit of one feature is in that feature's README.
+
+- Until drafts are built, typed text lives only in the page's memory.
+  A member on an iPhone can lose it with no warning (a reload, a closed tab, a tab the phone dropped), because iOS Safari lets no page ask before it leaves ([MDN, `beforeunload`](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#browser_compatibility)).
+  Ends when saved drafts are built.
+- No tool checks keyboard reach, and no accessibility checker, e.g. axe, runs in a browser.
+  Static lint rules run, and tests check the focus ring on the shared controls, the badges' contrast and the tokens' contrast.
+  Reopened by a contrast or missing-name problem that reaches a member, or by a public claim of WCAG support.
+
 ## Checking a screen
 
 Before a web change is done:

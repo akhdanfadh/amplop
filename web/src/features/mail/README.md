@@ -19,3 +19,8 @@ The Outbox, in `outgoing-messages/`, is drawn as a mail place: its message in `R
 
 `ComposeStore` owns the compose window (`ComposeWindow`), which `_app`'s layout draws.
 Three places outside the window open it: the sidebar's Compose (`MailNav`, in `conversations/`), the `/compose` route, and Edit and send in a message's status (`MessageStatus`).
+
+## Known limits
+
+The docked compose window lies over the lower right of the page, and the member minimises it to reach what is under it.
+Reopened when a member reports they cannot reach something under it.

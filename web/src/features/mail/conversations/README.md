@@ -41,3 +41,8 @@ What it leaves out, e.g. the Undo, a refusal, or going back from the reading pan
 
 Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
 `toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
+
+## Known limits
+
+A conversation changed elsewhere, below the first page of a list, keeps its old state there until the member opens it or reloads the page.
+Ends with the change feed.
