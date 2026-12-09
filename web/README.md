@@ -1291,14 +1291,8 @@ pnpm fix
 ```
 
 Formatting uses Oxfmt's defaults. Lint rules and their reasons are in
-`config/lint.ts`; unused code is a lint error, not a type error.
-`pnpm lint`, which `make lint` runs, checks lint rules and types without
-formatting. A lint exception gives its reason on the same line, after
-`--`:
-
-```ts
-// oxlint-disable-next-line no-await-in-loop -- one page at a time.
-```
+`config/lint.ts`. `pnpm lint`, which `make lint` runs, checks lint rules
+and types without formatting.
 
 To format on save and see lint errors while typing, install the Oxc
 extension in your editor (VS Code: `oxc.oxc-vscode`; others:

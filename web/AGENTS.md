@@ -58,3 +58,30 @@ fake server, the fake clock and the test routers.
   when it needs a router around it. Only a test of the router's own
   machinery makes up routes, e.g.
   `src/components/route-states.browser.test.tsx`.
+
+## Comments and lint exceptions
+
+- In `web/`, a doc comment is Markdown prose in a block, `/**` and
+  `*/` on lines of their own even for one line, the form of the
+  "Comments and documentation" section of
+  https://google.github.io/styleguide/tsguide.html without its tags:
+  the types say what a tag would, so none, `{@link}` included.
+- Text Markdown would read as markup, e.g. `<body>`, a glob, or a line
+  that starts with `@`, goes in backticks; a declaration's name stays
+  plain.
+- A comment about several declarations stays `//`, with a blank line
+  between it and the first, so no hover shows it for that one alone.
+- A comment names the declaration it means, not the file it is in; a
+  path is fine where what is meant is no declaration of this code, e.g.
+  a doc, a stylesheet, a config, a test or setup file, a folder, a
+  script, or backend code.
+- A doc gives a declaration by its name. It adds the file's path where
+  the name alone does not find it: what is meant is a file and no
+  declaration, e.g. a config, a stylesheet, a test file or a folder. A
+  path is written whole from the doc's own folder, never as a bare file
+  name, and never with a line number.
+- A lint exception gives its reason on the same line, after `--`:
+
+  ```ts
+  // oxlint-disable-next-line no-await-in-loop -- one page at a time.
+  ```
