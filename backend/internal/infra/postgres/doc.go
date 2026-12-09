@@ -45,13 +45,15 @@
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's
-// foreign key takes. One transaction leaves the order on purpose:
+// foreign key takes. Two transactions leave the order on purpose:
 // identitystore's UpdateRegistration takes the registration-attempt lock
 // last, after the registration and system_email rows and the
 // administrator's row, which is safe because a registration request takes
-// none of those. One does not fit yet: identitystore's UpdateMember writes
-// the member's users row and only then takes the acting administrator's,
-// through its audit event.
+// none of those. mailstore's InsertOutgoingMessageCopy links the original
+// message to its copy last, after the copy's job, which is safe because no
+// transaction holding a message row waits for a job row. One does not fit
+// yet: identitystore's UpdateMember writes the member's users row and only
+// then takes the acting administrator's, through its audit event.
 //
 // DESIGN: A session's advisory lock, which [HoldLock] takes, stands outside
 // this order: no transaction holds it, and it is taken with

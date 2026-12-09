@@ -279,42 +279,6 @@ func (q *Queries) LockMemberOutgoingMessage(ctx context.Context, arg LockMemberO
 	return i, err
 }
 
-const lockOutgoingMessage = `-- name: LockOutgoingMessage :one
-SELECT id, connected_account_id, from_address, to_addresses, cc_addresses,
-    bcc_addresses, subject, body, amplop_message_id, in_reply_to,
-    internet_references, status, failure, provider_message_id,
-    provider_thread_id, created_at, sent_at, sent_again_as, dismissed_at
-FROM outgoing_messages WHERE id = $1 FOR NO KEY UPDATE
-`
-
-// No key column changes, so foreign key checks on the row need not wait.
-func (q *Queries) LockOutgoingMessage(ctx context.Context, id uuid.UUID) (OutgoingMessage, error) {
-	row := q.db.QueryRow(ctx, lockOutgoingMessage, id)
-	var i OutgoingMessage
-	err := row.Scan(
-		&i.ID,
-		&i.ConnectedAccountID,
-		&i.FromAddress,
-		&i.ToAddresses,
-		&i.CcAddresses,
-		&i.BccAddresses,
-		&i.Subject,
-		&i.Body,
-		&i.AmplopMessageID,
-		&i.InReplyTo,
-		&i.InternetReferences,
-		&i.Status,
-		&i.Failure,
-		&i.ProviderMessageID,
-		&i.ProviderThreadID,
-		&i.CreatedAt,
-		&i.SentAt,
-		&i.SentAgainAs,
-		&i.DismissedAt,
-	)
-	return i, err
-}
-
 const lockOutgoingMessageAccount = `-- name: LockOutgoingMessageAccount :exec
 SELECT ca.id
 FROM connected_accounts ca

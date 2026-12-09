@@ -2636,8 +2636,7 @@ job and counted as an attempt. No request named the copy, so it has no key.
 The original's `sent_again_as` names the copy, so sending it again a second
 time returns that copy, and the member never sends one message twice by
 clicking twice; edits other than that copy's content are refused
-(`ErrSentAgainOtherwise`), as they would make a second copy. The transaction locks the member, then the account, then
-the message, the order the send job and a disconnect use. `Service.List`
+(`ErrSentAgainOtherwise`), as they would make a second copy. `Service.List`
 returns at most 50 of the member's messages, without bodies: the
 outstanding ones first (`Message.Outstanding`: waiting, sending, or
 `failed` or `unknown` and neither sent again nor dismissed), then the
@@ -2652,9 +2651,7 @@ them without its own copy of the rule.
 `Service.Dismiss` marks a `failed` or `unknown` message dismissed
 (`dismissed_at`), for one the member gives up on or finds in Gmail's Sent,
 so it is no longer outstanding; its status and failure stay, and it can
-still be sent again. `DismissOutgoingMessage` locks the member's row and
-lets the service decide on what is saved, so a Send again waits for it
-or it for the Send again: dismissing a message already dismissed or sent
+still be sent again. Dismissing a message already dismissed or sent
 again returns it unchanged, as it needs nothing more, and one that is
 `waiting`, `sending`, or `sent` is `ErrNotDismissible`. A CHECK keeps
 `dismissed_at` to `failed` and `unknown` rows.

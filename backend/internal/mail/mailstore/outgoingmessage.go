@@ -119,12 +119,12 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 
 // InsertOutgoingMessageCopy locks the member attempt.UserID, reads their
 // message messageID, and returns the copy it was sent again as, if any.
-// Otherwise it reads the message's account under a key share lock, locks the
-// message, calls build with them and the member's attempts, and saves the
-// copy build returns as waiting, with its job, the original's link to it, and
-// the attempt, in one transaction. It returns the
-// copy, [outgoingmessage.ErrDeactivated], or [outgoingmessage.ErrNotFound]
-// when the member has no such message.
+// Otherwise it reads the message's account under a key share lock, calls
+// build with them and the member's attempts, and saves the copy build
+// returns as waiting, with its job, the original's link to it, and the
+// attempt, in one transaction. It returns the copy,
+// [outgoingmessage.ErrDeactivated], or [outgoingmessage.ErrNotFound] when
+// the member has no such message.
 func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmessage.Attempt, messageID uuid.UUID, build func(outgoingmessage.CopyState) (outgoingmessage.NewMessage, error)) (outgoingmessage.Message, error) {
 	var saved outgoingmessage.Message
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
@@ -153,21 +153,17 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 			return err
 		}
 
-		// 3. Lock the account, then the message, in the order a disconnect
-		// takes them; either gone means a disconnect deleted the message.
+		// 3. Lock the account, so a disconnect waits and then deletes the
+		// copy with it; gone means a disconnect deleted the message. The
+		// message is not locked: build reads only what a failed or unknown
+		// message no longer changes, and only a Send again, which holds the
+		// member's lock, sets sent_again_as.
 		account, err := queries.LockOutgoingMessageSender(ctx, sqlc.LockOutgoingMessageSenderParams{ID: row.ConnectedAccountID, UserID: attempt.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("lock sending account: %w", err)
-		}
-		row, err = queries.LockOutgoingMessage(ctx, messageID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return outgoingmessage.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock outgoing message: %w", err)
 		}
 		original, err := outgoingMessageFromRow(row)
 		if err != nil {
@@ -309,8 +305,8 @@ func (db *DB) DismissOutgoingMessage(ctx context.Context, userID int64, messageI
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the message, so a Send again waits until it is saved,
-		// and dismiss decides on what is saved.
+		// 1. Lock the message, so dismiss decides on what is saved, e.g. a
+		// second Dismiss keeps the first's time.
 		row, err := queries.LockMemberOutgoingMessage(ctx, sqlc.LockMemberOutgoingMessageParams{ID: messageID, UserID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
