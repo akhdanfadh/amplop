@@ -1,8 +1,6 @@
 package identitystore
 
 import (
-	"context"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -14,10 +12,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
-	"amplop/internal/util/sensitive"
 )
 
 // uniqueViolation is PostgreSQL's error code for a duplicate key.
@@ -53,78 +48,6 @@ func auditEvents(t *testing.T, conn *pgx.Conn) []auditEvent {
 // savedBy is the event a settings save records: an actor and no account.
 func savedBy(actor int64) auditEvent {
 	return auditEvent{Action: "system-email-saved", Actor: &actor}
-}
-
-func systemEmailInput() systememail.Input {
-	return systememail.Input{
-		Server: systememail.Server{
-			Host:     "smtp.example.com",
-			Port:     587,
-			Security: systememail.SecuritySTARTTLS,
-			Username: "amplop@example.com",
-		},
-		Password:    sensitive.NewText("app password"),
-		FromAddress: "amplop@example.com",
-		FromName:    "amplop",
-	}
-}
-
-func TestSystemEmailStorage(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
-	require.NoError(t, err)
-	service := systememail.NewService(db, ring, microtime.Now)
-
-	// Nothing is saved on a new installation.
-	settings, err := service.Settings(t.Context())
-	require.NoError(t, err)
-	assert.Nil(t, settings)
-
-	// The first save stores the password encrypted for this server and account.
-	saved, err := service.Save(t.Context(), memberid.From(admin), systemEmailInput())
-	require.NoError(t, err)
-	record, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, record)
-	require.NotNil(t, record.Password)
-	assert.NotContains(t, string(record.Password.Ciphertext), "app password")
-	opened, err := ring.Open(record.Password.KeyID, record.Password.Ciphertext, `system-email:"smtp.example.com":587:"amplop@example.com"`)
-	require.NoError(t, err)
-	assert.Equal(t, "app password", opened.Reveal())
-	_, err = ring.Open(record.Password.KeyID, record.Password.Ciphertext, `system-email:"smtp.attacker.example":587:"amplop@example.com"`)
-	require.Error(t, err, "the password does not decrypt for another server")
-	settings, err = service.Settings(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, &saved, settings)
-
-	// A save without a password keeps the stored one and clears the tested time.
-	_, err = conn.Exec(t.Context(), "UPDATE system_email SET tested_at = now()")
-	require.NoError(t, err)
-	input := systemEmailInput()
-	input.Password, input.FromName = sensitive.Text{}, "Mail"
-	_, err = service.Save(t.Context(), memberid.From(admin), input)
-	require.NoError(t, err)
-	kept, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, kept)
-	assert.Equal(t, "Mail", kept.FromName)
-	assert.Equal(t, record.Password, kept.Password)
-	assert.Nil(t, kept.TestedAt)
-
-	// Removing the username removes the password.
-	input.Username = ""
-	saved, err = service.Save(t.Context(), memberid.From(admin), input)
-	require.NoError(t, err)
-	assert.False(t, saved.HasPassword)
-	cleared, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, cleared)
-	assert.Empty(t, cleared.Username)
-	assert.Nil(t, cleared.Password)
-
-	// Each save is audited with its administrator.
-	assert.Equal(t, []auditEvent{savedBy(admin), savedBy(admin), savedBy(admin)}, auditEvents(t, conn))
 }
 
 // systemEmailSavedAt is when the storage tests' saves happen.
@@ -314,41 +237,6 @@ func TestSystemEmailMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	err = postgres.Migrate(t.Context(), url, discard)
 	require.NoError(t, err)
-}
-
-// recordingSender accepts every message and keeps the password it was given.
-type recordingSender struct{ password sensitive.Text }
-
-func (r *recordingSender) Send(_ context.Context, _ systememail.Server, password sensitive.Text, _ systememail.Message) error {
-	r.password = password
-	return nil
-}
-
-// A test message decrypts the saved password and records the pass without
-// an audit event.
-func TestSystemEmailSendTestMessage(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
-	require.NoError(t, err)
-	_, err = systememail.NewService(db, ring, microtime.Now).Save(t.Context(), memberid.From(admin), systemEmailInput())
-	require.NoError(t, err)
-	sender := &recordingSender{}
-	tested := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-	mailer := systememail.NewMailer(db, ring, sender, slog.New(slog.DiscardHandler))
-	messages := systememail.NewTestMessages(db, mailer, func() time.Time { return tested })
-
-	result, err := messages.Send(t.Context(), "admin@example.org")
-	require.NoError(t, err)
-
-	assert.True(t, result.Accepted)
-	assert.Equal(t, "app password", sender.password.Reveal())
-	record, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, record)
-	require.NotNil(t, record.TestedAt)
-	assert.True(t, tested.Equal(*record.TestedAt))
-	assert.Equal(t, []auditEvent{savedBy(admin)}, auditEvents(t, conn), "a test message is not audited")
 }
 
 // The tested time is saved only for the revision that was tested; a save

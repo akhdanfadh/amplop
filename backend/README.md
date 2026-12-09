@@ -251,11 +251,11 @@ Its steps:
    or the settings are missing or have not passed a test, and gives up at
    once when the saved password no longer decrypts, the address is
    invalid, or the mail server refuses the recipient with a
-   [permanent](#system-email) 5xx reply, so one dead address does not
-   hold up the next administrators. Any other failure is retried 5 more
-   times, waiting 1, 2, 4, 8, then 15 minutes. DBOS varies each wait by
-   up to 5% and counts retries in memory, so a worker restarted
-   meanwhile starts the count again.
+   [permanent](internal/identity/systememail/sender.go) 5xx reply, so
+   one dead address does not hold up the next administrators. Any other
+   failure is retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes.
+   DBOS varies each wait by up to 5% and counts retries in memory, so a
+   worker restarted meanwhile starts the count again.
 
 A send that runs out of retries does not stop the others; the run fails
 after the last one, with their errors. The sends run one after another,
@@ -266,19 +266,19 @@ attacker: whoever can run recovery can also write to the database, and
 so delete the queued run, stop the worker, or clear the system email's
 tested time, which ends the sends still waiting.
 
-An [unconfirmed](#system-email) send is retried too, so an administrator
-may get the email twice: a second copy costs less than none. So does a
-send that succeeded just before its worker stopped. The worker waits up
-to 5 minutes for a mail server, not the 8 seconds a request allows,
-which makes unconfirmed sends rarer. Each send logs `recovery notice`
-with the `recovered_id`, the recipient's `user_id`, and its outcome, a
-warning unless it was sent, or `recovery notice failed` with the error.
-That error, which DBOS also keeps with the run, names only the failed
-step, e.g. `failed at auth, unconfirmed`, never the server's reply: a
-reply can quote what amplop sent, the SMTP password included. The
-mailer's own warning has the reply, except a sign-in's, of which it keeps
-only the code. DBOS's tables keep only IDs and outcomes with the run, no
-address.
+An [unconfirmed](internal/identity/systememail/sender.go) send is
+retried too, so an administrator may get the email twice: a second copy
+costs less than none. So does a send that succeeded just before its
+worker stopped. The worker waits up to 5 minutes for a mail server, not
+the 8 seconds a request allows, which makes unconfirmed sends rarer.
+Each send logs `recovery notice` with the `recovered_id`, the
+recipient's `user_id`, and its outcome, a warning unless it was sent, or
+`recovery notice failed` with the error. That error, which DBOS also
+keeps with the run, names only the failed step, e.g. `failed at auth,
+unconfirmed`, never the server's reply: a reply can quote what amplop
+sent, the SMTP password included. System email's own warning has the
+reply, except a sign-in's, of which it keeps only the code. DBOS's
+tables keep only IDs and outcomes with the run, no address.
 
 ### Password reset link
 
@@ -296,16 +296,17 @@ Saving and sending are one step because the link's secret must not be
 recorded for a later one. A send that retrying cannot fix ends the run
 with its outcome: system email not configured, an unusable address or
 saved password, or a recipient the mail server refuses with a
-[permanent](#system-email) 5xx reply. Any other failure,
-[unconfirmed](#system-email) sends included, is retried 3 more times,
-waiting 1, 2, then 2 minutes: the member is waiting on the page, and after
-that asking again does better than a late link. DBOS counts these retries
-in memory, so a worker restarted meanwhile starts the count again. Each
-try saves a new link, so a retry may deliver a second working link, and
-each counts toward the account's limits: the request's attempt counts the
-first, and every later one gets an attempt row of its own with no client,
-so the client's limit, which counts requests, leaves it out. A retry at
-the account's limit therefore sends nothing.
+[permanent](internal/identity/systememail/sender.go) 5xx reply. Any
+other failure, [unconfirmed](internal/identity/systememail/sender.go)
+sends included, is retried 3 more times, waiting 1, 2, then 2 minutes:
+the member is waiting on the page, and after that asking again does
+better than a late link. DBOS counts these retries in memory, so a
+worker restarted meanwhile starts the count again. Each try saves a new
+link, so a retry may deliver a second working link, and each counts
+toward the account's limits: the request's attempt counts the first, and
+every later one gets an attempt row of its own with no client, so the
+client's limit, which counts requests, leaves it out. A retry at the
+account's limit therefore sends nothing.
 
 The run logs `password reset link` with the `attempt_id`, the `user_id`,
 and its outcome, a warning unless it was sent or skipped for lack of an
@@ -1972,122 +1973,6 @@ WHERE action = 'admin-recovered'
 ORDER BY id DESC;
 ```
 
-## System email
-
-System email is the mail server amplop sends its own messages through,
-separate from members' mailboxes. It has no environment variables, because
-a test send must pass on the current settings before registration opens and
-each save is audited. An administrator with
-confirmed TOTP configures it on the web app's Settings page, which calls
-`GET` and `PUT /api/v0/system-email` and
-`POST /api/v0/system-email/test-message`. It sends test messages and
-[email verification](#email-verification) links.
-
-The settings are one `system_email` row: host, port, security, an optional
-username and password, and the From address and name. Security is `tls`
-(TLS from the first byte, usually port 465), `starttls` (required: a server
-that does not offer it fails the send, usually port 587), or `none`. `none`
-sends the whole message unencrypted and unchecked, so use it only for a
-server on the same host or a trusted private network. It allows no username, and amplop never signs in
-without TLS, so the password never crosses the network in clear text. TLS
-checks the server's certificate against the host name with the system's
-roots and needs TLS 1.2 or newer. The host, username, and From address are saved
-without surrounding spaces, so a username of only spaces means no sign-in.
-
-The password is write-only. Reads return `hasPassword`; the value is
-encrypted with `AMPLOP_ENCRYPTION_KEYS` and bound to the host, port, and
-username it was entered for. A save without a password keeps the saved one
-only when those three are unchanged, so an administrator cannot move it to a
-server they control and read it there. Clearing the username clears the
-saved password.
-
-Saving replaces the whole row, clears the tested time, and records a
-`system-email-saved` event in `audit_events` with the saving administrator
-as `actor_user_id`, in the same transaction. The event holds no setting
-values. A test message sends a short fixed message to the given recipient
-with the saved settings. A pass sets the tested time. A `failed` result
-clears it, even when only the recipient was refused, and so does a password
-that no longer decrypts. Tests are not audited. A test that ends after a
-newer save leaves that save's tested time alone.
-
-A test answers `accepted` or `failed` with the step that failed: `connect`,
-`tls`, `auth`, `sender`, `recipient`, or `timeout`. Accepted means the server
-took the message for delivery, not that it arrived. One send, from dialing to
-the server's last reply, has at most 8 seconds, inside the 10-second request
-limit. A failed send logs a warning with its purpose, e.g. `test message`,
-the reason, host, port, security, username, and the first 512 bytes of the
-error. amplop never adds the password; the text can include the server's own
-reply, except at sign-in. A reply to the sign-in can quote the Base64
-credentials amplop sent, the password included, so a failed sign-in keeps
-only the reply's code and enhanced code, e.g. `SMTP error 535: 5.7.8`, or
-`unexpected reply to the sign-in` for a reply it cannot use. A later reply
-keeps its text, but the credentials' Base64 lines become `[credentials]`
-and the recipient's address, in any letter case, becomes `[recipient]`,
-e.g. `SMTP error 550: <[recipient]> unknown`, so the logged reply carries
-neither; a malformed one keeps none of its text. The warning carries the
-`request_id` of the request that sent it.
-Two choices each email makes decide what a send does:
-
-- **Private** when its body holds a secret, something that grants access if
-  read, e.g. a link's token: the warning then leaves out the server's reply,
-  which can quote the message. Reset, registration, and verification links
-  are private; notices and test messages are not.
-- **Tested settings required** for mail nobody asked for, e.g. the
-  [recovery notice](#recovery-notice) to other administrators: it is not
-  sent, or retried, through settings no one has seen work. Mail someone
-  asked for or caused, e.g. a link or the notice of their own reset, goes
-  out whenever settings are configured, so a saved but untested change
-  does not stop it.
-
-```text
-time=2026-11-01T10:00:00.000+07:00 level=WARN msg="system email send failed" purpose="test message" reason=auth host=smtp.example.com port=587 security=starttls username=amplop@example.com err="send failed at auth: SMTP error 535: 5.7.8" request_id=0b9d6a56-3f4e-4c1a-9d2b-7e8f0a1b2c3d
-```
-
-A send is **unconfirmed** when amplop had written the whole message, final
-dot included, and then failed while waiting for the server's answer
-without a 4xx or 5xx refusal: the connection dropped, time ran out, the
-reply was garbled, or the caller gave up. The server may have accepted
-the message, so the warning adds `unconfirmed=true`, and the `SendError`
-says so to callers, also when it matches the caller's cancellation;
-sending again could deliver it twice. A 4xx or 5xx refusal, and any
-failure before the final dot was written, is not unconfirmed: the message
-was not accepted.
-
-A refusal with a 5xx reply is **permanent**: RFC 5321 says the same
-command gets the same answer, so the `SendError` marks it for a caller
-that retries, which can stop. A 4xx reply, e.g. greylisting, and a
-dropped connection are not. Servers do not always follow the RFC, e.g. a
-full mailbox can answer 552 and later accept, so a caller decides per
-step whether to trust it. For a message that is not private, the reply,
-code included, is in the warning's `err`; for a failed sign-in, only the
-code.
-
-To list saves, with no setting values:
-
-```sql
-SELECT id, occurred_at, actor_user_id
-FROM audit_events
-WHERE action = 'system-email-saved'
-ORDER BY id DESC;
-```
-
-### Testing with Mailpit
-
-`make services-start` also starts Mailpit, which accepts any message and
-shows it in a web page instead of delivering it. On the Settings page, save:
-
-| Field | Value |
-|---|---|
-| Mail server | `127.0.0.1` |
-| Port | `1025`, or `AMPLOP_MAILPIT_SMTP_PORT` from `.env` |
-| Security | None |
-| Username and password | empty |
-| From address and name | any, e.g. `amplop@example.com` and `amplop` |
-
-Then send a test message and open `http://localhost:8025`
-(`AMPLOP_MAILPIT_WEB_PORT`) to read it. Verification links arrive there too.
-Mailpit deletes its messages when it stops and keeps the newest 500.
-
 ## Email verification
 
 A signed-in account proves it controls its email address by following a
@@ -2103,10 +1988,11 @@ minutes or 10 in 24 hours, with `Retry-After`, like the other limits. The
 limit counts the account's saved links, so anything that deletes them, such
 as a redeem, starts it over. The link is saved before the send, so a 502
 `email-not-sent` still counts toward the limit, and an
-[unconfirmed](#system-email) message may arrive and work. A failed send logs the same warning as a test message, with
-`purpose="email verification"`, but without the server's reply, which can
-quote the link. A test message to the same server shows the reply, except
-at sign-in, where it shows only the reply's code.
+[unconfirmed](internal/identity/systememail/sender.go) message may
+arrive and work. A failed send logs the same warning as a test message,
+with `purpose="email verification"`, but without the server's reply,
+which can quote the link. A test message to the same server shows the
+reply, except at sign-in, where it shows only the reply's code.
 
 The link is `AMPLOP_PUBLIC_URL` + `/verify-email#secret=` + a 32-byte random
 secret in unpadded base64url. Browsers never send the part after `#` to a
@@ -2262,10 +2148,9 @@ email has an account. Other answers:
   `msg="registration limit on everyone reached" wait=...`, since it refuses
   every visitor and may mean someone is keeping it full.
 - 502 `email-not-sent`: the send failed. The link stays saved and counts,
-  and an [unconfirmed](#system-email) message may still arrive. The
-  warning logged has
-  `purpose="registration link"` or `"registration notice"` and no server
-  reply.
+  and an [unconfirmed](internal/identity/systememail/sender.go) message
+  may still arrive. The warning logged has `purpose="registration link"`
+  and no server reply, or `purpose="registration notice"` and the reply.
 
 The email counts exactly as `Parse` returns it: `kate+news@example.org` and
 `kate@example.org` are two emails. Folding them would need each provider's
@@ -3807,7 +3692,7 @@ code, `identity/identitystore` and `mail/mailstore`, on the database kit
 `infra/postgres`, and so do the background jobs,
 `identity/identityjobs` and `mail/mailjobs`, on the job kit
 `infra/dbosutil`. Each area's own package, at the area's root, builds
-every feature of the area once, for `server` to mount.
+every feature of the area, for `server` to mount.
 [`.go-arch-lint.yml`](.go-arch-lint.yml) holds the import rules.
 
 - `systememail`, like every feature package, holds the feature's types, its
@@ -3815,10 +3700,11 @@ every feature of the area once, for `server` to mount.
   saved. It reaches a server or a database only through interfaces it
   declares, so its tests need neither.
 - `identityapi` and `mailapi` register their area's operations, each on
-  the group of its access level, e.g. `api.Member()`. For each feature
-  they declare an interface for what its operations call, e.g.
-  `identityapi`'s `systemEmailService`, so their tests answer with fixed
-  results instead of running the feature's rules.
+  the group of its access level, e.g. `api.Member()`. A feature built as
+  one service, e.g. `systememail`, is held by its handlers as its
+  `*Service`; for every other feature they declare an interface for what
+  its operations call, e.g. `identityapi`'s `membersService`, so their
+  tests answer with fixed results instead of running the feature's rules.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
@@ -3861,7 +3747,7 @@ every feature of the area once, for `server` to mount.
   kit, and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which
-  `identity.New` fills with `systememail`'s `Mailer`. A feature may
+  `identity.New` fills with `*systememail.Service`. A feature may
   import another's plain rules directly: `registration` uses
   `account.ValidatePassword` and `account.User`.
 - `account` holds what the identity features share about one account:
@@ -3927,12 +3813,14 @@ every feature of the area once, for `server` to mount.
   client.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
-  `Service` once, whatever the role, fills `identityapi.Services` and
-  `identityjobs.Services`, or `mailapi.Services` and `mailjobs.Services`,
-  and keeps them unexported. It takes the database pool, the job client,
-  the connectors and the few settings the area reads, and does no I/O,
-  so `amplop export-openapi` builds the area with no database behind it.
-  `identity.New` gives a job's email a longer timeout than a request's.
+  `Service` once, whatever the role (system email's twice, below), fills
+  `identityapi.Services` and `identityjobs.Services`, or
+  `mailapi.Services` and `mailjobs.Services`, and keeps them unexported.
+  It takes the database pool, the job client, the connectors and the few
+  settings the area reads, and does no I/O, so `amplop export-openapi`
+  builds the area with no database behind it.
+  `identity.New` builds a second system email service for jobs, whose
+  email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds the features that call Gmail only when its Google
@@ -4001,10 +3889,11 @@ To add a feature, e.g. `account`:
    against PostgreSQL; the rest is tested through the operations (step
    5).
 4. `internal/identity/identityapi/account.go`: follow
-   [HTTP feature files](#http-feature-files). Declare an `accountService`
-   interface and a `registerAccount` entry point. Add an `Account` field
-   to the package's `Services` and call `registerAccount` in its
-   `Register`, which also adds a new tag with `api.AddTag`.
+   [HTTP feature files](#http-feature-files). The handlers hold the
+   feature's `*account.Service`, which a `registerAccount` entry point
+   takes. Add an `Account` field of that type to the package's `Services`
+   and call `registerAccount` in its `Register`, which also adds a new tag
+   with `api.AddTag`.
 5. `internal/identity/identity.go`: set `Account` in `New`'s
    `identityapi.Services`.
    Test the operations through real requests on PostgreSQL, in a

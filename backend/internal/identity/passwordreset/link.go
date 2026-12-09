@@ -63,8 +63,8 @@ type Links struct {
 	now       func() time.Time
 }
 
-// NewLinks returns [Links] given storage, the [systememail.Mailer] that sends,
-// the public URL links start with, and a clock.
+// NewLinks returns [Links] given storage, the [systememail.Service] that
+// sends, the public URL links start with, and a clock.
 func NewLinks(storage linkStorage, mailer mailer, publicURL *url.URL, now func() time.Time) *Links {
 	return &Links{storage: storage, mailer: mailer, publicURL: publicURL, now: now}
 }

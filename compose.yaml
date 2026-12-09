@@ -28,7 +28,7 @@ services:
       retries: 15
 
   # Catches every message sent to it, for testing system email; nothing
-  # reaches a real inbox. backend/README.md lists the settings to enter.
+  # reaches a real inbox. CONTRIBUTING.md lists the settings to enter.
   # Messages are deleted when it stops. The image's own healthcheck tells
   # --wait when it is ready.
   mailpit:

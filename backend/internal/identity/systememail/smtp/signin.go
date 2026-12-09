@@ -52,11 +52,11 @@ func signIn(client *gosmtp.Client, username string, password sensitive.Text) ([]
 // alone, without what wraps it, and anything else becomes [errUnexpectedReply].
 //
 // DESIGN: a reply to AUTH can quote what amplop sent, the Base64 credentials
-// with the SMTP password, and the mailer logs a reply. What leaves this step
-// is a value amplop formats from integers, a fixed error, or Go's network
-// error, so no parsing detail of go-smtp's, and no wrapper, decides what is
-// kept. A server that accepts the sign-in and quotes it at a later step is
-// handled by [redaction], which keeps the rest of that reply.
+// with the SMTP password, and [systememail.Service.Send] logs a reply. What
+// leaves this step is a value amplop formats from integers, a fixed error,
+// or Go's network error, so no parsing detail of go-smtp's, and no wrapper,
+// decides what is kept. A server that accepts the sign-in and quotes it at a
+// later step is handled by [redaction], which keeps the rest of that reply.
 func signInError(err error) error {
 	// go-smtp documents a server's error from Auth as an *SMTPError. A new
 	// one with the same code keeps Permanent's decision in failed.

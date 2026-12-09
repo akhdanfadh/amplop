@@ -37,7 +37,7 @@ type Link struct {
 }
 
 // mailer sends one message with the system email settings; a
-// [systememail.Mailer] does.
+// [systememail.Service] does.
 type mailer interface {
 	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
 }

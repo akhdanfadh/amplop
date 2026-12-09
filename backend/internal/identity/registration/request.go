@@ -118,7 +118,7 @@ type Requests struct {
 	logger    *slog.Logger
 }
 
-// NewRequests returns [Requests] given storage, the [systememail.Mailer] that
+// NewRequests returns [Requests] given storage, the [systememail.Service] that
 // sends, the public URL links start with, a clock, and the logger that warns
 // when the limit on everyone refuses a request.
 func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Requests {
@@ -132,7 +132,7 @@ func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now 
 // [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] unless
 // registration is open, and an [*attemptlimit.Error] wrapping [ErrThrottled]
 // for a client or instance over its limit, all without recording or sending
-// anything, and the error from [systememail.Mailer.Send] after recording.
+// anything, and the error from [systememail.Service.Send] after recording.
 //
 // DESIGN: Two differences remain, and amplop accepts both. A skipped request
 // returns sooner than one that sends. While mail fails, a skipped request

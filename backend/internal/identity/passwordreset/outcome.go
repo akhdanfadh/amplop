@@ -53,8 +53,8 @@ func sendOutcome(err, notSent error) (Outcome, error) {
 	}
 
 	// DBOS logs and keeps this error with the run, and the server's reply
-	// can quote the message, e.g. a live reset link; the mailer has logged
-	// where the send failed.
+	// can quote the message, e.g. a live reset link; system email has
+	// logged where the send failed.
 	state := ""
 	if failed.Unconfirmed {
 		state = ", unconfirmed"

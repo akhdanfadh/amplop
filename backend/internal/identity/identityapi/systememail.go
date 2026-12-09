@@ -13,36 +13,21 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
-	"amplop/internal/util/memberid"
 )
 
 const systemEmailPath = "/system-email"
 
-type systemEmailService interface {
-	Settings(ctx context.Context) (*systememail.Settings, error)
-	Save(ctx context.Context, actorID memberid.ID, input systememail.Input) (systememail.Settings, error)
-}
-
-type testMessageService interface {
-	Send(ctx context.Context, recipient string) (systememail.TestMessageResult, error)
-}
-
 type systemEmailHandler struct {
-	service      systemEmailService
-	testMessages testMessageService
+	service *systememail.Service
 }
 
-func registerSystemEmail(api *httpapi.API, service systemEmailService, testMessages testMessageService) {
-	handler := systemEmailHandler{service: service, testMessages: testMessages}
+func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
+	handler := systemEmailHandler{service: service}
 
 	registerSystemEmailSettings(api, handler)
 	registerSystemEmailSave(api, handler)
 	registerSystemEmailTestMessage(api, handler)
 }
-
-// ========================
-// System email settings
-// ========================
 
 type systemEmail struct {
 	Settings *systemEmailSettings `json:"settings,omitempty" doc:"Absent until an administrator saves settings."`
@@ -93,10 +78,6 @@ func systemEmailSettingsOf(settings systememail.Settings) *systemEmailSettings {
 		TestedAt:    settings.TestedAt,
 	}
 }
-
-// ========================
-// System email save
-// ========================
 
 // newSystemEmailSettings is the save request body. The web app words its
 // limits as field errors.
@@ -181,10 +162,6 @@ func systemEmailSaveProblem(err error) error {
 	return httpapi.InvalidInput(input)
 }
 
-// ========================
-// Test message
-// ========================
-
 const systemEmailNotConfiguredType = httpapi.ProblemPrefix + "system-email-not-configured"
 
 type systemEmailTestMessageRecipient struct {
@@ -219,7 +196,7 @@ func registerSystemEmailTestMessage(api *httpapi.API, handler systemEmailHandler
 func (h systemEmailHandler) handleSendTestMessage(ctx context.Context, in *struct {
 	Body systemEmailTestMessageRecipient
 }) (*httpapi.Output[systemEmailTestMessageResult], error) {
-	result, err := h.testMessages.Send(ctx, in.Body.Recipient)
+	result, err := h.service.SendTestMessage(ctx, in.Body.Recipient)
 	if err != nil {
 		return nil, testMessageProblem(err)
 	}

@@ -59,7 +59,8 @@ type Sender struct {
 
 // NewSender returns a [Sender] that names itself host in EHLO, a domain or an
 // IP address, dates each message by now, and verifies servers against the
-// system's trusted certificates.
+// system's trusted certificates and the saved host name, over TLS 1.2 or
+// newer.
 func NewSender(host string, now func() time.Time) *Sender {
 	return &Sender{timeout: exchangeTimeout, hello: helloName(host), now: now}
 }

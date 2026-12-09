@@ -416,9 +416,21 @@ and `amplop start` need: Compose stops with an error naming a key.
 Copy them, and `AMPLOP_SEAWEEDFS_PORT`, from `.env.example`.
 
 Mailpit catches mail sent to `127.0.0.1:1025` (`AMPLOP_MAILPIT_SMTP_PORT`)
-and shows it at `http://localhost:8025` (`AMPLOP_MAILPIT_WEB_PORT`). It deletes
-its messages when it stops. To send amplop's test message there, see
-[System email](backend/README.md#system-email).
+and shows it at `http://localhost:8025` (`AMPLOP_MAILPIT_WEB_PORT`). It
+deletes its messages when it stops. It keeps the newest 500. To send
+amplop's mail there, save these settings on the web app's Settings page,
+as an administrator:
+
+| Field | Value |
+|---|---|
+| Server | `127.0.0.1` |
+| Port | `1025`, or `AMPLOP_MAILPIT_SMTP_PORT` from `.env` |
+| Security | None |
+| Username and password | empty |
+| From address and name | any, e.g. `amplop@example.com` and `amplop` |
+
+Then send a test message and read it in Mailpit's web page. Every
+message amplop sends arrives there too, e.g. verification links.
 
 The Google emulator stands in for Google's sign-in and Gmail at
 `http://127.0.0.1:4000` (`AMPLOP_GOOGLE_EMULATOR_PORT`), so connecting a

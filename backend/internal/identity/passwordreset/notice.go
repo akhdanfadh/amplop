@@ -41,7 +41,7 @@ type Notices struct {
 	publicURL *url.URL
 }
 
-// NewNotices returns [Notices] given storage, the [systememail.Mailer] that
+// NewNotices returns [Notices] given storage, the [systememail.Service] that
 // sends, and the public URL the notice names.
 func NewNotices(storage noticeStorage, mailer mailer, publicURL *url.URL) *Notices {
 	return &Notices{storage: storage, mailer: mailer, publicURL: publicURL}
