@@ -1,0 +1,200 @@
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { contrast, markContrast, textContrast } from "@/test/contrast";
+
+/**
+ * The surfaces any text or mark may be drawn on. A surface that only its
+ * own text token is drawn on, e.g. `primary`, is listed with that token.
+ */
+const surfaces = [
+  "background",
+  "card",
+  "popover",
+  "sidebar",
+  "muted",
+  "secondary",
+  "accent",
+  "selection",
+];
+
+/**
+ * Each text token with the surfaces it is drawn on.
+ */
+const textPairs: [token: string, on: string[]][] = [
+  ["foreground", [...surfaces, "highlight"]],
+  ["muted-foreground", surfaces],
+  // A list row's surfaces: the page, hovered, and open.
+  ["read-foreground", ["background", "accent", "selection"]],
+  // A link.
+  ["primary", surfaces],
+  ["primary-foreground", ["primary", "primary-hover"]],
+  ["logo-ink", ["background", "sidebar", "muted"]],
+  ["card-foreground", ["card"]],
+  ["popover-foreground", ["popover"]],
+  ["secondary-foreground", ["secondary"]],
+  ["accent-foreground", ["accent"]],
+  ["sidebar-foreground", ["sidebar"]],
+  ["sidebar-accent-foreground", ["sidebar-accent"]],
+  // A status with no tint, e.g. StatusWord or a field's error.
+  ["destructive", surfaces],
+  ["success", surfaces],
+  ["warning", surfaces],
+  ["info", surfaces],
+  // The tooltip.
+  ["background", ["foreground"]],
+];
+
+const destructiveTintClass = "bg-destructive/8 dark:bg-destructive/12";
+/**
+ * A hovered destructive button's tint, one step stronger.
+ */
+const destructiveHoverTintClass = "bg-destructive/12 dark:bg-destructive/16";
+/**
+ * A focused destructive menu item's tint.
+ */
+const destructiveMenuTintClass = "bg-destructive/10 dark:bg-destructive/20";
+const successTintClass = "bg-success/8 dark:bg-success/12";
+const warningTintClass = "bg-warning/8 dark:bg-warning/12";
+const infoTintClass = "bg-info/8 dark:bg-info/12";
+
+/**
+ * Each status token with a tint its text is drawn on, and the surfaces
+ * under that tint.
+ */
+const tintPairs: [token: string, tintClasses: string, on: string[]][] = [
+  ["destructive", destructiveTintClass, surfaces],
+  ["destructive", destructiveHoverTintClass, surfaces],
+  ["destructive", destructiveMenuTintClass, ["popover"]],
+  ["success", successTintClass, surfaces],
+  ["warning", warningTintClass, surfaces],
+  ["info", infoTintClass, surfaces],
+];
+
+/**
+ * Each token that draws a mark with meaning: a field's outline, the focus
+ * ring, an account's colour.
+ */
+const markTokens = [
+  "input",
+  "ring",
+  "account-1",
+  "account-2",
+  "account-3",
+  "account-4",
+  "account-5",
+  "account-6",
+  "account-7",
+  "account-8",
+];
+
+/**
+ * What a background computes to when its value is not a colour.
+ */
+const noColour = "rgba(0, 0, 0, 0)";
+
+/**
+ * themed returns an element inside the theme, to read computed colours
+ * from. It stays in the page until the test ends.
+ */
+function themed(theme: string): HTMLElement {
+  const root = document.createElement("div");
+  root.className = theme;
+  document.body.append(root);
+  onTestFinished(() => root.remove());
+  const element = root.appendChild(document.createElement("div"));
+
+  // Each theme's block in `styles.css` sets its color-scheme, so a theme
+  // whose class no longer applies is caught here rather than scored with
+  // the other theme's tokens.
+  const scheme = getComputedStyle(element).colorScheme;
+  if (scheme !== theme) {
+    throw new Error(`the ${theme} theme does not apply (color-scheme ${scheme})`);
+  }
+
+  return element;
+}
+
+/**
+ * colourOf returns a token's colour as the element's theme computes it.
+ */
+function colourOf(element: HTMLElement, token: string): string {
+  element.className = "";
+  element.style.backgroundColor = `var(--${token})`;
+  const colour = getComputedStyle(element).backgroundColor;
+
+  // A token `styles.css` does not declare computes to no colour, which
+  // would pass as black under a dark theme's text.
+  if (colour === noColour) {
+    throw new Error(`--${token} is not declared`);
+  }
+
+  return colour;
+}
+
+/**
+ * tintOf returns the see-through colour a tint's classes paint in the
+ * element's theme.
+ */
+function tintOf(element: HTMLElement, tintClasses: string): string {
+  element.style.backgroundColor = "";
+  element.className = tintClasses;
+  const colour = getComputedStyle(element).backgroundColor;
+
+  // A class that builds no CSS paints nothing, which would score the text
+  // on the bare surface, the easier case.
+  if (colour === noColour) {
+    throw new Error(`${tintClasses} paints no colour`);
+  }
+
+  return colour;
+}
+
+describe.each(["light", "dark"])("the %s theme's tokens", (theme) => {
+  it("keep text readable on every surface it is drawn on", () => {
+    const element = themed(theme);
+
+    const low = textPairs.flatMap(([token, on]) =>
+      on
+        .map((surface) => ({
+          pair: `${token} on ${surface}`,
+          ratio: contrast(colourOf(element, token), colourOf(element, surface)),
+        }))
+        .filter(({ ratio }) => ratio < textContrast),
+    );
+
+    expect(low).toEqual([]);
+  });
+
+  it("keep a status's text readable on its tint, over every surface", () => {
+    const element = themed(theme);
+
+    const low = tintPairs.flatMap(([token, tintClasses, on]) =>
+      on
+        .map((surface) => ({
+          pair: `${token} on ${tintClasses} over ${surface}`,
+          ratio: contrast(
+            colourOf(element, token),
+            colourOf(element, surface),
+            tintOf(element, tintClasses),
+          ),
+        }))
+        .filter(({ ratio }) => ratio < textContrast),
+    );
+
+    expect(low).toEqual([]);
+  });
+
+  it("keep a field's outline, the focus ring and the account colours visible on every surface", () => {
+    const element = themed(theme);
+
+    const low = markTokens.flatMap((token) =>
+      surfaces
+        .map((surface) => ({
+          pair: `${token} on ${surface}`,
+          ratio: contrast(colourOf(element, token), colourOf(element, surface)),
+        }))
+        .filter(({ ratio }) => ratio < markContrast),
+    );
+
+    expect(low).toEqual([]);
+  });
+});
