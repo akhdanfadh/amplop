@@ -56,6 +56,12 @@ linters:
             Get an account's access token from connectedaccount.Access: a
             token NewAccessToken makes has no Access to hear Google refuse
             it, so nothing trades the refresh token again.
+        - pattern: ^(identityapi|mailapi|identityjobs|mailjobs)\.Register$
+          pkg: ^amplop/internal/(identity/identity|mail/mail)(api|jobs)$
+          msg: >-
+            Mount an area through its own package (identity.New or mail.New,
+            then MountAPI or MountJobs): it builds every service the area's
+            Register needs.
         - pattern: ^memberid\.From$
           pkg: ^amplop/internal/util/memberid$
           msg: >-
@@ -113,6 +119,11 @@ linters:
       - path: (internal/identity/|internal/mail/mail(store|jobs)/|_test\.go)
         linters: [forbidigo]
         text: "because \"Take a member's ID from the caller"
+      # Each area's own package mounts the area; a test mounts one feature
+      # on its own fakes.
+      - path: (internal/(identity|mail)/[^/]+\.go$|_test\.go)
+        linters: [forbidigo]
+        text: "because \"Mount an area through its own package"
 
 issues:
   # A cap would hide findings until the shown ones are fixed.
