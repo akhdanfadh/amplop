@@ -45,7 +45,7 @@ func TestStartSignInPersistence(t *testing.T) {
 	assert.Equal(t, user.ID, stored.UserID)
 	assert.Equal(t, device, stored.Device)
 	assert.Equal(t, stored.CreatedAt, stored.LastUsedAt)
-	assert.WithinDuration(t, issued.ExpiresAt, stored.ExpiresAt, time.Microsecond)
+	assert.Equal(t, issued.ExpiresAt, stored.ExpiresAt)
 	var count int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts").Scan(&count))
 	assert.Equal(t, int64(4), count, "success keeps earlier failures")
@@ -98,7 +98,7 @@ func TestSignInFirstAdminPersistence(t *testing.T) {
 
 func TestStartSignInExpiredSessions(t *testing.T) {
 	f := newUserSessions(t)
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := microtime.Now().UTC()
 	expiry := session.Expiry{ExpiresBy: now, LastUsedBy: now.Add(-7 * 24 * time.Hour)}
 	// f.expired is long idle; these rows sit on each side of both limits.
 	row := func(name string, userID int64, lastUsed, expires time.Time) session.State {

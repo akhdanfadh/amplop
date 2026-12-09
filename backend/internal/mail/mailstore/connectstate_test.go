@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/microtime"
 )
 
 // insertConnectingSession adds a session for userID and returns its public
@@ -38,7 +39,7 @@ func countConnectStates(t *testing.T, conn *pgx.Conn) int64 {
 // newConnectState returns a state for userID's session, reconnecting
 // accountID unless it is 0.
 func newConnectState(userID int64, session uuid.UUID, accountID int64) connectedaccount.ConnectState {
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := microtime.Now().UTC()
 	return connectedaccount.ConnectState{
 		StateHash:    sha256.Sum256([]byte(uuid.New().String())),
 		UserID:       userID,
@@ -213,7 +214,7 @@ func TestConnectStateCleanup(t *testing.T) {
 	db, conn := setupStorage(t)
 	member := insertConnectingMember(t, conn, "member@example.com")
 	session := insertConnectingSession(t, conn, member)
-	cutoff := time.Now().UTC().Truncate(time.Microsecond)
+	cutoff := microtime.Now().UTC()
 	for _, expiresAt := range []time.Time{cutoff.Add(-2 * time.Hour), cutoff.Add(-time.Hour), cutoff, cutoff.Add(time.Second)} {
 		state := newConnectState(member, session, 0)
 		state.ExpiresAt = expiresAt

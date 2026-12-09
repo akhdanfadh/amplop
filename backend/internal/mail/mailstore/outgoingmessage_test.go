@@ -672,7 +672,7 @@ func TestOutgoingMessageAttempts(t *testing.T) {
 func TestOutgoingAttemptTimes(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	attempt := o.attempt()
-	recent := attempt.At.Add(-time.Hour).Truncate(time.Microsecond)
+	recent := attempt.At.Add(-time.Hour)
 	_, err := o.conn.Exec(t.Context(),
 		"INSERT INTO send_attempts (user_id, created_at) VALUES ($1, $2), ($1, $3), ($4, $2)",
 		o.member, recent, attempt.Since, o.otherMember)

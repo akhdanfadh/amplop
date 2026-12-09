@@ -61,10 +61,8 @@ func TestClientRecoveryNotice(t *testing.T) {
 	// Given a recovery through storage that saves workflows with a Client.
 	db, conn, url := clientStack(t)
 
-	// When an administrator is recovered, at a time PostgreSQL keeps
-	// exactly: it stores microseconds, and Go's clock has nanoseconds on
-	// Linux.
-	recoveredAt := time.Date(2026, 11, 20, 9, 30, 0, 123456000, time.UTC)
+	// When an administrator is recovered.
+	recoveredAt := microtime.Now().UTC()
 	_, err := recovery.NewService(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 

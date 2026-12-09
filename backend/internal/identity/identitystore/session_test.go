@@ -225,7 +225,7 @@ func newUserSessions(t *testing.T) userSessions {
 	var otherUser int64
 	require.NoError(t, db.pool.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := microtime.Now().UTC()
 	f := userSessions{db: db, current: state}
 	f.current.TokenHash = sha256.Sum256(make([]byte, 32))
 	f.current.CreatedAt, f.current.LastUsedAt, f.current.ExpiresAt = now.Add(-2*time.Hour), now.Add(-2*time.Hour), now.Add(29*24*time.Hour)

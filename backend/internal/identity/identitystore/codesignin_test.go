@@ -50,7 +50,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	accounts := account.NewService(db)
 	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
 	require.NoError(t, err)
-	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: time.Now().UTC().Truncate(time.Microsecond)}
+	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: microtime.Now().UTC()}
 	clock := func() time.Time { return f.now }
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)

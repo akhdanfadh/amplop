@@ -44,7 +44,7 @@ func TestChallengeStorage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, state.UserID, row.UserID)
 	assert.Zero(t, row.Failures)
-	assert.WithinDuration(t, state.ExpiresAt, row.ExpiresAt, time.Microsecond)
+	assert.True(t, state.ExpiresAt.Equal(row.ExpiresAt), "expires at %v", row.ExpiresAt)
 
 	// Neither reading nor changing a challenge may cross its owner boundary.
 	_, err = queries.LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID + 1, TokenHash: state.TokenHash[:]})
@@ -63,7 +63,7 @@ func TestChallengeStorage(t *testing.T) {
 	row, err = queries.LockSignInChallenge(t.Context(), key)
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), row.Failures)
-	assert.WithinDuration(t, state.ExpiresAt, row.ExpiresAt, time.Microsecond)
+	assert.True(t, state.ExpiresAt.Equal(row.ExpiresAt), "expires at %v", row.ExpiresAt)
 
 	// A challenge secret has no row in the authenticated session table.
 	_, err = queries.LockSession(t.Context(), state.TokenHash[:])
@@ -118,7 +118,7 @@ func TestChallengeRollback(t *testing.T) {
 	row, err := sqlc.New(conn).LockSignInChallenge(t.Context(), sqlc.LockSignInChallengeParams{UserID: state.UserID, TokenHash: state.TokenHash[:]})
 	require.NoError(t, err)
 	assert.Zero(t, row.Failures)
-	assert.WithinDuration(t, state.ExpiresAt, row.ExpiresAt, time.Microsecond)
+	assert.True(t, state.ExpiresAt.Equal(row.ExpiresAt), "expires at %v", row.ExpiresAt)
 }
 
 func TestChallengeParallel(t *testing.T) {

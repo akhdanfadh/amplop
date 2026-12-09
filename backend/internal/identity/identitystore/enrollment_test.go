@@ -132,7 +132,7 @@ func TestTOTPFinishStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	require.NotNil(t, factor.ConfirmedAt)
-	assert.WithinDuration(t, f.now, *factor.ConfirmedAt, time.Microsecond)
+	assert.True(t, f.now.Equal(*factor.ConfirmedAt), "confirmed at %v", *factor.ConfirmedAt)
 	assert.Equal(t, f.factor.LastStep, factor.LastStep)
 	assert.Equal(t, f.factor.Ciphertext, factor.Ciphertext)
 	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID)
