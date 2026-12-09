@@ -4,13 +4,13 @@ import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
 /**
- * SignedOutPage is a signed-out page's content (DESIGN.md "Settings and
- * signed-out pages"): a card with the page's title, address on a line of
- * its own when the page is about one, e.g. "Check your email", a one-line
- * lead, and children, the form or message, then after, e.g. a link out of
- * the flow, under the card. The title takes focus when the page opens and
- * again when step changes, e.g. from the form to its outcome; describedBy
- * names an element it reads with it, e.g. a notice above the form.
+ * SignedOutPage is a signed-out page's content: a card with the page's
+ * title, address on a line of its own when the page is about one, e.g.
+ * "Check your email", a one-line lead, and children, the form or message,
+ * then after, e.g. a link out of the flow, under the card. The title takes
+ * focus when the page opens and again when step changes, e.g. from the form
+ * to its outcome; describedBy names an element it reads with it, e.g. a
+ * notice above the form.
  */
 export function SignedOutPage({
   title,

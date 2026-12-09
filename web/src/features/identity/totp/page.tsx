@@ -20,8 +20,7 @@ const unauthorized = 401;
  * TwoFactorPage is two-factor authentication's own page, under Security:
  * the setup while it is off, or, while it is on, replacing the backup codes
  * and turning it off. session is the signed-in member's. A task of several
- * steps gets a page of its own rather than growing inside Security
- * (DESIGN.md "Settings and signed-out pages").
+ * steps gets a page of its own rather than growing inside Security.
  */
 export function TwoFactorPage({ session }: { session: CurrentSession }): ReactElement {
   const navigate = useNavigate();

@@ -46,6 +46,8 @@ const stickyHeadClass =
  * yourEmail is the signed-in account's address, marked You. The table
  * scrolls inside its own box, which fills the height its page leaves
  * (SettingsPage "fill").
+ *
+ * DESIGN: not paged: an amplop is a household or a team.
  */
 export function MemberTable({
   members,
@@ -144,9 +146,8 @@ export function MemberTable({
           className="wrap-normal"
           containerProps={{
             ref: boxRef,
-            // Focusable while it scrolls, so the keyboard can scroll it
-            // (DESIGN.md "Settings and signed-out pages"); a list that fits
-            // needs no extra Tab stop.
+            // Focusable while it scrolls, so the keyboard can scroll it; a
+            // list that fits needs no extra Tab stop.
             tabIndex: scrollable ? 0 : undefined,
             // A region only while it scrolls, named for what scrolls; the
             // section is already the "Accounts" region.

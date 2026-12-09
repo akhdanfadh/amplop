@@ -4,10 +4,9 @@ import { Logo } from "@/components/logo";
 import { OfflineBanner } from "@/components/offline-banner";
 
 /**
- * The signed-out layout (DESIGN.md "Settings and signed-out pages"): the
- * logo over one column centred both ways on the muted surface, for
- * sign-in, setup, registration, password reset, and email verification.
- * Each page puts its content in a SignedOutPage.
+ * The signed-out layout: the logo over one column centred both ways on the
+ * muted surface, for sign-in, setup, registration, password reset, and
+ * email verification. Each page puts its content in a SignedOutPage.
  */
 export const Route = createFileRoute("/_auth")({ component: AuthLayout });
 

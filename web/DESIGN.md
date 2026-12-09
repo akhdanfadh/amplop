@@ -138,36 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Settings and signed-out pages
-
-- `/settings/<page>` in the same frame with its own sidebar: Back to mail (to the exact mail URL), Security, Connected accounts, then for administrators a "This amplop" heading with Members, Registration, System email.
-  An administrator without two-factor authentication never sees settings: the server lets their session only set it up, on the signed-out card at `/two-factor-setup`.
-- A page (`SettingsPage`, `SettingsSection`): title, one-sentence lead, then sections divided by hairlines, heading and explanation on the left, controls on the right, stacked below 512 px of page; content caps at 720 px; no cards around everything.
-  A result to report, e.g. "Two-factor authentication is on.", sits under the lead, with an icon in its tone: green for a change that worked, grey for news that changed nothing ("Connecting was cancelled on Google's page, so nothing changed."), red for a problem the member can fix, which is an alert.
-  It stays until the next action.
-- A task of several steps, e.g. setting up two-factor authentication, gets its own page under its settings page (`/settings/security/two-factor`), with "‹ Security" above the title; the settings page keeps one row with the status and a way in.
-  A section whose step needs more than the right column, e.g. a QR code, stacks its heading over it (`layout="stacked"`); a form fits the right column.
-- Settings that save together, e.g. System email, show what is saved as a summary with "Edit settings"; the form opens in its place, in the same columns, with Save and Cancel, and closes on a save, so the page always says what is saved.
-  With nothing saved the form shows at once, without Cancel.
-  What depends on the saved settings, e.g. a test message, waits while the form is open.
-  A form with several groups titles each in the right column (`FieldSet` and `FieldLegend`), e.g. Connection, Sign-in, Sender.
-- Connected accounts lists each account in a row: on the left its name, whole, wrapping (an address at its seams), a pencil beside it (a ghost icon button, tooltip "Rename"), its badge, its address under a chosen name, and one line on where it stands; on the right its buttons, which wrap under the text on a narrow page.
-  The pencil opens the name form in place of the name, under the dot and the address, which say whose name it is ("Name (optional)", explained in the field: a name only the member sees, never sent to recipients, unlike Gmail's sender name; it shows in mail instead of the address, and an empty one goes back to the address), with Save and Cancel; Escape cancels, and focus returns to the pencil.
-  Check now keeps turning ("Checking...") until the list shows that check's outcome, at most 30 s, rather than announcing a start: the row's own line then says it, and a screen reader hears that line once, politely ("Personal: Up to date, checked at 8:09 am."), since the button only reads its own name again.
-- A setting with one change at a time, e.g. Registration, states what it is in a sentence (and a badge beside the title) and offers one button for the change that fits, e.g. Open registration or Close registration.
-  A change the server does not allow now has no button; a sentence says why and a link leads to the fix, e.g. "Go to System email".
-- A page that is one list, e.g. Members, fills the window (`SettingsPage height="fill"`, `SettingsSection layout="fill"`): its title and section heading stay, and the list scrolls in the height left, down to 12 rem, below which the page scrolls too.
-- A table scrolls inside one box both ways, focusable while it scrolls so the keyboard can scroll it (no Tab stop when it fits), named for what scrolls ("Member list"), with a fade at its right edge while columns lie beyond it, e.g. a row's action on a phone, and at its bottom while rows do.
-  Its header stays at the top and its first column, the one that says whose row it is, stays at the left; each draws its own edge, since a table's borders scroll with its rows, and the first column's edge shows only while the rest scroll sideways.
-  A long address wraps at its seams (before "@" and before dots) and breaks anywhere only when a part cannot fit.
-  A row's action is a button until a row has more than one; then a menu.
-  The member list is not paged: an amplop is a household or a team.
-- A QR code for a phone app also links its address (e.g. "Add to authenticator app", `otpauth://`) on a narrow page or a touch pointer: a phone cannot scan its own screen.
-- Below 1024 px the settings sidebar is a drawer, as mail's is.
-- Signed-out pages (sign-in, setup, registration, password reset, email verification): the `muted` surface with one column about 400 px wide, centred both ways.
-  The logo sits above a `card` holding a centred page title, a one-line lead, then the form or message; a link out of the flow, e.g. "No account yet? Create an account", sits under the card (`SignedOutPage`).
-  "Forgot password?" sits beside the Password label.
-
 ## Patterns
 
 ### Forms
