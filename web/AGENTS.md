@@ -33,6 +33,7 @@ Two messages need more than they say:
   A refresh that only polls reads again with `refetchQueries` and marks nothing, as `refreshMail` does.
 - A mail action, e.g. Archive, writes through mail's TanStack DB collection with `runAction`, not through its mutation hook, so every list shows the change at once and a refusal puts it back.
   An action the member presses goes through `perform`.
+  TanStack DB ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
   A read's 401 is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
 - `ApiError.status` is the actual HTTP status.

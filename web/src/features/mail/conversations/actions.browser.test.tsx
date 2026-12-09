@@ -91,8 +91,8 @@ describe("runAction", () => {
     await done;
 
     expect(mail.placeCounts.get(placeKey(1, "inbox"))?.unread).toBe(0);
-    // web/README.md "Reading data": an action keeps the counts the API
-    // answers with, so only the page's first read asked for them.
+    // An action keeps the counts the API answers with (send's doc), so only
+    // the page's first read asked for them.
     expect(api.requests.filter((path) => path === "/api/v0/places")).toHaveLength(1);
   });
 
@@ -129,7 +129,7 @@ describe("runAction", () => {
 
     expect(mail.placeCounts.get(placeKey(1, "inbox"))?.unread).toBe(0);
     // The page's first read, then the one that stands in for the answer's
-    // counts (web/README.md "Reading data").
+    // counts (send's doc).
     expect(api.requests.filter((path) => path === "/api/v0/places")).toHaveLength(2);
   });
 

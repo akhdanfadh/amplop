@@ -314,113 +314,20 @@ pnpm generate
 pnpm check
 ```
 
-`pnpm generate` rewrites `src/api/generated`.
-`amplop.ts` holds one function per operation, named by its operation ID, except operations tagged `Redirects`: another site sends the browser there, e.g. Google's return after its consent page, and a call from the app would use up what they carry.
-`orval.config.ts` leaves them out but keeps every schema, e.g. `ConnectOutcome`, the outcome Google's return lands on the `/connected-accounts` page with.
-It also leaves out every operation whose success answers something other than JSON, e.g. a message body for a frame or an attachment: the browser loads those itself from the URLs a JSON answer gives, and transport reads only JSON.
-`model` holds each type as a [Zod](https://zod.dev) schema, which checks a value while the app runs.
-`getHealth()` returns the success body, e.g. `{ data: { status: "ok" } }`.
 If a contract change breaks code that uses the client, e.g. a renamed field, `pnpm check` reports it there.
 
 ## Errors
 
-A failed call throws `ApiError`.
-Its `kind` is `network` for communication or body-read failures, `timeout` when a local waiting limit expires, `http` for an error response, or `response` for a complete successful reply that breaks the expected contract.
-Deliberate cancellation keeps its original error; a timeout remains a visible failure.
-
-`status` holds the actual HTTP status whenever received.
-Optional `problem` holds received Problem Details; HTML, unreadable bodies, and local failures never produce a stand-in problem.
-Optional `requestId` holds the received `X-Request-ID`.
-Optional `retryAfter` holds the received `Retry-After` header, even if reading the body fails.
-A problem's own status can differ from the actual HTTP status; request decisions use `ApiError.status`.
-`method` holds the request method so screens can distinguish a failed write from a failed read even when no response arrived.
-
-Every generated function uses `src/api/transport.ts`, which checks success bodies against generated schemas and logs contract mismatches to the browser console.
-For bodyless operations, Orval omits the schema; transport accepts only HTTP 204 and returns `undefined`.
-JSON operations still require their promised body, so an unexpected 204 is a contract mismatch.
-Error responses keep the same `ApiError` handling for both kinds of operation.
-
-Error bodies with media type `application/problem+json` use `src/api/received-problem.ts`: members can be omitted, invalid members are ignored, and URI references can be relative or absolute.
-Extra fields are dropped, not rejected.
-
-The API's `detail` and input `message` are safe user text.
-`userMessage(err)` from `src/api/problem.ts` shows the detail, then the title if no detail exists, and local fallback text if neither is usable.
-A 429 adds when to try again, from its `Retry-After` and the response's `receivedAt`, as a local clock time rounded up to the minute: "Try again after 14:32.", or "Try again after 14:32 on Tuesday." on another day.
-Without a usable header, or for a wait over six days, it says "Try again later.".
-Unfamiliar problem types still show their safe text.
-Tell apart failures that share a status by their problem type, compared with a constant typed `ProblemType`, e.g. `const setupDoneType: ProblemType = "/api/v0/problems/setup-done"`, so a type the contract drops fails the type check.
-
-For writes, a missing response or HTTP 5xx cannot confirm whether the change took effect.
-The message keeps any safe server explanation and asks the user to check before submitting again; ending signed-in browsers, changing a member, and disconnecting an account reload their list for that check.
-Elsewhere, an unreadable success response says the server reported success but its result could not be loaded.
-A received 4xx rejection keeps its normal explanation.
-Failed submissions keep the form's values; the request reference remains available when received, except under a refusal the fields show in full (see Forms).
-
-In `src/api/problem.ts`, `uncertainOutcome(err)` says whether a write's outcome is unknown; a read's never is, so a failed query never asks for a check.
-`problemExplanation(err)` returns the detail-else-title text, and `uncertainMessage(err, advice)` puts that text before the feature's advice, e.g. "Check the list before trying again."
-
-Zod's messages are developer text: `src/zod-config.ts` replaces them app-wide with `src/api/validation.ts`, which states the field's rule, e.g. "Enter a whole number from 1 to 10.".
+A failed call throws `ApiError`; its doc comment, `ErrorFacts` and `ApiErrorKind` say what it holds.
+`userMessage` words a failure for the member.
+A write whose outcome is unknown is told apart by `uncertainOutcome` and worded by `uncertainMessage`; their doc comments say when.
+`src/zod-config.ts` gives every Zod check the app's own words, which `validationMessage` writes.
 
 ## Reading data
 
 Components call the API through generated [TanStack Query](https://tanstack.com/query) hooks, e.g. `useGetHealth()`.
-Query sends the request, caches the result, tracks loading and errors, and by default refetches when the browser tab regains focus; five reads turn that off.
-`src/api/retry.ts` supplies Query's retry defaults through `src/router.tsx`; transport sends each attempt once.
-`src/api/retry-after.ts` handles header parsing separately from retry policy.
-
-Reads retry connection failures, interrupted successful bodies, and actual HTTP 408, 429, 502, 503, or 504.
-They stop after two retries.
-A received rejection such as 422 still prevents retry if reading its body fails.
-HTTP 500, local timeouts, complete replies that break the success contract, and deliberately canceled reads do not retry.
-HTTP 408 and 504 responses are separate from a local timeout and remain eligible for retries.
-The default applies to reads.
-A write's retry comes from its operation, in `src/api/write-options.ts`: one the contract marks `x-idempotent`, e.g. Send Message with its `Idempotency-Key`, retries the same failures with the same waits as a read, each attempt with the same payload and key, if any; any other write is sent once.
-
-Writes use `networkMode: "always"`: Query attempts them even when its browser connectivity indicator says offline.
-That indicator can be wrong about whether a self-hosted API is reachable.
-A failed write reports its communication failure instead of waiting for reconnection.
-Reconnecting never submits it again; another attempt, beyond an idempotent write's own retries, requires the user to submit.
-The form keeps entered values after a failed attempt.
-
-Normal retry waits are 1 and 2 seconds.
-On 429 and 503, a usable `Retry-After` can extend that wait, using integer seconds or an HTTP date.
-Invalid or absent headers use normal backoff.
-Each wait may take at most 5 seconds; a longer server delay stops retries instead of being shortened.
-Scheduled waiting totals at most 10 seconds.
-Request execution and offline pauses are outside that waiting limit.
-Canceling an obsolete query also prevents its pending retries.
-Go answers a request that ran out of its time with 503 `service-busy` and a `Retry-After` from its own timeout; when that wait is longer than a retry may take, the read shows its error and retry action at once.
-
-Each HTTP attempt has a 15-second timeout covering sending and response body reading, leaving room around Go's 10-second work limit.
-Received status and headers survive a body-read timeout.
-The transport clears its timer when the attempt settles.
-A timeout is recorded as `kind: "timeout"` and stops the read's retry sequence, even if headers already supplied an otherwise retryable status.
-Repeating the same limit does not help a consistently slow response.
-Reads with no response show "The request took too long. Try again."; deliberately canceled requests keep their original behavior.
-
-Query owns retries for eligible failures; each new attempt has a fresh timeout.
-The timeout does not bound the complete read operation: earlier attempts, retry waits, and offline pauses are separate.
-Later refetches on focus or reconnection are separate operations too.
-A timeout ends a write's submission, an idempotent write's retries included, and leaves the form's values available with the uncertain-outcome message above.
-
-Mail is the exception: its lists read conversations through a [TanStack DB](https://tanstack.com/db) collection over the generated client (`features/mail/conversations/mail-data.ts`), pinned to 1.0.0-rc.1.4 and patched (`patches/`, see the NOTE in `pnpm-workspace.yaml`), with `@tanstack/query-db-collection` under it, so every list shares one copy of each conversation.
-A list is a live query that loads 50 rows at a time as it scrolls; `mail-data.ts` turns each load into the API's pages, and re-reads only each open list's newest page: every 30 s while the tab shows, when it shows again, and back online (`refreshMail`).
-The sidebar's unread counts are a second collection over List Places, read whole and again with those pages, so a count changes with the rows it counts; it shares List Places' query with the place route's loader, so a page reads them once (TanStack DB's `select` takes the list out of the answer).
-The connected accounts, whose sync status the sidebar words, are read then too.
-Check for new mail (`features/mail/conversations/check-mail.tsx`) asks the server to sync each account the list shows whose `allowedActions` include `sync`, then reads all three every 2 s for 30 s.
-When a page fails, TanStack DB asks for the whole place to repair the list; `mail-data.ts` refuses that (hundreds of requests for a large Inbox), so the list keeps its rows, stops loading, and offers Try again, which replaces the conversations collection with an empty one (`restartMail`); the counts stay.
-The rules that keep that cheap are in [DESIGN.md](DESIGN.md#data-for-mail).
-The collections live per query client and end with the member's session (`onAccountDataClear` in `api/account-data.ts`), as do the router's loaded pages.
-`clearAccountData` tells the browser's other amplop tabs over a `BroadcastChannel`, and a signed-in frame that hears it loads again, so a tab never shows one member's mail beside another's.
-Mail actions, e.g. the row's star or the picking bar's Archive, go through `perform` (`features/mail/conversations/perform.ts`), which gives the picking bar's every action an Undo (`from: "picked"`), leaves feedback about a conversation to the latest action that changed the same thing on it (its place, read state, or star), sends several conversations in requests of at most the contract's limit, one after another (`runAction`'s `after`), and runs `runAction` (`features/mail/conversations/actions.ts`) instead of a mutation hook: it changes the rows and their unread counts at once, sends the action, and keeps the rows and counts the API answers with; a conversation the API refuses, or every one when the request fails, goes back as it was, and `perform` says why, in one toast for many, whose details (`showError`'s `details`) list them by reason; a later answer that changed again what failed on every conversation a toast names closes it (`closeAbout`): a toast is about keys of a conversation and what failed on it, e.g. `<id> place <label>`; Archive's and `unarchive`'s (Move to Inbox of an archived conversation) key is `<id> place inbox`, as they change the Inbox alone, and the other named actions', `untrash` (Move to Inbox from Trash) among them, is `<id> place`, which covers each place under it (`covers`).
-Each action, an Undo included, takes its turn in one order as its requests are queued: it is the latest for its own keys and the earlier keys they cover, so an older action's late failure is said only while nothing later changed the same thing: after Archive then Move to, or Move to then Delete, the first one's failure stays unsaid, while a label added after Archive leaves "Couldn't archive" to be said.
-A success closes only failures an older action said (`closeOlder`), each by its exact key, so a long action's late second request never closes a newer failure on a conversation its first request already changed.
-Actions in flight at once keep none of their answers' counts, which each hold the whole of List Places at their own moment; the last to settle reads them again.
-The reading pane reads its row from the same collection by ID, loaded from Get Conversation when no list holds it, so an action anywhere shows there at once; a failed read of it keeps the row as last confirmed, without an action's guess, and only a 404 lets it go.
-Opening an unread conversation runs `read`.
-A search's results (`features/mail/conversations/search.ts`, `search-results.tsx`) are a TanStack Query infinite read of Search Conversations, 50 a page, whose conversations join the same collection as a load of their IDs (`idsOf`), which takes the rows the search just read (`holdFound`) rather than asking again; so an action, Mark read included, shows on a result at once and every list agrees, and the rows leave with the results, as the reading pane's do.
-The search keeps no cache once its page closes (`gcTime: 0`): a search opened again reads again, rather than show rows from before an action.
-The package ships agent guides for its installed version in `node_modules/@tanstack/db/skills`.
+Query sends the request, caches the result, tracks loading and errors, and by default refetches a read that is out of date when the browser tab regains focus, unless the read sets `refetchOnWindowFocus: false`.
+Transport sends each attempt once; `retryOptions`, `writeOptions` and `requestTimeoutMs` say how a read and a write are tried again, and these tests hold the waits and limits: `src/api/retry.test.ts`, `src/api/timeout.test.ts`, `src/api/offline.test.ts`.
 
 Under `pnpm dev`, a page sends each read twice and cancels the first: React's development mode mounts every component twice to expose bugs.
 The `pnpm build` output sends it once.
