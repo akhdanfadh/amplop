@@ -32,7 +32,7 @@ func sessionStorage(t *testing.T) (*DB, session.State) {
 	require.NoError(t, err)
 	created := time.Date(2020, time.January, 1, 12, 0, 0, 0, time.UTC)
 	return db, session.State{
-		TokenHash: sha256.Sum256([]byte("test-only-session-secret")), UserID: user.ID,
+		TokenHash: sha256.Sum256([]byte("test-only-session-secret")), UserID: user.ID.Int64(),
 		CreatedAt: created, LastUsedAt: created, ExpiresAt: created.Add(30 * 24 * time.Hour),
 	}
 }

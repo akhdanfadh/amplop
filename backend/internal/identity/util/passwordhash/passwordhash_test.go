@@ -10,12 +10,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/sensitive"
 )
 
 // hashPassword returns password's hash, failing the test on an error.
-func hashPassword(t *testing.T, password string) string {
+func hashPassword(t *testing.T, password string) Hash {
 	t.Helper()
-	encoded, err := Hash(t.Context(), password)
+	encoded, err := New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	return encoded
 }
@@ -27,29 +29,29 @@ func takeBudget(t *testing.T, kib int64) {
 	t.Cleanup(func() { budget.Release(kib) })
 }
 
-func TestHash(t *testing.T) {
+func TestNew(t *testing.T) {
 	const password = "a long password with spaces"
 
 	encoded := hashPassword(t, password)
-	match, err := Verify(t.Context(), password, encoded)
+	match, err := encoded.Verify(t.Context(), sensitive.NewText(password))
 
 	require.NoError(t, err)
 	assert.True(t, match)
-	assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, encoded)
+	assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, encoded.Reveal())
 }
 
-func TestHashSalt(t *testing.T) {
+func TestNewSalt(t *testing.T) {
 	const password = "a long password with spaces"
 
 	first := hashPassword(t, password)
 	second := hashPassword(t, password)
 
-	firstParts := strings.Split(first, "$")
-	secondParts := strings.Split(second, "$")
+	firstParts := strings.Split(first.Reveal(), "$")
+	secondParts := strings.Split(second.Reveal(), "$")
 	require.Len(t, firstParts, 6)
 	require.Len(t, secondParts, 6)
 	assert.NotEqual(t, firstParts[4], secondParts[4])
-	match, err := Verify(t.Context(), password, second)
+	match, err := second.Verify(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	assert.True(t, match)
 }
@@ -71,7 +73,7 @@ func TestVerify(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			match, err := Verify(t.Context(), c.password, encoded)
+			match, err := encoded.Verify(t.Context(), sensitive.NewText(c.password))
 
 			require.NoError(t, err)
 			assert.Equal(t, c.match, match)
@@ -88,7 +90,7 @@ func TestVerifyVectors(t *testing.T) {
 	}
 
 	for _, hash := range encoded {
-		match, err := Verify(t.Context(), "password", hash)
+		match, err := From(hash).Verify(t.Context(), sensitive.NewText("password"))
 
 		require.NoError(t, err)
 		assert.True(t, match)
@@ -136,7 +138,7 @@ func TestVerifyMalformed(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			match, err := Verify(t.Context(), "password", c.hash)
+			match, err := From(c.hash).Verify(t.Context(), sensitive.NewText("password"))
 
 			require.ErrorIs(t, err, ErrInvalidHash)
 			require.EqualError(t, err, "invalid password hash")
@@ -155,8 +157,8 @@ func TestBudgetFull(t *testing.T) {
 	verifyCtx, cancelVerify := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancelVerify()
 
-	_, hashErr := Hash(hashCtx, "a long password with spaces")
-	match, verifyErr := Verify(verifyCtx, "a long password with spaces", encoded)
+	_, hashErr := New(hashCtx, sensitive.NewText("a long password with spaces"))
+	match, verifyErr := encoded.Verify(verifyCtx, sensitive.NewText("a long password with spaces"))
 
 	require.ErrorIs(t, hashErr, context.DeadlineExceeded)
 	require.ErrorIs(t, verifyErr, context.DeadlineExceeded)
@@ -167,7 +169,7 @@ func TestBudgetFull(t *testing.T) {
 func TestBudgetFits(t *testing.T) {
 	takeBudget(t, memoryBudget-passwordMemory)
 
-	_, err := Hash(t.Context(), "a long password with spaces")
+	_, err := New(t.Context(), sensitive.NewText("a long password with spaces"))
 
 	require.NoError(t, err)
 }
@@ -178,7 +180,7 @@ func TestBudgetEndedContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := Hash(ctx, "a long password with spaces")
+	_, err := New(ctx, sensitive.NewText("a long password with spaces"))
 
 	require.ErrorIs(t, err, context.Canceled)
 }
@@ -202,7 +204,7 @@ func TestBudgetFreed(t *testing.T) {
 		})
 		done := make(chan error, 1)
 		go func() {
-			_, err := Hash(t.Context(), "a long password with spaces")
+			_, err := New(t.Context(), sensitive.NewText("a long password with spaces"))
 			done <- err
 		}()
 		// Wait needs the semaphore to wait on a channel and hold no mutex;
@@ -233,19 +235,19 @@ func TestBudgetFreed(t *testing.T) {
 func TestBudgetMalformed(t *testing.T) {
 	takeBudget(t, memoryBudget)
 
-	_, err := Verify(t.Context(), "password", "not a password hash")
+	_, err := From("not a password hash").Verify(t.Context(), sensitive.NewText("password"))
 
 	require.ErrorIs(t, err, ErrInvalidHash)
 }
 
-// The largest stored hash [Verify] accepts fits in the budget, so checking it
-// does not wait forever.
+// The largest stored hash [Hash.Verify] accepts fits in the budget, so
+// checking it does not wait forever.
 func TestBudgetLargestHash(t *testing.T) {
 	encoded := fmt.Sprintf("$argon2id$v=19$m=%d,t=1,p=1$c29tZXNhbHQ$YWJjZA", maxPasswordMemory)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	match, err := Verify(ctx, "password", encoded)
+	match, err := From(encoded).Verify(ctx, sensitive.NewText("password"))
 
 	require.NoError(t, err)
 	assert.False(t, match)

@@ -20,6 +20,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -71,7 +72,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	now := time.Unix(1_000_000, 0).UTC()
 	clock := func() time.Time { return now }
 	service := newTOTPService(t, db, clock)
-	alice := account.User{ID: id, Email: "alice@example.com"}
+	alice := account.User{ID: memberid.From(id), Email: "alice@example.com"}
 	addr := netip.MustParseAddr("192.0.2.1")
 	status, err := service.Status(t.Context(), id)
 	require.NoError(t, err)
@@ -138,19 +139,21 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 func TestTOTPWaitingCodesStorage(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := account.User{Email: "alice@example.com"}
-	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", alice.Email).Scan(&alice.ID))
+	var id int64
+	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'unused', 'member', now()) RETURNING id", alice.Email).Scan(&id))
+	alice.ID = memberid.From(id)
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
 	service := newTOTPService(t, db, clock)
 	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
 	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, alice.ID, totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now}))
+	require.NoError(t, saveFactor(t.Context(), db, alice.ID.Int64(), totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now}))
 
-	codes, err := service.VerifyCode(t.Context(), alice.ID, "287082")
+	codes, err := service.VerifyCode(t.Context(), alice.ID.Int64(), "287082")
 	require.NoError(t, err)
 
-	waiting := readWaitingCodes(t, conn, alice.ID)
+	waiting := readWaitingCodes(t, conn, alice.ID.Int64())
 	require.NotNil(t, waiting)
 	require.Len(t, waiting.Hashes, 10)
 	for i, code := range codes.Codes {
@@ -161,7 +164,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	assert.Equal(t, strings.Join(codes.Codes, "\n"), copied.Reveal())
 	assert.True(t, now.Add(15*time.Minute).Equal(waiting.ExpiresAt))
 	require.NoError(t, totp.VerifyWaiting(waiting, codes.Token, now))
-	status, err := service.Status(t.Context(), alice.ID)
+	status, err := service.Status(t.Context(), alice.ID.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, totp.Status{State: totp.StatePending, BackupCodesWaiting: true}, status)
 
@@ -169,14 +172,14 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	again, err := service.ShowWaiting(t.Context(), alice, "password", netip.MustParseAddr("192.0.2.1"))
 	require.NoError(t, err)
 	assert.Equal(t, codes.Codes, again.Codes)
-	shown := readWaitingCodes(t, conn, alice.ID)
+	shown := readWaitingCodes(t, conn, alice.ID.Int64())
 	require.ErrorIs(t, totp.VerifyWaiting(shown, codes.Token, now), totp.ErrNotWaiting)
 	require.NoError(t, totp.VerifyWaiting(shown, again.Token, now))
 	assert.Equal(t, waiting.Hashes, shown.Hashes)
 
 	// Cancelling removes the waiting codes with the enrollment.
-	require.NoError(t, service.Cancel(t.Context(), alice.ID))
-	assert.Nil(t, readWaitingCodes(t, conn, alice.ID))
+	require.NoError(t, service.Cancel(t.Context(), alice.ID.Int64()))
+	assert.Nil(t, readWaitingCodes(t, conn, alice.ID.Int64()))
 }
 
 func TestTOTPWaitingCodesBelongToTheirUser(t *testing.T) {
@@ -285,7 +288,7 @@ func TestTOTPCommitFailure(t *testing.T) {
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp();`)
 	require.NoError(t, err)
 	service := newTOTPService(t, db, microtime.Now)
-	result, err := service.Start(t.Context(), account.User{ID: id, Email: "alice@example.com"}, "password", netip.MustParseAddr("192.0.2.1"))
+	result, err := service.Start(t.Context(), account.User{ID: memberid.From(id), Email: "alice@example.com"}, "password", netip.MustParseAddr("192.0.2.1"))
 	require.ErrorContains(t, err, "forced TOTP failure")
 	assert.Empty(t, result)
 	factor, err := db.ReadTOTP(t.Context(), id)

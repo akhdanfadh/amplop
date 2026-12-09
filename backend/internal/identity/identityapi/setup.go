@@ -158,14 +158,14 @@ func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput
 
 	// 3. Sign the administrator in, only once they exist. If this fails,
 	// they sign in as usual.
-	signedIn, err := h.signIn.SignInFirstAdmin(ctx, user.ID, in.device)
+	signedIn, err := h.signIn.SignInFirstAdmin(ctx, user.ID.Int64(), in.device)
 	if err != nil {
 		return nil, err
 	}
 	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
 		SetCookie: []http.Cookie{httpapi.SessionCookie(signedIn.Secret, maxAge), challengeCookie("", -1)},
-		Body:      httpapi.Data(firstAdmin{ID: user.ID, Email: user.Email}).Body,
+		Body:      httpapi.Data(firstAdmin{ID: user.ID.Int64(), Email: user.Email}).Body,
 	}, nil
 }
 

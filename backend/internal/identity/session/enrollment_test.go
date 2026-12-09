@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -54,7 +55,7 @@ func enrollmentFixture() (*Enrollment, *enrollmentStorage, Authenticated, string
 		Factor:  &totp.Factor{KeyID: "2", Ciphertext: []byte("encrypted"), LastStep: 3, StartedAt: clock.now.Add(-time.Minute)},
 		Waiting: &totp.Waiting{Hashes: []string{"a", "b"}, TokenHash: tokenHash, ExpiresAt: clock.now.Add(14 * time.Minute)},
 	}}
-	current := Authenticated{Identity: Identity{User: account.User{ID: 42}}, Session: Reference{hash: issued.State.TokenHash}}
+	current := Authenticated{Identity: Identity{User: account.User{ID: memberid.From(42)}}, Session: Reference{hash: issued.State.TokenHash}}
 	return NewEnrollment(store, clock.Now), store, current, token.Reveal(), clock
 }
 
@@ -67,14 +68,14 @@ func TestFinishEnrollment(t *testing.T) {
 
 	require.NotNil(t, store.change)
 	assert.Equal(t, device, store.change.Session.Device)
-	assert.Equal(t, current.Identity.User.ID, store.userID)
+	assert.Equal(t, current.Identity.User.ID.Int64(), store.userID)
 	assert.Equal(t, current.Session.hash, store.hash)
 	assert.Nil(t, store.state.Factor.ConfirmedAt, "the callback must not mutate stored input")
 	require.NotNil(t, store.change.Factor.ConfirmedAt)
 	assert.Equal(t, clock.Now(), *store.change.Factor.ConfirmedAt)
 	assert.Equal(t, int64(3), store.change.Factor.LastStep)
 	assert.Equal(t, []string{"a", "b"}, store.change.BackupHashes)
-	assert.Equal(t, current.Identity.User.ID, issued.State.UserID)
+	assert.Equal(t, current.Identity.User.ID.Int64(), issued.State.UserID)
 	assert.Equal(t, clock.Now().Add(maxLifetime), issued.State.ExpiresAt, "the replacement is a full session")
 	assert.NotEqual(t, current.Session.hash, issued.State.TokenHash)
 	hash, err := randomsecret.Hash(sensitive.NewText(issued.Secret))
@@ -126,7 +127,7 @@ func TestFinishEnrollmentRejected(t *testing.T) {
 func TestFinishEnrollmentUnchecked(t *testing.T) {
 	for _, current := range []Authenticated{
 		{},
-		{Identity: Identity{User: account.User{ID: 42}}},
+		{Identity: Identity{User: account.User{ID: memberid.From(42)}}},
 		{Session: Reference{hash: sha256.Sum256([]byte("unchecked"))}},
 	} {
 		service, store, _, token, _ := enrollmentFixture()

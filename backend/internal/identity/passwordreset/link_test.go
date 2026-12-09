@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 )
 
 // activeAccount is [testUser], verified and active.
@@ -35,7 +36,7 @@ func linksSent(n int, age time.Duration) []requestAttempt {
 	for i := range made {
 		linkedAt := testNow.Add(-age)
 		made[i] = requestAttempt{
-			id: int64(100 + i), client: "198.51.100.9/32", userID: testUser.ID,
+			id: int64(100 + i), client: "198.51.100.9/32", userID: testUser.ID.Int64(),
 			linkedAt: linkedAt, createdAt: linkedAt.Add(-time.Minute),
 		}
 	}
@@ -63,7 +64,7 @@ func recorded(accounts ...Account) *requestMemory {
 func TestLinkSent(t *testing.T) {
 	storage, mailer := recorded(activeAccount()), &fakeMailer{}
 
-	outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID)
+	outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID.Int64())
 
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSent, outcome)
@@ -81,10 +82,10 @@ func TestLinkSent(t *testing.T) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(secretOf(t, sent.Body))
 	require.NoError(t, err)
 	assert.Equal(t, []Link{{
-		TokenHash: sha256.Sum256(raw), UserID: testUser.ID, Email: testUser.Email,
+		TokenHash: sha256.Sum256(raw), UserID: testUser.ID.Int64(), Email: testUser.Email,
 		CreatedAt: testNow, ExpiresAt: testNow.Add(time.Hour),
 	}}, storage.links)
-	assert.Equal(t, []requestAttempt{{id: 1, client: "192.0.2.1/32", userID: testUser.ID, linkedAt: testNow, createdAt: testNow}}, storage.attempts)
+	assert.Equal(t, []requestAttempt{{id: 1, client: "192.0.2.1/32", userID: testUser.ID.Int64(), linkedAt: testNow, createdAt: testNow}}, storage.attempts)
 }
 
 // Only an active, verified account under its limits gets a link; the rest
@@ -100,13 +101,13 @@ func TestLinkSkipped(t *testing.T) {
 		want     Outcome
 	}{
 		{name: "no account", want: OutcomeNotEligible},
-		{name: "account gone", userID: testUser.ID, want: OutcomeNotEligible},
-		{name: "unverified", accounts: []Account{unverified}, userID: testUser.ID, want: OutcomeNotEligible},
-		{name: "deactivated", accounts: []Account{deactivated}, userID: testUser.ID, want: OutcomeNotEligible},
-		{name: "hourly limit", accounts: []Account{activeAccount()}, userID: testUser.ID, sent: linksSent(3, 59*time.Minute), want: OutcomeNotEligible},
-		{name: "daily limit", accounts: []Account{activeAccount()}, userID: testUser.ID, sent: append(linksSent(2, 30*time.Minute), linksSent(3, 23*time.Hour)...), want: OutcomeNotEligible},
-		{name: "eligible", accounts: []Account{activeAccount()}, userID: testUser.ID, want: OutcomeSent},
-		{name: "links aged out", accounts: []Account{activeAccount()}, userID: testUser.ID, sent: append(linksSent(3, time.Hour), linksSent(2, 24*time.Hour)...), want: OutcomeSent},
+		{name: "account gone", userID: testUser.ID.Int64(), want: OutcomeNotEligible},
+		{name: "unverified", accounts: []Account{unverified}, userID: testUser.ID.Int64(), want: OutcomeNotEligible},
+		{name: "deactivated", accounts: []Account{deactivated}, userID: testUser.ID.Int64(), want: OutcomeNotEligible},
+		{name: "hourly limit", accounts: []Account{activeAccount()}, userID: testUser.ID.Int64(), sent: linksSent(3, 59*time.Minute), want: OutcomeNotEligible},
+		{name: "daily limit", accounts: []Account{activeAccount()}, userID: testUser.ID.Int64(), sent: append(linksSent(2, 30*time.Minute), linksSent(3, 23*time.Hour)...), want: OutcomeNotEligible},
+		{name: "eligible", accounts: []Account{activeAccount()}, userID: testUser.ID.Int64(), want: OutcomeSent},
+		{name: "links aged out", accounts: []Account{activeAccount()}, userID: testUser.ID.Int64(), sent: append(linksSent(3, time.Hour), linksSent(2, 24*time.Hour)...), want: OutcomeSent},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -131,7 +132,7 @@ func TestLinkSkipped(t *testing.T) {
 
 // The link is saved for, and sent to, the stored email.
 func TestLinkStoredEmail(t *testing.T) {
-	storage, mailer := recorded(Account{User: account.User{ID: 9, Email: "member@example.com"}, Verified: true}), &fakeMailer{}
+	storage, mailer := recorded(Account{User: account.User{ID: memberid.From(9), Email: "member@example.com"}, Verified: true}), &fakeMailer{}
 
 	_, err := testLinks(storage, mailer).Send(t.Context(), 1, 9)
 
@@ -154,7 +155,7 @@ func TestLinkLimitsCountLinkTime(t *testing.T) {
 	storage.attempts = append(storage.attempts, sent...)
 	mailer := &fakeMailer{}
 
-	outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID)
+	outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID.Int64())
 
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeNotEligible, outcome)
@@ -174,20 +175,20 @@ func TestLinkSendFails(t *testing.T) {
 		Err: errors.New("451 4.3.0 message for member@example.com held: https://mail.example.com/reset-password#quoted"),
 	}
 
-	_, err := links.Send(t.Context(), 1, testUser.ID)
+	_, err := links.Send(t.Context(), 1, testUser.ID.Int64())
 	require.ErrorIs(t, err, ErrLinkNotSent)
 	require.EqualError(t, err, "password reset link not sent: failed at timeout, unconfirmed")
 	assert.Len(t, storage.links, 1)
 
 	mailer.err = nil
-	outcome, err := links.Send(t.Context(), 1, testUser.ID)
+	outcome, err := links.Send(t.Context(), 1, testUser.ID.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSent, outcome)
 	assert.Len(t, storage.links, 2)
 	assert.NotEqual(t, secretOf(t, mailer.sent[0].Body), secretOf(t, mailer.sent[1].Body))
 	var counted int
 	for _, attempt := range storage.attempts {
-		if attempt.userID == testUser.ID {
+		if attempt.userID == testUser.ID.Int64() {
 			counted++
 		}
 	}
@@ -212,7 +213,7 @@ func TestLinkSendCannotPass(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage, mailer := recorded(activeAccount()), &fakeMailer{err: c.err}
 
-			outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID)
+			outcome, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID.Int64())
 
 			require.NoError(t, err)
 			assert.Equal(t, c.want, outcome)
@@ -228,10 +229,10 @@ func TestLinkRetryAtLimit(t *testing.T) {
 	mailer := &fakeMailer{err: &systememail.SendError{Reason: systememail.ReasonConnect, Err: errors.New("connection refused")}}
 	links := testLinks(storage, mailer)
 
-	_, err := links.Send(t.Context(), 1, testUser.ID)
+	_, err := links.Send(t.Context(), 1, testUser.ID.Int64())
 	require.ErrorIs(t, err, ErrLinkNotSent)
 	mailer.err = nil
-	outcome, err := links.Send(t.Context(), 1, testUser.ID)
+	outcome, err := links.Send(t.Context(), 1, testUser.ID.Int64())
 
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeNotEligible, outcome)
@@ -244,7 +245,7 @@ func TestLinkStorageError(t *testing.T) {
 	storage.createErr = errors.New("database down")
 	mailer := &fakeMailer{}
 
-	_, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID)
+	_, err := testLinks(storage, mailer).Send(t.Context(), 1, testUser.ID.Int64())
 
 	require.ErrorIs(t, err, storage.createErr)
 	assert.Empty(t, mailer.sent)

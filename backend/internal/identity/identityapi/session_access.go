@@ -9,7 +9,6 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
-	"amplop/internal/util/memberid"
 )
 
 // sessionChecker is identity's [httpapi.Checker]: whether a session cookie's
@@ -52,7 +51,7 @@ func (c sessionChecker) Check(ctx context.Context, secret string, level access.L
 		return httpapi.Caller{}, ctx, forbiddenProblem()
 	}
 	caller := httpapi.Caller{
-		MemberID:  memberid.From(identity.User.ID),
+		MemberID:  identity.User.ID,
 		SessionID: current.Session.ID(),
 	}
 	return caller, context.WithValue(ctx, currentKey{}, current), nil

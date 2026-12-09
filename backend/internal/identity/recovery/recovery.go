@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // ErrForbidden means the account to recover is not an administrator.
@@ -73,23 +74,23 @@ func (s *Service) Recover(ctx context.Context, email, password string) (Result, 
 	}
 
 	// 2. Refuse a password that breaks the rule.
-	if err := account.ValidatePassword(password); err != nil {
+	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
 		return Result{}, err
 	}
 
 	// 3. Finish Argon2id before acquiring the user lock.
-	hash, err := passwordhash.Hash(ctx, password)
+	hash, err := passwordhash.New(ctx, sensitive.NewText(password))
 	if err != nil {
 		return Result{}, err
 	}
 
 	// 4. Under the user's lock, check the role again and replace the
 	// password.
-	return s.storage.UpdateRecovery(ctx, user.ID, func(user account.User) (Change, error) {
+	return s.storage.UpdateRecovery(ctx, user.ID.Int64(), func(user account.User) (Change, error) {
 		if user.Role != account.RoleAdmin {
 			return Change{}, ErrForbidden
 		}
-		return Change{PasswordHash: hash, At: s.now().UTC()}, nil
+		return Change{PasswordHash: hash.Reveal(), At: s.now().UTC()}, nil
 	})
 }
 

@@ -20,7 +20,7 @@ import (
 
 func TestStartSignInPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db)
+	accounts := account.New(db)
 	const password = "a long sign-in password"
 	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
@@ -42,7 +42,7 @@ func TestStartSignInPersistence(t *testing.T) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
 	require.NoError(t, err)
 	stored := readSession(t, db, sha256.Sum256(raw))
-	assert.Equal(t, user.ID, stored.UserID)
+	assert.Equal(t, user.ID.Int64(), stored.UserID)
 	assert.Equal(t, device, stored.Device)
 	assert.Equal(t, stored.CreatedAt, stored.LastUsedAt)
 	assert.Equal(t, issued.ExpiresAt, stored.ExpiresAt)
@@ -63,7 +63,7 @@ func TestStartSignInPersistence(t *testing.T) {
 // and saves a session with enrollment access only.
 func TestSignInFirstAdminPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db)
+	accounts := account.New(db)
 	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "admin@example.com", Password: "a long sign-in password",
 	})
@@ -73,13 +73,13 @@ func TestSignInFirstAdminPersistence(t *testing.T) {
 	service := session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
 	device := session.Device{UserAgent: "setup browser", Addr: netip.MustParseAddr("192.0.2.1")}
 
-	issued, err := service.SignInFirstAdmin(t.Context(), user.ID, device)
+	issued, err := service.SignInFirstAdmin(t.Context(), user.ID.Int64(), device)
 
 	require.NoError(t, err)
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
 	require.NoError(t, err)
 	stored := readSession(t, db, sha256.Sum256(raw))
-	assert.Equal(t, user.ID, stored.UserID)
+	assert.Equal(t, user.ID.Int64(), stored.UserID)
 	assert.Equal(t, device, stored.Device)
 	assert.Equal(t, now.Add(15*time.Minute), stored.ExpiresAt)
 	current, err := service.Current(t.Context(), issued.Secret)
@@ -87,9 +87,9 @@ func TestSignInFirstAdminPersistence(t *testing.T) {
 	assert.Equal(t, access.Enrollment, current.Identity.Access)
 
 	// Once the account is no longer an administrator, nothing is issued.
-	_, err = conn.Exec(t.Context(), "UPDATE users SET role = 'member' WHERE id = $1", user.ID)
+	_, err = conn.Exec(t.Context(), "UPDATE users SET role = 'member' WHERE id = $1", user.ID.Int64())
 	require.NoError(t, err)
-	_, err = service.SignInFirstAdmin(t.Context(), user.ID, device)
+	_, err = service.SignInFirstAdmin(t.Context(), user.ID.Int64(), device)
 	require.ErrorIs(t, err, session.ErrNotFound)
 	var count int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions").Scan(&count))

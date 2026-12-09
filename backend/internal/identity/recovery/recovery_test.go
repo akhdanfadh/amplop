@@ -11,6 +11,8 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,7 +62,7 @@ func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func
 }
 
 func TestRecovery(t *testing.T) {
-	storage := &recoveryStorage{user: account.User{ID: 1, Email: "admin@example.com", Role: account.RoleAdmin}}
+	storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}}
 	password := "a new recovery password"
 
 	result, err := NewService(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
@@ -68,7 +70,7 @@ func TestRecovery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", storage.email)
 	assert.Equal(t, int64(2), result.Sessions)
-	match, err := passwordhash.Verify(t.Context(), password, storage.hash)
+	match, err := passwordhash.From(storage.hash).Verify(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	assert.True(t, match)
 	assert.Equal(t, recoveryNow, storage.at)
@@ -94,7 +96,7 @@ func TestRecoveryRejected(t *testing.T) {
 		{name: "write failure", role: account.RoleAdmin, writeErr: lost, want: lost},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			storage := &recoveryStorage{user: account.User{ID: 1, Role: c.role}, locked: c.locked, readErr: c.readErr, writeErr: c.writeErr}
+			storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Role: c.role}, locked: c.locked, readErr: c.readErr, writeErr: c.writeErr}
 			email := cmp.Or(c.email, "admin@example.com")
 
 			password := cmp.Or(c.password, "a new recovery password")
@@ -109,7 +111,7 @@ func TestRecoveryRejected(t *testing.T) {
 }
 
 func TestRecoveryAdministrator(t *testing.T) {
-	storage := &recoveryStorage{user: account.User{ID: 1, Email: "admin@example.com", Role: account.RoleAdmin}}
+	storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}}
 	service := NewService(storage, recoveryClock)
 
 	user, err := service.Administrator(t.Context(), " \tADMIN@Example.COM\t")

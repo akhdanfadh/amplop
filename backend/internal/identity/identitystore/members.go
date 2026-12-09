@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/members"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -110,7 +111,7 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID int64, update 
 // memberFromRow returns the member a row describes, with times in UTC.
 func memberFromRow(row sqlc.LockMemberUserRow) members.Member {
 	member := members.Member{
-		User:          account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)},
+		User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
 		JoinedAt:      row.CreatedAt.UTC(),
 		EmailVerified: row.EmailVerified,
 		TOTPEnabled:   row.TotpEnabled,

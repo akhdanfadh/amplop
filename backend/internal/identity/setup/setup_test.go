@@ -10,6 +10,8 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,7 +52,7 @@ func (f *fakeStorage) UpdateSetup(_ context.Context, update func(State) (Admin, 
 
 	f.saved = &admin
 	f.state.AdminExists = true
-	return account.User{ID: 1, Email: admin.Email, Role: account.RoleAdmin}, nil
+	return account.User{ID: memberid.From(1), Email: admin.Email, Role: account.RoleAdmin}, nil
 }
 
 func TestSetupStatus(t *testing.T) {
@@ -90,12 +92,12 @@ func TestSetup(t *testing.T) {
 	user, err := service.Setup(t.Context(), input)
 
 	require.NoError(t, err)
-	assert.Equal(t, account.User{ID: 1, Email: "admin@example.com", Role: account.RoleAdmin}, user)
+	assert.Equal(t, account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}, user)
 	require.NotNil(t, storage.saved)
 	assert.Equal(t, user.Email, storage.saved.Email)
 	assert.Equal(t, setupNow, storage.saved.CreatedAt)
 
-	match, err := passwordhash.Verify(t.Context(), input.Password, storage.saved.PasswordHash)
+	match, err := passwordhash.From(storage.saved.PasswordHash).Verify(t.Context(), sensitive.NewText(input.Password))
 	require.NoError(t, err)
 	assert.True(t, match)
 

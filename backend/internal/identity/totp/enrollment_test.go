@@ -11,13 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
 
 var (
-	alice     = account.User{ID: 42, Email: "alice@example.com", Role: account.RoleMember}
+	alice     = account.User{ID: memberid.From(42), Email: "alice@example.com", Role: account.RoleMember}
 	aliceAddr = netip.MustParseAddr("192.0.2.1")
 )
 

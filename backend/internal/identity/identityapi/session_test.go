@@ -26,6 +26,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -105,7 +106,7 @@ func (f *fakeSessions) EndOthers(_ context.Context, current session.Authenticate
 type referenceStorage struct{ session.Storage }
 
 func (referenceStorage) ReadSessionIdentity(context.Context, [sha256.Size]byte) (session.IdentityState, error) {
-	return session.IdentityState{User: account.User{ID: 42, Role: account.RoleMember}}, nil
+	return session.IdentityState{User: account.User{ID: memberid.From(42), Role: account.RoleMember}}, nil
 }
 
 func (referenceStorage) UpdateSession(_ context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
@@ -146,7 +147,7 @@ func memberSessions(role account.Role) *fakeSessions {
 		level = access.Enrollment
 	}
 	return &fakeSessions{identity: session.Identity{
-		User:   account.User{ID: 42, Email: "alice@example.com", Role: role},
+		User:   account.User{ID: memberid.From(42), Email: "alice@example.com", Role: role},
 		Access: level, TOTPRequired: role == account.RoleAdmin,
 	}}
 }
@@ -384,7 +385,7 @@ func TestDeleteCurrentSession(t *testing.T) {
 	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
 			service := &fakeSessions{identity: session.Identity{
-				User: account.User{ID: 42, Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin,
+				User: account.User{ID: memberid.From(42), Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin,
 			}, reference: ref}
 			api := newAPI(discard, Services{Session: service})
 			request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
@@ -438,7 +439,7 @@ func TestSignOutUnauthenticated(t *testing.T) {
 func TestSignOutDuplicateCookies(t *testing.T) {
 	ref := checkedReference(t)
 	service := &fakeSessions{identity: session.Identity{
-		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
+		User: account.User{ID: memberid.From(42), Role: account.RoleMember}, Access: access.Member,
 	}, reference: ref}
 	api := newAPI(discard, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)
@@ -461,7 +462,7 @@ func TestSignOutStorageFailure(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	lost := errors.New("session storage unavailable")
 	service := &fakeSessions{identity: session.Identity{
-		User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member,
+		User: account.User{ID: memberid.From(42), Role: account.RoleMember}, Access: access.Member,
 	}, signOutErr: lost}
 	api := newAPI(logger, Services{Session: service})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/sessions/current", nil)

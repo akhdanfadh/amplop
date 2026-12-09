@@ -48,17 +48,17 @@ type codeFixture struct {
 func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db)
+	accounts := account.New(db)
 	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
 	require.NoError(t, err)
-	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: microtime.Now().UTC()}
+	f := &codeFixture{db: db, conn: conn, userID: user.ID.Int64(), now: microtime.Now().UTC()}
 	clock := func() time.Time { return f.now }
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	id, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
+	id, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID.Int64(), 10))
 	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: id, Ciphertext: ciphertext, ConfirmedAt: &f.now, LastStep: -1, StartedAt: f.now}))
-	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: user.ID, CodeHash: hashPassword(t, "ABCDEFGHJK")}))
+	require.NoError(t, saveFactor(t.Context(), db, user.ID.Int64(), totp.Factor{KeyID: id, Ciphertext: ciphertext, ConfirmedAt: &f.now, LastStep: -1, StartedAt: f.now}))
+	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: user.ID.Int64(), CodeHash: hashPassword(t, "ABCDEFGHJK")}))
 	f.code, err = hotp.GenerateCode(confirmationSecret, uint64(f.now.Unix()/30))
 	require.NoError(t, err)
 	logger := slog.New(slog.DiscardHandler)
@@ -136,7 +136,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	assert.Negative(t, cookies[1].MaxAge)
 	current, err := f.sessions.Current(t.Context(), cookies[0].Value)
 	require.NoError(t, err)
-	assert.Equal(t, f.userID, current.Identity.User.ID)
+	assert.Equal(t, f.userID, current.Identity.User.ID.Int64())
 	assert.Equal(t, access.Admin, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 	assert.NotContains(t, completed.Body.String(), cookies[0].Value)

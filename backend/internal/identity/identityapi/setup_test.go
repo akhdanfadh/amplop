@@ -25,6 +25,7 @@ import (
 	"amplop/internal/identity/setup"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 )
 
 // ========================
@@ -60,7 +61,7 @@ func (f *fakeSetup) Status(context.Context) (setup.Status, error) {
 
 func (f *fakeSetup) Setup(_ context.Context, input setup.Input) (account.User, error) {
 	f.created = append(f.created, input)
-	return account.User{ID: 7, Email: "admin@example.com"}, f.setupErr
+	return account.User{ID: memberid.From(7), Email: "admin@example.com"}, f.setupErr
 }
 
 func postSetup(logger *slog.Logger, accounts *fakeSetup, body string) *httptest.ResponseRecorder {

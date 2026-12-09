@@ -11,9 +11,9 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -98,7 +98,7 @@ func TestRecoveryPersistence(t *testing.T) {
 	assert.Equal(t, recovery.Result{Factors: 1, BackupCodes: 2, Sessions: 2, Challenges: 1, TOTPAttempts: 2, SignInAttempts: 2, ResetLinks: 1}, result)
 	credentials, err := f.db.ReadCredentials(t.Context(), "admin@example.com")
 	require.NoError(t, err)
-	match, err := passwordhash.Verify(t.Context(), "a new recovery password", credentials.PasswordHash)
+	match, err := credentials.PasswordHash.Verify(t.Context(), sensitive.NewText("a new recovery password"))
 	require.NoError(t, err)
 	assert.True(t, match)
 	assert.Equal(t, account.RoleAdmin, credentials.User.Role)
@@ -215,7 +215,7 @@ type recoveryAccounts struct {
 	resume  chan struct{}
 }
 
-func (p *recoveryAccounts) Authenticate(ctx context.Context, email, password string) (account.Credentials, error) {
+func (p *recoveryAccounts) Authenticate(ctx context.Context, email string, password sensitive.Text) (account.Credentials, error) {
 	credentials, err := p.service.Authenticate(ctx, email, password)
 	close(p.checked)
 	select {
@@ -232,7 +232,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 			f := newRecovery(t)
 			_, err := f.conn.Exec(t.Context(), "UPDATE users SET password_hash=$1 WHERE id=$2", hashPassword(t, "the old recovery password"), f.state.UserID)
 			require.NoError(t, err)
-			accounts := &recoveryAccounts{service: account.NewService(f.db), checked: make(chan struct{}), resume: make(chan struct{})}
+			accounts := &recoveryAccounts{service: account.New(f.db), checked: make(chan struct{}), resume: make(chan struct{})}
 			clock := microtime.Now
 			service := session.NewService(f.db, accounts, session.NewThrottle(f.db, clock), clock)
 			type outcome struct {
@@ -265,7 +265,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 				require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM "+table+" WHERE user_id=$1", f.state.UserID).Scan(&count))
 				assert.Zero(t, count, table)
 			}
-			fresh := session.NewService(f.db, account.NewService(f.db), session.NewThrottle(f.db, clock), clock)
+			fresh := session.NewService(f.db, account.New(f.db), session.NewThrottle(f.db, clock), clock)
 			issued, err := fresh.StartSignIn(t.Context(), "admin@example.com", password, session.Device{Addr: netip.MustParseAddr("127.0.0.1")})
 			require.NoError(t, err)
 			assert.Equal(t, session.SignInStepComplete, issued.Step)
@@ -286,7 +286,7 @@ func TestRecoveryEndsResetLinks(t *testing.T) {
 	require.ErrorIs(t, err, passwordreset.ErrLinkInvalid)
 	credentials, err := f.db.ReadCredentials(t.Context(), "admin@example.com")
 	require.NoError(t, err)
-	match, err := passwordhash.Verify(t.Context(), "a new recovery password", credentials.PasswordHash)
+	match, err := credentials.PasswordHash.Verify(t.Context(), sensitive.NewText("a new recovery password"))
 	require.NoError(t, err)
 	assert.True(t, match, "the recovered password stays")
 }

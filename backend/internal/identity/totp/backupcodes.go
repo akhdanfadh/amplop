@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -47,11 +48,11 @@ func NewBackupCodes(ctx context.Context) (BackupCodes, error) {
 			continue
 		}
 		seen[code] = struct{}{}
-		hash, err := passwordhash.Hash(ctx, code)
+		hash, err := passwordhash.New(ctx, sensitive.NewText(code))
 		if err != nil {
 			return BackupCodes{}, err
 		}
-		set.Hashes = append(set.Hashes, hash)
+		set.Hashes = append(set.Hashes, hash.Reveal())
 		set.Codes = append(set.Codes, code[:backupGroupSize]+"-"+code[backupGroupSize:])
 	}
 	return set, nil
@@ -99,7 +100,7 @@ func VerifyBackupCode(ctx context.Context, input, stored string) error {
 	if err != nil {
 		return err
 	}
-	match, err := passwordhash.Verify(ctx, code, stored)
+	match, err := passwordhash.From(stored).Verify(ctx, sensitive.NewText(code))
 	if errors.Is(err, passwordhash.ErrInvalidHash) {
 		return errBackupHash
 	}

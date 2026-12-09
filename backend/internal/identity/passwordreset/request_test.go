@@ -68,7 +68,7 @@ func (m *requestMemory) RecordPasswordResetRequest(_ context.Context, client, em
 	m.attempts = append(m.attempts, requestAttempt{id: m.lastID, client: client, createdAt: createdAt})
 	var userID int64
 	if at := slices.IndexFunc(m.accounts, func(a Account) bool { return a.User.Email == email }); at >= 0 {
-		userID = m.accounts[at].User.ID
+		userID = m.accounts[at].User.ID.Int64()
 	}
 	m.jobs = append(m.jobs, linkJob{attemptID: m.lastID, userID: userID})
 	return nil
@@ -82,11 +82,11 @@ func (m *requestMemory) CreatePasswordResetLink(_ context.Context, attemptID, us
 		return m.createErr
 	}
 	var state LinkState
-	if at := slices.IndexFunc(m.accounts, func(a Account) bool { return a.User.ID == userID }); at >= 0 {
+	if at := slices.IndexFunc(m.accounts, func(a Account) bool { return a.User.ID.Int64() == userID }); at >= 0 {
 		found := m.accounts[at]
 		state.Account = &found
 		for _, attempt := range m.attempts {
-			if attempt.userID == found.User.ID && attempt.linkedAt.After(since) {
+			if attempt.userID == found.User.ID.Int64() && attempt.linkedAt.After(since) {
 				state.LinksSent = append(state.LinksSent, attempt.linkedAt)
 			}
 		}
@@ -102,10 +102,10 @@ func (m *requestMemory) CreatePasswordResetLink(_ context.Context, attemptID, us
 		linked := change.Link.CreatedAt
 		at := slices.IndexFunc(m.attempts, func(a requestAttempt) bool { return a.id == attemptID })
 		if at >= 0 && m.attempts[at].linkedAt.IsZero() {
-			m.attempts[at].userID, m.attempts[at].linkedAt = state.Account.User.ID, linked
+			m.attempts[at].userID, m.attempts[at].linkedAt = state.Account.User.ID.Int64(), linked
 		} else {
 			m.lastID++
-			m.attempts = append(m.attempts, requestAttempt{id: m.lastID, userID: state.Account.User.ID, linkedAt: linked, createdAt: linked})
+			m.attempts = append(m.attempts, requestAttempt{id: m.lastID, userID: state.Account.User.ID.Int64(), linkedAt: linked, createdAt: linked})
 		}
 	}
 	return nil
@@ -126,7 +126,7 @@ func TestRequestRecords(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []requestAttempt{{id: 1, client: "192.0.2.1/32", createdAt: testNow}}, storage.attempts)
-	assert.Equal(t, []linkJob{{attemptID: 1, userID: testUser.ID}}, storage.jobs)
+	assert.Equal(t, []linkJob{{attemptID: 1, userID: testUser.ID.Int64()}}, storage.jobs)
 	assert.Empty(t, storage.links)
 	// Attempts count for the longest window.
 	assert.Equal(t, []time.Time{testNow.Add(-24 * time.Hour)}, storage.since)

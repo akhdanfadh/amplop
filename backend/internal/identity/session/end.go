@@ -15,7 +15,7 @@ var ErrCurrentSession = errors.New("current session cannot be ended by ID")
 func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) error {
 	// 1. Refuse an empty Authenticated value, which Go permits, before
 	// storage.
-	userID := current.Identity.User.ID
+	userID := current.Identity.User.ID.Int64()
 	if current.Session == (Reference{}) || userID <= 0 {
 		return ErrUnauthenticated
 	}
@@ -46,7 +46,7 @@ func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) 
 func (s *Service) EndOthers(ctx context.Context, current Authenticated) (int, error) {
 	// 1. Refuse an empty Authenticated value, which Go permits, before
 	// storage.
-	userID := current.Identity.User.ID
+	userID := current.Identity.User.ID.Int64()
 	if current.Session == (Reference{}) || userID <= 0 {
 		return 0, ErrUnauthenticated
 	}

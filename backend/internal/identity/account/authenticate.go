@@ -6,6 +6,7 @@ import (
 
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // dummyPasswordHash is the fixed Argon2id hash checked for unknown accounts.
@@ -26,7 +27,7 @@ var (
 // Credentials is a stored account and its password hash, used for verification.
 type Credentials struct {
 	User         User
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 }
 
 // Authenticate returns the verified credentials so sign-in can detect a
@@ -34,7 +35,7 @@ type Credentials struct {
 // Unknown accounts do the same password work and receive the same error as
 // wrong passwords. It returns [emailaddress.ErrInvalid] for an invalid email.
 // Callers must reserve a throttle attempt before calling it.
-func (s *Service) Authenticate(ctx context.Context, email, password string) (Credentials, error) {
+func (s *Service) Authenticate(ctx context.Context, email string, password sensitive.Text) (Credentials, error) {
 	// 1. Refuse an invalid email before any password work.
 	email, err := emailaddress.Parse(email)
 	if err != nil {
@@ -49,11 +50,11 @@ func (s *Service) Authenticate(ctx context.Context, email, password string) (Cre
 		return Credentials{}, err
 	}
 	if missing {
-		credentials.PasswordHash = dummyPasswordHash
+		credentials.PasswordHash = passwordhash.From(dummyPasswordHash)
 	}
 
 	// 3. Verify the password.
-	match, err := passwordhash.Verify(ctx, password, credentials.PasswordHash)
+	match, err := credentials.PasswordHash.Verify(ctx, password)
 	if err != nil {
 		return Credentials{}, err
 	}

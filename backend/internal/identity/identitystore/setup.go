@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/setup"
+	"amplop/internal/util/memberid"
 )
 
 // ReadSetup reports whether an administrator has been saved.
@@ -58,7 +59,7 @@ func (db *DB) UpdateSetup(ctx context.Context, update func(setup.State) (setup.A
 		if err != nil {
 			return fmt.Errorf("insert admin user: %w", err)
 		}
-		user = account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)}
+		user = account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)}
 		return nil
 	})
 	if err != nil {

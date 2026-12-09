@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
 )
 
 var (
@@ -60,7 +61,7 @@ func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (me
 func deactivatedMember() members.Member {
 	deactivated := membersDeactivated
 	return members.Member{
-		User:     account.User{ID: 7, Email: "member@example.com", Role: account.RoleMember},
+		User:     account.User{ID: memberid.From(7), Email: "member@example.com", Role: account.RoleMember},
 		JoinedAt: membersJoined, EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
 	}
 }
@@ -71,7 +72,7 @@ const deactivatedMemberJSON = `{"id":7,"email":"member@example.com","role":"memb
 
 func TestListMembers(t *testing.T) {
 	service := &fakeMembers{members: []members.Member{
-		{User: account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: membersJoined.Add(-time.Hour)},
+		{User: account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: membersJoined.Add(-time.Hour)},
 		deactivatedMember(),
 	}}
 	api := newAPI(discard, Services{Members: service, Session: adminSessions()})
@@ -187,8 +188,8 @@ func TestMembersUnexpectedFailure(t *testing.T) {
 
 // Only an administrator with two-factor authentication reaches the service.
 func TestMembersAccess(t *testing.T) {
-	member := &fakeSessions{identity: session.Identity{User: account.User{ID: 7, Role: account.RoleMember}, Access: access.Member}}
-	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}}
+	member := &fakeSessions{identity: session.Identity{User: account.User{ID: memberid.From(7), Role: account.RoleMember}, Access: access.Member}}
+	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}}
 	for _, op := range []struct{ name, method, path string }{
 		{"list", http.MethodGet, "/members"},
 		{"deactivate", http.MethodPost, "/members/7/deactivate"},

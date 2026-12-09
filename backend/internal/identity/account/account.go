@@ -3,6 +3,8 @@ package account
 
 import (
 	"context"
+
+	"amplop/internal/util/memberid"
 )
 
 // Role is an account's assigned role, separate from its current access.
@@ -16,7 +18,7 @@ const (
 
 // User identifies a local account without exposing its credentials.
 type User struct {
-	ID    int64
+	ID    memberid.ID
 	Email string
 	Role  Role
 }
@@ -30,7 +32,7 @@ type Storage interface {
 
 	// ReadUser loads current account data by ID without reading credentials.
 	// A missing account returns [ErrUserNotFound].
-	ReadUser(ctx context.Context, id int64) (User, error)
+	ReadUser(ctx context.Context, id memberid.ID) (User, error)
 }
 
 // Service holds local account rules.
@@ -38,13 +40,13 @@ type Service struct {
 	storage Storage
 }
 
-// NewService returns a [Service] that reads accounts through storage.
-func NewService(storage Storage) *Service {
+// New returns a [Service] that reads accounts through storage.
+func New(storage Storage) *Service {
 	return &Service{storage: storage}
 }
 
 // UserByID returns the account's current identity and assigned role.
 // A missing account returns [ErrUserNotFound].
-func (s *Service) UserByID(ctx context.Context, id int64) (User, error) {
+func (s *Service) UserByID(ctx context.Context, id memberid.ID) (User, error) {
 	return s.storage.ReadUser(ctx, id)
 }

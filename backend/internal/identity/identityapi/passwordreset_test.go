@@ -26,6 +26,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -47,7 +48,7 @@ func (m *resetRequestMemory) RecordPasswordResetRequest(_ context.Context, _, em
 	if _, err := check(nil); err != nil {
 		return err
 	}
-	m.jobs = append(m.jobs, m.accounts[email].User.ID)
+	m.jobs = append(m.jobs, m.accounts[email].User.ID.Int64())
 	return nil
 }
 
@@ -58,8 +59,8 @@ func (m *resetRequestMemory) CreatePasswordResetLink(_ context.Context, _, userI
 	defer m.mu.Unlock()
 	var state passwordreset.LinkState
 	for _, found := range m.accounts {
-		if found.User.ID == userID {
-			state = passwordreset.LinkState{Account: &found, LinksSent: m.linksSent[found.User.ID]}
+		if found.User.ID.Int64() == userID {
+			state = passwordreset.LinkState{Account: &found, LinksSent: m.linksSent[found.User.ID.Int64()]}
 		}
 	}
 	_, err := create(state)
@@ -73,7 +74,7 @@ func TestRequestPasswordResetLinkSameResponse(t *testing.T) {
 	// Given one account of each kind, and one with no account at all.
 	now := microtime.Now()
 	user := func(id int64, email string) account.User {
-		return account.User{ID: id, Email: email, Role: account.RoleMember}
+		return account.User{ID: memberid.From(id), Email: email, Role: account.RoleMember}
 	}
 	storage := &resetRequestMemory{
 		accounts: map[string]passwordreset.Account{
@@ -162,7 +163,7 @@ func TestRequestPasswordResetLinkProblems(t *testing.T) {
 }
 
 func TestRedeemPasswordResetLink(t *testing.T) {
-	service := &fakeCompletion{user: account.User{ID: 7, Email: "member@example.org", Role: account.RoleMember}}
+	service := &fakeCompletion{user: account.User{ID: memberid.From(7), Email: "member@example.org", Role: account.RoleMember}}
 	api := newAPI(discard, Services{PasswordResetCompletion: service})
 
 	response := postPublic(api, passwordResetRedeemPath, resetBody)

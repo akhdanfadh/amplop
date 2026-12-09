@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -59,14 +60,14 @@ func (f *currentStorage) ReadSessionIdentity(ctx context.Context, hash [sha256.S
 	if f.identity != nil {
 		return f.identity(ctx, f.row.UserID)
 	}
-	return IdentityState{User: account.User{ID: f.row.UserID, Role: account.RoleMember}}, nil
+	return IdentityState{User: account.User{ID: memberid.From(f.row.UserID), Role: account.RoleMember}}, nil
 }
 
 func TestCurrent(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)}
 	issued := newSession(42, Device{}, maxLifetime, clock.Now)
 	store := &currentStorage{row: &issued.State}
-	user := account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin}
+	user := account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin}
 	reads := 0
 	store.identity = func(_ context.Context, id int64) (IdentityState, error) {
 		reads++
@@ -193,7 +194,7 @@ func TestCurrentIdentityErrors(t *testing.T) {
 	}{
 		{"revoked session", account.User{}, ErrNotFound, ErrUnauthenticated},
 		{"lookup failure", account.User{}, lost, lost},
-		{"unknown role", account.User{ID: 42, Role: "unknown"}, nil, errInvalidRole},
+		{"unknown role", account.User{ID: memberid.From(42), Role: "unknown"}, nil, errInvalidRole},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
@@ -227,7 +228,7 @@ func TestCurrentAccess(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
 			store := &currentStorage{row: &issued.State, identity: func(context.Context, int64) (IdentityState, error) {
-				return IdentityState{User: account.User{ID: 42, Role: c.role}, TOTPConfirmed: c.confirmed, EmailVerified: c.verified}, nil
+				return IdentityState{User: account.User{ID: memberid.From(42), Role: c.role}, TOTPConfirmed: c.confirmed, EmailVerified: c.verified}, nil
 			}}
 
 			current, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), issued.Secret)

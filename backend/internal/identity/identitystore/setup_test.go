@@ -158,11 +158,11 @@ func TestUpdateSetup(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Positive(t, user.ID)
+	require.Positive(t, user.ID.Int64())
 	assert.Equal(t, "admin@example.com", user.Email)
 	var email, hash, role string
 	var createdAt time.Time
-	err = conn.QueryRow(t.Context(), "SELECT email, password_hash, role, created_at FROM users WHERE id = $1", user.ID).
+	err = conn.QueryRow(t.Context(), "SELECT email, password_hash, role, created_at FROM users WHERE id = $1", user.ID.Int64()).
 		Scan(&email, &hash, &role, &createdAt)
 	require.NoError(t, err)
 	assert.Equal(t, user.Email, email)
@@ -236,7 +236,7 @@ func TestSetupConcurrent(t *testing.T) {
 	for _, result := range results {
 		if result.err == nil {
 			winners++
-			assert.Positive(t, result.user.ID)
+			assert.Positive(t, result.user.ID.Int64())
 			continue
 		}
 		require.ErrorIs(t, result.err, setup.ErrDone)
@@ -285,6 +285,6 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 	require.NoError(t, err)
 	user, err = service.Setup(t.Context(), input)
 	require.NoError(t, err)
-	assert.Positive(t, user.ID)
+	assert.Positive(t, user.ID.Int64())
 	assert.Equal(t, int64(1), countUsers(t, conn))
 }

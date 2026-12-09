@@ -23,8 +23,8 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 const deactivatedPassword = "a long member password"
@@ -49,7 +49,7 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db)
+	accounts := account.New(db)
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now),
@@ -99,7 +99,7 @@ func TestDeactivatedSessionCheck(t *testing.T) {
 
 	require.ErrorIs(t, deactivatedErr, session.ErrUnauthenticated)
 	require.NoError(t, reactivatedErr)
-	assert.Equal(t, f.member, current.Identity.User.ID)
+	assert.Equal(t, f.member, current.Identity.User.ID.Int64())
 }
 
 // A deactivated member's wrong password fails as usual and counts toward the
@@ -275,7 +275,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 			credentials, err := f.db.ReadCredentials(t.Context(), "member@example.com")
 			require.NoError(t, err)
 			started := microtime.Now()
-			_, err = passwordhash.Verify(t.Context(), deactivatedPassword, credentials.PasswordHash)
+			_, err = credentials.PasswordHash.Verify(t.Context(), sensitive.NewText(deactivatedPassword))
 			require.NoError(t, err)
 			window := 2 * time.Since(started)
 

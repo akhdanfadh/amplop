@@ -23,8 +23,10 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const resetPassword = "a new reset password"
@@ -222,8 +224,8 @@ func TestPasswordResetComplete(t *testing.T) {
 
 	// Then the new password is saved and the member is signed out
 	// everywhere, with every link and sign-in failure gone.
-	assert.Equal(t, account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember}, user)
-	ok, err := passwordhash.Verify(t.Context(), resetPassword, resetPasswordHash(t, f.conn, f.member))
+	assert.Equal(t, account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember}, user)
+	ok, err := passwordhash.From(resetPasswordHash(t, f.conn, f.member)).Verify(t.Context(), sensitive.NewText(resetPassword))
 	require.NoError(t, err)
 	assert.True(t, ok, "the saved hash is of the new password")
 	for _, table := range []string{"sessions", "sign_in_challenges", "password_reset_links"} {
@@ -256,7 +258,7 @@ func TestPasswordResetCompleteReads(t *testing.T) {
 		Link: &passwordreset.Link{
 			TokenHash: hash, UserID: f.member, Email: "member@example.com", CreatedAt: resetNow, ExpiresAt: resetNow.Add(time.Hour),
 		},
-		User:        account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember},
+		User:        account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
 		Deactivated: true,
 	}
 	refused := errors.New("refused")
@@ -747,7 +749,7 @@ func TestPasswordResetLinkState(t *testing.T) {
 
 	assert.Equal(t, passwordreset.LinkState{
 		Account: &passwordreset.Account{
-			User:        account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember},
+			User:        account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
 			Deactivated: true,
 		},
 		LinksSent: []time.Time{resetNow.Add(-time.Hour)},
@@ -946,8 +948,8 @@ func TestPasswordResetFlow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, passwordreset.OutcomeSent, outcome)
 
-	assert.Equal(t, f.member, user.ID)
-	ok, err = passwordhash.Verify(t.Context(), resetPassword, resetPasswordHash(t, f.conn, f.member))
+	assert.Equal(t, f.member, user.ID.Int64())
+	ok, err = passwordhash.From(resetPasswordHash(t, f.conn, f.member)).Verify(t.Context(), sensitive.NewText(resetPassword))
 	require.NoError(t, err)
 	assert.True(t, ok)
 	require.Len(t, mailer.sent, 2)

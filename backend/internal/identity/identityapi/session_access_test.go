@@ -32,9 +32,9 @@ func levelGroup(api *httpapi.API, level access.Level) huma.API {
 }
 
 func TestAccessGate(t *testing.T) {
-	member := session.Identity{User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member}
-	adminPending := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}
-	admin := session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Admin}
+	member := session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleMember}, Access: access.Member}
+	adminPending := session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}
+	admin := session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleAdmin}, Access: access.Admin}
 	for _, c := range []struct {
 		name     string
 		level    access.Level
@@ -110,7 +110,7 @@ func TestCurrentSessionHTTP(t *testing.T) {
 	api := newAPI(discard, Services{Session: service})
 	for i, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
 		t.Run(string(role), func(t *testing.T) {
-			service.identity = session.Identity{User: account.User{ID: 42, Email: "admin@example.com", Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin, EmailVerified: role == account.RoleMember}
+			service.identity = session.Identity{User: account.User{ID: memberid.From(42), Email: "admin@example.com", Role: role}, Access: access.Member, TOTPRequired: role == account.RoleAdmin, EmailVerified: role == account.RoleMember}
 			request := httptest.NewRequest(http.MethodGet, "/api/v0/sessions/current", nil)
 			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-cookie-secret"})
 			response := httptest.NewRecorder()

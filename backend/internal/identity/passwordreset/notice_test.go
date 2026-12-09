@@ -37,11 +37,11 @@ func TestNoticeSent(t *testing.T) {
 	mailer := &fakeMailer{}
 
 	// A time in another zone is still written in UTC.
-	outcome, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID, testNow.In(time.FixedZone("UTC+7", 7*60*60)))
+	outcome, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID.Int64(), testNow.In(time.FixedZone("UTC+7", 7*60*60)))
 
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSent, outcome)
-	assert.Equal(t, []int64{testUser.ID}, storage.read)
+	assert.Equal(t, []int64{testUser.ID.Int64()}, storage.read)
 	require.Len(t, mailer.sent, 1)
 	sent := mailer.sent[0]
 	assert.Equal(t, "password changed notice", sent.Purpose)
@@ -61,7 +61,7 @@ func TestNoticeSkipped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mailer := &fakeMailer{}
 
-			outcome, err := testNotices(&noticeMemory{state: state}, mailer).Send(t.Context(), testUser.ID, testNow)
+			outcome, err := testNotices(&noticeMemory{state: state}, mailer).Send(t.Context(), testUser.ID.Int64(), testNow)
 
 			require.NoError(t, err)
 			assert.Equal(t, OutcomeNoRecipient, outcome)
@@ -78,12 +78,12 @@ func TestNoticeSendFails(t *testing.T) {
 		Reason: systememail.ReasonConnect, Err: errors.New("421 4.7.0 member@example.com try later"),
 	}}
 
-	_, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID, testNow)
+	_, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID.Int64(), testNow)
 	require.ErrorIs(t, err, ErrNoticeNotSent)
 	require.EqualError(t, err, "password changed notice not sent: failed at connect")
 
 	mailer.err = systememail.ErrNotConfigured
-	outcome, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID, testNow)
+	outcome, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID.Int64(), testNow)
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeNotConfigured, outcome)
 }
@@ -93,7 +93,7 @@ func TestNoticeStorageError(t *testing.T) {
 	storage := &noticeMemory{err: errors.New("database down")}
 	mailer := &fakeMailer{}
 
-	_, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID, testNow)
+	_, err := testNotices(storage, mailer).Send(t.Context(), testUser.ID.Int64(), testNow)
 
 	require.ErrorIs(t, err, storage.err)
 	assert.Empty(t, mailer.sent)

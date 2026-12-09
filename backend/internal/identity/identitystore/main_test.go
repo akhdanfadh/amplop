@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/sensitive"
 )
 
 func TestMain(m *testing.M) {
@@ -23,9 +24,9 @@ func TestMain(m *testing.M) {
 // error.
 func hashPassword(t *testing.T, password string) string {
 	t.Helper()
-	hash, err := passwordhash.Hash(t.Context(), password)
+	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
-	return hash
+	return hash.Reveal()
 }
 
 // waitFor waits for group, failing the test as a hang, saying msgAndArgs,

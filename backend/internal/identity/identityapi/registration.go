@@ -164,7 +164,7 @@ func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *str
 	if in.Body.Open {
 		state = registration.StateOpen
 	}
-	saved, err := h.service.Save(ctx, actor.ID, state)
+	saved, err := h.service.Save(ctx, actor.ID.Int64(), state)
 	if err != nil {
 		return nil, registrationSaveProblem(err)
 	}
@@ -326,7 +326,7 @@ func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, i
 	if err != nil {
 		return nil, registrationCompleteProblem(err)
 	}
-	return httpapi.Data(registeredMember{ID: user.ID, Email: user.Email}), nil
+	return httpapi.Data(registeredMember{ID: user.ID.Int64(), Email: user.Email}), nil
 }
 
 func registrationCompleteResponses(api *httpapi.API) map[string]*huma.Response {
