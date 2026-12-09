@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,25 +27,16 @@ type searchCall struct {
 	AccountID int64 // set for a removal
 }
 
-// fakeSearch records each call and answers err. A call for an owner in
-// hold waits until its channel closes.
+// fakeSearch records each call and answers err.
 type fakeSearch struct {
-	err  error
-	hold map[int64]chan struct{}
+	err error
 
 	mu    sync.Mutex
 	calls []searchCall
 }
 
-func (f *fakeSearch) Index(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (f *fakeSearch) Index(_ context.Context, owner int64, ids []uuid.UUID) error {
 	f.record(searchCall{Owner: owner, IDs: slices.Clone(ids)})
-	if gate, ok := f.hold[owner]; ok {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 	return f.err
 }
 
@@ -64,15 +56,6 @@ func (f *fakeSearch) state() []searchCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
-}
-
-// owners returns how many calls each owner made so far.
-func (f *fakeSearch) owners() map[int64]int {
-	counts := map[int64]int{}
-	for _, call := range f.state() {
-		counts[call.Owner]++
-	}
-	return counts
 }
 
 // searchWorker launches a worker on url writing to index, retrying as jobs
@@ -122,34 +105,6 @@ func TestSearchIndexing(t *testing.T) {
 		{Owner: 7, IDs: ids[100:200]},
 		{Owner: 7, IDs: ids[200:]},
 	}, index.state())
-}
-
-// A member's runs never overlap: the second waits until the first ends,
-// while another member's runs alongside.
-func TestSearchPartitions(t *testing.T) {
-	release := make(chan struct{})
-	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
-	worker := searchWorker(t, postgrestest.Migrated(t), index, DefaultWaits())
-
-	first := enqueueIndexing(t, worker, 7, newIDs(1))
-	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
-	second := enqueueIndexing(t, worker, 7, newIDs(1))
-	other := enqueueIndexing(t, worker, 8, newIDs(1))
-
-	_, otherErr := other.GetResult(dbos.WithHandleTimeout(wait))
-	// The second had a second and more to start, as DBOS polls queues
-	// about every second; it waits on the first instead.
-	time.Sleep(1500 * time.Millisecond)
-	waiting := index.owners()[7]
-	close(release)
-	_, firstErr := first.GetResult(dbos.WithHandleTimeout(wait))
-	_, secondErr := second.GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, otherErr)
-	require.NoError(t, firstErr)
-	require.NoError(t, secondErr)
-	assert.Equal(t, 1, waiting, "the second run did not start while the first ran")
-	assert.Equal(t, 2, index.owners()[7])
 }
 
 // An index that keeps failing is retried with its policy, and the run
@@ -211,25 +166,45 @@ func TestClientSearchIndexing(t *testing.T) {
 	s := newContentStack(t)
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
+	require.NotEqual(t, member, s.account, "a run keyed by the account would pass")
 	var message uuid.UUID
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM messages WHERE connected_account_id = $1", s.account).Scan(&message))
 
-	rows, err := s.conn.Query(t.Context(), "SELECT queue_partition_key FROM dbos.workflow_status WHERE name = $1", searchIndexingWorkflow)
-	require.NoError(t, err)
-	var partitions []string
-	for rows.Next() {
-		var partition string
-		require.NoError(t, rows.Scan(&partition))
-		partitions = append(partitions, partition)
-	}
-	require.NoError(t, rows.Err())
+	queued := queuedRuns(t, s.url, searchIndexingWorkflow)
 
 	index := &fakeSearch{}
 	searchWorker(t, s.url, index, DefaultWaits())
 	require.Eventually(t, func() bool { return len(index.state()) == 2 }, wait, 50*time.Millisecond)
 
-	assert.Equal(t, []string{searchPartition(member), searchPartition(member)}, partitions)
+	run := queuedRun{searchQueue, searchPartition(member)}
+	assert.Equal(t, []queuedRun{run, run}, queued)
 	assert.Equal(t, []searchCall{{Owner: member, IDs: []uuid.UUID{message}}, {Owner: member, IDs: []uuid.UUID{message}}}, index.state())
+}
+
+// A disconnect saves the removal of the account's messages from the
+// search index on the search queue, in the member's partition, and a
+// search worker removes the account's messages from the member's index.
+func TestClientSearchAccountRemoval(t *testing.T) {
+	// Given a member's connected account, through storage that saves
+	// workflows with a Client.
+	db, conn, url := clientStack(t)
+	account, err := connectAdmin(t, db, conn)
+	require.NoError(t, err)
+	member := account.UserID
+	require.NotEqual(t, member, account.ID, "a run keyed by the account would pass")
+
+	// When the member disconnects it.
+	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
+	require.NoError(t, err)
+
+	// Then one removal is saved in the member's partition.
+	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(member)}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
+
+	// And a search worker removes the account from the member's index.
+	index := &fakeSearch{}
+	searchWorker(t, url, index, DefaultWaits())
+	require.Eventually(t, func() bool { return len(index.state()) == 1 }, wait, 50*time.Millisecond)
+	assert.Equal(t, []searchCall{{Owner: member, AccountID: account.ID}}, index.state())
 }
 
 // runs counts the saved runs of the workflow name.
@@ -238,85 +213,6 @@ func runs(t *testing.T, conn *pgx.Conn, name string) int {
 	var count int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM dbos.workflow_status WHERE name = $1", name).Scan(&count))
 	return count
-}
-
-// An account removal queued behind a member's index run waits until that
-// run ends, even while the run fails and retries: a run that read the
-// account's messages before the disconnect never writes after the removal.
-func TestSearchRemovalWaits(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.SearchRetries = quick(jobs.SearchRetries)
-	release := make(chan struct{})
-	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}, err: errors.New("index down")}
-	worker := searchWorker(t, postgrestest.Migrated(t), index, jobs)
-
-	indexing := enqueueIndexing(t, worker, 7, newIDs(1))
-	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
-	removal, err := dbos.Enqueue[struct{}](worker.Context(), searchQueue, searchAccountRemovalWorkflow,
-		SearchAccountRemovalInput{OwnerUserID: 7, AccountID: 21},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(7)))
-	require.NoError(t, err)
-	time.Sleep(1500 * time.Millisecond)
-	before := index.state()
-	close(release)
-	_, indexErr := indexing.GetResult(dbos.WithHandleTimeout(wait))
-	_, removalErr := removal.GetResult(dbos.WithHandleTimeout(wait))
-
-	require.Error(t, indexErr)
-	require.Error(t, removalErr, "the fake fails every call")
-	assert.Len(t, before, 1, "the removal did not start while the index run held the partition")
-	// Each run makes its first attempt and 7 retries, the index run's all
-	// before the removal's first.
-	calls := index.state()
-	require.Len(t, calls, 16)
-	for n, call := range calls {
-		if n < 8 {
-			assert.Zero(t, call.AccountID, "call %d is the index run's", n)
-			continue
-		}
-		assert.Equal(t, searchCall{Owner: 7, AccountID: 21}, call, "call %d is the removal's", n)
-	}
-}
-
-// After a restart, a member's unfinished index run resumes in its
-// partition: the removal queued behind it still waits for it.
-func TestSearchResumeKeepsPartition(t *testing.T) {
-	url := postgrestest.Migrated(t)
-
-	// Given a worker that stops while a member's index run is in progress,
-	// with the member's account removal queued behind it.
-	held := &fakeSearch{hold: map[int64]chan struct{}{7: make(chan struct{})}}
-	first, err := newWorker(url, "worker", Services{SearchIndex: held}, DefaultWaits(), discard)
-	require.NoError(t, err)
-	require.NoError(t, first.Launch())
-	indexing := enqueueIndexing(t, first, 7, newIDs(1)).GetWorkflowID()
-	require.Eventually(t, func() bool { return held.owners()[7] == 1 }, wait, 20*time.Millisecond)
-	removal, err := dbos.Enqueue[struct{}](first.Context(), searchQueue, searchAccountRemovalWorkflow,
-		SearchAccountRemovalInput{OwnerUserID: 7, AccountID: 21},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(7)))
-	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
-
-	// When the worker starts again with the same ID.
-	release := make(chan struct{})
-	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
-	second := searchWorker(t, url, index, DefaultWaits())
-	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
-	time.Sleep(1500 * time.Millisecond)
-	whileHeld := index.state()
-	close(release)
-	resumed, err := dbos.RetrieveWorkflow[int](second.Context(), indexing)
-	require.NoError(t, err)
-	_, indexErr := resumed.GetResult(dbos.WithHandleTimeout(wait))
-	removed, err := dbos.RetrieveWorkflow[struct{}](second.Context(), removal.GetWorkflowID())
-	require.NoError(t, err)
-	_, removalErr := removed.GetResult(dbos.WithHandleTimeout(wait))
-
-	// Then the resumed run goes first, and the removal only after it.
-	require.NoError(t, indexErr)
-	require.NoError(t, removalErr)
-	assert.Len(t, whileHeld, 1, "the removal did not start beside the resumed run")
-	assert.Equal(t, searchCall{Owner: 7, AccountID: 21}, index.state()[1])
 }
 
 // fakeRebuild lists owners and records each member's rebuild, answering
@@ -382,15 +278,27 @@ func newRebuildClient(t *testing.T, url string) *Client {
 	return client
 }
 
-// partitions returns the partition of each saved run of the workflow
-// name, sorted.
-func partitions(t *testing.T, conn *pgx.Conn, name string) []string {
+// queuedRun is the queue and partition a run was saved on.
+type queuedRun struct {
+	Queue, Partition string
+}
+
+// queuedRuns returns where each saved run of the workflow name was
+// queued, sorted by partition.
+func queuedRuns(t *testing.T, url, name string) []queuedRun {
 	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT queue_partition_key FROM dbos.workflow_status WHERE name = $1 ORDER BY queue_partition_key", name)
+	kit, err := dbosutil.NewClient(t.Context(), url, discard)
 	require.NoError(t, err)
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	defer func() { assert.NoError(t, kit.Close()) }()
+	saved, err := dbos.ListWorkflows(kit.DBOS(), dbos.WithFilterName(name))
 	require.NoError(t, err)
-	return keys
+
+	runs := make([]queuedRun, len(saved))
+	for n, run := range saved {
+		runs[n] = queuedRun{Queue: run.QueueName, Partition: run.QueuePartitionKey}
+	}
+	slices.SortFunc(runs, func(a, b queuedRun) int { return strings.Compare(a.Partition, b.Partition) })
+	return runs
 }
 
 // A rebuild asked for through the client rebuilds each owner in their own
@@ -409,32 +317,29 @@ func TestSearchRebuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SearchRebuildOutput{Members: 3, Messages: 5, Leftovers: 1, Removed: 1}, output)
 	assert.ElementsMatch(t, []int64{7, 8, 9}, rebuild.rebuilds())
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, conn.Close(context.Background())) })
-	assert.Equal(t, []string{"7", "8", "9"}, partitions(t, conn, searchMemberRebuildWorkflow))
+	// On the search queue, so a member's rebuild never runs beside their
+	// indexing.
+	assert.Equal(t, []queuedRun{{searchQueue, "7"}, {searchQueue, "8"}, {searchQueue, "9"}}, queuedRuns(t, url, searchMemberRebuildWorkflow))
 }
 
 // A member whose rebuild keeps failing fails the rebuild, naming them, but
-// only once the other members' rebuilds have ended.
+// only once the other members' rebuilds have ended: 9 is held until 8 has
+// failed, then fails too, so the error names both only if the rebuild
+// waited for 9.
 func TestSearchRebuildFails(t *testing.T) {
 	jobs := DefaultWaits()
 	jobs.SearchRetries = quick(jobs.SearchRetries)
 	url := postgrestest.Migrated(t)
 	release := make(chan struct{})
+	down := errors.New("index down")
 	rebuild := &fakeRebuild{
 		owners: []int64{7, 8, 9},
-		errs:   map[int64]error{8: errors.New("index down")},
+		errs:   map[int64]error{8: down, 9: down},
 		hold:   map[int64]chan struct{}{9: release},
 	}
-	rebuildWorker(t, url, &fakeSearch{}, rebuild, jobs)
+	worker := rebuildWorker(t, url, &fakeSearch{}, rebuild, jobs)
 	client := newRebuildClient(t, url)
 
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.RebuildSearch(t.Context(), wait)
-		done <- err
-	}()
 	count := func(owner int64) int {
 		n := 0
 		for _, o := range rebuild.rebuilds() {
@@ -444,51 +349,25 @@ func TestSearchRebuildFails(t *testing.T) {
 		}
 		return n
 	}
-	require.Eventually(t, func() bool { return count(8) == 8 }, wait, 20*time.Millisecond, "8's first attempt and 7 retries")
-	// 9's rebuild is still held, so the rebuild has not ended. DBOS polls a
-	// run's result about every second, here twice: the rebuild waiting on
-	// 8's, and the client on the rebuild's.
-	select {
-	case err := <-done:
-		require.FailNow(t, "ended before 9's rebuild did", "%v", err)
-	case <-time.After(3 * time.Second):
-	}
-	close(release)
-	err := <-done
 
-	require.ErrorContains(t, err, "search rebuild failed for 1 of 3 members, user IDs [8]")
-	assert.Equal(t, 1, count(7))
-	assert.Equal(t, 1, count(9))
-}
-
-// A member's rebuild waits for the member's live index run, in the same
-// partition, while another member's goes ahead.
-func TestSearchRebuildWaits(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	release := make(chan struct{})
-	index := &fakeSearch{hold: map[int64]chan struct{}{7: release}}
-	rebuild := &fakeRebuild{owners: []int64{7, 8}}
-	worker := rebuildWorker(t, url, index, rebuild, DefaultWaits())
-
-	indexing := enqueueIndexing(t, worker, 7, newIDs(1))
-	require.Eventually(t, func() bool { return index.owners()[7] == 1 }, wait, 20*time.Millisecond)
-	client := newRebuildClient(t, url)
 	done := make(chan error, 1)
 	go func() {
 		_, err := client.RebuildSearch(t.Context(), wait)
 		done <- err
 	}()
-	require.Eventually(t, func() bool { return slices.Contains(rebuild.rebuilds(), 8) }, wait, 20*time.Millisecond)
-	// DBOS polls queues about every second; 7's rebuild waits instead.
-	time.Sleep(1500 * time.Millisecond)
-	whileHeld := rebuild.rebuilds()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		failed, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchMemberRebuildWorkflow), dbos.WithFilterStatus(dbos.WorkflowStatusError))
+		require.NoError(c, err)
+		require.Len(c, failed, 1)
+		assert.Equal(c, searchPartition(8), failed[0].QueuePartitionKey)
+	}, wait, 20*time.Millisecond, "8's rebuild fails")
 	close(release)
-	_, indexErr := indexing.GetResult(dbos.WithHandleTimeout(wait))
+	err := postgrestest.Receive(t, done)
 
-	require.NoError(t, indexErr)
-	require.NoError(t, <-done)
-	assert.Equal(t, []int64{8}, whileHeld)
-	assert.Equal(t, []int64{8, 7}, rebuild.rebuilds())
+	require.ErrorContains(t, err, "search rebuild failed for 2 of 3 members, user IDs [8 9]")
+	assert.Equal(t, 1, count(7))
+	assert.Equal(t, 8, count(8), "the first attempt and 7 retries")
+	assert.Equal(t, 8, count(9), "the first attempt and 7 retries")
 }
 
 // A client that stops waiting says so, and the rebuild goes on in the

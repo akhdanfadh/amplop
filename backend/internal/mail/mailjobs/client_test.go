@@ -3,6 +3,7 @@ package mailjobs
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -19,9 +20,15 @@ import (
 	"amplop/internal/util/microtime"
 )
 
+// firstAccountID is the first connected account's ID in a [clientStack],
+// far from the members' IDs, which start at 1: a job keyed by an
+// account's ID then never passes for one keyed by its member's.
+const firstAccountID = 101
+
 // clientStack returns a migrated database with an administrator,
-// admin@example.com, the mail area's storage saving workflows through a
-// [Client], and a connection for checks. All close when the test ends.
+// admin@example.com, connected accounts numbered from [firstAccountID],
+// the mail area's storage saving workflows through a [Client], and a
+// connection for checks. All close when the test ends.
 func clientStack(t *testing.T) (*mailstore.DB, *pgx.Conn, string) {
 	t.Helper()
 
@@ -30,6 +37,8 @@ func clientStack(t *testing.T) (*mailstore.DB, *pgx.Conn, string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
+	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), fmt.Sprintf("ALTER TABLE connected_accounts ALTER COLUMN id RESTART WITH %d", firstAccountID))
 	require.NoError(t, err)
 
 	kit, err := dbosutil.NewClient(t.Context(), url, discard)
