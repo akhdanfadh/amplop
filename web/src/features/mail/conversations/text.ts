@@ -645,7 +645,7 @@ export const searchBusy = "Search isn't answering right now. Try again in a mome
 export const searchOffline = "Couldn't search. Check your connection, then try again.";
 export const searchFailed = "Couldn't search your mail.";
 
-// Labels' and Move to's menus (DESIGN.md "Reading pane").
+// Labels' and Move to's menus.
 
 export const moveMenuName = "Move to";
 export const labelsMenuName = "Labels";

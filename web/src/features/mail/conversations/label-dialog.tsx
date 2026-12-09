@@ -76,20 +76,20 @@ type LabelSave =
 export type LabelStart = { accountId: number; name: string; parent: string | null };
 
 /**
- * LabelDialog is New label or Edit label (DESIGN.md "Reading pane"),
- * over the page while isOpen; onOpenChange closes it, as Cancel and
- * Escape do, which send nothing. New label makes a label in one of
- * accountIds, the accounts whose mail can change, starting from start; its
- * Account field shows only with several, named and marked as the sidebar
- * names them. Edit label renames editing, or moves it under another label:
- * its own name and parent. labels are the member's, for the parents
- * offered: those of the label's account, never editing or one inside it.
- * action "create-and-move" names the button for a picker's Move to, which
- * moves the conversation once the label is made. onDone gets the label
- * saved, once the member's labels have been read again, so every list
- * shows it. While it sends, Escape and Cancel wait: a sent change can't be
- * called back. fallbackFocus is where focus goes once it has closed, when
- * what opened it went, e.g. a label's ⋮ the label's move took away.
+ * LabelDialog is New label or Edit label, over the page while isOpen;
+ * onOpenChange closes it, as Cancel and Escape do, which send nothing. New
+ * label makes a label in one of accountIds, the accounts whose mail can
+ * change, starting from start; its Account field shows only with several,
+ * named and marked as the sidebar names them. Edit label renames editing,
+ * or moves it under another label: its own name and parent. labels are the
+ * member's, for the parents offered: those of the label's account, never
+ * editing or one inside it. action "create-and-move" names the button for a
+ * picker's Move to, which moves the conversation once the label is made.
+ * onDone gets the label saved, once the member's labels have been read
+ * again, so every list shows it. While it sends, Escape and Cancel wait: a
+ * sent change can't be called back. fallbackFocus is where focus goes once
+ * it has closed, when what opened it went, e.g. a label's ⋮ the label's
+ * move took away.
  */
 export function LabelDialog({
   isOpen,

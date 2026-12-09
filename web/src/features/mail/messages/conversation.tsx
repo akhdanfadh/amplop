@@ -51,17 +51,16 @@ export type ConversationMessage = ConversationMessageOutput;
 export type ConversationAccount = MessageAccount & { id: number };
 
 /**
- * ConversationView shows a conversation (DESIGN.md "Reading pane"): a
- * toolbar pinned to the top, which shows the subject once the title has
- * scrolled away; the title, account, and message count; then its messages,
- * oldest first. The newest and unread messages start open, each loading
- * its content; the others fold to one line, and the middle of a long
- * thread folds into "N more messages". Each open message offers Reply,
- * which opens the conversation's one reply editor right below it; after
- * the last message, Reply answers the newest, and a sent reply shows its
- * status. The view takes focus when it opens, so a screen reader starts at
- * its subject. It scrolls itself, so give it a height, and a key per
- * conversation, so the next starts afresh.
+ * ConversationView shows a conversation: a toolbar pinned to the top, which
+ * shows the subject once the title has scrolled away; the title, account,
+ * and message count; then its messages, oldest first. The newest and unread
+ * messages start open, each loading its content; the others fold to one
+ * line, and the middle of a long thread folds into "N more messages". Each
+ * open message offers Reply, which opens the conversation's one reply
+ * editor right below it; after the last message, Reply answers the newest,
+ * and a sent reply shows its status. The view takes focus when it opens, so
+ * a screen reader starts at its subject. It scrolls itself, so give it a
+ * height, and a key per conversation, so the next starts afresh.
  *
  * messages is undefined until they are read; placeholder shows in their
  * place meanwhile, e.g. that they are loading or could not be read.
@@ -271,7 +270,8 @@ function Thread({
   // answersLine returns the line naming the message that message answers,
   // by its sender and its header's date, unless that message is the row
   // just above, which the reader has just read; nothing when it answers
-  // none.
+  // none. The thread is flat by date, as Gmail shows it, so a late reply
+  // to an early message would otherwise read as answering the one above.
   function answersLine(message: ConversationMessage, above: string | undefined) {
     const parent = message.answers === null ? undefined : byId.get(message.answers);
     if (!parent || parent.id === above) return undefined;

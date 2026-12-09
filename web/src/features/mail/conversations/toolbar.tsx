@@ -17,14 +17,15 @@ import { actionWords } from "./words";
 
 /**
  * ConversationToolbar is a conversation's actions in the reading pane's
- * toolbar (DESIGN.md "Reading pane"), as its state in list offers them:
- * the state's first action, Delete, Mark read or unread, Star, then More
- * with Move to… and Labels…, which open their picker under More
- * (LabelPicker, of labels, under their account's name when headings is
- * set), Report spam, and Open in Gmail, providerUrl, in a new tab. Only
- * Open in Gmail while its account takes no actions (changers), and no
- * More while that is gone too. onAction runs an action or a change;
- * accountName names an account.
+ * toolbar, as its state in list offers them: the state's first action,
+ * Delete, Mark read or unread, Star, then More with Move to… and Labels…,
+ * which open their picker under More (LabelPicker, of labels, under their
+ * account's name when headings is set), Report spam, and Open in Gmail,
+ * providerUrl, in a new tab. Only Open in Gmail while its account takes no
+ * actions (changers), and no More while that is gone too. The same buttons
+ * show at every width: what More holds is chosen, e.g. Report spam
+ * (inMore), never moved there for lack of room. onAction runs an action or
+ * a change; accountName names an account.
  */
 export function ConversationToolbar({
   conversation,

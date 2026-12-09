@@ -8,9 +8,9 @@ import { initials } from "./people";
 
 /**
  * SenderAvatar shows sender's initials in a 36 px circle, or a person icon
- * when it has none (DESIGN.md "Reading pane"). ring, an
- * account's colour, rings it inside its edge; without one it keeps its
- * hairline edge, which marks the muted disc on the page.
+ * when it has none. ring, an account's colour, rings it inside its edge;
+ * without one it keeps its hairline edge, which marks the muted disc on the
+ * page.
  */
 export function SenderAvatar({
   sender,

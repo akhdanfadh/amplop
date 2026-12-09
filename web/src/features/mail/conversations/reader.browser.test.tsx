@@ -126,7 +126,7 @@ describe("Reader", () => {
 
     await expect.element(page.getByRole("heading", { level: 2, name: row.subject })).toHaveFocus();
     // The address beside the name, so a name alone can't pass for someone
-    // else (DESIGN.md "Reading pane").
+    // else (OpenMessage).
     await expect.element(page.getByText("<bo@example.com>")).toBeVisible();
     await expect.element(page.getByText("to me")).toBeVisible();
     await expect.element(page.getByText("1 message", { exact: true })).toBeVisible();

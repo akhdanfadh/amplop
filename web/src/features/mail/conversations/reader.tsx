@@ -206,8 +206,11 @@ export function Reader({
  * useReadOnOpen marks conversation read in mail as it opens, once: when
  * ready and the tab shows, only while it is unread then. ready says its
  * messages are read, which decided the ones that start open, and its
- * account takes actions (changersOf). A refused or failed read puts the row back unsaid
- * and is not tried again.
+ * account takes actions (changersOf). A refused or failed read puts the row
+ * back unsaid and is not tried again.
+ *
+ * DESIGN: only an opened conversation is marked: arrow keys in a list move
+ * focus and open nothing, so they mark nothing read.
  */
 function useReadOnOpen(
   mail: ActionMail | undefined,

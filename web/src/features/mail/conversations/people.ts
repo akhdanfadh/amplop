@@ -1,6 +1,5 @@
-// Who mail names (DESIGN.md "Reading pane"): a list row's
-// senders by first name, a header's in full, "me" for the account itself,
-// and a sender's initials.
+// Who mail names: a list row's senders by first name, a header's in full,
+// "me" for the account itself, and a sender's initials.
 
 import type { MailAddressOutput as Address } from "@/api/generated/model";
 import { me } from "./text";

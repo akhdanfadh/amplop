@@ -15,15 +15,18 @@ import { inboxChip, marksName } from "./text";
 const inboxKey = "inbox";
 
 /**
- * LabelChips marks under the reading pane's title where conversation is
- * (DESIGN.md "Reading pane"): the Inbox while it is in it, then each of
- * its labels, of labels, the member's in the sidebar's order, by its
- * path. Each chip opens its list, of listAccount alone for the Inbox, as
- * the list it came from shows, and of the label's account for a label;
- * each has an × (or Delete) that sends at once while removable, its
- * account taking actions: onArchive for the Inbox, as Archive does,
- * onRemove for a label. Nothing shows for a conversation in neither; when
- * the last chip goes, focus goes to the title.
+ * LabelChips marks under the reading pane's title where conversation is:
+ * the Inbox while it is in it, then each of its labels, of labels, the
+ * member's in the sidebar's order, by its path. Each chip opens its list,
+ * of listAccount alone for the Inbox, as the list it came from shows, and
+ * of the label's account for a label; each has an × (or Delete) that sends
+ * at once while removable, its account taking actions: onArchive for the
+ * Inbox, as Archive does, onRemove for a label. Nothing shows for a
+ * conversation in neither. When the last chip goes, focus goes to the
+ * title.
+ *
+ * DESIGN: no chip for Spam or Trash: the toolbar's actions already say the
+ * conversation is there.
  */
 export function LabelChips({
   conversation,

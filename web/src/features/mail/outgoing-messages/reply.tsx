@@ -125,11 +125,10 @@ export function useAnsweredId(): string | null {
 }
 
 /**
- * ReplyProvider holds a conversation's one reply editor (DESIGN.md,
- * "Reading pane"): which message it answers, in which mode, and the last
- * reply sent, for the pieces the conversation places: MessageReplyActions
- * in each message's header, ReplyEditorSlot under each message, and
- * ConversationReply after the last.
+ * ReplyProvider holds a conversation's one reply editor: which message it
+ * answers, in which mode, and the last reply sent, for the pieces the
+ * conversation places: MessageReplyActions in each message's header,
+ * ReplyEditorSlot under each message, and ConversationReply after the last.
  *
  * DESIGN: one editor per conversation. While it is open every Reply
  * button hides, as the bottom's always did, so a second Reply never

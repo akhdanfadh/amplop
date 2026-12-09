@@ -33,10 +33,9 @@ export type Attachment = {
 };
 
 /**
- * Attachments shows a message's downloads as chips: an icon for the kind
- * of file, its name, and its size (DESIGN.md "Reading pane"). Each
- * downloads its file, under the sender's name for it, or the server's when
- * it has none.
+ * Attachments shows a message's downloads as chips: an icon for the kind of
+ * file, its name, and its size. Each downloads its file, under the sender's
+ * name for it, or the server's when it has none.
  */
 export function Attachments({
   attachments,

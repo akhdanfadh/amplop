@@ -62,14 +62,14 @@ export type OpenMessageHead = {
 };
 
 /**
- * OpenMessage is a message shown whole (DESIGN.md "Reading pane"): head,
- * the header of a message in account, then content. accountLabel names
- * the account in the details ("Received by" by default), which leave it
- * out when account is undefined, e.g. one disconnected since. id names the
- * article, e.g. for a link to it; today is the day its narrow date is
- * shown at. fold, when given, folds it from its avatar, a button named
- * fold.id, and from a click on its header's empty space. answers, when
- * given, names the message it answers; actions end the sender's line.
+ * OpenMessage is a message shown whole: head, the header of a message in
+ * account, then content. accountLabel names the account in the details
+ * ("Received by" by default), which leave it out when account is undefined,
+ * e.g. one disconnected since. id names the article, e.g. for a link to it;
+ * today is the day its narrow date is shown at. fold, when given, folds it
+ * from its avatar, a button named fold.id, and from a click on its header's
+ * empty space. answers, when given, names the message it answers; actions
+ * end the sender's line.
  */
 export function OpenMessage({
   head,
@@ -102,6 +102,8 @@ export function OpenMessage({
     [...message.to, ...message.cc, ...(message.bcc ?? [])],
     account?.email,
   );
+  // The list's size, so names line up. No account ring: a conversation is
+  // one account's, which the mark under its title names.
   const avatar = <SenderAvatar sender={sender} />;
 
   return (

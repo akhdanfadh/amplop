@@ -138,77 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Reading pane
-
-- A pinned conversation toolbar of icon buttons, each named by its tooltip: where one pane shows at a time, an arrow Back first, named "Back to list"; then the conversation's state's first action, Delete, Mark read or unread, Star (a toggle), and More with Move to… and Labels… (see Labels below), Report spam, and Open in Gmail, which opens Gmail's own page for the conversation in a new tab, an address Google does not document.
-  The actions follow the conversation, not the address, except in Spam and Trash (`actionsFor` in `features/mail/conversations/rules.ts`): in a Spam list, Not spam, Delete, Mark read or unread, Star; in a Trash list, Move to Inbox, Mark read or unread, Star; elsewhere in the inbox, Archive, Delete, Report spam, Mark read or unread, Star; archived, Move to Inbox in place of Archive; only in Spam or only in Trash, as in those lists.
-  No Delete forever.
-  A conversation whose account takes no actions, as the server lists it (`allowedActions` without `change-mail`: it needs reconnecting, or Gmail isn't set up), has More with Open in Gmail alone: the sidebar's Reconnect says why.
-  More shows only while it holds something, here and in the picking bar, so it never opens empty.
-  At most five buttons, then More: a sixth action goes in More, chosen by hand, never moved there by width; the same buttons at every width.
-  The faded subject may shrink under a 512 px pane, so the bar keeps one 48 px row, and hides under a 28em pane, e.g. a phone, where it would be a few letters; the bar wraps only for large text, and pins only while its buttons fit one row: under a 20em pane (a phone at 200% text) it scrolls away with the title rather than hold a third of the screen.
-  Its icons are named by tooltips only, which touch never shows, as Gmail's app does.
-  Once the title scrolls under it, the subject fades in (150 ms) and a hairline shows below it.
-- After an action the pane goes back to its list when the conversation was in that list's place and account before and is not after, and always after Mark unread; otherwise it stays, e.g. Archive inside a label.
-  Back is the history's when a row of that list opened the conversation, else the list in its place, so an action never leaves mail, e.g. after Settings' Back to mail.
-  Once an action has taken the conversation out, the pane takes no more actions on it, so a double click never runs Archive and then Move to Inbox.
-  The row that took its place takes focus: the next older, else the one above; after Mark unread, the conversation's own row; with no row left, the list's heading.
-  A button whose action changes, e.g. Archive to Move to Inbox, keeps focus.
-  A refused action leaves the member on the list with an error toast; one the provider no longer has also removes the row.
-- Opening an unread conversation marks it read, once: when its messages have come (they decide which start open) and the tab shows, and not for an account that takes no actions.
-  An action refused because the account needs reconnecting reads the accounts again, so that account's conversations offer none from then on and the sidebar says Reconnect.
-  Its row un-bolds and the counts drop at once.
-  A read the server refuses or that fails puts both back silently and is not tried again; arrow keys in the list only move focus, never open.
-- **Labels**: More's "Move to…" and "Labels…" close More and open a picker in its place, under More's button, at every width (a submenu beside More ran off a 320 px screen and large text); one picker for both (`features/mail/conversations/label-menu.tsx`): its title, "Move to" or "Labels", which names the dialog, as the two read alike once More closes; a filter field under it (React Aria's `Autocomplete`, focused as it opens, but not from a touch, where the keyboard would cover the list), then the labels as the sidebar's tree, each under its parent with the sidebar's thin line per level, by its own name; while filtering, each match by its path, the parents muted. 240 px wide, at most 28rem tall, the list scrolling under the field.
-  One section per account, headed by its name wherever the list shows several accounts' mail, even when one account's conversations are left.
-  An account with none says so in words ("No labels in Work yet. Labels you make in Gmail show here.", or, where labels can be made, "No labels in Work yet. Type a name to make one."); beside accounts that have some, a note under the list names it ("No labels in Work yet. ..."), as React Aria drops a section with no items.
-  Where a label can be made (an account whose `allowedActions` has `change-mail`), typing a name no label shown has, in any case, adds `New label "Clients/Initech"…` last, which opens the New label dialog over the picker (beside it in the page, so Escape closes only the dialog), filled from the name typed split at the longest label path it starts with: Initech under Clients.
-  From Labels, the label made comes back ticked, waiting for Apply; from Move to, the dialog's button reads "Create and move": it makes the label, then moves there, with Move to's Undo, which keeps the label.
-  Names you choose from wrap, never cut: a long name or path takes more lines, and one without spaces, e.g. an address, breaks at the edge, so two long labels alike at the start can still be told apart on a phone, where no tooltip shows.
-  Enter ticks a label, as a press does, and Tab reaches Apply; Escape clears the filter, then closes, focus back on More, and the field's × clears it on a phone, which has no Escape.
-  It opens in More's place with no entrance, as More closes there.
-  - **Move to** files the conversation away: it adds the chosen label and takes the conversation out of the list's place, the Inbox, a label, Spam, or Trash, as Gmail does; offered only in lists whose place a change can name (the contract's `ChangePlace`), so not in All mail, Starred, Sent, or a search across places.
-    The label moved from is left out.
-    Choosing sends at once, for that account's conversations only.
-  - **Labels** tags without moving, offered for conversations with a message outside Spam and Trash (a row wholly there lists no labels: the server keeps one list of places for both the lists that hold a row and its labels, so `labelable` in `label-menu.tsx` leaves such rows out): a checkbox per label, ticked from what the conversations have, a dash for one some of them have (pressing it goes to all, none, then back to some), and **Apply** under the list, disabled until something changed, which sends every change as one request, focus back on More; Escape or a click outside sends nothing.
-    It waits, saying so, while the ticks add or remove more than the contract's limit for one change ("Add or remove up to 100 at once.").
-  - **Label chips** under the account line: the Inbox while the conversation is in it, then each of its labels by path, in the sidebar's order, as the list's Inbox chip (the `secondary` badge, rounded rather than a pill, so a long path wraps inside it; the recipient chips' sizes to touch, 36 px with a 44 px × target), on React Aria's `TagGroup`.
-    Each opens its list and has an × that sends at once: the Inbox's runs Archive, a label's takes that label off.
-    One Tab stop reaches them; arrow keys move between them, Delete or Backspace removes one; with the last gone, focus goes to the title.
-    An account that takes no actions has chips without ×.
-    No chip for Spam or Trash, whose toolbar already says where the conversation is.
-- Title (22 px), the account mark, the message count.
-  The title and account draw from the list's row at once; "Loading messages..." stands under them until the messages come, and the view takes focus, so a screen reader starts at the subject.
-  The newest message and every unread one start open; the others fold to one row: avatar, sender, preview, a paperclip when amplop knows it has attachments (only once its content was fetched: the last 90 days' in the background, older ones when opened, so an older unopened message shows none), date (as the message list dates rows), one line from a 512 px pane, two below.
-  The first message and the newest three always show; between them, a run of two or more folded messages the member has not opened or folded becomes one "N more messages" row, which shows them all, folded; a message the member opened or folded keeps its own row, so one folded again never disappears into the run.
-  Pressing a row opens its message, which only then loads its content; a click on an open message's header, or its avatar, folds it.
-  Rows fill the band between their hairlines on hover, square, with an inset focus ring.
-- An open message: 36 px avatar (the list's size, so names line up), unringed: a conversation is one account's, which the account mark under the title names, so a ring, as in a list filtered to one account, would say nothing (the list rings rows only where accounts mix); the sender's name and full address (every sender's, when there are several) on one line while both fit, the address moving to the next line whole, never cut, since its domain tells real mail from fake; the date ("14 Nov 2026, 6:18 pm": amplop's words, the browser's clock, the day and time in full on hover), which moves to the "to" line in a pane under 512 px.
-  "to ..." (recipient names, "me" for the account, "to no one" when there are none) and a 20 px chevron that shows the details inline below: From, Reply-To, To, Cc (each lists 10 addresses, then "Show all N"), Date, Received by; labels beside values from 512 px, above them below.
-  A Reply-To at a domain none of the senders is at gets its own line, "Replies go to ..., not the sender.", in muted text, not a warning: a Reply-To at the sender's own domain, as newsletters use, is not called out, nor is one on a message the account sent, which is answered to its To.
-  A message with no From reads "Unknown sender"; a name that is its address shows once; a group without an address ("Undisclosed recipients") shows its name alone.
-  A message answering one other than the row just above says which, under the sender: "In reply to Ana Lima on 2 Nov 2026, 9:00 am", a muted link ("Links") naming the answered message by its sender and its own header's date, so two messages from one sender on one day stay apart; "on" keeps the date from reading as one more sender.
-  It opens that message, out of "N more messages" if it was there, scrolls it to the pane's top under the toolbar, focuses the message, and flashes it ("Motion"), so the press shows even when the message was open and in sight (Gmail shows a thread flat by date, so a late reply to an early message otherwise reads as answering the one above it).
-  The pane's scroll padding follows the pinned toolbar's height, so nothing focused or scrolled to sits under it.
-  After the date: Reply, Reply all when others received it, and More (Forward / Mark unread from here, Star this message, Delete this message / Show original, Download .eml), each only once built.
-  They end the sender's line at every width, in `foreground`, so they never move from one message to the next; a 32 px box overhanging the 20 px line, whose target ::before grows to 44 px on touch without growing the line, 12 px apart there so the targets do not meet.
-- Reply on a message opens the conversation's one editor right below that message; Reply and Reply all after the last message answer the newest, so the editor opens at the bottom.
-  While it is open every Reply hides, so a second never replaces typed text; Discard returns focus to the Reply that opened it.
-  If sync removes the message being answered, its place keeps "The message you're answering was deleted." and the editor below it, until the member sends or discards.
-  A sent reply's status shows at the bottom, where the reply lands, as the newest message.
-- An HTML body sits on the white `sheet`; a plain-text body keeps the theme's surface.
-  The frame grows to the body and the pane scrolls; wider mail scales to fit down to 60%, then scrolls sideways.
-  A notice explains hidden remote images, with "Show images".
-- Attachments, after the bodies, as chips 8 px apart that wrap.
-  A chip is a link that downloads the file: 36 px (44 px coarse), radius 8, an `input` outline on `card`, `accent` on hover.
-  It holds a 16 px type icon in `muted-foreground` (image, audio, video, document, spreadsheet, archive, other), the name at 14 px, and the size as meta, tabular (`640 bytes`, `36 KB`, `2.4 MB`).
-  A name that does not fit is cut in the middle (`Q3-report-north...-final-v12.xlsx`): its start shortens first, down to a character and its ellipsis, then the up to 10 characters before the extension, which tell similar files apart; the extension always shows.
-  A cut name shows whole, wrapped, in a tooltip on hover and keyboard focus; screen readers read it whole.
-  A file the sender left unnamed reads "Unnamed file".
-- A plain-text body longer than about 100 KB shows its start, then "This message is long, so amplop shows only its start." with a "Download the whole text" link, as secondary text.
-  A message with no text says "This message has no text."
-  Content loads behind "Loading message..." after 300 ms; a failed load is a `ReadError` with Try again.
-
 ### Compose and reply
 
 - **Reply** opens inline below the message answered (the newest, from the labelled Reply and Reply all buttons after it; an older one, from its header's Reply); one editor per conversation; From is the receiving account, changeable and always visible; a hidden "Re:" subject; Ctrl/Cmd+Enter sends.
@@ -543,6 +472,8 @@ A limit of one feature is in that feature's README.
 - No tool checks keyboard reach, and no accessibility checker, e.g. axe, runs in a browser.
   Static lint rules run, and tests check the focus ring on the shared controls, the badges' contrast and the tokens' contrast.
   Reopened by a contrast or missing-name problem that reaches a member, or by a public claim of WCAG support.
+- Icon buttons are named only by their tooltips, which a touch screen never shows, as in Gmail's app, e.g. the reading pane's toolbar, Check for new mail, the theme choice, the picking bar, and the compose window's buttons.
+  Reopened by a member on a touch screen who can't tell what a button does.
 
 ## Checking a screen
 

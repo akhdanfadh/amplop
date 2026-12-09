@@ -86,8 +86,8 @@ export function replyDefaults(
 }
 
 /**
- * othersReceived reports whether Reply all would reach someone Reply
- * leaves out, so the conversation offers it (DESIGN.md, "Reading pane").
+ * othersReceived reports whether Reply all would reach someone Reply leaves
+ * out, so the conversation offers it.
  */
 export function othersReceived(
   message: AnsweredMessage,
