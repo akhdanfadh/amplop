@@ -43,7 +43,7 @@ func clientStack(t *testing.T) (*mailstore.DB, *pgx.Conn, string) {
 	_, err = conn.Exec(t.Context(), fmt.Sprintf("ALTER TABLE connected_accounts ALTER COLUMN id RESTART WITH %d", firstAccountID))
 	require.NoError(t, err)
 
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
@@ -121,7 +121,7 @@ func TestClientSync(t *testing.T) {
 	// When an account is connected, and its sync enqueued again.
 	account, err := connectAdmin(t, db, conn)
 	require.NoError(t, err)
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)

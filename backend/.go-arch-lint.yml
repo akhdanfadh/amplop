@@ -278,7 +278,7 @@ deps:
   mail-sqlc:
     canUse: [pgx]
   dbosutil:
-    mayDependOn: [logging]
+    mayDependOn: [logging, postgres]
     canUse: [dbos-sdk, pgx]
   # The HTTP kit imports no feature: identity's access check reaches it as
   # a value of the kit's own Checker interface.

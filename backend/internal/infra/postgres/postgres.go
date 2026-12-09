@@ -4,12 +4,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // defaultConnectTimeout bounds each new connection unless the URL sets
 // connect_timeout. pgx has no default, so a silent host would hang it.
 const defaultConnectTimeout = 5 * time.Second
+
+// maxConnsParam is pgxpool's URL parameter for a pool's size.
+const maxConnsParam = "pool_max_conns"
 
 // Open connects to url and checks that the database answers, so a wrong
 // URL fails at startup instead of on the first request. Its connections
@@ -21,7 +25,21 @@ func Open(ctx context.Context, url, name string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return open(ctx, cfg)
+}
 
+// OpenSized is [Open] for a pool of at most size connections, unless url
+// sets pool_max_conns, which then sizes it as it sizes every pool.
+func OpenSized(ctx context.Context, url, name string, size int32) (*pgxpool.Pool, error) {
+	cfg, err := sizedPoolConfig(url, name, size)
+	if err != nil {
+		return nil, err
+	}
+	return open(ctx, cfg)
+}
+
+// open opens the pool cfg describes and checks that the database answers.
+func open(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	// AfterConnect holds one function: a later hook must call
 	// refuseZeroTime itself.
 	cfg.AfterConnect = refuseZeroTime
@@ -53,6 +71,27 @@ func poolConfig(url, name string) (*pgxpool.Config, error) {
 	// The operator's own name wins: pgx has read the URL and PGAPPNAME.
 	if _, set := cfg.ConnConfig.RuntimeParams["application_name"]; !set {
 		cfg.ConnConfig.RuntimeParams["application_name"] = name
+	}
+	return cfg, nil
+}
+
+// sizedPoolConfig is poolConfig with at most size connections, unless url
+// sets pool_max_conns.
+func sizedPoolConfig(url, name string, size int32) (*pgxpool.Config, error) {
+	cfg, err := poolConfig(url, name)
+	if err != nil {
+		return nil, err
+	}
+
+	// pgxpool reads pool_max_conns and drops it, so only pgconn's parse
+	// shows whether url set it: pgconn keeps a URL parameter it does not
+	// know as a runtime parameter (pgconn.ParseConfig).
+	conn, err := pgconn.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if _, set := conn.RuntimeParams[maxConnsParam]; !set {
+		cfg.MaxConns = size
 	}
 	return cfg, nil
 }

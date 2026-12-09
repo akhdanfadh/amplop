@@ -37,6 +37,10 @@ import (
 // from amplop's other advisory locks.
 const nameLockPrefix = "amplop.worker-name:"
 
+// dbosClientSuffix ends the name a copy's DBOS client's connections show
+// under, after the copy's own pool's, e.g. "amplop api dbos client".
+const dbosClientSuffix = " dbos client"
+
 // ErrNameHeld means another copy holds the copy's name, so the copy
 // refused to start.
 var ErrNameHeld = errors.New("the copy's name is held")
@@ -152,7 +156,7 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	}
 	// Not ctx: it ends once the stop begins, while requests drain and
 	// running steps unwind; the client closes after them.
-	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), logger)
+	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), poolName(cfg)+dbosClientSuffix, logger)
 	if err != nil {
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)

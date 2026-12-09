@@ -34,7 +34,7 @@ func clientStack(t *testing.T) (*identitystore.DB, *pgx.Conn, string) {
 	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
 	require.NoError(t, err)
 
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
@@ -109,7 +109,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	// Given a recovery whose enqueue waits for a lock held elsewhere, on a
 	// pool of its own the test closes.
 	_, conn, url := clientStack(t)
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)

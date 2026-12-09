@@ -132,7 +132,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// 2. Open a DBOS client, which saves the notice for the worker in the
 	// recovery's transaction. DBOS's progress lines would only clutter the
 	// command's output.
-	client, err := dbosutil.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
+	client, err := dbosutil.NewClient(ctx, url.Reveal(), "amplop recover-admin dbos client", slog.New(slog.DiscardHandler))
 	if err != nil {
 		return errors.New("cannot open background work for recovery; run amplop migrate first")
 	}

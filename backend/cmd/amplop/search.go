@@ -29,7 +29,7 @@ func rebuildSearch(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	// DBOS's progress lines would only clutter the command's output.
-	client, err := dbosutil.NewClient(ctx, url.Reveal(), slog.New(slog.DiscardHandler))
+	client, err := dbosutil.NewClient(ctx, url.Reveal(), "amplop rebuild-search dbos client", slog.New(slog.DiscardHandler))
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}

@@ -162,14 +162,14 @@ keeps a queue's saved settings rather than resetting them, so a change
 to a queue's options in code needs its own update.
 
 Each copy opens three kinds of PostgreSQL connections: amplop's own
-pool, the DBOS client's pool, and, in a copy that runs jobs, the
+pool, its DBOS client's pool, and, in a copy that runs jobs, the
 worker's DBOS pool and the one connection that holds its name's lock.
 amplop's pool takes pgxpool's default size
 ([`pool_max_conns`](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig)),
 and the worker's takes DBOS's ([Go configuration
-reference](https://docs.dbos.dev/golang/reference/configuration)). DBOS
-sizes the client's pool as it sizes the worker's, though its reference
-documents only the worker's size. A `pool_max_conns` parameter in
+reference](https://docs.dbos.dev/golang/reference/configuration)).
+The client's pool takes `clientPoolSize`
+(`internal/infra/dbosutil/client.go`). A `pool_max_conns` parameter in
 `AMPLOP_DATABASE_URL` sizes all three pools at once, and DBOS's
 [FAQ](https://docs.dbos.dev/faq) asks for no value below 5. Count every
 copy's pools against PostgreSQL's `max_connections`.
@@ -1069,13 +1069,18 @@ In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
 `migrate`'s and `recover-admin`'s show as `amplop migrate` and
-`amplop recover-admin`. The connection that holds a copy's [lock on its
-name](#which-worker-resumes-what) shows as `amplop name-lock` and the
-name, e.g. `amplop name-lock worker`. `AMPLOP_DATABASE_URL` or
-`PGAPPNAME` setting `application_name` replaces each of these names.
-PostgreSQL keeps only a name's first bytes (`NAMEDATALEN`, less one), so
-long names that share their start may show under one name. The
-connections DBOS opens for background work show as `amplop` either way.
+`amplop recover-admin`. A copy's DBOS client's connections show as the
+copy's own name and `dbos client`, e.g. `amplop api dbos client` or
+`amplop all worker dbos client`; `recover-admin`'s and
+`rebuild-search`'s show as `amplop recover-admin dbos client` and
+`amplop rebuild-search dbos client`. The connection that holds a copy's
+[lock on its name](#which-worker-resumes-what) shows as
+`amplop name-lock` and the name, e.g. `amplop name-lock worker`.
+`AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
+each of these names. PostgreSQL keeps only a name's first bytes
+(`NAMEDATALEN`, less one), so long names that share their start may show
+under one name. The worker's DBOS connections show as `amplop` either
+way.
 
 ### Message content store
 

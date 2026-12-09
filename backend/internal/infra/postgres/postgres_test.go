@@ -65,6 +65,27 @@ func TestPoolConfigNameEnvironment(t *testing.T) {
 	assert.Equal(t, "mail-jobs", cfg.ConnConfig.RuntimeParams["application_name"])
 }
 
+// A sized pool holds the size it is given, unless the URL sets
+// pool_max_conns, in URL or keyword/value form.
+func TestPoolConfigSize(t *testing.T) {
+	cases := map[string]struct {
+		url  string
+		want int32
+	}{
+		"default":               {"postgres://u:p@db/amplop", 3},
+		"URL sets it":           {"postgres://u:p@db/amplop?pool_max_conns=10", 10},
+		"keyword/value sets it": {"host=db user=u dbname=amplop pool_max_conns=10", 10},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := sizedPoolConfig(c.url, "amplop api", 3)
+			require.NoError(t, err)
+
+			assert.Equal(t, c.want, cfg.MaxConns)
+		})
+	}
+}
+
 // A host that accepts connections but never answers, e.g. behind a broken
 // firewall, must not hang startup or migrate: both give up on their own,
 // before ctx ends.
