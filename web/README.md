@@ -57,38 +57,27 @@ To upgrade, change the `vite-plus` version there, run `pnpm install`, then `pnpm
 
 ## Source layout
 
-Keep code for one feature together, including its form schemas and tests, and put shared code in the folder for its responsibility.
-A feature's folder sits in one of the server's two areas, `src/features/identity` or `src/features/mail` ([Package layout](../backend/README.md#package-layout)), so a new feature is a new folder in its area.
+Code for one feature stays together, with its form schemas and tests, and shared code sits in the folder for its job.
+A feature's folder sits in one of the server's two areas ([Package layout](../backend/README.md#package-layout)), so a new feature is a new folder in its area.
 Lint holds what may import what, and its settings say why (`config/lint.ts`).
-What each folder holds:
 
-- `src/features/identity/setup`: the `/setup` page, its first-admin form, validation, and the installation gate.
-- `src/features/identity/auth`: the sign-in page, its password and code forms, validation, session messages, and the code step's rule for when a sign-in has ended.
-- `src/features/identity/totp`: two-factor's page under Security and the `/two-factor-setup` page, the setup both run (`useSetupFlow`), backup-code replacement, turning it off, and Security's two-factor section.
-- `src/features/identity/sessions`: the signed-in browser list and ending sessions.
-- `src/features/identity/security`: the Security page, which puts the Email, two-factor, and session sections together and signs this browser out, and its name, which the settings sidebar and two-factor's way back share.
-- `src/features/identity/email-verification`: the Security page's Email section, the `/verify-email` page, and their wording.
-- `src/features/identity/system-email`: the System email page, its settings form and schema, the test message form and its result wording, and whether the saved settings passed a test (`systemEmailState`), which the badge and the setup reminder share.
-- `src/features/identity/setup-reminder`: the banners for each setup step the signed-in member owes (`SetupReminder`), and their wording.
-- `src/features/identity/members`: the Members page, the member list's columns and cells, the table with its confirmation dialog, and its wording.
-- `src/features/identity/registration`: the Registration page with its section and badge, the `/register` and `/register/complete` pages with their forms, and their wording.
-- `src/features/identity/password-reset`: the `/forgot-password` and `/reset-password` pages with their forms, the reset form's schema, and their wording.
-- `src/features/mail/connected-accounts`: the Connected accounts page and its section with its connect, rename, check, reconnect, and disconnect actions, the banner every signed-in page shows while syncing has stopped, and the page's wording, including each way a connection can end and where each sync stands.
-- `src/features/mail/messages`: the conversation view (`ConversationView`); what the Outbox shares, i.e. the reading pane's frame (`ReadingPane`), an open message (`OpenMessage`), and the pane while nothing is open (`EmptyPane`); a message's content, its HTML and plain-text bodies, sizing the body's frame, plain-text links, the header's wording, and whether a Reply-To sends replies to another domain (`reply-to.ts`).
-- `src/features/mail/outgoing-messages`: the compose window, the store that owns it (`compose-store.ts`), its form and schema, the reply editor with its defaults and schema, the parts both editors share (`editor.tsx`: the card, the recipient rows, the send's key), the Outbox page, its rows and reading pane, the one read every status comes from (`outbox.ts`), one message's status with Send again and Edit and send, their wording, and when the Outbox reads again (`pollWhile`).
-- `src/features/mail/conversations`: the mail frame's sidebar, its places and their names, the conversation list and its rows, the reading pane and its toolbar, mail's TanStack DB collections (`mail-data.ts`), what actions guess and which places a conversation is in (`rules.ts`), each action's words (`words.ts`), running an action on one conversation or many (`perform.ts`) and its Undo bar (`undo.tsx`), picking rows, in a place's list and a search's results alike (`picking.ts`, whose `usePickingGrid` both lists use), and the bar that acts on them (`picking-bar.tsx`), the member's labels in the sidebar's order and where a move can leave (`labels.ts`), More's Move to and Labels pickers (`label-menu.tsx`), the reading pane's label chips (`label-chips.tsx`), the New label and Edit label dialog (`label-dialog.tsx`), a sidebar label's menu and its delete (`label-actions.tsx`), the page of a label gone (`label-gone.tsx`), how a row shows its date and people, and the address Back to mail returns to.
-- `src/app`: the code around the pages, which draws features: the shell around every page (`AppShell`), the signed-in frame (`Frame`) and its member menu, and the settings sidebar.
-- `src/components`: shared components, such as the password input, the request error under a form, the status badge, the link styles, the banner, the offline banner, and the banner of a session that ended on an open page (`SessionEndedBanner`, `SignInAgain`), the box on the frame's top bar a page puts its own bar in (`useTopBarSlot`), the recipient chips input (`RecipientInput`), and the pages for loading, failure, and Page not found, and `SignedOutPage`, the card every signed-out page puts its content in, with `OutcomeLinks` for the buttons of its outcome screens, and the settings page layout (`SettingsPage`, `SettingsSection`) every settings page uses.
-  `ui/` holds the shadcn components we own.
-  `form/` is the form kit, kept together because its parts only work as one: `useAppForm` with the field kinds and the form parts it is built from, and `useFormRequest`, which sends a form's values and whose check plugs into it; "Forms" below says how to use it.
-- `src/api`: generated client and schemas, transport, shared validation and error messages, retry handling, the cached read every loader uses (`cachedRead`, `cachedLoader`), the report of every 401 (`onUnauthorized`), reading the signed-in session (`readSession`, `useSignedInSession`, `resetSession`), and ending what the app holds for a member (`clearAccountData`), which every other holder of a member's data joins (`onAccountDataClear`), and the one rule for a session that ends on an open page (`watchSessionEnd`, `useHeldWork`).
-- `src/lib`: code that knows no feature and no React, such as keeping the secret of an emailed link, keeping a server's field error through a blur, splitting typed recipients into addresses (`recipients.ts`), or writing dates and times (`datetime.ts`).
-- `src/hooks`: React hooks shared by features, such as a page reading its link's secret, the layout the window's width allows, or a page focusing its heading once a closing drawer lets go (`useFocusOnOpen`).
-- `src/routes`: one file per route.
-  It holds the route's address, guard, loader, search rule, and tab title, and names its page, which lives in its feature's folder.
-- `src/test`: setup for the tests, the fake server (`fakeServer`), `appRouter`, the app's router loaded at an address, `stubRouter`, a made-up router around one component, `testQueryClient`, a test's query cache, and the API contract (`contract`).
-- `src/styles.css`: the tokens and base styles.
-  Beside it, `react-aria-pressable.css` holds a React Aria rule the Content-Security-Policy would otherwise block; the file says why.
+```text
+src/
+  api/          the generated client, the transport, errors, retries, the session
+  app/          what is drawn round every page: the shell, the signed-in frame, the settings sidebar
+  components/   shared components; ui/ holds the shadcn components, form/ the form kit
+  features/
+    identity/   accounts, sign-in, two-factor, registration, system email
+    mail/       connected accounts and the mail in them
+  hooks/        React hooks no one feature owns
+  lib/          plain functions that use no React, e.g. dates, recipients, the theme
+  routes/       one file per route: its address, guard, loader and tab title
+  test/         the test kit: the fake server, the fake clock, the two routers
+  router.tsx    the app's router and what every page gets from it
+  styles.css    the tokens and base styles
+```
+
+How an area's features fit together is in its README: `src/features/identity/README.md` and `src/features/mail/README.md`, with `src/features/mail/conversations/README.md` for mail's largest folder.
 
 What this layout costs:
 
