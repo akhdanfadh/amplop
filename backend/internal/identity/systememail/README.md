@@ -32,12 +32,13 @@ sequenceDiagram
     SMTP-->>Service: SendError with the step and the cleaned reply
     Note over Service: the warning leaves out a private message's reply (send.go)
     Service->>Service: log the warning
+    Note over Service: a private message's SendError loses the reply too (send.go)
     Service-->>Feature: SendError
 ```
 
 - [`smtp/signin.go`](smtp/signin.go): what a failed sign-in keeps of the reply.
 - [`smtp/redaction.go`](smtp/redaction.go): what a later reply loses.
-- [`send.go`](send.go): what the warning holds, and when it leaves out the reply ([`Outgoing.Private`](send.go)).
+- [`send.go`](send.go): what the warning holds, and when it and the returned error leave out the reply ([`Outgoing.Private`](send.go)).
 - [`sender.go`](sender.go): when a send is unconfirmed (`unconfirmed=true` in the warning) and when a refusal is permanent ([`SendError`](sender.go)).
 
 A failed sign-in logs, for example:

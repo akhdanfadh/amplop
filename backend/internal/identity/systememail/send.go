@@ -22,6 +22,10 @@ var (
 	// ErrPasswordUnreadable means the saved password cannot be decrypted, e.g.
 	// after its key was removed.
 	ErrPasswordUnreadable = errors.New("the saved system email password cannot be decrypted")
+
+	// errReplyWithheld stands in a private message's [SendError] for the
+	// server's reply, which [Service.Send] does not return.
+	errReplyWithheld = errors.New("the server's reply to a private message is withheld")
 )
 
 // Outgoing is one plain-text message for [Service.Send]. Its From address
@@ -55,8 +59,9 @@ type Outgoing struct {
 // is saved, [ErrNotTested] when [Outgoing.RequireTested] is set and the
 // settings have not passed a test, [ErrPasswordUnreadable] when the
 // password cannot be decrypted, a [*SendError] when the server or network
-// fails, and the [Sender]'s other errors unchanged. Every error after the
-// settings are read comes with their revision.
+// fails, without the server's reply when outgoing is private, and the
+// [Sender]'s other errors unchanged. Every error after the settings are read
+// comes with their revision.
 func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	// 1. Refuse an invalid recipient before reading the settings.
 	to, err := emailaddress.Parse(outgoing.To)
@@ -109,7 +114,32 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		}
 		s.logger.WarnContext(ctx, "system email send failed", attrs...)
 	}
-	return saved.Revision, err
+	return saved.Revision, withheld(err, outgoing.Private)
+}
+
+// withheld returns err with a [SendError]'s Err replaced when private is
+// set: by the context's error for a caller's cancellation, and by
+// [errReplyWithheld] otherwise. It returns err as it is when private is not
+// set.
+func withheld(err error, private bool) error {
+	failed, ok := errors.AsType[*SendError](err)
+	if !private || !ok {
+		return err
+	}
+	copied := *failed
+	switch {
+	// A cancellation stays findable with errors.Is, as for any other
+	// message, but only as the context's own error, which holds no reply.
+	case errors.Is(failed.Err, context.Canceled):
+		copied.Err = context.Canceled
+	case errors.Is(failed.Err, context.DeadlineExceeded):
+		copied.Err = context.DeadlineExceeded
+	// The reply can quote the message, and a caller that logs or returns
+	// the error would carry it on, so only the step and flags leave Send.
+	default:
+		copied.Err = errReplyWithheld
+	}
+	return &copied
 }
 
 // checkSettings returns [ErrNotConfigured] when saved is nil, and

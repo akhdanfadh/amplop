@@ -46,14 +46,14 @@ const (
 	ReasonTimeout   Reason = "timeout"   // The server took too long to answer.
 )
 
-// SendError is a send that failed at Reason's step. Show users the Reason;
-// Err is for logs only, since it can hold the server's reply, which can quote
-// the message. Unconfirmed is set when the whole message, final dot
-// included, was written and the send then failed without a 4xx or 5xx
-// refusal: the server may have accepted it, so sending it again could
-// deliver it twice. Permanent is set when the server refused with a 5xx
-// reply, which RFC 5321 says the same command gets again; a caller that
-// retries can stop.
+// SendError is a send that failed at Reason's step. Show users the Reason; Err
+// is for logs only, since it can hold the server's reply, which can quote the
+// message; [Service.Send] returns a private message's without it. Unconfirmed
+// is set when the whole message, final dot included, was written and the send
+// then failed without a 4xx or 5xx refusal: the server may have accepted it,
+// so sending it again could deliver it twice. Permanent is set when the server
+// refused with a 5xx reply, which RFC 5321 says the same command gets again; a
+// caller that retries can stop.
 //
 // NOTE: servers do not always use codes as RFC 5321 intends, e.g. 552 for
 // a full mailbox, which can clear. Permanent reports the code, not a
