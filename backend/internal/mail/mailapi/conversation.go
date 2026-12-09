@@ -120,6 +120,10 @@ func conversationRowOf(c conversation.Conversation) conversationRow {
 // a mailbox ID.
 const placeMessage = "Choose a view or one of your labels."
 
+// zeroInstantMessage is the input message for an instant that equals Go's
+// zero time.
+const zeroInstantMessage = "expected an instant other than Go's zero time"
+
 // placeOf parses text as a place, or returns a 422 naming the place
 // parameter.
 func placeOf(text string) (conversation.Place, error) {
@@ -232,6 +236,17 @@ type newConversationCountInput struct {
 	Place   string    `query:"place" required:"true" doc:"A view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places. all is every conversation but those only in Spam or Trash; starred is the starred ones of all."`
 	Account int64     `query:"account" minimum:"1" doc:"A connected account's id, to list only its conversations; every account's when left out."`
 	After   time.Time `query:"after" required:"true" doc:"The date of the newest conversation the list shows."`
+}
+
+// Resolve refuses an after that equals Go's zero time.
+func (in *newConversationCountInput) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	// Storage refuses a time never set, which would answer 500. A missing
+	// after reads as zero too, but Huma reports it.
+	if u.Query().Get("after") == "" || !in.After.IsZero() {
+		return nil
+	}
+	return []error{&huma.ErrorDetail{Location: "query.after", Message: zeroInstantMessage}}
 }
 
 type newConversationCount struct {

@@ -181,7 +181,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 	var first account.User
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) (err error) {
 		first, err = db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-			return setup.Admin{Email: "first@example.com", PasswordHash: setupTestHash}, pause()
+			return setup.Admin{Email: "first@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, pause()
 		})
 		return err
 	})
@@ -200,7 +200,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 			if state.AdminExists {
 				return setup.Admin{}, setup.ErrDone
 			}
-			return setup.Admin{Email: "second@example.com", PasswordHash: setupTestHash}, nil
+			return setup.Admin{Email: "second@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
 		})
 		return err
 	}, "second claim did not wait on the table lock")
@@ -250,7 +250,7 @@ func TestUpdateSetupRejected(t *testing.T) {
 	rejected := errors.New("claim rejected")
 
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, rejected
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, rejected
 	})
 
 	require.ErrorIs(t, err, rejected)

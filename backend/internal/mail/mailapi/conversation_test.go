@@ -199,6 +199,17 @@ func TestCountAfterNoAnchor(t *testing.T) {
 	assert.Zero(t, conversations.calls)
 }
 
+// Go's zero time is no list's newest date.
+func TestCountAfterZeroTime(t *testing.T) {
+	conversations := &fakeConversations{}
+	api := newConversationsAPI(conversations)
+
+	response := requestAuthenticated(api, http.MethodGet, "/conversations/new-count?place=inbox&after=0001-01-01T00%3A00%3A00Z", "")
+
+	require.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
+	assert.Zero(t, conversations.calls)
+}
+
 // ========================
 // Place list
 // ========================

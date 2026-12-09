@@ -55,7 +55,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	require.NoError(t, err)
 	id, ciphertext, err := ring.Seal([]byte(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
 	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: id, Ciphertext: ciphertext, ConfirmedAt: &f.now, LastStep: -1}))
+	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: id, Ciphertext: ciphertext, ConfirmedAt: &f.now, LastStep: -1, StartedAt: f.now}))
 	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: user.ID, CodeHash: hashPassword(t, "ABCDEFGHJK")}))
 	f.code, err = hotp.GenerateCode(confirmationSecret, uint64(f.now.Unix()/30))
 	require.NoError(t, err)

@@ -56,7 +56,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash}, nil
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
 	})
 	require.NoError(t, err)
 	require.Positive(t, user.ID)
@@ -69,7 +69,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	keyID, ciphertext, err := ring.Seal([]byte(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
 	require.NoError(t, err)
 	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
-	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{KeyID: "1", Ciphertext: []byte("other ciphertext"), ConfirmedAt: &now, LastStep: 1}))
+	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{KeyID: "1", Ciphertext: []byte("other ciphertext"), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))
 	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: otherUser, CodeHash: setupTestHash}))
 
 	// This cookie is the base64url encoding of 32 zero bytes.

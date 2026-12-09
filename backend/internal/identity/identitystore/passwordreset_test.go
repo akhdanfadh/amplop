@@ -291,10 +291,10 @@ func TestPasswordResetCompleteRollsBack(t *testing.T) {
 	refused := errors.New("refused")
 
 	_, refusedErr := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-		return passwordreset.CompleteChange{PasswordHash: "unused"}, refused
+		return passwordreset.CompleteChange{PasswordHash: "unused", ChangedAt: resetNow}, refused
 	})
 	_, missingErr := f.db.CompletePasswordReset(t.Context(), sha256.Sum256([]byte("unknown")), func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-		return passwordreset.CompleteChange{PasswordHash: "unused"}, nil
+		return passwordreset.CompleteChange{PasswordHash: "unused", ChangedAt: resetNow}, nil
 	})
 
 	require.ErrorIs(t, refusedErr, refused)
@@ -394,7 +394,7 @@ func TestPasswordResetCompleteSerializes(t *testing.T) {
 	// Given a completion that holds the member's lock in its callback.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := f.db.CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			return passwordreset.CompleteChange{PasswordHash: "first"}, pause()
+			return passwordreset.CompleteChange{PasswordHash: "first", ChangedAt: resetNow}, pause()
 		})
 		return err
 	})
@@ -458,7 +458,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 	// Given a completion that holds the member's lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
 		_, err := New(f.db.pool, fakeNoticeJobs{}).CompletePasswordReset(t.Context(), hash, func(passwordreset.CompleteState) (passwordreset.CompleteChange, error) {
-			return passwordreset.CompleteChange{PasswordHash: "reset"}, pause()
+			return passwordreset.CompleteChange{PasswordHash: "reset", ChangedAt: resetNow}, pause()
 		})
 		return err
 	})

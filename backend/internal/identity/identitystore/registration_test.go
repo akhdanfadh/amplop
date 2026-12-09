@@ -556,7 +556,7 @@ func TestSetupWaitsForCompletion(t *testing.T) {
 	finish := holdCompletion(t, db, hash, "visitor@example.org")
 	claimed := postgrestest.Blocked(t, db.pool, func() error {
 		_, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-			return setup.Admin{Email: "admin@example.org", PasswordHash: "unused"}, nil
+			return setup.Admin{Email: "admin@example.org", PasswordHash: "unused", CreatedAt: fixtureTime}, nil
 		})
 		return err
 	}, "setup did not wait for the completion")

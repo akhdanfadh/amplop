@@ -46,6 +46,10 @@ const checkViolation = "23514"
 
 var discard = slog.New(slog.DiscardHandler)
 
+// fixtureTime fills a time the service sets from its clock, e.g. when an
+// administrator was created. The pool refuses Go's zero time.
+var fixtureTime = time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+
 // migratedConn returns a connection to a new database with every migration
 // applied, closed when the test ends.
 func migratedConn(t *testing.T) *pgx.Conn {
