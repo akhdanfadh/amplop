@@ -1,276 +1,164 @@
 # AGENTS.md for `web/`
 
-How web code and its tests are written. `../AGENTS.md` holds what
-crosses the server and the web app, e.g. the API contract and the rules
-for docs and comments. Before changing a screen, a component, or
-interface text, read `DESIGN.md`; `README.md` says how to run, build,
-and check.
+How web code and its tests are written.
+`../AGENTS.md` holds what crosses the server and the web app, e.g. the API contract and the rules for docs and comments.
+Before changing a screen, a component, or interface text, read `DESIGN.md`; `README.md` says how to run, build, and check.
 
-A rule that lint or a test holds is not written here: run `make lint`,
-do what its message says, and read the comment beside the setting in
-`config/lint.ts` for the reason. Two messages need more than they say:
+A rule that lint or a test holds is not written here: run `make lint`, do what its message says, and read the comment beside the setting in `config/lint.ts` for the reason.
+Two messages need more than they say:
 
-- "JSX nesting depth ... exceeds the configured maximum of 0", in a
-  route file: a route file draws nothing. Move the markup into a page in
-  its feature and hand it what the route read as props. A new layout
-  route joins `layoutRoutes` in `config/lint.ts`.
-- "Imported module should be assigned": an import made only for what a
-  module does as it loads is a decision, and joins that rule's `allow`
-  list in `config/lint.ts` with its reason.
+- "JSX nesting depth ... exceeds the configured maximum of 0", in a route file: a route file draws nothing.
+  Move the markup into a page in its feature and hand it what the route read as props.
+  A new layout route joins `layoutRoutes` in `config/lint.ts`.
+- "Imported module should be assigned": an import made only for what a module does as it loads is a decision, and joins that rule's `allow` list in `config/lint.ts` with its reason.
 
 ## Files and names
 
 - Keep a feature's folder flat until it needs more structure.
-- A file's name leaves out what its folder already says, e.g.
-  `src/features/identity/setup/form.tsx` exports `SetupForm`. Keep a
-  name that tells one operation from another, e.g.
-  `src/features/identity/auth/sign-in-form.tsx`.
-- The page a feature's folder is named for is `page.tsx`, e.g.
-  `src/features/identity/members/page.tsx` exports `MembersPage`. Any
-  other page takes its route's name, e.g.
-  `src/features/identity/password-reset/forgot-password-page.tsx`, or
-  `src/features/identity/auth/sign-in-page.tsx`, whose folder holds more
-  than sign-in.
-- A page's file exports only the page and its types. Its route's guard
-  and head, and its loader unless the route splits it off, are in the
-  app's first download, and one that imported a value from the page's
-  file would bring the whole page with it.
-- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
-  comments in `pnpm-workspace.yaml`.
+- A file's name leaves out what its folder already says, e.g. `src/features/identity/setup/form.tsx` exports `SetupForm`.
+  Keep a name that tells one operation from another, e.g. `src/features/identity/auth/sign-in-form.tsx`.
+- The page a feature's folder is named for is `page.tsx`, e.g. `src/features/identity/members/page.tsx` exports `MembersPage`.
+  Any other page takes its route's name, e.g. `src/features/identity/password-reset/forgot-password-page.tsx`, or `src/features/identity/auth/sign-in-page.tsx`, whose folder holds more than sign-in.
+- A page's file exports only the page and its types.
+  Its route's guard and head, and its loader unless the route splits it off, are in the app's first download, and one that imported a value from the page's file would bring the whole page with it.
+- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE comments in `pnpm-workspace.yaml`.
 
 ## Reading and writing data
 
-- `useQuery` is for GET operations, through the operation's generated
-  hook, e.g. `useGetHealth()`, or its generated query options.
-- A mail action, e.g. Archive, writes through mail's TanStack DB
-  collection with `runAction`, not through its mutation hook, so every
-  list shows the change at once and a refusal puts it back. An action
-  the member presses goes through `perform`.
-- A page never handles a 401 itself: `transport` tells the one
-  session-end rule (`watchSessionEnd`, `README.md` "Routes"). A read's
-  401 is left out of what the page shows; a write the member pressed
-  says why it failed, as any failure does.
-- `ApiError.status` is the actual HTTP status. Its optional `problem` is
-  received data; use `status` for request decisions and preserve missing
-  problems as missing.
-- A feature with its own advice after a write whose outcome is unknown
-  uses the helpers beside `userMessage`, e.g. `uncertainMessage`,
-  instead of repeating their rules.
+- `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
+- A mail action, e.g. Archive, writes through mail's TanStack DB collection with `runAction`, not through its mutation hook, so every list shows the change at once and a refusal puts it back.
+  An action the member presses goes through `perform`.
+- A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
+  A read's 401 is left out of what the page shows; a write the member pressed says why it failed, as any failure does.
+- `ApiError.status` is the actual HTTP status.
+  Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
+- A feature with its own advice after a write whose outcome is unknown uses the helpers beside `userMessage`, e.g. `uncertainMessage`, instead of repeating their rules.
 
 ## Components and styling
 
-- `src/components/ui` is our code: edit a component to pass lint. Add
-  one with `make web-add-ui NAME=dialog`, then read it: some registry
-  files lag React Aria.
-- Before `shadcn add --overwrite`, which brings the registry's version
-  back, read the component's `DESIGN:` paragraph on its main part, where
-  it has one: it says how ours differs.
-- React Aria components take React Aria props: `isDisabled`, not
-  `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a
-  checkbox or switch.
-- A button whose write the screen waits for gets `isPending` while it
-  runs, not `isDisabled`: a disabled button leaves the tab order, and a
-  pending one keeps focus and ignores presses. Where a confirmation
-  closes at once, the button that opened it gets `isPending`, so focus
-  has a place when the dialog closes. A mail action shows its result at
-  once and needs none. The pending label says what is running, e.g.
-  "Disconnecting...": React Aria announces the label, not a busy state
-  ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
+- `src/components/ui` is our code: edit a component to pass lint.
+  Add one with `make web-add-ui NAME=dialog`, then read it: some registry files lag React Aria.
+- Before `shadcn add --overwrite`, which brings the registry's version back, read the component's `DESIGN:` paragraph on its main part, where it has one: it says how ours differs.
+- React Aria components take React Aria props: `isDisabled`, not `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or switch.
+- A button whose write the screen waits for gets `isPending` while it runs, not `isDisabled`: a disabled button leaves the tab order, and a pending one keeps focus and ignores presses.
+  Where a confirmation closes at once, the button that opened it gets `isPending`, so focus has a place when the dialog closes.
+  A mail action shows its result at once and needs none.
+  The pending label says what is running, e.g. "Disconnecting...": React Aria announces the label, not a busy state ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
   Other buttons the write blocks get `isDisabled`.
-- A focus ring uses React Aria's `data-focus-visible` and the
-  `focus-ring` utility from `src/styles.css`, never `:focus-visible` on
-  a React Aria part
-  ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
+- A focus ring uses React Aria's `data-focus-visible` and the `focus-ring` utility from `src/styles.css`, never `:focus-visible` on a React Aria part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
   A text field rings on any focus (`data-focused`), a click included.
-- A mark made of a fill or a shadow, e.g. the open item's bar, the
-  chosen theme, or a popover's outline, gets a `forced-colors:` variant
-  that keeps it in Windows' contrast themes, which drop both.
-- A class string outside `className`, `cn(...)` and `cva(...)` is kept
-  under a name ending in `Class`, `Classes`, or `ClassName`: lint reads
-  no other.
-- A table uses [TanStack Table](https://tanstack.com/table), even for a
-  plain list, so every table shares typed column definitions and cell
-  data, and sorting or paging can be added without a rewrite. A table
-  used in one place calls `useTable` directly, with its column
-  definitions and features at module scope in a `columns.tsx` beside it,
-  as `src/features/identity/members` does. Values that cells need from
-  the component, such as handlers, go through the table's typed `meta`.
+- A mark made of a fill or a shadow, e.g. the open item's bar, the chosen theme, or a popover's outline, gets a `forced-colors:` variant that keeps it in Windows' contrast themes, which drop both.
+- A class string outside `className`, `cn(...)` and `cva(...)` is kept under a name ending in `Class`, `Classes`, or `ClassName`: lint reads no other.
+- A table uses [TanStack Table](https://tanstack.com/table), even for a plain list, so every table shares typed column definitions and cell data, and sorting or paging can be added without a rewrite.
+  A table used in one place calls `useTable` directly, with its column definitions and features at module scope in a `columns.tsx` beside it, as `src/features/identity/members` does.
+  Values that cells need from the component, such as handlers, go through the table's typed `meta`.
   Move to `createTableHook` once several tables share features or cells.
-  The package ships agent guides for its installed version in
-  `node_modules/@tanstack/react-table/skills`.
+  The package ships agent guides for its installed version in `node_modules/@tanstack/react-table/skills`.
 
 ## Under the Content-Security-Policy
 
-What the policy lets through. `README.md` "Content-Security-Policy" says
-which check runs the app under it.
+What the policy lets through.
+`README.md` "Content-Security-Policy" says which check runs the app under it.
 
-- Scripts: only the build's own files and the shell's inline scripts
-  run. No inline event attributes such as `onclick`. A `script` in the
-  root route's `head` lands in the shell and is allowed; one in any
-  other route's `head` is added in the browser and blocked.
-- Styles: stylesheets and React `style` props work. Any `<style>`
-  element, or a `style` attribute in the shell's HTML, is blocked. A
-  library that adds its own `<style>` needs its rules in a stylesheet,
-  as `InputOTP` does for input-otp: the policy never changes for a
-  library. React Aria's iOS scroll lock adds such a `<style>` while an
-  overlay is open, so an iPhone's console logs a violation. The dialogs,
-  the sidebar's drawer and the menus put `overscroll-contain` on their
-  scrolling area instead, e.g. `DialogOverlay`; `Select`'s list and
-  `Popover` do not.
-- Images, fonts, and requests: only amplop's own origin. No `data:` URLs,
-  no CDNs, and no calls to other sites.
-- Framing: no site, amplop included, may show a page of the app in a
-  frame. A page may frame amplop's own URLs; the message view frames a
-  message body, whose response allows it (`README.md` "Message view").
+- Scripts: only the build's own files and the shell's inline scripts run.
+  No inline event attributes such as `onclick`.
+  A `script` in the root route's `head` lands in the shell and is allowed; one in any other route's `head` is added in the browser and blocked.
+- Styles: stylesheets and React `style` props work.
+  Any `<style>` element, or a `style` attribute in the shell's HTML, is blocked.
+  A library that adds its own `<style>` needs its rules in a stylesheet, as `InputOTP` does for input-otp: the policy never changes for a library.
+  React Aria's iOS scroll lock adds such a `<style>` while an overlay is open, so an iPhone's console logs a violation.
+  The dialogs, the sidebar's drawer and the menus put `overscroll-contain` on their scrolling area instead, e.g. `DialogOverlay`; `Select`'s list and `Popover` do not.
+- Images, fonts, and requests: only amplop's own origin.
+  No `data:` URLs, no CDNs, and no calls to other sites.
+- Framing: no site, amplop included, may show a page of the app in a frame.
+  A page may frame amplop's own URLs; the message view frames a message body, whose response allows it (`README.md` "Message view").
 
 ## Kept in the browser
 
-Any script on amplop's origin can read `localStorage` and
-`sessionStorage`, and another site cannot
-([MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy#cross-origin_data_storage_access)).
-What guards them is what guards the whole page: the Content-Security-Policy
-above and the message body's frame, which runs no script. A script that
-got in could already call the API with the member's session, so a value
-is kept in the browser by what it would reveal at rest, not to hide it
-from scripts. First, what may be kept
-([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)):
+Any script on amplop's origin can read `localStorage` and `sessionStorage`, and another site cannot ([MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy#cross-origin_data_storage_access)).
+What guards them is what guards the whole page: the Content-Security-Policy above and the message body's frame, which runs no script.
+A script that got in could already call the API with the member's session, so a value is kept in the browser by what it would reveal at rest, not to hide it from scripts.
+First, what may be kept ([OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)):
 
-- Never a secret: a session, password, code, or key. The server keeps the
-  session in an `HttpOnly` cookie, which no script reads.
-- A choice, or an ID that means nothing without the API, in
-  `localStorage` for the browser or `sessionStorage` for one tab.
-- Text the member wrote or received only in `sessionStorage`, cleared in
-  each tab that hears the session end, and shown only once the store
-  knows the signed-in member wrote it. A tab the browser restores later
-  heard nothing, and keeps its `sessionStorage` until it signs in or
-  closes: harmless for IDs, which match no other member's accounts, not
-  for text.
-- A key starts with `amplop-`: every sign-in, sign-out, and ended
-  session removes each such key but the browser's own (`browserKeys`),
-  so a new value is the member's unless it joins that list. A value also
-  held in memory, e.g. a collection's rows, empties that copy with
-  `onAccountDataClear`.
+- Never a secret: a session, password, code, or key.
+  The server keeps the session in an `HttpOnly` cookie, which no script reads.
+- A choice, or an ID that means nothing without the API, in `localStorage` for the browser or `sessionStorage` for one tab.
+- Text the member wrote or received only in `sessionStorage`, cleared in each tab that hears the session end, and shown only once the store knows the signed-in member wrote it.
+  A tab the browser restores later heard nothing, and keeps its `sessionStorage` until it signs in or closes: harmless for IDs, which match no other member's accounts, not for text.
+- A key starts with `amplop-`: every sign-in, sign-out, and ended session removes each such key but the browser's own (`browserKeys`), so a new value is the member's unless it joins that list.
+  A value also held in memory, e.g. a collection's rows, empties that copy with `onAccountDataClear`.
 
 Then the way to keep it, by the value's shape:
 
-- Read before the first paint: a plain key that the root route's head
-  script reads, in its own module, as `src/lib/theme.ts` does.
-- One value, replaced whole: a plain key through `localStore`; a tab
-  reads it when it loads, and the last write holds.
-- Rows changed one at a time: a TanStack DB collection from
-  `localStorageCollectionOptions`, read through a live query. In
-  `sessionStorage` the rows are the tab's own, as
-  `src/features/mail/conversations/folds.ts` keeps them. In
-  `localStorage`, give it `window.localStorage` itself: each tab then
-  takes the others' writes into its rows, so its next write keeps them,
-  where a whole set written by hand from an old copy would drop them.
-  Two tabs writing at the same moment can still lose one change; the
-  collection takes no lock
-  ([TanStack DB](https://tanstack.com/db/latest/docs/collections/local-storage-collection#synchronization)).
+- Read before the first paint: a plain key that the root route's head script reads, in its own module, as `src/lib/theme.ts` does.
+- One value, replaced whole: a plain key through `localStore`; a tab reads it when it loads, and the last write holds.
+- Rows changed one at a time: a TanStack DB collection from `localStorageCollectionOptions`, read through a live query.
+  In `sessionStorage` the rows are the tab's own, as `src/features/mail/conversations/folds.ts` keeps them.
+  In `localStorage`, give it `window.localStorage` itself: each tab then takes the others' writes into its rows, so its next write keeps them, where a whole set written by hand from an old copy would drop them.
+  Two tabs writing at the same moment can still lose one change; the collection takes no lock ([TanStack DB](https://tanstack.com/db/latest/docs/collections/local-storage-collection#synchronization)).
 
 ## Tests
 
-`README.md` "Checks and tests" says how to run tests and how to use the
-fake server, the fake clock and the test routers.
+`README.md` "Checks and tests" says how to run tests and how to use the fake server, the fake clock and the test routers.
 
 ### Which harness a test uses
 
 - No test declares an app route again: its id, path, guard, or loader.
-  A page's test opens the page through `appRouter`, the app's own
-  router, and fakes only the server, with `fakeServer`.
-- A component's test renders the component alone, inside `stubRouter`
-  when it needs a router around it. Only a test of the router's own
-  machinery makes up routes, e.g.
-  `src/components/route-states.browser.test.tsx`.
+  A page's test opens the page through `appRouter`, the app's own router, and fakes only the server, with `fakeServer`.
+- A component's test renders the component alone, inside `stubRouter` when it needs a router around it.
+  Only a test of the router's own machinery makes up routes, e.g. `src/components/route-states.browser.test.tsx`.
 
 ### Time
 
-- A test never sleeps or waits out one of the app's timers in real time:
-  a poll, a delay, a press guard, a timeout. It fakes the clock with
-  `fakeClock()` and moves it. Only the transport's unit tests call
-  `vi.useFakeTimers` themselves, and one browser test that fakes only
-  the date, with its reason beside the call.
-- A wait that proves nothing happened moves the clock past where it
-  would have happened, then checks with a plain `expect`. It never
-  sleeps: a sleep as long as the app's own window comes up short on a
-  busy machine.
-- No test sleeps through an alert dialog's press guard or clicks its
-  confirming button: it presses it with `pressInDialog`. Only the
-  guard's own tests click it.
-- A CSS transition or animation is real time too. A test waits for its
-  end by what React Aria marks, e.g. nothing `data-entering` before a
-  size is read, and a position that moves is read inside a retried
-  assertion. Escape closes an open tooltip first, and the pointer rests
-  where the last click was, so a test that closes a drawer or dialog it
-  opened by a click presses its button, or moves the pointer away first.
+- A test never sleeps or waits out one of the app's timers in real time: a poll, a delay, a press guard, a timeout.
+  It fakes the clock with `fakeClock()` and moves it.
+  Only the transport's unit tests call `vi.useFakeTimers` themselves, and one browser test that fakes only the date, with its reason beside the call.
+- A wait that proves nothing happened moves the clock past where it would have happened, then checks with a plain `expect`.
+  It never sleeps: a sleep as long as the app's own window comes up short on a busy machine.
+- No test sleeps through an alert dialog's press guard or clicks its confirming button: it presses it with `pressInDialog`.
+  Only the guard's own tests click it.
+- A CSS transition or animation is real time too.
+  A test waits for its end by what React Aria marks, e.g. nothing `data-entering` before a size is read, and a position that moves is read inside a retried assertion.
+  Escape closes an open tooltip first, and the pointer rests where the last click was, so a test that closes a drawer or dialog it opened by a click presses its button, or moves the pointer away first.
 
 ### Setup and cleanup
 
-- Cleanup is central: `src/test/setup.ts`, `src/test/browser-setup.ts`,
-  and the test settings in `vite.config.ts`. A test file adds none, and
-  its own `afterEach` holds only what no other file needs, e.g. a class
-  it put on `<html>` or its own module's state. `README.md` "Setup and
-  cleanup" names the three files that put a real global or method back
-  themselves.
-- A test makes its stubs and spies in the test or a `beforeEach`: one
-  made once for the whole file is undone before its first test.
+- Cleanup is central: `src/test/setup.ts`, `src/test/browser-setup.ts`, and the test settings in `vite.config.ts`.
+  A test file adds none, and its own `afterEach` holds only what no other file needs, e.g. a class it put on `<html>` or its own module's state.
+  `README.md` "Setup and cleanup" names the three files that put a real global or method back themselves.
+- A test makes its stubs and spies in the test or a `beforeEach`: one made once for the whole file is undone before its first test.
 
 ### What a test asserts
 
-A test checks what a member sees or what the server got, so it still
-passes after a change no member could notice.
+A test checks what a member sees or what the server got, so it still passes after a change no member could notice.
 
-- A test finds an element the way a member would: by role and name, by
-  label, or by text. A CSS selector is only for something none of these
-  finds, e.g. a scroll container or an element inside a message's frame.
-- A test asserts what the screen shows. It reads the query cache, a
-  collection, a hook's result, a class, or a library's `data-*` state
-  only where nothing visible says the same fact, e.g. the theme's `dark`
-  class on the page.
-- A request count is asserted only where the request is the outcome: a
-  write the server must get once, an `Idempotency-Key`, a read that must
-  not repeat. The test names the doc rule it protects when there is one.
-- An exact pixel value names the `DESIGN.md` rule it comes from, in a
-  comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar
-  is 240 px, its rail 56 px.` A number with no such rule becomes a
-  relation: inside, left of, not wider than, as far above the Undo bar
-  as above the window's edge.
-- A test's name says the behaviour, not the mechanism: "shows the focus
-  ring after the keyboard, not after a click", not "sets
-  data-focus-visible".
+- A test finds an element the way a member would: by role and name, by label, or by text.
+  A CSS selector is only for something none of these finds, e.g. a scroll container or an element inside a message's frame.
+- A test asserts what the screen shows.
+  It reads the query cache, a collection, a hook's result, a class, or a library's `data-*` state only where nothing visible says the same fact, e.g. the theme's `dark` class on the page.
+- A request count is asserted only where the request is the outcome: a write the server must get once, an `Idempotency-Key`, a read that must not repeat.
+  The test names the doc rule it protects when there is one.
+- An exact pixel value names the `DESIGN.md` rule it comes from, in a comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar is 240 px, its rail 56 px.`
+  A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
+- A test's name says the behaviour, not the mechanism: "shows the focus ring after the keyboard, not after a click", not "sets data-focus-visible".
 
 ### Where tests live
 
-- A test sits next to the code it tests. A page's test sits in its
-  feature's folder, e.g. `src/features/identity/members/page.browser.test.tsx`,
-  or `src/features/identity/password-reset/pages.browser.test.tsx` for a
-  feature's several pages.
-- A test of the whole app sits in `src`, and the test kit's own tests in
-  `src/test`.
-- Helpers that only one feature's tests use sit in that feature's `test`
-  folder, e.g. `src/features/identity/totp/test/helpers.ts`.
+- A test sits next to the code it tests.
+  A page's test sits in its feature's folder, e.g. `src/features/identity/members/page.browser.test.tsx`, or `src/features/identity/password-reset/pages.browser.test.tsx` for a feature's several pages.
+- A test of the whole app sits in `src`, and the test kit's own tests in `src/test`.
+- Helpers that only one feature's tests use sit in that feature's `test` folder, e.g. `src/features/identity/totp/test/helpers.ts`.
 
 ## Comments and lint exceptions
 
-- In `web/`, a doc comment is Markdown prose in a block, `/**` and
-  `*/` on lines of their own even for one line, the form of the
-  "Comments and documentation" section of
-  https://google.github.io/styleguide/tsguide.html without its tags:
-  the types say what a tag would, so none, `{@link}` included.
-- Text Markdown would read as markup, e.g. `<body>`, a glob, or a line
-  that starts with `@`, goes in backticks; a declaration's name stays
-  plain.
-- A comment about several declarations stays `//`, with a blank line
-  between it and the first, so no hover shows it for that one alone.
-- A comment names the declaration it means, not the file it is in; a
-  path is fine where what is meant is no declaration of this code, e.g.
-  a doc, a stylesheet, a config, a test or setup file, a folder, a
-  script, or backend code.
-- A doc gives a declaration by its name. It adds the file's path where
-  the name alone does not find it: what is meant is a file and no
-  declaration, e.g. a config, a stylesheet, a test file or a folder. A
-  path is written whole from the doc's own folder, never as a bare file
-  name, and never with a line number.
+- In `web/`, a doc comment is Markdown prose in a block, `/**` and `*/` on lines of their own even for one line, the form of the "Comments and documentation" section of https://google.github.io/styleguide/tsguide.html without its tags: the types say what a tag would, so none, `{@link}` included.
+- Text Markdown would read as markup, e.g. `<body>`, a glob, or a line that starts with `@`, goes in backticks; a declaration's name stays plain.
+- A comment about several declarations stays `//`, with a blank line between it and the first, so no hover shows it for that one alone.
+- A comment names the declaration it means, not the file it is in; a path is fine where what is meant is no declaration of this code, e.g. a doc, a stylesheet, a config, a test or setup file, a folder, a script, or backend code.
+- A doc gives a declaration by its name.
+  It adds the file's path where the name alone does not find it: what is meant is a file and no declaration, e.g. a config, a stylesheet, a test file or a folder.
+  A path is written whole from the doc's own folder, never as a bare file name, and never with a line number.
+- A Markdown file under `web/` is written one sentence per line, so a changed sentence is one changed line.
 - A lint exception gives its reason on the same line, after `--`:
 
   ```ts
