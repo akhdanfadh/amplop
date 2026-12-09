@@ -83,7 +83,7 @@ What the policy lets through.
 - Images, fonts, and requests: only amplop's own origin.
   No `data:` URLs, no CDNs, and no calls to other sites.
 - Framing: no site, amplop included, may show a page of the app in a frame.
-  A page may frame amplop's own URLs; the message view frames a message body, whose response allows it (`README.md` "Message view").
+  A page may frame amplop's own URLs; the message view frames a message body (`HtmlBody`), whose response allows it (`../backend/README.md` "Showing HTML").
 
 ## Kept in the browser
 

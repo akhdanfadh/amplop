@@ -55,6 +55,7 @@ export type MessageContent =
  * with the notice that loads remote images, then its attachments; while
  * pending, "Loading message..."; on failure, a ReadError with Try again.
  * The conversation view puts it under each open message's own header.
+ * Give it a key per message, so the next message starts afresh.
  */
 export function MessageContentView({ content }: { content: MessageContent }): ReactElement {
   if (content.status === "pending") return <MessageLoading />;

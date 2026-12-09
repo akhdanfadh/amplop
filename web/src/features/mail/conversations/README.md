@@ -31,3 +31,8 @@ From this folder, this prints every file the list misses:
 ```sh
 for f in *; do [ -f "$f" ] || continue; case $f in *.test.*|README.md) continue;; esac; sed '/^## An action/q' README.md | grep -qF "\`$f\`" || echo "$f"; done
 ```
+
+## What `change-mail` switches off
+
+Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
+`toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
