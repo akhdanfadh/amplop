@@ -47,7 +47,7 @@ RUN NODE_OPTIONS=--dns-result-order=ipv4first pnpm build
 # change recompiles only what changed. The web build is copied in last, so
 # a backend-only change reuses the cached web stage. CGO off gives a static
 # binary for distroless.
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS backend
+FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS backend
 WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY backend/ ./
