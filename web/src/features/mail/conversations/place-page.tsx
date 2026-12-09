@@ -411,9 +411,9 @@ function BarSearch({
 
 /**
  * PlaceHeader is a place's heading, name, with the account the list is
- * filtered to and Check for new mail. inTopBar puts it in the top bar
- * (DESIGN.md "Phones"), with ownName, a label's own name, in place of its
- * path, and searchButton after Check for new mail; else it heads the list.
+ * filtered to and Check for new mail. inTopBar puts it in the top bar, with
+ * ownName, a label's own name, in place of its path, and searchButton after
+ * Check for new mail; else it heads the list.
  */
 function PlaceHeader({
   name,

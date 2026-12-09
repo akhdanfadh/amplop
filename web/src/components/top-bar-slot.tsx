@@ -35,7 +35,7 @@ type TopBarSlot = {
 /**
  * useTopBarSlot returns where a page's own bar goes, e.g. a place's heading
  * and Check for new mail; outside a frame, or where the frame has no top
- * bar, the page shows them itself (DESIGN.md "Phones").
+ * bar, the page shows them itself.
  */
 export function useTopBarSlot(): TopBarSlot {
   const slot = useContext(TopBarSlotContext);

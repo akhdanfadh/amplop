@@ -138,18 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Phones
-
-One pane at a time; the list scrolls its own box.
-A conversation's Back goes back in history, as the phone's own back does.
-The top bar holds the menu, then the place's heading (a label's own name, its path read to screen readers), the account it is filtered to, and Check for new mail, then search, whose icon turns the bar into the box (a Back arrow, then the box) until the member leaves the search; no unread count, as in phone mail apps: the list's bold rows show what is unread, and the drawer has the counts.
-It stays in place, and an open conversation leaves it to the logo.
-While picking it is the picking bar, the menu turned into an arrow, "Stop picking", and the bar is the phone's way to the picked rows' actions; picking closes an open search box.
-From 780 px to 1023 px, where the sidebar is also a drawer, the same bar holds them.
-Compose is a labelled floating button.
-A conversation has Back and its actions on top, and labelled Reply, Reply all, Forward at the bottom.
-The list box sets `overscroll-behavior-y: contain`, so the browser's own pull-to-refresh, which would reload the app, never starts.
-
 ### Settings and signed-out pages
 
 - `/settings/<page>` in the same frame with its own sidebar: Back to mail (to the exact mail URL), Security, Connected accounts, then for administrators a "This amplop" heading with Members, Registration, System email.
