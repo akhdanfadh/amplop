@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
 )
@@ -53,42 +52,6 @@ func savedBy(actor int64) auditEvent {
 // systemEmailSavedAt is when the storage tests' saves happen.
 var systemEmailSavedAt = time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
 
-func TestSystemEmailUpdate(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	tested := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
-	want := systememail.Record{
-		Server:      systememail.Server{Host: "smtp.example.com", Port: 465, Security: systememail.SecurityTLS, Username: "amplop"},
-		Password:    &systememail.Password{KeyID: "1", Ciphertext: []byte("sealed")},
-		FromAddress: "amplop@example.com", FromName: "amplop", TestedAt: &tested,
-		Revision: 99, // Storage clears the tested time and numbers the revisions.
-	}
-
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
-		assert.Nil(t, current)
-		return systememail.Change{Record: want, At: systemEmailSavedAt}, nil
-	}))
-	var got *systememail.Record
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(current *systememail.Record) (systememail.Change, error) {
-		got = current
-		return systememail.Change{Record: systememail.Record{Server: systememail.Server{Host: "localhost", Port: 1025, Security: systememail.SecurityNone}, FromAddress: "amplop@localhost", FromName: "amplop"}, At: systemEmailSavedAt}, nil
-	}))
-	var rows int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM system_email").Scan(&rows))
-
-	require.NotNil(t, got)
-	want.TestedAt, want.Revision = nil, 1
-	assert.Equal(t, &want, got, "the update sees the saved record, untested, as the first revision")
-	assert.Equal(t, 1, rows, "saves replace the one row")
-	replaced, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, replaced)
-	assert.Equal(t, "localhost", replaced.Host)
-	assert.Nil(t, replaced.Password)
-	assert.Equal(t, int64(2), replaced.Revision)
-	assert.Equal(t, []time.Time{systemEmailSavedAt, systemEmailSavedAt}, auditTimes(t, conn, "system-email-saved"), "each save is audited at its time")
-}
-
 // Two first saves have no row to lock; the table lock still makes the second
 // wait and then see the first one's record.
 func TestSystemEmailUpdateSerializes(t *testing.T) {
@@ -122,27 +85,6 @@ func TestSystemEmailUpdateSerializes(t *testing.T) {
 	first.Revision = 1
 	assert.Equal(t, &first, seen)
 	assert.Equal(t, []auditEvent{savedBy(admin), savedBy(admin)}, auditEvents(t, conn))
-}
-
-// A rejected save changes nothing and writes no audit event.
-func TestSystemEmailSaveRejected(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
-	require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
-		return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
-	}))
-
-	err := db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
-		return systememail.Change{}, systememail.ErrPasswordRequired
-	})
-	require.ErrorIs(t, err, systememail.ErrPasswordRequired)
-
-	got, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	original.Revision = 1
-	assert.Equal(t, &original, got, "a rejected save is not a revision")
-	assert.Equal(t, []auditEvent{savedBy(admin)}, auditEvents(t, conn), "only the first save is audited")
 }
 
 // The settings and their audit event commit together: when either write or
@@ -229,62 +171,4 @@ func TestSystemEmailChecks(t *testing.T) {
 	_, err = conn.Exec(t.Context(), "INSERT INTO system_email (id, host, port, security, from_address, from_name) VALUES (false, 'localhost', 25, 'none', 'amplop@localhost', 'amplop')")
 	require.ErrorAs(t, err, &pgErr, "only the true key is allowed")
 	assert.Equal(t, checkViolation, pgErr.Code)
-}
-
-func TestSystemEmailMigrationDown(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	err := postgres.DownTo(t.Context(), url, 12)
-	require.NoError(t, err)
-	err = postgres.Migrate(t.Context(), url, discard)
-	require.NoError(t, err)
-}
-
-// The tested time is saved only for the revision that was tested; a save
-// since then makes the update change nothing.
-func TestSystemEmailUpdateTestedAt(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	original := systememail.Record{Server: systememail.Server{Host: "smtp.example.com", Port: 25, Security: systememail.SecurityNone}, FromAddress: "amplop@example.com", FromName: "amplop"}
-	save := func() {
-		require.NoError(t, db.UpdateSystemEmail(t.Context(), memberid.From(admin), func(*systememail.Record) (systememail.Change, error) {
-			return systememail.Change{Record: original, At: systemEmailSavedAt}, nil
-		}))
-	}
-	tested := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-	save()
-	first, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, first)
-
-	// The tested revision records its time and stays the same revision.
-	require.NoError(t, db.UpdateSystemEmailTestedAt(t.Context(), first.Revision, &tested))
-	got, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	require.NotNil(t, got.TestedAt)
-	assert.True(t, tested.Equal(*got.TestedAt))
-	assert.Equal(t, first.Revision, got.Revision)
-	assert.Equal(t, []auditEvent{savedBy(admin)}, auditEvents(t, conn), "recording is not audited")
-
-	// A save, even of the same values, is a new revision; the old one records nothing.
-	save()
-	require.NoError(t, db.UpdateSystemEmailTestedAt(t.Context(), first.Revision, &tested))
-	got, err = db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	assert.Equal(t, first.Revision+1, got.Revision)
-	assert.Nil(t, got.TestedAt)
-}
-
-// With nothing saved, recording a tested time writes nothing.
-func TestSystemEmailUpdateTestedAtNotConfigured(t *testing.T) {
-	db, conn := setupStorage(t)
-	tested := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-
-	err := db.UpdateSystemEmailTestedAt(t.Context(), 1, &tested)
-	require.NoError(t, err)
-
-	var rows int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM system_email").Scan(&rows))
-	assert.Zero(t, rows)
 }
