@@ -202,20 +202,6 @@ What this layout costs:
 - A route and its page are two files, so a change to what a page takes
   from its route edits both.
 
-Keep feature folders flat until they need more structure. File names can omit
-what the folder already says, e.g. `features/identity/setup/form.tsx` exports
-`SetupForm`. Keep names that identify a particular operation, such as
-`features/identity/auth/sign-in-form.tsx`. A feature's own page, the one
-its folder is named for, is `page.tsx`, e.g.
-`features/identity/members/page.tsx` exports `MembersPage`, and
-`features/identity/totp/page.tsx` is two-factor's. Any other page takes
-its route file's name, e.g. `forgot-password-page.tsx`, or
-`sign-in-page.tsx` in `auth`, which holds more than sign-in. A page's
-file exports only the page: its route's guard and head, and its loader
-unless the route splits it off, are in the app's first download, and
-one that imported from the page's file would bring the whole page with
-it. Tests stay beside the code they test.
-
 ## Routes
 
 Each file in `src/routes` is one route. `pnpm dev` and `pnpm build`

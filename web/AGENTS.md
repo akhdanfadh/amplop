@@ -20,6 +20,21 @@ do what its message says, and read the comment beside the setting in
 
 ## Files and names
 
+- Keep a feature's folder flat until it needs more structure.
+- A file's name leaves out what its folder already says, e.g.
+  `src/features/identity/setup/form.tsx` exports `SetupForm`. Keep a
+  name that tells one operation from another, e.g.
+  `src/features/identity/auth/sign-in-form.tsx`.
+- The page a feature's folder is named for is `page.tsx`, e.g.
+  `src/features/identity/members/page.tsx` exports `MembersPage`. Any
+  other page takes its route's name, e.g.
+  `src/features/identity/password-reset/forgot-password-page.tsx`, or
+  `src/features/identity/auth/sign-in-page.tsx`, whose folder holds more
+  than sign-in.
+- A page's file exports only the page and its types. Its route's guard
+  and head, and its loader unless the route splits it off, are in the
+  app's first download, and one that imported a value from the page's
+  file would bring the whole page with it.
 - Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE
   comments in `pnpm-workspace.yaml`.
 
