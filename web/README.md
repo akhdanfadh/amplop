@@ -1576,8 +1576,7 @@ pnpm exec shadcn add dialog
 pnpm fix
 ```
 
-After adding one, read it: some aria-nova files lag React Aria. Ours differ
-from the registry here:
+Ours differ from the registry here:
 
 - `checkbox`, `radio-group`: built on React Aria's
   `CheckboxField`/`CheckboxButton` (and the Radio pair), which replace the
@@ -1590,16 +1589,14 @@ from the registry here:
   description slot, so the dialog is described by it; Cancel takes focus.
 - `table`, `native-select`, `input-otp`: plain HTML (the registry's
   `table` is React Aria's interactive grid, wrong for read-only rows).
-- The shell's components each say how they differ in a `DESIGN:`
-  paragraph on their main part; read it before `shadcn add --overwrite`,
-  which would bring the registry's version back. In short:
+- The shell's components, in short:
   - `sidebar`: one left sidebar that collapses to a rail; the window's
     layout (`useLayout`), not CSS breakpoints, picks sidebar, rail, or
     drawer; in the rail layout the rail expands into the drawer, over the
     content; its owner stores the open state (no cookie). `Sidebar` is a
     named `nav`, its menus are lists, `SidebarInset` is a `div`. No
-    variants, `SidebarRail`, `SidebarInput`, `SidebarGroupAction`, or
-    `sm`/`lg` sizes. `useSidebar()` gives the app `rail`, `isDrawer`, and
+    variants, `SidebarRail`, or `sm`/`lg` sizes. `useSidebar()` gives
+    the app `rail`, `isDrawer`, and
     `dismiss()`, which closes the drawer. The drawer also closes when the
     window's layout moves it, and a layout change that takes away the
     focused part, e.g. the open drawer or the top bar's button, gives
@@ -1646,33 +1643,13 @@ from the registry here:
   bottom, and the React Aria registry's still builds it on Base UI, a
   second component library. The sidebar's drawer is shadcn's `sheet`, a
   side panel on React Aria's `ModalOverlay`. React Aria's own `Sheet`
-  (1.22) adds swiping, but is new and built on scroll-driven animations,
-  which not every browser has yet.
+  (1.22) adds swiping, but is new.
 - Enter and exit animations use DESIGN.md's easing; with reduced motion,
   `src/styles.css` keeps their fades and drops their movement.
-- Focus rings use React Aria's `data-focus-visible` and the `focus-ring`
-  utility from `src/styles.css`, never `:focus-visible` on a React Aria
-  part ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
-  Text fields ring on any focus (`data-focused`), a click included.
-  `focus-ring-inset` draws it inside the edge, for a toast, whose dark
-  surface the outer ring would not stand out on.
-- A mark made of a fill or a shadow (the open item's bar, the chosen
-  theme, a popover's outline) gets a `forced-colors:` variant that keeps
-  it in Windows' contrast themes, which drop both.
 
-React Aria components take React Aria props: `isDisabled`, not `disabled`;
-`onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or
-switch. A disabled button leaves the tab order, so on a page whose
-confirmation closes at once (all but Members and Registration, which use
-`ConfirmDialog` below), the button that opened it gets `isPending` while the
-write it started runs: it keeps focus, so focus has a place when the dialog
-closes, and ignores presses. Its label says what is running, e.g.
-"Disconnecting...": React Aria announces the label, not a busy state
-([Button, Pending](https://react-aria.adobe.com/Button#pending)). Other
-buttons the write blocks get `isDisabled`. A form's `SubmitButton` is
-pending the same way while its form sends, and disables the form's other
-submit buttons; `ReadError`'s Try again uses `isDisabled` while it reads
-again.
+A form's `SubmitButton` gets `isPending` while its form sends, and
+disables the form's other submit buttons; `ReadError`'s Try again uses
+`isDisabled` while it reads again.
 
 `AlertDialogAction`, the confirming button of a dialog that asks first,
 ignores a mouse or touch press that starts within 500 ms of the dialog
@@ -1697,25 +1674,10 @@ before the first paint; the shell's Content-Security-Policy allows it by
 hash.
 
 Data tables use [TanStack Table](https://tanstack.com/table), which supplies
-the rows and columns while shadcn's `Table` components render them. It is
-used even for a plain list, so every table shares typed column definitions
-and cell data, and sorting or paging can be added without a rewrite. A table
-used in one place calls `useTable` directly, with its column definitions and
-features at module scope in a `columns.tsx` beside it, as
-`src/features/identity/members` does. Values that cells need from the component,
-such as handlers, go through the table's typed `meta`. Move to
-`createTableHook` once several tables share features or cells. The package
-ships agent guides for its installed version in
-`node_modules/@tanstack/react-table/skills`.
+the rows and columns while shadcn's `Table` components render them.
 
 Imports starting with `@/` point into `src`, e.g.
-`@/components/ui/button` is `src/components/ui/button.tsx`. The `cn` class
-helper is `@/lib/cn`, the `cn` package's engine with merge tables that
-`pnpm generate` compiles from `src/styles.css`'s `@theme` into
-`src/lib/generated/cn-tables.ts`. The package's own `cn` knows only
-Tailwind's scales: it takes `text-snippet` for a colour and drops it beside
-`text-muted-foreground`, and keeps both of `text-sm` and `text-snippet`,
-leaving the stylesheet's order to pick.
+`@/components/ui/button` is `src/components/ui/button.tsx`.
 
 ## API client
 

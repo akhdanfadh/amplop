@@ -42,7 +42,44 @@ do what its message says, and read the comment beside the setting in
 ## Components and styling
 
 - `src/components/ui` is our code: edit a component to pass lint. Add
-  one with `make web-add-ui NAME=dialog`.
+  one with `make web-add-ui NAME=dialog`, then read it: some registry
+  files lag React Aria.
+- Before `shadcn add --overwrite`, which brings the registry's version
+  back, read the component's `DESIGN:` paragraph on its main part, where
+  it has one: it says how ours differs.
+- React Aria components take React Aria props: `isDisabled`, not
+  `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a
+  checkbox or switch.
+- A button whose write the screen waits for gets `isPending` while it
+  runs, not `isDisabled`: a disabled button leaves the tab order, and a
+  pending one keeps focus and ignores presses. Where a confirmation
+  closes at once, the button that opened it gets `isPending`, so focus
+  has a place when the dialog closes. A mail action shows its result at
+  once and needs none. The pending label says what is running, e.g.
+  "Disconnecting...": React Aria announces the label, not a busy state
+  ([Button, Pending](https://react-aria.adobe.com/Button#pending)).
+  Other buttons the write blocks get `isDisabled`.
+- A focus ring uses React Aria's `data-focus-visible` and the
+  `focus-ring` utility from `src/styles.css`, never `:focus-visible` on
+  a React Aria part
+  ([shadcn-ui/ui#11258](https://github.com/shadcn-ui/ui/issues/11258)).
+  A text field rings on any focus (`data-focused`), a click included.
+- A mark made of a fill or a shadow, e.g. the open item's bar, the
+  chosen theme, or a popover's outline, gets a `forced-colors:` variant
+  that keeps it in Windows' contrast themes, which drop both.
+- A class string outside `className`, `cn(...)` and `cva(...)` is kept
+  under a name ending in `Class`, `Classes`, or `ClassName`: lint reads
+  no other.
+- A table uses [TanStack Table](https://tanstack.com/table), even for a
+  plain list, so every table shares typed column definitions and cell
+  data, and sorting or paging can be added without a rewrite. A table
+  used in one place calls `useTable` directly, with its column
+  definitions and features at module scope in a `columns.tsx` beside it,
+  as `src/features/identity/members` does. Values that cells need from
+  the component, such as handlers, go through the table's typed `meta`.
+  Move to `createTableHook` once several tables share features or cells.
+  The package ships agent guides for its installed version in
+  `node_modules/@tanstack/react-table/skills`.
 
 ## Tests
 
