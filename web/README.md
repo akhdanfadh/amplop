@@ -1720,12 +1720,11 @@ rejection keeps its normal explanation. Failed submissions keep the form's
 values; the request reference remains available when received, except
 under a refusal the fields show in full (see Forms).
 
-A feature with its own advice for that case uses the helpers in
-`src/api/problem.ts` instead of repeating the rules. `uncertainOutcome(err)`
-says whether a write's outcome is unknown; a read's never is, so a failed
-query never asks for a check. `problemExplanation(err)` returns the
-detail-else-title text, and `uncertainMessage(err, advice)` puts that text
-before the feature's advice, e.g. "Check the list before trying again."
+In `src/api/problem.ts`, `uncertainOutcome(err)` says whether a write's
+outcome is unknown; a read's never is, so a failed query never asks for
+a check. `problemExplanation(err)` returns the detail-else-title text,
+and `uncertainMessage(err, advice)` puts that text before the feature's
+advice, e.g. "Check the list before trying again."
 
 Zod's messages are developer text: `src/zod-config.ts`
 replaces them app-wide with `src/api/validation.ts`, which states the

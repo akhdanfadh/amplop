@@ -53,6 +53,9 @@ do what its message says, and read the comment beside the setting in
 - `ApiError.status` is the actual HTTP status. Its optional `problem` is
   received data; use `status` for request decisions and preserve missing
   problems as missing.
+- A feature with its own advice after a write whose outcome is unknown
+  uses the helpers beside `userMessage`, e.g. `uncertainMessage`,
+  instead of repeating their rules.
 
 ## Components and styling
 
