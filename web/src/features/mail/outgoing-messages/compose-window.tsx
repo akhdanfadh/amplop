@@ -55,10 +55,10 @@ export const closesAfterSentMs = 3_000;
 type Size = "docked" | "minimised" | "full";
 
 /**
- * ComposeWindow is the compose window (DESIGN.md "Compose and reply") while
- * the member's compose store holds a message: docked bottom right on a
- * wide screen, a full-screen editor on a phone. Each window starts afresh;
- * a message replacing another, e.g. by Edit and send, keeps the window.
+ * ComposeWindow is the compose window while the member's compose store
+ * holds a message: docked bottom right on a wide screen, a full-screen
+ * editor on a phone. Each window starts afresh; a message replacing
+ * another, e.g. by Edit and send, keeps the window.
  */
 export function ComposeWindow(): ReactElement | null {
   const { state } = useCompose();
@@ -198,6 +198,7 @@ function OpenWindow({ message }: { message: ComposeMessage }): ReactElement {
 
   function minimise(): void {
     setSize("minimised");
+    // Focus goes to the strip's title, whose press restores the window.
     requestAnimationFrame(() =>
       sectionRef.current?.querySelector<HTMLElement>("[data-window-title]")?.focus(),
     );

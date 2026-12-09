@@ -61,10 +61,10 @@ const closed: ComposeState = {
 };
 
 /**
- * ComposeStore owns the compose window (DESIGN.md "Compose and reply"):
- * whether it is open and what it holds. One per router, in its context, so
- * a route can open it before it draws, e.g. /compose, and each test starts
- * with a closed window. Components read it with useCompose.
+ * ComposeStore owns the compose window: whether it is open and what it
+ * holds. One per router, in its context, so a route can open it before it
+ * draws, e.g. /compose, and each test starts with a closed window.
+ * Components read it with useCompose.
  */
 export class ComposeStore {
   private state: ComposeState = closed;

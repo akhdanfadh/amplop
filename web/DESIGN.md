@@ -138,58 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Compose and reply
-
-- **Reply** opens inline below the message answered (the newest, from the labelled Reply and Reply all buttons after it; an older one, from its header's Reply); one editor per conversation; From is the receiving account, changeable and always visible; a hidden "Re:" subject; Ctrl/Cmd+Enter sends.
-  Not built yet: Forward beside them, and the answered message quoted and folded below the reply.
-- **The editor** is one `card`: a row each for From, To, and the Cc and Bcc that are filled or asked for, a muted label on the left and its value on the right, divided by hairlines; then the message, with no box of its own; then a bar with Send, its tooltip naming the shortcut as the sidebar's does ("Send (Ctrl+Enter)", Cmd on a Mac), and Discard (a trash icon with its tooltip).
-  Empty Cc and Bcc wait behind buttons at the end of the To row.
-  Labels and values share one 32 px line, so a wrapped list keeps its label level with the first line.
-  On a card narrower than 24rem, e.g. a phone or text at 200%, each label sits on its own line above its value, which then has the whole width.
-  The message grows with its text up to 60% of the window, then scrolls.
-- **From** is a quiet `select`: no outline at rest, `accent` on hover and while its list is open, its chevron and label marking it.
-  Each account shows its mark, its address, which recipients see, and the name the member chose for it, which only the member does.
-  A line under it says when the chosen account didn't receive the message (the reply then starts a new conversation in that account's Gmail), or, when none could be chosen, which account needs reconnecting, or, while Gmail isn't set up on the amplop, that the accounts can't send yet, pointing to Connected accounts, which says why for whoever reads it.
-  Only accounts the server lists as able to send (`allowedActions`) can be chosen.
-- **Recipients are chips**, one pill per address (`secondary`, 14 px, 28 px tall, 36 px for a coarse pointer).
-  A comma, semicolon, Enter, leaving the field, or pasting a list makes chips; "Name <address>" keeps the address.
-  Backspace in the empty input removes the last chip; the chips are one Tab stop, arrows move between them, and Delete removes one; the remove buttons stay out of the Tab order.
-  An address that isn't one stays a chip in `destructive` on its tint, named "not an email address", and the field's error says which.
-- **A new message** opens in the compose window, which holds the same editor rows with a Subject row after the recipients, and stays while the member moves between mail and settings.
-  Docked: 560 px wide, bottom right on the window's bottom edge, `card` with the dialog shadow and the `border` hairline (`foreground` 20% in dark), its top corners 12 px; a 40 px `muted` strip (44 px for a coarse pointer) holds its title (the subject, else "New message") and Minimise, Full screen, and Close, 32 px icon buttons with tooltips; pressing the title minimises and restores it too.
-  Minimised, only the strip shows, 288 px wide.
-  Never wider than the screen: a window narrowed after it opened stays docked.
-  Full screen: a 960 px window, 88% of the height, over the page dimmed by `scrim`, the dialog radius 14 px; Escape or pressing the dimmed page docks it again.
-  Send and Discard sit in the editor's bar; the message fills the height left.
-  It rises 16 px and fades in over 250 ms as it opens; minimising, restoring, and full screen change at once.
-  Close and Discard ask first with typed text; Escape never closes it.
-- **The compose window and the keyboard:** docked or minimised, it is a landmark named by its title, beside a page that stays in use; F6 moves between it and the page, which is a landmark too ("Mail page", "Settings page").
-  Full screen, and on phones, it is a modal dialog: the page behind it inert, Tab going round its own controls.
-  Its edge turns `input` while focus is inside, as the reply's card does.
-  Focus starts in the first field to fill in (From, else To, else the start of the message); minimising moves it to the strip's title, restoring back to the field it left; Send moves it to the status; closing gives it back to what opened the window, else the page's heading.
-  Compose, while the window holds a message, brings it back instead of starting another.
-- **On phones** a new message is a full-screen editor: Close, the title, and Send in a 56 px top bar, where the keyboard can't cover Send, and Discard in the bar under the message.
-  The layout when it opens holds until it closes, so turning a phone or resizing never moves what is being written.
-  It is a history entry: Back closes it, asking first with typed text, and Close steps back.
-  A reply stays inline on phones too: without saved drafts, a full-screen reply would make checking an earlier message cost the text; inline, it is a scroll away, and leaving the page with typed text asks first.
-- **Edit and send** sends a message Gmail refused again with the member's edits: in the compose window from the Outbox or the window's own status, inline below the answered message from a reply's status in its conversation.
-  One muted line heads the rows: "Gmail refused this message. Check its recipients and content, then send: it replaces the refused one in the Outbox."
-  From, and in the compose window a reply's subject, are fixed rows: the label, then the value as text, with no control; the inline reply editor keeps its hidden subject, as every reply there does.
-  From's address and name run as one line of text, so a long pair wraps between them before the address breaks; the subject shows at most 2 lines, as a reply's can run to 500 characters, then Show all when it is cut: a link-style button, as a message's details have for a long address list, which unfolds it and moves focus to it.
-  The copy goes from the same account, and a reply keeps the subject that threads it; the recipients and the message stay editable.
-  Once sent, the refused message reads Tried again, linking its copy, and leaves the Outbox count.
-  While the compose window holds typed text, Edit and send asks before replacing it.
-- **After Send**, a reply waits in place until synced mail replaces it, as a bordered `card` holding the same status as the compose window below, with Open in Outbox, so one status reads the same in the window, under a reply, and in the Outbox's pane.
-  The compose window holds the new message's status instead of the editor, shrunk to it: a 32 px circle in the status's tone with its icon, one line ("Sending to ana@example.com...", then "Sent to ana@example.com"), and under it in muted text the sending account's mark, its address, and the time; Open in Outbox below.
-  A failure names its status in that line, says why under it, and puts its actions in a bar (Edit and send or Send again, then Dismiss, then Open in Outbox).
-  **Dismiss** shows while the API lists it, outlined: the way out that sends nothing, beside the way that sends.
-  It needs no dialog and no Undo, as the message can still be sent again: it reads Dismissed, keeps its reason followed by "You dismissed it, so the Outbox no longer counts it.", keeps its other actions, moves to Done, and focus moves to the status, which rises anew, unless the member moved it meanwhile; while it waits, the button reads "Dismissing...".
-  A message sent again reads Tried again, neutral, its bar holding "See how the new try went": a link drawn as a primary button, as an outcome's ways on are ("Outcome screens"), since opening the copy is its one next step.
-  Links in a status take its 14 px, as its buttons do.
-  The window closes 3 s after Gmail takes the message, waiting while the pointer is on it or focus on one of its controls; minimised, its strip shows the status's mark before the title.
-- **Unsent text** lives in the tab's session storage, cleared on send, discard, and sign-out; its conversation row shows "Draft" in `primary`.
-  Not built yet: until then a reply's text lives only in its open editor, and leaving the page with typed text asks first.
-
 ### Outbox
 
 The member's messages from amplop, as a mail place: the list beside the reading pane, one shown at a time on a phone ("Panes and widths").

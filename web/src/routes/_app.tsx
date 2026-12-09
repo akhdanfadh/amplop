@@ -49,7 +49,7 @@ export const Route = createFileRoute("/_app")({
 
 /**
  * SignedIn draws the signed-in page, then the compose window, which stays
- * while the member moves between pages (DESIGN.md "Compose and reply").
+ * while the member moves between pages.
  */
 function SignedIn(): ReactElement {
   const { compose } = Route.useRouteContext();

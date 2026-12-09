@@ -70,8 +70,8 @@ export function Frame({
   // signed-out banner under it.
   const covering = useCompose().state.covering;
   // The page is a landmark React Aria knows, so F6 goes from it to the
-  // compose window, the Undo bar, or a toast, and back (DESIGN.md
-  // "Compose and reply"): React Aria moves only between landmarks it knows.
+  // compose window, the Undo bar, or a toast, and back: React Aria moves
+  // only between landmarks it knows.
   const pageRef = useRef<HTMLDivElement>(null);
   const { landmarkProps } = useLandmark({ role: "region", "aria-label": `${label} page` }, pageRef);
 

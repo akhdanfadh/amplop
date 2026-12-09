@@ -312,6 +312,9 @@ function IconAction({
  * ReplyEditorSlot shows the conversation's editor right below the message
  * with messageId, when it answers that message: inline on every screen,
  * so an earlier message stays a scroll away while the member writes.
+ *
+ * DESIGN: not a full-screen editor on a phone, as a new message's is:
+ * without saved drafts, checking an earlier message would cost the text.
  */
 export function ReplyEditorSlot({ messageId: id }: { messageId: string }): ReactNode {
   const reply = useReply();

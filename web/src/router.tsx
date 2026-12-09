@@ -119,7 +119,7 @@ declare module "@tanstack/react-router" {
     twoFactorChange?: "on" | "off" | "canceled";
     /**
      * The entry the compose window added on a phone, by its message's id,
-     * so Back closes the window (DESIGN.md "Compose and reply").
+     * so Back closes the window.
      */
     composeWindow?: string;
   }

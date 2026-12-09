@@ -415,13 +415,15 @@ export function CodeField({
 }
 
 /**
- * The message editor's rows (DESIGN.md "Compose and reply"): one card with
- * a row each for From, the recipient lists, and the subject, a muted label
- * on the left and the value on the right, divided by hairlines, then the
- * message. The label column is as wide as "Subject", the longest label.
- * Each row is a size container: narrower than 24rem, e.g. on a phone or
- * with text at 200%, the label sits above the value, which then has the
- * row's whole width.
+ * The message editor's rows: one card with a row each for From, the
+ * recipient lists, and the subject, a muted label on the left and the value
+ * on the right, divided by hairlines, then the message. The label column is
+ * as wide as "Subject", the longest label. Each row is a size container:
+ * narrower than 24rem, e.g. on a phone or with text at 200%, the label sits
+ * above the value, which then has the row's whole width. A label is as
+ * tall as its value's first line.
+ *
+ * DESIGN: so a list that wraps keeps its label level with its first line.
  */
 const rowLabelClass =
   "h-8 w-14 shrink-0 font-normal text-muted-foreground pointer-coarse:h-9 @max-sm:h-6 @max-sm:w-auto @max-sm:flex-1";
