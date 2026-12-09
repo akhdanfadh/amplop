@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/microtime"
 )
 
 // Connected accounts in the contract. One's ID is a prefix of the other's,
@@ -148,8 +149,8 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 		put(t, store, first, "a")
 		put(t, store, second, "b")
 
-		all := listOlder(t, store, time.Now().Add(time.Hour))
-		none := listOlder(t, store, time.Now().Add(-time.Hour))
+		all := listOlder(t, store, microtime.Now().Add(time.Hour))
+		none := listOlder(t, store, microtime.Now().Add(-time.Hour))
 
 		assert.ElementsMatch(t, []messagecontent.Ref{first, second}, all)
 		assert.Empty(t, none)
@@ -176,7 +177,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 		put(t, store, newRef(work), "b")
 
 		seen := 0
-		for _, err := range store.ListOlder(t.Context(), time.Now().Add(time.Hour)) {
+		for _, err := range store.ListOlder(t.Context(), microtime.Now().Add(time.Hour)) {
 			require.NoError(t, err)
 			seen++
 			break
@@ -194,7 +195,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 
 		_, getErr := store.Get(ctx, ref)
 		var listErr error
-		for _, err := range store.ListOlder(ctx, time.Now().Add(time.Hour)) {
+		for _, err := range store.ListOlder(ctx, microtime.Now().Add(time.Hour)) {
 			listErr = err
 		}
 		errs := []error{
@@ -316,7 +317,7 @@ func listOlder(t *testing.T, store messagecontent.Store, cutoff time.Time) []mes
 
 // nextSecond waits for the next whole second and returns it.
 func nextSecond() time.Time {
-	next := time.Now().Truncate(time.Second).Add(time.Second)
+	next := microtime.Now().Truncate(time.Second).Add(time.Second)
 	time.Sleep(time.Until(next))
 	return next
 }

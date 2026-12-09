@@ -15,6 +15,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // uniqueViolation is PostgreSQL's error code for a duplicate key.
@@ -71,7 +72,7 @@ func TestSystemEmailStorage(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	service := systememail.NewService(db, ring, time.Now)
+	service := systememail.NewService(db, ring, microtime.Now)
 
 	// Nothing is saved on a new installation.
 	settings, err := service.Settings(t.Context())
@@ -328,7 +329,7 @@ func TestSystemEmailSendTestMessage(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	_, err = systememail.NewService(db, ring, time.Now).Save(t.Context(), admin, systemEmailInput())
+	_, err = systememail.NewService(db, ring, microtime.Now).Save(t.Context(), admin, systemEmailInput())
 	require.NoError(t, err)
 	sender := &recordingSender{}
 	tested := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)

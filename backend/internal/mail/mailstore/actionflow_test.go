@@ -13,6 +13,7 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/microtime"
 )
 
 // An action on a synced account changes the thread at Gmail and amplop's
@@ -21,7 +22,7 @@ import (
 func TestActionFlow(t *testing.T) {
 	// Given alex's synced mailbox: an unread inbox thread of two messages,
 	// and another thread.
-	recent := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	recent := microtime.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t, nil,
 		googleemulator.Message{ID: "m1", ThreadID: "t1", Mailbox: mailbox, From: "blair@example.com", Subject: "Plans",
@@ -33,7 +34,7 @@ func TestActionFlow(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, time.Now), account.ID)
+	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	thread := stored.conversations(t, account.ID)["t1"].ID
 	actions := conversation.NewActionService(f.db, f.access, f.google, slog.New(slog.DiscardHandler))
@@ -80,7 +81,7 @@ func TestActionFlow(t *testing.T) {
 	// And the poll that follows applies Gmail's record of the action:
 	// the labels amplop already holds, now at the record's own version,
 	// past the one the action wrote them at.
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, time.Now), account.ID)
+	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
 	polled := stored.messages(t, account.ID)
 	for id, message := range messages {
 		after := polled[id]
@@ -168,7 +169,7 @@ func TestActionFlow(t *testing.T) {
 func TestActionFlowPartlyTrashed(t *testing.T) {
 	// Given alex's synced mailbox: a read inbox message and, in its
 	// thread, an unread reply deleted on its own.
-	recent := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	recent := microtime.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t, nil,
 		googleemulator.Message{ID: "m1", ThreadID: "t1", Mailbox: mailbox, From: "blair@example.com", Subject: "Plans",
@@ -178,7 +179,7 @@ func TestActionFlowPartlyTrashed(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, time.Now), account.ID)
+	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	thread := stored.conversations(t, account.ID)["t1"].ID
 	rows, err := f.db.ReadConversations(t.Context(), f.member, []uuid.UUID{thread})
@@ -216,14 +217,14 @@ func TestActionFlowPartlyTrashed(t *testing.T) {
 // no later poll will name the messages again.
 func TestActionFlowLate(t *testing.T) {
 	// Given alex's synced mailbox with one unread inbox thread.
-	recent := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	recent := microtime.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t, nil,
 		googleemulator.Message{ID: "m1", ThreadID: "t1", Mailbox: mailbox, From: "blair@example.com", Subject: "Plans",
 			Received: recent, LabelIDs: []string{"INBOX", "UNREAD"}})
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, time.Now), account.ID)
+	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	token, err := f.access.Token(t.Context(), account.ID)
 	require.NoError(t, err)
@@ -241,7 +242,7 @@ func TestActionFlowLate(t *testing.T) {
 	}
 	_, err = f.gmailAt(t, account.ID).Users.Messages.Modify("me", "m1", &gmail.ModifyMessageRequest{AddLabelIds: []string{"STARRED"}}).Do()
 	require.NoError(t, err)
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, time.Now), account.ID)
+	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
 	require.NoError(t, f.db.UpdateMessages(t.Context(), account.ID, answer))
 
 	// Then amplop keeps the newer state: read and starred, as Gmail has it.

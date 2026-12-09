@@ -17,6 +17,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // connectedAccountsTest is a migrated database with two members and the
@@ -135,7 +136,7 @@ func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 		db:          db,
 		conn:        conn,
 		ring:        ring,
-		service:     connectedaccount.NewService(db, ring, time.Now),
+		service:     connectedaccount.NewService(db, ring, microtime.Now),
 		member:      insertConnectingMember(t, conn, "member@example.com"),
 		otherMember: insertConnectingMember(t, conn, "other@example.com"),
 	}
@@ -236,7 +237,7 @@ func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	failed := errors.New("queue unavailable")
 
-	_, err := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{syncErr: failed}), c.ring, time.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	_, err := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{syncErr: failed}), c.ring, microtime.Now).Connect(t.Context(), c.member, alexIdentity, "refresh-1")
 
 	require.ErrorIs(t, err, failed)
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
@@ -527,8 +528,8 @@ func TestDisconnectRollback(t *testing.T) {
 	require.NoError(t, err)
 	failed := errors.New("enqueue failed")
 
-	_, removalErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{removalErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
-	_, contentErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{contentErr: failed}), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, removalErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{removalErr: failed}), c.ring, microtime.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, contentErr := connectedaccount.NewService(New(c.db.pool, fakeAccountJobs{contentErr: failed}), c.ring, microtime.Now).Disconnect(t.Context(), c.member, account.ID)
 
 	require.ErrorIs(t, removalErr, failed)
 	require.ErrorIs(t, contentErr, failed)
@@ -670,7 +671,7 @@ func TestTokenReplace(t *testing.T) {
 	t.Run("marked meanwhile", func(t *testing.T) {
 		c := newConnectedAccountsTest(t)
 		account, current := c.connectAlex(t)
-		require.NoError(t, c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, current, time.Now()))
+		require.NoError(t, c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, current, microtime.Now()))
 
 		err := c.db.ReplaceConnectedAccountToken(t.Context(), account.ID, current, c.seal(t, c.member, account.ID, "refresh-2"))
 		require.NoError(t, err)
@@ -734,7 +735,7 @@ func TestReconnectMark(t *testing.T) {
 		_, err := c.service.Reconnect(t.Context(), c.member, account.ID, alexIdentity, "refresh-2")
 		require.NoError(t, err)
 
-		err = c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, read, time.Now())
+		err = c.db.MarkConnectedAccountReconnect(t.Context(), account.ID, read, microtime.Now())
 
 		require.ErrorIs(t, err, connectedaccount.ErrCredentialChanged)
 		accounts, err := c.service.List(t.Context(), c.member)

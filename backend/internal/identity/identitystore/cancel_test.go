@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,11 +16,12 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 func TestCancelEnrollmentStorage(t *testing.T) {
 	f := newConfirmation(t)
-	service := newTOTPService(t, f.db, time.Now)
+	service := newTOTPService(t, f.db, microtime.Now)
 	queries := sqlc.New(f.conn)
 	foreign, err := f.db.ReadTOTP(t.Context(), f.foreign.UserID)
 	require.NoError(t, err)
@@ -63,7 +63,7 @@ func TestCancelConfirmedEnrollment(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, codes, 10)
 
-	err = newTOTPService(t, f.db, time.Now).Cancel(t.Context(), f.state.UserID)
+	err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.state.UserID)
 
 	require.ErrorIs(t, err, totp.ErrAlreadyOn)
 	after, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
@@ -93,7 +93,7 @@ func TestCancelEnrollmentRollback(t *testing.T) {
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_cancel();`)
 		require.NoError(t, err)
 
-		err = newTOTPService(t, f.db, time.Now).Cancel(t.Context(), f.state.UserID)
+		err = newTOTPService(t, f.db, microtime.Now).Cancel(t.Context(), f.state.UserID)
 
 		require.ErrorContains(t, err, "forced cancellation failure")
 		assertPendingConfirmation(t, f)
@@ -119,7 +119,7 @@ func TestCancelSeesConfirmation(t *testing.T) {
 	_, err = tx.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=now(), last_step=1 WHERE user_id=$1", f.state.UserID)
 	require.NoError(t, err)
 
-	service := newTOTPService(t, f.db, time.Now)
+	service := newTOTPService(t, f.db, microtime.Now)
 	// Cancellation must wait for confirmation's owner lock, then read its commit.
 	results := postgrestest.Blocked(t, f.db.pool, func() error { return service.Cancel(t.Context(), f.state.UserID) })
 	require.NoError(t, tx.Commit(t.Context()))
@@ -160,7 +160,7 @@ func TestCancelEnrollmentHTTP(t *testing.T) {
 			_, err := f.conn.Exec(t.Context(), "UPDATE users SET role=$1 WHERE id=$2", string(role), f.state.UserID)
 			require.NoError(t, err)
 			api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
-				Session: f.sessions, TOTP: newTOTPService(t, f.db, time.Now),
+				Session: f.sessions, TOTP: newTOTPService(t, f.db, microtime.Now),
 			})
 			cookie := &http.Cookie{Name: "__Host-amplop-session", Value: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 
@@ -201,7 +201,7 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, codes, 10)
 	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
-		Session: f.sessions, TOTP: newTOTPService(t, f.db, time.Now),
+		Session: f.sessions, TOTP: newTOTPService(t, f.db, microtime.Now),
 	})
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/totp/enrollment", nil)
 	request.Header.Set("Origin", "http://example.com")

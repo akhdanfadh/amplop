@@ -13,13 +13,14 @@ import (
 	"golang.org/x/oauth2"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
 func TestAuthCodeURL(t *testing.T) {
 	base, err := url.Parse("http://127.0.0.1:4000")
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	consentURL, err := url.Parse(client.AuthCodeURL("state-1", "verifier-1"))
 	require.NoError(t, err)
@@ -39,7 +40,7 @@ func TestAuthCodeURL(t *testing.T) {
 
 // Without a base URL the client uses Google's own consent page.
 func TestAuthCodeURLGoogle(t *testing.T) {
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, microtime.Now)
 
 	consentURL, err := url.Parse(client.AuthCodeURL("state-1", "verifier-1"))
 	require.NoError(t, err)
@@ -137,7 +138,7 @@ func TestExchangeRefusalRedacted(t *testing.T) {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	_, err = client.Exchange(t.Context(), "code-1", "verifier-1")
 
@@ -293,7 +294,7 @@ func stubRevoke(t *testing.T, status int, body map[string]any) (*Client, *http.R
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now), got
+	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now), got
 }
 
 // The token travels in the body, never the URL.

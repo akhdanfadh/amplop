@@ -30,6 +30,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/microtime"
 )
 
 type fakeRegistration struct {
@@ -268,11 +269,11 @@ func TestRequestRegistrationLinkSameResponse(t *testing.T) {
 	storage := &requestMemory{accounts: []string{"member@example.org"}}
 	for range 3 {
 		storage.attempts = append(storage.attempts, registration.Attempt{
-			Email: "busy@example.org", ClientPrefix: "198.51.100.1/32", Outcome: registration.OutcomeLink, CreatedAt: time.Now(),
+			Email: "busy@example.org", ClientPrefix: "198.51.100.1/32", Outcome: registration.OutcomeLink, CreatedAt: microtime.Now(),
 		})
 	}
 	mailer := &recordingMailer{}
-	requests := registration.NewRequests(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, time.Now, discard)
+	requests := registration.NewRequests(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, microtime.Now, discard)
 	api := newAPI(discard, Services{RegistrationRequests: requests})
 
 	var responses []*httptest.ResponseRecorder

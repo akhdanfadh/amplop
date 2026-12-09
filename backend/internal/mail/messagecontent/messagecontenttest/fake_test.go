@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/microtime"
 )
 
 func TestFakeContract(t *testing.T) {
@@ -25,7 +26,7 @@ func TestFakeFail(t *testing.T) {
 
 	_, getErr := fake.Get(t.Context(), kept)
 	var listErr error
-	for _, err := range fake.ListOlder(t.Context(), time.Now().Add(time.Hour)) {
+	for _, err := range fake.ListOlder(t.Context(), microtime.Now().Add(time.Hour)) {
 		listErr = err
 	}
 	errs := []error{
@@ -41,5 +42,5 @@ func TestFakeFail(t *testing.T) {
 	}
 	fake.Fail = nil
 	require.Equal(t, "kept", read(t, fake, kept))
-	require.Len(t, listOlder(t, fake, time.Now().Add(time.Hour)), 1)
+	require.Len(t, listOlder(t, fake, microtime.Now().Add(time.Hour)), 1)
 }

@@ -3,13 +3,13 @@ package conversation
 import (
 	"context"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 func TestParsePlace(t *testing.T) {
@@ -93,7 +93,7 @@ func TestConversationIn(t *testing.T) {
 func TestListLimit(t *testing.T) {
 	storage := &fakeStorage{rows: []Conversation{{ID: uuid.New()}}}
 	service := newTestService(storage)
-	query := Query{Place: Place{View: ViewInbox}, Limit: MaxLimit, Before: &Cursor{Date: time.Now(), ID: uuid.New()}}
+	query := Query{Place: Place{View: ViewInbox}, Limit: MaxLimit, Before: &Cursor{Date: microtime.Now(), ID: uuid.New()}}
 
 	rows, err := service.List(t.Context(), 1, query)
 

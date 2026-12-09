@@ -15,17 +15,18 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/util/access"
+	"amplop/internal/util/microtime"
 )
 
 func TestStartSignInPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
 	})
 	require.NoError(t, err)
-	service := session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now)
+	service := session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now)
 	addr := netip.MustParseAddr("192.0.2.1")
 	for range 4 {
 		issued, err := service.StartSignIn(t.Context(), "admin@example.com", "wrong password", session.Device{Addr: addr})
@@ -63,7 +64,7 @@ func TestStartSignInPersistence(t *testing.T) {
 func TestSignInFirstAdminPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "admin@example.com", Password: "a long sign-in password",
 	})
 	require.NoError(t, err)

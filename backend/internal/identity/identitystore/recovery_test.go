@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -200,7 +201,7 @@ func TestRecoveryMissingUser(t *testing.T) {
 	called := false
 	result, err := db.UpdateRecovery(t.Context(), 1, func(account.User) (recovery.Change, error) {
 		called = true
-		return recovery.Change{PasswordHash: "unused", At: time.Now()}, nil
+		return recovery.Change{PasswordHash: "unused", At: microtime.Now()}, nil
 	})
 
 	require.ErrorIs(t, err, account.ErrUserNotFound)
@@ -232,7 +233,7 @@ func TestRecoveryStaleSignIn(t *testing.T) {
 			_, err := f.conn.Exec(t.Context(), "UPDATE users SET password_hash=$1 WHERE id=$2", hashPassword(t, "the old recovery password"), f.state.UserID)
 			require.NoError(t, err)
 			accounts := &recoveryAccounts{service: account.NewService(f.db), checked: make(chan struct{}), resume: make(chan struct{})}
-			clock := time.Now
+			clock := microtime.Now
 			service := session.NewService(f.db, accounts, session.NewThrottle(f.db, clock), clock)
 			type outcome struct {
 				result session.SignedIn

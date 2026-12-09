@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -309,7 +310,7 @@ func TestVerifyWaiting(t *testing.T) {
 }
 
 func TestCancelEnrollment(t *testing.T) {
-	now := time.Now()
+	now := microtime.Now()
 	for _, c := range []struct {
 		name    string
 		record  Record

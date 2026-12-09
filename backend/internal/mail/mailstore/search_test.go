@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/microtime"
 )
 
 // fakeSearchJobs saves each search indexing job as rows of
@@ -240,7 +241,7 @@ func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	failed := errors.New("queue refused")
 	jobs := fakeAccountJobs{fakeSearchJobs: fakeSearchJobs{err: failed}}
 
-	_, err := connectedaccount.NewService(New(c.db.pool, jobs), c.ring, time.Now).Disconnect(t.Context(), c.member, account.ID)
+	_, err := connectedaccount.NewService(New(c.db.pool, jobs), c.ring, microtime.Now).Disconnect(t.Context(), c.member, account.ID)
 	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), c.member)
 
 	require.ErrorIs(t, err, failed)

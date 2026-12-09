@@ -13,6 +13,8 @@ import (
 	s3api "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 func TestOpenCreatesBucket(t *testing.T) {
@@ -106,7 +108,7 @@ func TestReadTimeout(t *testing.T) {
 		o.RetryMaxAttempts = 1
 	})}
 
-	start := time.Now()
+	start := microtime.Now()
 	err := store.DeleteAccount(t.Context(), 7)
 
 	require.Error(t, err)

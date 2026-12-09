@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 // healthServer starts a server on IPv4 loopback answering the health path
@@ -95,7 +96,7 @@ func TestHealthHung(t *testing.T) {
 	t.Setenv("AMPLOP_HTTP_ADDR", server.Listener.Addr().String())
 
 	// When the check runs with a short limit.
-	start := time.Now()
+	start := microtime.Now()
 	err := checkHealth(context.Background(), 100*time.Millisecond)
 
 	// Then it fails at that limit instead of waiting.

@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/logging"
+	"amplop/internal/util/microtime"
 )
 
 // A handler waiting on slow work sees its context end after the timeout.
@@ -35,7 +36,7 @@ func TestTimeout(t *testing.T) {
 		}
 	})
 
-	start := time.Now()
+	start := microtime.Now()
 	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/slow", nil))
 	elapsed := time.Since(start)
 
@@ -60,9 +61,9 @@ func TestRequestTimeout(t *testing.T) {
 			return nil, nil
 		})
 
-		before := time.Now()
+		before := microtime.Now()
 		a.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v0/deadline", nil))
-		after := time.Now()
+		after := microtime.Now()
 
 		// The middleware set it during the request: want after a moment
 		// between before and after.

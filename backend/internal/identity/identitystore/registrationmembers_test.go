@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 // registeredEmail is the address a visitor registers in these tests.
@@ -164,7 +165,7 @@ func TestRegistrationDeactivationRace(t *testing.T) {
 	// transaction. Every other round deactivates at once; the rest wait a
 	// random time of up to twice a completion, landing before, during, or
 	// after its transaction.
-	started := time.Now()
+	started := microtime.Now()
 	register(t, f, "timing@example.org")
 	window := 2 * time.Since(started)
 

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 // cleanupMemory records what a cleanup asks storage to delete and answers
@@ -87,8 +89,8 @@ func TestCleanupError(t *testing.T) {
 	lost := errors.New("connection lost")
 	storage := &cleanupMemory{err: lost}
 
-	_, _, linkErr := NewCleanup(storage, time.Now).DeleteExpired(t.Context())
-	_, _, attemptErr := NewAttemptCleanup(storage, time.Now).DeleteExpired(t.Context())
+	_, _, linkErr := NewCleanup(storage, microtime.Now).DeleteExpired(t.Context())
+	_, _, attemptErr := NewAttemptCleanup(storage, microtime.Now).DeleteExpired(t.Context())
 
 	require.ErrorIs(t, linkErr, lost)
 	require.ErrorIs(t, attemptErr, lost)

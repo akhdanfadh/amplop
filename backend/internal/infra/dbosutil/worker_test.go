@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never
@@ -207,7 +208,7 @@ func TestWorkerShutdownStuckStep(t *testing.T) {
 	postgrestest.Receive(t, secondStarted, "stuck step started")
 
 	// When it shuts down.
-	start := time.Now()
+	start := microtime.Now()
 	err = worker.Shutdown()
 
 	// Then Shutdown returns in time, saying it left work running.

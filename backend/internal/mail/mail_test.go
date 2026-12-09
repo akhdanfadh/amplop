@@ -5,13 +5,13 @@ import (
 	"net/url"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/microtime"
 )
 
 // gmailFields names the services that call Gmail, which [New] builds only
@@ -41,10 +41,10 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 	// in a field as a nil pointer.
 	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
 	index := meilisearch.New("http://localhost", "", "")
-	gmail := google.New(google.Settings{}, time.Now)
+	gmail := google.New(google.Settings{}, microtime.Now)
 
-	withGmail := New(nil, nil, nil, gmail, content, index, time.Now, logger)
-	withoutGmail := New(nil, nil, nil, nil, content, index, time.Now, logger)
+	withGmail := New(nil, nil, nil, gmail, content, index, microtime.Now, logger)
+	withoutGmail := New(nil, nil, nil, nil, content, index, microtime.Now, logger)
 
 	// What the Gmail build sets, to tell an unlisted Gmail service from a
 	// missing one.

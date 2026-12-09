@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/clientprefix"
+	"amplop/internal/util/microtime"
 )
 
 // testClock is a clock tests move by hand.
@@ -116,7 +117,7 @@ const otherWritePath = "/test/other-writes"
 // write at [otherWritePath], whose rate limit reads a clock the test
 // moves.
 func testAPI() (*API, *testClock) {
-	clock := &testClock{now: time.Now()}
+	clock := &testClock{now: microtime.Now()}
 	api := newTestWriteAPIWith(discard, &testWrites{}, Options{Now: clock.read})
 	huma.Register(api.Public(), huma.Operation{
 		OperationID:   "createOtherTestWrite",

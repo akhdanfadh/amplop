@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 // fakeCleanupStorage answers every call with deleted and err, and records
@@ -53,7 +55,7 @@ func TestStateCleanupFails(t *testing.T) {
 	broken := errors.New("database unavailable")
 	storage := &fakeCleanupStorage{err: broken}
 
-	_, more, err := NewStateCleanup(storage, time.Now).DeleteExpired(t.Context())
+	_, more, err := NewStateCleanup(storage, microtime.Now).DeleteExpired(t.Context())
 
 	require.ErrorIs(t, err, broken)
 	assert.False(t, more)

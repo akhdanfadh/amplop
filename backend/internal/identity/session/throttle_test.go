@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/microtime"
 )
 
 type memoryAttempts struct {
@@ -78,7 +79,7 @@ func TestThrottlePair(t *testing.T) {
 // [Throttle] keys are addresses as [emailaddress.Parse] returns them.
 func TestThrottleKey(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	limiter := NewThrottle(store, time.Now)
+	limiter := NewThrottle(store, microtime.Now)
 
 	id, err := limiter.Begin(t.Context(), " Admin@Example.COM\t", netip.MustParseAddr("192.0.2.1"))
 	require.NoError(t, err)
@@ -89,7 +90,7 @@ func TestThrottleKey(t *testing.T) {
 
 func TestThrottleInvalidEmail(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	limiter := NewThrottle(store, time.Now)
+	limiter := NewThrottle(store, microtime.Now)
 
 	_, err := limiter.Begin(t.Context(), "admin", netip.MustParseAddr("192.0.2.1"))
 
@@ -99,7 +100,7 @@ func TestThrottleInvalidEmail(t *testing.T) {
 
 func TestThrottleSuccess(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	limiter := NewThrottle(store, time.Now)
+	limiter := NewThrottle(store, microtime.Now)
 	addr := netip.MustParseAddr("192.0.2.1")
 	for range 4 {
 		_, err := limiter.Begin(t.Context(), "a@example.com", addr)
@@ -118,7 +119,7 @@ func TestThrottleSuccess(t *testing.T) {
 
 func TestThrottleSetupSharesClient(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	limiter := NewThrottle(store, time.Now)
+	limiter := NewThrottle(store, microtime.Now)
 	addr := netip.MustParseAddr("192.0.2.1")
 	for range 5 {
 		_, err := limiter.Begin(t.Context(), "a@example.com", addr)
@@ -145,7 +146,7 @@ func TestThrottleSetupSharesClient(t *testing.T) {
 // and an IPv4 address mapped into IPv6 as the IPv4 address.
 func TestThrottleClientPrefix(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	limiter := NewThrottle(store, time.Now)
+	limiter := NewThrottle(store, microtime.Now)
 	for i := range 50 {
 		addr := netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 2, 15: byte(i)})
 		_, err := limiter.BeginSetup(t.Context(), addr)
@@ -170,7 +171,7 @@ func TestThrottleClientPrefix(t *testing.T) {
 
 func TestThrottleInvalidAddress(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
-	_, err := NewThrottle(store, time.Now).BeginSetup(t.Context(), netip.Addr{})
+	_, err := NewThrottle(store, microtime.Now).BeginSetup(t.Context(), netip.Addr{})
 	require.EqualError(t, err, "invalid client address")
 	assert.Empty(t, store.rows)
 }

@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/microtime"
 )
 
 // runFullSync runs every step of accountID's full sync in order, as the
@@ -81,7 +82,7 @@ func (f connectFlowTest) gmailAt(t *testing.T, accountID int64) *gmail.Service {
 func TestSyncFlow(t *testing.T) {
 	// Given alex's mailbox at the emulator, with a message older than the
 	// window.
-	recent := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	recent := microtime.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t,
 		[]googleemulator.Label{{ID: "Label_1", Mailbox: mailbox, Name: "Receipts"}},
@@ -89,12 +90,12 @@ func TestSyncFlow(t *testing.T) {
 		googleemulator.Message{ID: "receipt", Mailbox: mailbox, From: "shop@example.com", Subject: "Receipt", Received: recent, LabelIDs: []string{"Label_1"}},
 		googleemulator.Message{ID: "spam", Mailbox: mailbox, From: "spam@example.com", Subject: "Spam", Received: recent, LabelIDs: []string{"SPAM"}},
 		googleemulator.Message{ID: "trash", Mailbox: mailbox, From: "blair@example.com", Subject: "Trash", Received: recent, LabelIDs: []string{"TRASH"}},
-		googleemulator.Message{ID: "old", Mailbox: mailbox, From: "blair@example.com", Subject: "Old", Received: time.Now().UTC().Add(-100 * 24 * time.Hour)},
+		googleemulator.Message{ID: "old", Mailbox: mailbox, From: "blair@example.com", Subject: "Old", Received: microtime.Now().UTC().Add(-100 * 24 * time.Hour)},
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{account.ID}, f.syncJobs(t), "connecting saves the sync")
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, time.Now)
+	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 
 	// When its full sync runs, and runs again.
@@ -129,11 +130,11 @@ func TestSyncFlow(t *testing.T) {
 
 	// Then the schedule finds the account due, and a poll applies both
 	// changes and moves the position.
-	due, err := mailsync.NewSchedule(f.db, f.google, f.access, time.Now).Due(t.Context())
+	due, err := mailsync.NewSchedule(f.db, f.google, f.access, microtime.Now).Due(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []int64{account.ID}, due)
 	before := stored.state(t).Position
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, time.Now), account.ID)
+	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
 	polled := stored.messages(t, account.ID)
 	assert.Empty(t, polled["inbox"].MailboxProviderIDs)
 	assert.True(t, polled["receipt"].Flagged)
@@ -144,7 +145,7 @@ func TestSyncFlow(t *testing.T) {
 	assert.Equal(t, mailsync.StatusComplete, after.Status)
 
 	// And the schedule finds nothing more to do.
-	due, err = mailsync.NewSchedule(f.db, f.google, f.access, time.Now).Due(t.Context())
+	due, err = mailsync.NewSchedule(f.db, f.google, f.access, microtime.Now).Due(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, due)
 }
@@ -156,14 +157,14 @@ func TestSyncFlowOlder(t *testing.T) {
 	// Given a copy holding the old message, which aged out of the window
 	// with a state Gmail has since changed, and another that Gmail deleted
 	// meanwhile.
-	old := time.Now().UTC().Add(-100 * 24 * time.Hour).Truncate(time.Second)
+	old := microtime.Now().UTC().Add(-100 * 24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t, nil,
 		googleemulator.Message{ID: "old", Mailbox: mailbox, From: "blair@example.com", Subject: "Old", Received: old},
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, time.Now)
+	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
 	runFullSync(t, syncs, account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	stale := func(providerID string) mailsync.Message {
@@ -190,14 +191,14 @@ func TestSyncFlowOlder(t *testing.T) {
 // what the poll wrote, and the finish leaves the position the poll moved.
 func TestSyncFlowPollDuringCopy(t *testing.T) {
 	// Given a full sync started and its page copied.
-	recent := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	recent := microtime.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	mailbox := alexIdentity.Email
 	f := newConnectFlowTest(t, nil,
 		googleemulator.Message{ID: "inbox", Mailbox: mailbox, From: "blair@example.com", Subject: "Inbox", Received: recent},
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, time.Now)
+	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
 	run, err := syncs.Start(t.Context(), account.ID)
 	require.NoError(t, err)
 	_, err = syncs.CopyPage(t.Context(), account.ID, run, "")
@@ -209,7 +210,7 @@ func TestSyncFlowPollDuringCopy(t *testing.T) {
 	// mailsync's TestFullSyncPollDeletes.)
 	_, err = f.gmailAt(t, account.ID).Users.Messages.Modify("me", "inbox", &gmail.ModifyMessageRequest{RemoveLabelIds: []string{"INBOX"}}).Do()
 	require.NoError(t, err)
-	polls := mailsync.NewPoll(f.db, f.google, f.access, time.Now)
+	polls := mailsync.NewPoll(f.db, f.google, f.access, microtime.Now)
 	from := mailsync.PollFrom{Scope: mailsync.PollDuringCopy, Position: run.Position, Generation: run.Generation}
 	page, err := polls.ReadChanges(t.Context(), account.ID, from.Position, "")
 	require.NoError(t, err)

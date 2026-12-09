@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/microtime"
 )
 
 // Fake is a [messagecontent.Store] in memory. The zero value is empty and
@@ -52,7 +53,7 @@ func (f *Fake) Put(ctx context.Context, ref messagecontent.Ref, content io.ReadS
 	if f.contents == nil {
 		f.contents = make(map[messagecontent.Ref]stored)
 	}
-	f.contents[ref] = stored{content: b, written: time.Now()}
+	f.contents[ref] = stored{content: b, written: microtime.Now()}
 	return nil
 }
 

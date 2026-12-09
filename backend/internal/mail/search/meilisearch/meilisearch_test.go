@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/searchtest"
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -24,7 +25,7 @@ func TestContract(t *testing.T) {
 // answer 503 rather than 500.
 func TestDeadline(t *testing.T) {
 	index := newIndex(t)
-	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	ctx, cancel := context.WithDeadline(t.Context(), microtime.Now().Add(-time.Second))
 	defer cancel()
 
 	_, searchErr := index.Search(ctx, owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})

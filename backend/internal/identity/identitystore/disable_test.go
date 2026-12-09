@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Disabler) {
@@ -163,7 +164,7 @@ func TestDisableHTTP(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			f, disabler := newTurnOff(t)
 			api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
-				Session: f.sessions, Disabler: disabler, TOTP: newTOTPService(t, f.db, time.Now),
+				Session: f.sessions, Disabler: disabler, TOTP: newTOTPService(t, f.db, microtime.Now),
 			})
 			request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"`+code+`"}`))
 			request.Header.Set("Content-Type", "application/json")

@@ -5,10 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 type signOutStorage struct {
@@ -27,14 +28,14 @@ func (f *signOutStorage) DeleteSession(_ context.Context, hash [sha256.Size]byte
 }
 
 func TestSignOut(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, time.Now)
-	other := newSession(42, Device{}, maxLifetime, time.Now)
+	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
+	other := newSession(42, Device{}, maxLifetime, microtime.Now)
 	store := &signOutStorage{currentStorage: &currentStorage{row: &issued.State}}
-	service := NewService(store, nil, nil, time.Now)
+	service := NewService(store, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	otherStore := &signOutStorage{currentStorage: &currentStorage{row: &other.State}}
-	otherCurrent, err := NewService(otherStore, nil, nil, time.Now).Current(t.Context(), other.Secret)
+	otherCurrent, err := NewService(otherStore, nil, nil, microtime.Now).Current(t.Context(), other.Secret)
 	require.NoError(t, err)
 
 	// Signing out another session must leave this session usable.
@@ -49,7 +50,7 @@ func TestSignOut(t *testing.T) {
 }
 
 func TestSignOutMissingReference(t *testing.T) {
-	service := NewService(nil, nil, nil, time.Now)
+	service := NewService(nil, nil, nil, microtime.Now)
 
 	err := service.SignOut(t.Context(), Reference{})
 
@@ -57,10 +58,10 @@ func TestSignOutMissingReference(t *testing.T) {
 }
 
 func TestSignOutStorageFailure(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, time.Now)
+	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
 	lost := errors.New("session storage unavailable")
 	store := &signOutStorage{currentStorage: &currentStorage{row: &issued.State}, err: lost}
-	service := NewService(store, nil, nil, time.Now)
+	service := NewService(store, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 

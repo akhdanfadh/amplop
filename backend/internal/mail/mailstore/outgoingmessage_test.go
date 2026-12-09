@@ -17,6 +17,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/microtime"
 )
 
 // fakeSendJobs saves each send job as a row of test_outgoing_message_jobs,
@@ -56,7 +57,7 @@ func newOutgoingMessagesTest(t *testing.T) outgoingMessagesTest {
 	require.NoError(t, err)
 	return outgoingMessagesTest{
 		connectedAccountsTest: c,
-		messages:              outgoingmessage.NewService(c.db, c.service, time.Now),
+		messages:              outgoingmessage.NewService(c.db, c.service, microtime.Now),
 		account:               account.ID,
 		otherAccount:          other.ID,
 	}
@@ -299,7 +300,7 @@ func TestOutgoingMessageJob(t *testing.T) {
 // without one.
 func TestOutgoingMessageJobFails(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	messages := outgoingmessage.NewService(New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")}), o.service, time.Now)
+	messages := outgoingmessage.NewService(New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")}), o.service, microtime.Now)
 
 	_, err := messages.Create(t.Context(), o.member, o.draft())
 
@@ -529,7 +530,7 @@ func TestOutgoingLockOrder(t *testing.T) {
 
 // attempt returns the member's attempt to send now.
 func (o outgoingMessagesTest) attempt() outgoingmessage.Attempt {
-	now := time.Now().UTC()
+	now := microtime.Now().UTC()
 	return outgoingmessage.Attempt{UserID: o.member, At: now, Since: now.Add(-24 * time.Hour)}
 }
 
@@ -650,7 +651,7 @@ func TestOutgoingMessageKeyRace(t *testing.T) {
 // account is disconnected, and those no window counts are deleted.
 func TestOutgoingMessageAttempts(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	old := time.Now().Add(-25 * time.Hour)
+	old := microtime.Now().Add(-25 * time.Hour)
 	_, err := o.conn.Exec(t.Context(), "INSERT INTO send_attempts (user_id, created_at) VALUES ($1, $2), ($3, $2)", o.member, old, o.otherMember)
 	require.NoError(t, err)
 	_, err = o.messages.Create(t.Context(), o.member, o.draft())
@@ -892,7 +893,7 @@ func TestOutgoingMessageDismissThenSendAgain(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	original := o.failedMessage(t)
 
-	finish := o.holdDismissal(t, original.ID, time.Now())
+	finish := o.holdDismissal(t, original.ID, microtime.Now())
 	var madeCopy outgoingmessage.Message
 	copied := postgrestest.Blocked(t, o.db.pool, func() (err error) {
 		madeCopy, err = o.messages.SendAgain(t.Context(), o.member, original.ID, nil)
@@ -916,9 +917,9 @@ func TestOutgoingMessageDismissRefused(t *testing.T) {
 	dismiss := func(outgoingmessage.Message) (bool, error) { return true, nil }
 	refused := errors.New("refused")
 
-	_, otherErr := o.db.DismissOutgoingMessage(t.Context(), o.otherMember, original.ID, time.Now(), dismiss)
-	_, missingErr := o.db.DismissOutgoingMessage(t.Context(), o.member, uuid.New(), time.Now(), dismiss)
-	_, refusedErr := o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, time.Now(), func(outgoingmessage.Message) (bool, error) {
+	_, otherErr := o.db.DismissOutgoingMessage(t.Context(), o.otherMember, original.ID, microtime.Now(), dismiss)
+	_, missingErr := o.db.DismissOutgoingMessage(t.Context(), o.member, uuid.New(), microtime.Now(), dismiss)
+	_, refusedErr := o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, microtime.Now(), func(outgoingmessage.Message) (bool, error) {
 		return true, refused
 	})
 	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
@@ -990,7 +991,7 @@ func TestOutgoingMessageListOutstandingFirst(t *testing.T) {
 	failedOld := create("failed", "gave-up", nil, nil)
 	unknownCopy := create("sent", "", nil, nil)
 	failedCopy := create("sent", "", nil, nil)
-	dismissedAt := time.Now()
+	dismissedAt := microtime.Now()
 	created := map[uuid.UUID]string{
 		failedOld:   "failed",
 		unknownCopy: "sent, a copy",

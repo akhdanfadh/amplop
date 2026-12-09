@@ -24,6 +24,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/microtime"
 )
 
 const deactivatedPassword = "a long member password"
@@ -51,8 +52,8 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	accounts := account.NewService(db)
 	f := deactivatedAccounts{
 		db: db, conn: conn,
-		sessions: session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now),
-		members:  members.NewService(db, time.Now),
+		sessions: session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now),
+		members:  members.NewService(db, microtime.Now),
 	}
 	// The accounts joined before a member a test registers at requestNow.
 	joined := requestNow.Add(-time.Hour)
@@ -182,7 +183,7 @@ func TestDeactivatedWrites(t *testing.T) {
 	f := newDeactivatedAccounts(t, true)
 	live := session.State{
 		TokenHash: sha256.Sum256([]byte("live")), UserID: f.member,
-		CreatedAt: time.Now(), LastUsedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
+		CreatedAt: microtime.Now(), LastUsedAt: microtime.Now(), ExpiresAt: microtime.Now().Add(time.Hour),
 	}
 	require.NoError(t, f.db.InsertSession(t.Context(), live))
 	f.setDeactivated(t, true)
@@ -238,7 +239,7 @@ func TestDeactivatedWrites(t *testing.T) {
 func TestDeactivatedRedeem(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	link := verificationLink(f.member, "outlived", 0)
-	link.Email, link.CreatedAt, link.ExpiresAt = "member@example.com", time.Now(), time.Now().Add(time.Hour)
+	link.Email, link.CreatedAt, link.ExpiresAt = "member@example.com", microtime.Now(), microtime.Now().Add(time.Hour)
 	insertVerificationLink(t, f.conn, link)
 	f.setDeactivated(t, true)
 	before := memberSnapshot(t, f.conn, f.member)
@@ -273,7 +274,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 			// twice the hash, landing before, during, or after it.
 			credentials, err := f.db.ReadCredentials(t.Context(), "member@example.com")
 			require.NoError(t, err)
-			started := time.Now()
+			started := microtime.Now()
 			_, err = passwordhash.Verify(t.Context(), deactivatedPassword, credentials.PasswordHash)
 			require.NoError(t, err)
 			window := 2 * time.Since(started)
@@ -320,7 +321,7 @@ func deactivatedAPI(t *testing.T, f deactivatedAccounts) (*http.Cookie, func(met
 	_, err := f.conn.Exec(t.Context(),
 		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', now(), now())", f.admin)
 	require.NoError(t, err)
-	now := time.Now()
+	now := microtime.Now()
 	require.NoError(t, f.db.InsertSession(t.Context(), session.State{
 		TokenHash: sha256.Sum256(make([]byte, 32)), UserID: f.admin, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour),
 	}))

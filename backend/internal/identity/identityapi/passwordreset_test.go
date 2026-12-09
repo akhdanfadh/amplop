@@ -26,6 +26,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/microtime"
 )
 
 // resetRequestMemory keeps accounts, the links sent to them, and the jobs
@@ -70,7 +71,7 @@ func (m *resetRequestMemory) CreatePasswordResetLink(_ context.Context, _, userI
 // tell which one was asked about.
 func TestRequestPasswordResetLinkSameResponse(t *testing.T) {
 	// Given one account of each kind, and one with no account at all.
-	now := time.Now()
+	now := microtime.Now()
 	user := func(id int64, email string) account.User {
 		return account.User{ID: id, Email: email, Role: account.RoleMember}
 	}
@@ -83,7 +84,7 @@ func TestRequestPasswordResetLinkSameResponse(t *testing.T) {
 		},
 		linksSent: map[int64][]time.Time{4: {now, now, now}},
 	}
-	api := newAPI(discard, Services{PasswordResetRequests: passwordreset.NewRequests(storage, time.Now)})
+	api := newAPI(discard, Services{PasswordResetRequests: passwordreset.NewRequests(storage, microtime.Now)})
 
 	// When each is asked about.
 	var responses []*httptest.ResponseRecorder
@@ -92,7 +93,7 @@ func TestRequestPasswordResetLinkSameResponse(t *testing.T) {
 	}
 	// And the worker runs each request's job.
 	mailer := &recordingMailer{}
-	links := passwordreset.NewLinks(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, time.Now)
+	links := passwordreset.NewLinks(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, microtime.Now)
 	for i, userID := range storage.jobs {
 		_, err := links.Send(t.Context(), int64(i+1), userID)
 		require.NoError(t, err)

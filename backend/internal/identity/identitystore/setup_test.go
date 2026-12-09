@@ -16,6 +16,7 @@ import (
 	"amplop/internal/identity/setup"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -214,7 +215,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := setup.NewService(db, setupTestToken, time.Now)
+	service := setup.NewService(db, setupTestToken, microtime.Now)
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})
@@ -268,7 +269,7 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		CREATE CONSTRAINT TRIGGER reject_setup AFTER INSERT ON users
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
-	service := setup.NewService(db, setupTestToken, time.Now)
+	service := setup.NewService(db, setupTestToken, microtime.Now)
 	input := setup.Input{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	user, err := service.Setup(t.Context(), input)

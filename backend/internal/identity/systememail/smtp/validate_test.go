@@ -2,13 +2,13 @@ package smtp
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/util/microtime"
 )
 
 // Input that would change the SMTP commands, or cannot be dialed, is refused
@@ -35,7 +35,7 @@ func TestSendUnsafeInput(t *testing.T) {
 			server, password, message := fake.Start(t), testPassword, testMessage()
 			c.change(&server, &password, &message)
 
-			err := (&Sender{timeout: testTimeout, hello: testHello, now: time.Now}).Send(t.Context(), server, password, message)
+			err := (&Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}).Send(t.Context(), server, password, message)
 			require.ErrorIs(t, err, errUnsafeInput)
 
 			var failed *systememail.SendError

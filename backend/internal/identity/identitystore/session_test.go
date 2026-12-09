@@ -20,6 +20,7 @@ import (
 	"amplop/internal/identity/setup"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 func sessionStorage(t *testing.T) (*DB, session.State) {
@@ -280,7 +281,7 @@ func TestReadUserSessions(t *testing.T) {
 
 func TestListPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, time.Now)
+	service := session.NewService(f.db, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), currentCookie)
 	require.NoError(t, err)
 
@@ -322,7 +323,7 @@ func TestUpdateUserSession(t *testing.T) {
 
 func TestEndPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, time.Now)
+	service := session.NewService(f.db, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), currentCookie)
 	require.NoError(t, err)
 
@@ -417,7 +418,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 
 func TestEndOthersPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, time.Now)
+	service := session.NewService(f.db, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), currentCookie)
 	require.NoError(t, err)
 

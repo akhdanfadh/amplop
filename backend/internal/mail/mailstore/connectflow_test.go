@@ -3,7 +3,6 @@ package mailstore
 import (
 	"net/url"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +11,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -49,13 +49,13 @@ func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ..
 	})
 	client := google.New(google.Settings{
 		ClientID: flowClientID, ClientSecret: flowSecret, RedirectURL: flowRedirect, BaseURL: emulator.BaseURL,
-	}, time.Now)
+	}, microtime.Now)
 	return connectFlowTest{
 		connectedAccountsTest: c,
 		emulator:              emulator,
 		google:                client,
-		connections:           connectedaccount.NewConnections(c.db, c.service, client, time.Now),
-		access:                connectedaccount.NewAccess(c.db, c.ring, client, time.Now),
+		connections:           connectedaccount.NewConnections(c.db, c.service, client, microtime.Now),
+		access:                connectedaccount.NewAccess(c.db, c.ring, client, microtime.Now),
 		session:               insertConnectingSession(t, c.conn, c.member),
 	}
 }
