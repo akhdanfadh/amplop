@@ -68,9 +68,9 @@ EXPOSE 8080
 # The uid of distroless's nonroot user, as a number so a runtime can check it
 # is not root.
 USER 65532:65532
-# Exec form: there is no shell. amplop health gives up after 3 seconds,
+# Exec form: there is no shell. amplop check-health gives up after 3 seconds,
 # inside this 5-second timeout.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
-    CMD ["/usr/local/bin/amplop", "health"]
+    CMD ["/usr/local/bin/amplop", "check-health"]
 ENTRYPOINT ["/usr/local/bin/amplop"]
 CMD ["serve"]

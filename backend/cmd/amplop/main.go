@@ -12,7 +12,7 @@ import (
 	"amplop/internal/infra/logging"
 )
 
-var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop health | amplop export <path> | amplop recover-admin <email> | amplop search rebuild")
+var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop check-health | amplop export-openapi <path> | amplop recover-admin <email> | amplop rebuild-search")
 
 func main() {
 	// Count time in UTC, before anything reads the clock. DBOS names each
@@ -39,7 +39,7 @@ func main() {
 	}
 }
 
-// run executes one command. Example: amplop export openapi.json
+// run executes one command. Example: amplop export-openapi openapi.json
 func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
 		return errUsage
@@ -52,14 +52,14 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return worker(ctx, logger)
 	case args[0] == "migrate" && len(args) == 1:
 		return migrate(ctx, logger)
-	case args[0] == "health" && len(args) == 1:
-		return health(ctx, healthTimeout)
+	case args[0] == "check-health" && len(args) == 1:
+		return checkHealth(ctx, healthTimeout)
 	case args[0] == "recover-admin" && len(args) == 2:
 		return recoverAdmin(ctx, args[1])
-	case args[0] == "export" && len(args) == 2:
-		return export(args[1], logger)
-	case args[0] == "search" && len(args) == 2 && args[1] == "rebuild":
-		return searchRebuild(ctx, os.Stdout)
+	case args[0] == "export-openapi" && len(args) == 2:
+		return exportOpenAPI(args[1], logger)
+	case args[0] == "rebuild-search" && len(args) == 1:
+		return rebuildSearch(ctx, os.Stdout)
 	}
 	return errUsage
 }

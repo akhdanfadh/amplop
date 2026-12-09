@@ -30,7 +30,7 @@ func healthServer(t *testing.T, status int) string {
 	return port
 }
 
-// noSecrets clears every setting serve needs but health does not.
+// noSecrets clears every setting serve needs but check-health does not.
 func noSecrets(t *testing.T) {
 	t.Helper()
 	t.Setenv("AMPLOP_DATABASE_URL", "")
@@ -52,7 +52,7 @@ func TestHealth(t *testing.T) {
 			noSecrets(t)
 			t.Setenv("AMPLOP_HTTP_ADDR", net.JoinHostPort(host, healthServer(t, http.StatusOK)))
 
-			err := run(context.Background(), []string{"health"}, discard)
+			err := run(context.Background(), []string{"check-health"}, discard)
 
 			require.NoError(t, err)
 		})
@@ -66,7 +66,7 @@ func TestHealthStatus(t *testing.T) {
 			noSecrets(t)
 			t.Setenv("AMPLOP_HTTP_ADDR", net.JoinHostPort("127.0.0.1", healthServer(t, status)))
 
-			err := run(context.Background(), []string{"health"}, discard)
+			err := run(context.Background(), []string{"check-health"}, discard)
 
 			require.Error(t, err)
 		})
@@ -78,7 +78,7 @@ func TestHealthDown(t *testing.T) {
 	noSecrets(t)
 	t.Setenv("AMPLOP_HTTP_ADDR", freeAddr(t))
 
-	err := run(context.Background(), []string{"health"}, discard)
+	err := run(context.Background(), []string{"check-health"}, discard)
 
 	require.Error(t, err)
 }
@@ -96,7 +96,7 @@ func TestHealthHung(t *testing.T) {
 
 	// When the check runs with a short limit.
 	start := time.Now()
-	err := health(context.Background(), 100*time.Millisecond)
+	err := checkHealth(context.Background(), 100*time.Millisecond)
 
 	// Then it fails at that limit instead of waiting.
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -113,19 +113,19 @@ func TestHealthBadAddr(t *testing.T) {
 	noSecrets(t)
 	t.Setenv("AMPLOP_HTTP_ADDR", "localhost")
 
-	err := run(context.Background(), []string{"health"}, discard)
+	err := run(context.Background(), []string{"check-health"}, discard)
 
 	require.ErrorContains(t, err, "AMPLOP_HTTP_ADDR")
 }
 
-// The worker answers what amplop health asks, so the image's health check
+// The worker answers what amplop check-health asks, so the image's health check
 // works for the worker too.
 func TestWorkerHealth(t *testing.T) {
 	addr := freeAddr(t)
 	setWorkerEnv(t, addr, postgrestest.Migrated(t), "")
 	startCommand(t, "worker", addr)
 
-	err := run(t.Context(), []string{"health"}, discard)
+	err := run(t.Context(), []string{"check-health"}, discard)
 
 	require.NoError(t, err)
 }

@@ -46,7 +46,7 @@ type apiSpec struct {
 }
 
 // programSpec returns the API spec, built in memory once per program from
-// what [server.Contract] returns, as amplop export writes it.
+// what [server.Contract] returns, as amplop export-openapi writes it.
 var programSpec = sync.OnceValues(func() (*apiSpec, error) {
 	data, err := server.Contract(slog.New(slog.DiscardHandler))
 	if err != nil {

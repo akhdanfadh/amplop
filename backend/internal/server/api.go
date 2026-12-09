@@ -24,12 +24,12 @@ func newAPI(logger *slog.Logger, identityArea *identity.Area, mailArea *mail.Are
 	return api
 }
 
-// Contract returns the API's OpenAPI document as amplop export writes it.
+// Contract returns the API's OpenAPI document as amplop export-openapi writes it.
 // It builds both areas as [Serve] does, with Gmail, but with no database
 // and no setting behind them, and with connectors that never connect.
 //
 // DESIGN: building an area and mounting its operations do no I/O, so
-// export needs no running service, and runs the same building code as
+// export-openapi needs no running service, and runs the same building code as
 // serve.
 func Contract(logger *slog.Logger) ([]byte, error) {
 	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", time.Now), time.Now, logger)

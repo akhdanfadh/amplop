@@ -123,7 +123,7 @@ const (
 	searchQueue = "amplop.search"
 
 	// searchRebuildQueue runs the rebuilds of every member's search index
-	// that amplop search rebuild asks for. Each waits for the members'
+	// that amplop rebuild-search asks for. Each waits for the members'
 	// rebuilds on searchQueue, so it cannot run in a member's partition.
 	searchRebuildQueue = "amplop.search-rebuild"
 )

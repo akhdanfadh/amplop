@@ -447,7 +447,7 @@ asks for `AMPLOP_MEILISEARCH_KEY` and shows what the index holds, one
 Meilisearch index per member, e.g. `messages_1`. The
 index is rebuilt from PostgreSQL and stored message text rather than
 kept, so losing its volume costs nothing but the rebuild: with the
-worker running, `go -C backend run ./cmd/amplop search rebuild` rebuilds
+worker running, `go -C backend run ./cmd/amplop rebuild-search` rebuilds
 it, and the worker does so itself every night ([Rebuilding the
 index](backend/README.md#rebuilding-the-index)). Each Meilisearch version gets a new volume,
 since a version refuses to open another's data, so after

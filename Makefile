@@ -208,7 +208,7 @@ generate-sqlc: ## Go methods from SQL queries
 	$(SQLC) generate
 
 generate-api: ## OpenAPI document from Go
-	go -C backend run ./cmd/amplop export ../$(OPENAPI)
+	go -C backend run ./cmd/amplop export-openapi ../$(OPENAPI)
 
 generate-web: ## Web client from the OpenAPI document, and cn's tables from the theme
 	cd web && pnpm generate

@@ -128,7 +128,7 @@ fi
 # documents differently or bring a new, empty Meilisearch. After the switch,
 # not before: the rebuild must run the new code. Going back to the
 # previous image would not undo a failed rebuild, so the new release stays.
-if ! docker compose --project-directory "$dir" "$@" exec -T worker amplop search rebuild; then
-	echo "upgrade.sh: the new release is running, but the search index was not rebuilt; run docker compose exec worker amplop search rebuild, with the same arguments" >&2
+if ! docker compose --project-directory "$dir" "$@" exec -T worker amplop rebuild-search; then
+	echo "upgrade.sh: the new release is running, but the search index was not rebuilt; run docker compose exec worker amplop rebuild-search, with the same arguments" >&2
 	exit 1
 fi

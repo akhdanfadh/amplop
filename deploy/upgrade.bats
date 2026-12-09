@@ -35,7 +35,7 @@ $before_switch
 [previous] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
 [amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop search rebuild
+[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
 EOF
 }
 
@@ -72,7 +72,7 @@ $before_switch
 [previous] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
 [amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop search rebuild
+[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
 EOF
 }
 
@@ -116,14 +116,14 @@ EOF
 }
 
 @test "a failed rebuild keeps the new release" {
-	FAIL='search rebuild' run sh "$SCRIPT" -p probe
+	FAIL='rebuild-search' run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
 [amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop search rebuild
+[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
 EOF
 }
 
@@ -144,7 +144,7 @@ $before_switch
 [previous] docker tag amplop:candidate amplop:local
 [amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
 [amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop search rebuild
+[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
 EOF
 }
 

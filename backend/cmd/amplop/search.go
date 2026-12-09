@@ -12,18 +12,18 @@ import (
 	"amplop/internal/mail/mailjobs"
 )
 
-// searchRebuildTimeout bounds how long amplop search rebuild waits for the
+// rebuildSearchTimeout bounds how long amplop rebuild-search waits for the
 // worker's rebuild, amplop's choice: a member's rebuild can wait about an
 // hour behind the member's live index run while it retries, and a small
 // install's mail rebuilds in minutes.
-const searchRebuildTimeout = 2 * time.Hour
+const rebuildSearchTimeout = 2 * time.Hour
 
-// searchRebuild asks the worker to rebuild every member's search index,
+// rebuildSearch asks the worker to rebuild every member's search index,
 // waits until it ends, and writes what it did to out. It returns the
 // rebuild's error, which names the members whose rebuild failed, or an
 // error saying it stopped waiting, as when ctx ends first; the rebuild
 // then goes on in the worker. Running it again is safe.
-func searchRebuild(ctx context.Context, out io.Writer) error {
+func rebuildSearch(ctx context.Context, out io.Writer) error {
 	url, err := config.DatabaseURL()
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func searchRebuild(ctx context.Context, out io.Writer) error {
 	if _, err := fmt.Fprintln(out, "Waiting for the worker to rebuild every member's search index."); err != nil {
 		return err
 	}
-	rebuilt, err := mailjobs.NewClient(client).RebuildSearch(ctx, searchRebuildTimeout)
+	rebuilt, err := mailjobs.NewClient(client).RebuildSearch(ctx, rebuildSearchTimeout)
 	if err != nil {
 		return err
 	}

@@ -47,7 +47,7 @@ func DefaultJobs() Jobs {
 // expiries by now, and date what they save and send by it; DBOS's
 // schedules, durable sleeps, retries, and run times stay on the real
 // clock. Once it runs, it answers health checks on listener, so
-// the image's amplop health checks it as it checks serve. logger receives
+// the image's amplop check-health checks it as it checks serve. logger receives
 // every line. RunWorker closes listener, also when it fails before
 // serving. It returns the first error, joined with any error stopping
 // DBOS.
@@ -151,7 +151,7 @@ func mountJobs(w *dbosutil.Worker, identityArea *identity.Area, mailArea *mail.A
 }
 
 // workerHealth returns a handler answering every request with 200 and no
-// body, including the one amplop health sends.
+// body, including the one amplop check-health sends.
 func workerHealth() http.Handler {
 	// The listener exists only for health checks, so nothing needs routing.
 	return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})

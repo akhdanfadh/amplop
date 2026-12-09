@@ -66,7 +66,7 @@ func TestParseFixed(t *testing.T) {
 	assert.Equal(t, "messages_", cfg.Search.IndexPrefix)
 }
 
-// HTTPAddr reads serve's address alone, as amplop health does, and
+// HTTPAddr reads serve's address alone, as amplop check-health does, and
 // defaults to the loopback interface.
 func TestHTTPAddrDefault(t *testing.T) {
 	t.Setenv("AMPLOP_HTTP_ADDR", "")

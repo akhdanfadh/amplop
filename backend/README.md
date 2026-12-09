@@ -1,7 +1,7 @@
 # amplop backend
 
 The Go server: the `amplop` command (`serve`, `worker`, `migrate`,
-`health`, `export`, `recover-admin`, `search rebuild`), its HTTP API, the built web app it
+`check-health`, `export-openapi`, `recover-admin`, `rebuild-search`), its HTTP API, the built web app it
 serves, its background work, and its database code. Running `make` in the repository root lists a
 shortcut for most commands here.
 
@@ -42,7 +42,7 @@ Expect HTTP 200 with:
 {"data": {"status": "ok"}}
 ```
 
-`amplop health` makes the same request to the address `serve` listens on
+`amplop check-health` makes the same request to the address `serve` listens on
 (`AMPLOP_HTTP_ADDR`; an all-interfaces address such as `0.0.0.0:8080`
 reaches this machine), with a 3-second limit and no proxy. It exits 0 if the
 answer is HTTP 200 and 1 otherwise, printing the reason. It reads no other
@@ -97,13 +97,13 @@ would otherwise name, and run, one hour's run twice.
 The worker serves HTTP only for its health check. Once DBOS has started
 and resumed the worker's unfinished workflows, it answers every request on
 `AMPLOP_HTTP_ADDR` with HTTP 200 and no body, including the
-`/api/v0/health` that `amplop health` asks for. That says the worker started, not that it is
+`/api/v0/health` that `amplop check-health` asks for. That says the worker started, not that it is
 still making progress: DBOS exposes no state of its queue loop to check.
-`amplop health`, run with the worker's `AMPLOP_HTTP_ADDR`, checks it like
+`amplop check-health`, run with the worker's `AMPLOP_HTTP_ADDR`, checks it like
 the server:
 
 ```sh
-AMPLOP_HTTP_ADDR=127.0.0.1:8081 go run ./cmd/amplop health
+AMPLOP_HTTP_ADDR=127.0.0.1:8081 go run ./cmd/amplop check-health
 ```
 
 Ctrl+C or SIGTERM closes the health listener, then shuts DBOS down: it
@@ -898,7 +898,7 @@ changing an operation, regenerate it from `backend` without starting the
 server:
 
 ```sh
-go run ./cmd/amplop export ../api/generated/openapi.json
+go run ./cmd/amplop export-openapi ../api/generated/openapi.json
 ```
 
 ## Errors
@@ -1019,7 +1019,7 @@ its request.
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, as the worker reads it. |
 | `GIN_MODE` | `debug`; the image sets `release` | Read by Gin itself. Use `release` for a deployed server; `debug` prints routes at startup. |
 
-`export` reads none of them, so the committed document is the same on every
+`export-openapi` reads none of them, so the committed document is the same on every
 machine.
 
 `serve` and the worker read their settings together, so a value only one
@@ -3405,7 +3405,7 @@ asks for it, from the queue `amplop.search-rebuild`:
 
 ```sh
 set -a; . ./.env; set +a
-go -C backend run ./cmd/amplop search rebuild
+go -C backend run ./cmd/amplop rebuild-search
 ```
 
 The command needs only `AMPLOP_DATABASE_URL` and a running worker, which
@@ -3894,7 +3894,7 @@ every feature of the area once, for `server` to mount.
   `identityjobs.Services`, or `mailapi.Services` and `mailjobs.Services`,
   and keeps them unexported. It takes the database pool, the job client,
   the connectors and the few settings the area reads, and does no I/O,
-  so `amplop export` builds the area with no database behind it.
+  so `amplop export-openapi` builds the area with no database behind it.
   `identity.New` gives a job's email a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
@@ -3912,15 +3912,15 @@ every feature of the area once, for `server` to mount.
   API; `RunWorker` mounts the jobs and runs the worker with the kit
   settings, waits and retries it is given, `DefaultJobs` in production.
   `Contract` builds both areas with no database and connectors that
-  never connect, for `amplop export` and the server tests' spec.
+  never connect, for `amplop export-openapi` and the server tests' spec.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
   each secret, e.g. the database URL or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `serve` and `worker`; `migrate`, `health`,
-  `export`, `recover-admin`, and `search rebuild` live there.
+  port, and calls `server` for `serve` and `worker`; `migrate`, `check-health`,
+  `export-openapi`, `recover-admin`, and `rebuild-search` live there.
 
 ### Files and sections
 
