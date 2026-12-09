@@ -113,8 +113,14 @@ func RunWorker(ctx context.Context, cfg config.Config, jobs Jobs, now func() tim
 	// queued and scheduled ones. Launch shuts DBOS down itself when it
 	// fails.
 	if err := w.Launch(); err != nil {
+		err = fmt.Errorf("launch DBOS: %w", err)
+		// A step DBOS left running may hold a connection, and Close would
+		// wait for it; exiting frees it.
+		if errors.Is(err, dbosutil.ErrShutdownUnfinished) {
+			return err
+		}
 		pool.Close()
-		return errors.Join(fmt.Errorf("launch DBOS: %w", err), client.Close())
+		return errors.Join(err, client.Close())
 	}
 
 	// 5. Once step 6 returns, stop DBOS, which leaves unfinished runs

@@ -14,13 +14,14 @@ import (
 	"amplop/internal/infra/logging"
 )
 
-// ErrShutdownUnfinished reports a DBOS shutdown that returned with work
-// still running in the process, e.g. a step past the time DBOS gives each
-// stage of its shutdown, or the whole shutdown past the time
-// [Worker.Shutdown] gives it. The caller exits without waiting for that
-// work; a step still running may go on saving and sending until the
-// process ends, under the worker's ID.
-var ErrShutdownUnfinished = errors.New("DBOS did not shut down in time; unfinished workflows resume at the next start")
+// ErrShutdownUnfinished reports that DBOS may still be running work in
+// the process: a step past the time DBOS gives each stage of its
+// shutdown, the whole shutdown past the time [Worker.Shutdown] gives it,
+// or a failed [Worker.Launch], whose error does not say whether DBOS's
+// teardown finished. The caller exits without waiting for that work; a
+// step still running may go on saving and sending until the process
+// ends, under the worker's ID.
+var ErrShutdownUnfinished = errors.New("DBOS may have left work running; unfinished workflows resume at the next start")
 
 // errLaunched means a worker was changed after its launch.
 var errLaunched = errors.New("the worker has launched")
@@ -130,12 +131,22 @@ func (w *Worker) Context() dbos.Context {
 
 // Launch resumes this worker's unfinished workflows, then starts running
 // queued and scheduled work. Nothing can be added to the worker after it.
-// It returns an error if DBOS cannot start.
+// It returns [ErrShutdownUnfinished], joined with DBOS's error, if DBOS
+// cannot start.
 func (w *Worker) Launch() error {
 	// The cleanup workflow's runs read w.cleanups from DBOS's goroutines
 	// from now on, so nothing may change it.
 	w.launched = true
-	return dbos.Launch(w.ctx)
+	err := dbos.Launch(w.ctx)
+	if err == nil {
+		return nil
+	}
+
+	// NOTE: DBOS tears a failed launch down, but its docs do not say
+	// whether Launch's error reports work the teardown left running, so
+	// every failure counts as unfinished. Once DBOS reports it, wrap only
+	// a failure that left work running.
+	return fmt.Errorf("%w: %w", ErrShutdownUnfinished, err)
 }
 
 // Shutdown stops new work and cancels running workflows, which stay pending and
