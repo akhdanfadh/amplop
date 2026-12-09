@@ -69,6 +69,12 @@ Two messages need more than they say:
   Move to `createTableHook` once several tables share features or cells.
   The package ships agent guides for its installed version in `node_modules/@tanstack/react-table/skills`.
 
+## Before a screen change is done
+
+- Look at it in both themes, at a 390 px phone width, and in a 1024 px and a 1440 px window.
+- Use it with the keyboard only: every control is reachable, the focus ring shows, and Escape closes what opened.
+- See the empty, loading, and failure states, not only the happy path.
+
 ## Under the Content-Security-Policy
 
 What the policy lets through.

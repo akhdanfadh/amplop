@@ -254,16 +254,6 @@ A limit of one feature is in that feature's README.
 - Icon buttons are named only by their tooltips, which a touch screen never shows, as in Gmail's app, e.g. the reading pane's toolbar, Check for new mail, the theme choice, the picking bar, and the compose window's buttons.
   Reopened by a member on a touch screen who can't tell what a button does.
 
-## Checking a screen
-
-Before a web change is done:
-
-- Both themes, a 390 px phone width, a 1024 px and a 1440 px window.
-- Keyboard only: every control reachable, the focus ring visible, Escape closes what opened.
-- Every new colour pair checked with the WCAG contrast formula.
-- Empty, loading, and failure states seen, not only the happy path.
-- Component behaviour tested in Vitest's browser mode (real Chromium), driven by Vitest's `userEvent`, which sends real input (`web/README.md`, "Checks and tests").
-
 ## Not now
 
 Not built: a row menu on right-click or a long press (`context-menu`), deferred as the keyboard reaches a row's actions without it, which leaves a screen reader on a touch screen no announced way to start picking; the search's filter sentence scrolling away with its results, which at 200% text fills most of a short list pane before the first result (the results' own box scrolls, so the sentence would have to move inside it); a result's mark past where its subject or snippet is cut short, which shows only once the row is opened, as in Gmail's list; app keyboard shortcuts, a command palette, a multi-account filter, a single-message view option, list density and reading-pane position settings, sender pictures (BIMI logos after DMARC, contact photos), merging one email received by two accounts, swipe gestures, drafts beyond the tab, an installable app with offline mail, per-member theme storage, folds kept across devices (per member, on the server), a Preferences settings page (the theme, the only preference, lives in the member menu), the remaining confirmations holding their change in the dialog (`ConfirmDialog`) as Members and Registration do, a setup reminder when system email stops delivering (the server would first have to record failed sends), dismissing a banner.
