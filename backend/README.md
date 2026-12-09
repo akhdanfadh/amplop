@@ -2619,13 +2619,11 @@ It then saves in one transaction (`InsertOutgoingMessage`), in this order:
    `*attemptlimit.Error` wrapping `ErrThrottled`.
 
 The message gets an ID on the account's domain and is saved as `waiting`
-with its attempt, its [send job](#sending-a-message), and its key, whose
-primary key also refuses a second message for one key if a request ever
-got past the member's lock. A message moves through `waiting`, `sending`,
-then `sent`, `failed` with a reason (`refused`, `sending-limit`,
-`needs-reconnect`, `token-unreadable`, `deactivated`, `sender-changed`, or
-`gave-up`), or `unknown` when a send may have reached Gmail and no answer
-or check says whether.
+with its attempt, its [send job](#sending-a-message), and its key. A
+message moves through `waiting`, `sending`, then `sent`, `failed` with a
+reason (`refused`, `sending-limit`, `needs-reconnect`, `token-unreadable`,
+`deactivated`, `sender-changed`, or `gave-up`), or `unknown` when a send
+may have reached Gmail and no answer or check says whether.
 
 `Service.SendAgain` copies a `failed` or `unknown` message
 (`InsertOutgoingMessageCopy`): the same content, or the member's edits

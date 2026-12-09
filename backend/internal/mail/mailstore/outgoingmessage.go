@@ -9,9 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
@@ -25,10 +23,6 @@ type storedRecipient struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 }
-
-// outgoingMessageKeyConstraint is the primary key PostgreSQL names for
-// outgoing_message_keys: one member's key.
-const outgoingMessageKeyConstraint = "outgoing_message_keys_pkey"
 
 // InsertOutgoingMessage locks the member attempt.UserID, refuses a key the
 // member saved a message with, reads the member's account request.AccountID
@@ -101,11 +95,6 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 			MessageID:         saved.ID,
 			AnsweredMessageID: request.AnsweredID,
 		})
-		// A request with the same key that did not wait for the member's
-		// lock committed first; the key still names one message.
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == pgerrcode.UniqueViolation && pgErr.ConstraintName == outgoingMessageKeyConstraint {
-			return outgoingmessage.ErrKeyExists
-		}
 		if err != nil {
 			return fmt.Errorf("insert outgoing message key: %w", err)
 		}

@@ -377,8 +377,7 @@ type Storage interface {
 	//  5. saves the message build returns as waiting, with the job that sends
 	//     it, so no message waits without a job, an attempt at attempt.At,
 	//     deleting the member's attempts at or before attempt.Since, and
-	//     request, returning [ErrKeyExists] if another transaction saved its
-	//     key first.
+	//     request.
 	//
 	// It returns the saved message. An error from build rolls back and is
 	// returned unchanged.

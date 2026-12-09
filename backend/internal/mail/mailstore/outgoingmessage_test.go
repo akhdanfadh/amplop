@@ -771,35 +771,6 @@ func TestOutgoingKeyPerMember(t *testing.T) {
 	assert.Equal(t, theirs.ID, read.ID)
 }
 
-// A request with the same key that did not wait for the member's lock and
-// committed first still leaves one message for the key: the second request
-// gets ErrKeyExists from the key's primary key, not an internal error.
-func TestOutgoingMessageKeyRace(t *testing.T) {
-	o := newOutgoingMessagesTest(t)
-	draft := o.draft()
-	tx, err := o.db.pool.Begin(t.Context())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-	var first uuid.UUID
-	require.NoError(t, tx.QueryRow(t.Context(), `INSERT INTO outgoing_messages (connected_account_id, from_address,
-		to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id, created_at)
-		VALUES ($1, 'alex@example.com', '[{"name": "", "address": "a@example.com"}]', '[]', '[]', '', '', '<x@example.com>', now())
-		RETURNING id`, o.account).Scan(&first))
-	_, err = tx.Exec(t.Context(), "INSERT INTO outgoing_message_keys (user_id, idempotency_key, message_id) VALUES ($1, $2, $3)",
-		o.member, draft.IdempotencyKey, first)
-	require.NoError(t, err)
-
-	done := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.messages.Create(context.WithoutCancel(t.Context()), o.member, draft)
-		return err
-	})
-	require.NoError(t, tx.Commit(t.Context()))
-
-	require.ErrorIs(t, <-done, outgoingmessage.ErrKeyReused, "the first message has other content")
-	assert.Equal(t, int64(1), o.countOutgoingMessages(t), "the second rolled back")
-	assert.Equal(t, int64(0), o.countSendAttempts(t))
-}
-
 // The member's attempts are counted across their accounts, kept when an
 // account is disconnected, and those no window counts are deleted.
 func TestOutgoingMessageAttempts(t *testing.T) {
