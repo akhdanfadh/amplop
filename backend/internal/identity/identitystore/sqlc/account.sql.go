@@ -118,24 +118,6 @@ func (q *Queries) LockUsers(ctx context.Context) error {
 	return err
 }
 
-const readUserByID = `-- name: ReadUserByID :one
-SELECT id, email, role FROM users
-WHERE id = $1
-`
-
-type ReadUserByIDRow struct {
-	ID    int64
-	Email string
-	Role  string
-}
-
-func (q *Queries) ReadUserByID(ctx context.Context, id int64) (ReadUserByIDRow, error) {
-	row := q.db.QueryRow(ctx, readUserByID, id)
-	var i ReadUserByIDRow
-	err := row.Scan(&i.ID, &i.Email, &i.Role)
-	return i, err
-}
-
 const readUserCredentials = `-- name: ReadUserCredentials :one
 SELECT id, email, role, password_hash FROM users
 WHERE email = $1

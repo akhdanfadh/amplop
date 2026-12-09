@@ -53,7 +53,9 @@ const (
 // of them exhaust memory. Hashes wait in arrival order; each waits until
 // its memory is free or its context ends. The budget bounds memory, not
 // cores: hashes beyond the cores share them and finish later, while the
-// total work per second stays the same.
+// total work per second stays the same. It counts what hashes ask for, not
+// what the process holds: the garbage collector frees a finished hash's
+// memory later, so under load the process briefly holds more.
 var budget = semaphore.NewWeighted(memoryBudget)
 
 // ErrInvalidHash means the saved PHC string is malformed or exceeds work limits.

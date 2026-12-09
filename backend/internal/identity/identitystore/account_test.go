@@ -9,7 +9,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -51,29 +50,5 @@ func TestAccountAuthentication(t *testing.T) {
 	assert.Zero(t, got)
 	got, err = service.Authenticate(t.Context(), "missing@example.com", sensitive.NewText(password))
 	require.ErrorIs(t, err, account.ErrInvalidCredentials)
-	assert.Zero(t, got)
-}
-
-func TestReadUser(t *testing.T) {
-	db, conn := setupStorage(t)
-	accounts := account.New(db)
-	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
-		Token: setupTestToken, Email: "Admin@example.com", Password: "a long setup password",
-	})
-	require.NoError(t, err)
-
-	got, err := accounts.UserByID(t.Context(), user.ID)
-
-	require.NoError(t, err)
-	assert.Equal(t, account.User{ID: user.ID, Email: "admin@example.com", Role: account.RoleAdmin}, got)
-
-	// Identity reads must reflect later changes without requiring a new session.
-	_, err = conn.Exec(t.Context(), "UPDATE users SET email = $1, role = $2 WHERE id = $3", "member@example.com", account.RoleMember, user.ID.Int64())
-	require.NoError(t, err)
-	got, err = accounts.UserByID(t.Context(), user.ID)
-	require.NoError(t, err)
-	assert.Equal(t, account.User{ID: user.ID, Email: "member@example.com", Role: account.RoleMember}, got)
-	got, err = accounts.UserByID(t.Context(), memberid.From(user.ID.Int64()+1))
-	require.ErrorIs(t, err, account.ErrUserNotFound)
 	assert.Zero(t, got)
 }
