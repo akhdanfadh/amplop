@@ -95,12 +95,12 @@ const sharedAlsoDescription = "Or for one of the reasons its other examples show
 func everyOperation(*huma.Operation) bool { return true }
 
 // readsBody reports whether Huma reads a body for op, and so can refuse
-// it with 400, 408, 413, or 415. Huma 2.39.1 reads one only for an
+// it with 400, 408, 413, or 415. Huma 2.41.0 reads one only for an
 // operation with a request body (huma.go, Register).
 func readsBody(op *huma.Operation) bool { return op.RequestBody != nil }
 
 // mayRefuseInput reports whether Huma can refuse op's input with 422: a
-// body that breaks its schema, or a parameter. Huma 2.39.1 checks
+// body that breaks its schema, or a parameter. Huma 2.41.0 checks
 // parameters against their schemas unless
 // [huma.Operation.SkipValidateParams] is set; a parameter that does not
 // parse is refused even then, so an operation that sets it takes only
@@ -162,7 +162,7 @@ func documentSharedProblems(api huma.API, shared []sharedProblem) {
 		doc.Components.Examples = map[string]*huma.Example{}
 	}
 	for _, op := range operations(doc) {
-		// NOTE: Huma 2.39.1 gives an operation registered with one response
+		// NOTE: Huma 2.41.0 gives an operation registered with one response
 		// or none a default response of its own (defineErrors in huma.go).
 		delete(op.Responses, "default")
 

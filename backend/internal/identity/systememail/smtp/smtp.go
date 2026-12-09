@@ -36,7 +36,7 @@ const (
 //
 // NOTE: noSTARTTLS is a workaround. Remove it once go-smtp exports one.
 //
-// Matching error text depends on go-smtp's v0.25.0 internals, which any release
+// Matching error text depends on go-smtp's v0.26.0 internals, which any release
 // may change. It has no exported error for a server without STARTTLS and no way
 // to upgrade an existing client, so this is the only way to report tls rather
 // than connect. We accept this because TestSendSTARTTLSMissing fails if an

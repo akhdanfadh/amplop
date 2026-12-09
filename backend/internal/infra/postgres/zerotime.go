@@ -47,7 +47,7 @@ func refuseZeroTime(_ context.Context, conn *pgx.Conn) error {
 	// NOTE: Where a query's parameter types are unknown (QueryExecModeExec
 	// and the simple protocol, e.g. set in the database URL for PgBouncer),
 	// pgx picks a type by the Go value from a built-in list the line above
-	// does not replace (pgx v5.11.0, undocumented). A time.Time still ends
+	// does not replace (pgx v5.13.0, undocumented). A time.Time still ends
 	// at the codec above; pgx's own Timestamptz does not, as a value or as
 	// a pointer, so both are named here. TestZeroTime checks every form in
 	// those modes.
