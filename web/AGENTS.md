@@ -26,6 +26,11 @@ Two messages need more than they say:
 ## Reading and writing data
 
 - `useQuery` is for GET operations, through the operation's generated hook, e.g. `useGetHealth()`, or its generated query options.
+- A route's guard or loader reads through `cachedRead`: the cached answer, until a write marks it out of date; a loader that reads another way says why, as the conversation route's does.
+  A page that cannot draw without a read takes it from its route's loader, made with `cachedLoader`, as its `loaded` prop, and gives its own query `staleTime: loadedFreshMs`, so it does not send the read again as it opens.
+  A route with two such reads runs both with `cachedRead` side by side and throws a 401 before any other failure, as `connectedAccountsLoader` does.
+- A write that changes what another read returns marks that read out of date with `invalidateQueries`, and need not read it again itself: the next visit waits for that read.
+  A refresh that only polls reads again with `refetchQueries` and marks nothing, as `refreshMail` does.
 - A mail action, e.g. Archive, writes through mail's TanStack DB collection with `runAction`, not through its mutation hook, so every list shows the change at once and a refusal puts it back.
   An action the member presses goes through `perform`.
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
@@ -33,6 +38,13 @@ Two messages need more than they say:
 - `ApiError.status` is the actual HTTP status.
   Its optional `problem` is received data; use `status` for request decisions and preserve missing problems as missing.
 - A feature with its own advice after a write whose outcome is unknown uses the helpers beside `userMessage`, e.g. `uncertainMessage`, instead of repeating their rules.
+
+## Routes and links
+
+- A search parameter that only filters a view falls back when it is wrong, e.g. with Zod's `.catch()`, so an old link still opens the page.
+  A route that refuses a name in its path throws `notFound()` before the page draws, from `params.parse`, `beforeLoad` or `loader`: thrown while the page draws, it is a crash.
+- A React Aria link to a page of the app takes its `href` from TanStack Router's `linkOptions`, e.g. `href={linkOptions({ to: "/mail/outbox/$id", params: { id } })}`; `AppHref` in `src/routes/__root.tsx` says why.
+- A page that a new kind of emailed link opens reads the link's secret with `useLinkSecret(path)`, given its own path from a `path.ts` beside it, as `verifyEmailPath` is, and the server writes the secret after `#secret=`: `captureLinkSecret` then takes it out of the address before anything is sent.
 
 ## Components and styling
 

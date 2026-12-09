@@ -129,7 +129,7 @@ Each file in `src/routes` is one route.
 That file is committed so type checking works on a fresh clone.
 
 Pages sit under layout routes, whose names start with `_` and add nothing to the address.
-Each guard runs in `beforeLoad`, before anything draws, and reads the session through `readSession` (`api/session.ts`), which uses the cached session when a page has read it:
+Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, and the guards under it use what it read.
 
 | Layout route           | Pages                                       | Guard                                                                                                                                                 |
 | ---------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -140,353 +140,45 @@ Each guard runs in `beforeLoad`, before anything draws, and reads the session th
 | `_auth`                | Signed-out pages                            | None; the logo over one column                                                                                                                        |
 | `_auth/_signed-out`    | Sign-in, Forgot password, Register          | A signed-in member goes to `/`; a failed check shows the page                                                                                         |
 
-`/mail/search` is the place route's page with "search" as its place: a search's results in the list's place, the search in its search parameters, so the search box, drawn by the place's page, stays the same box, focused, as typing moves the address from a place to its results.
-`/` opens `/mail/inbox`.
-`/two-factor-setup` sits in `_auth` with its own guard: no session goes to sign-in, a session with two-factor on to `/`.
-Pages emailed links open (`/verify-email`, `/reset-password`, `/register/complete`) keep their addresses and sit in `_auth` without a guard, so they work signed in or out.
-The server's other entry addresses, `/security` (the recovery notice) and `/connected-accounts` (where Google's return lands, with `?outcome=`), are routes that only redirect into settings, so the server never follows the settings' layout; `src/entry-paths.browser.test.tsx` lists every entry address and fails when one stops being a page.
-A session can end after the guard ran, e.g. signed out from another device, so the session-end rule below answers a 401 wherever it comes from.
-The query client counts a session read in the last 5 s as fresh (`sessionFreshMs`), so a page that opens just after a guard read it does not read it again.
+### Entry addresses
 
-Every guard and loader reads through `cachedRead` (`src/api/cached-read.ts`): the cached answer, unless a write marked it out of date (`invalidateQueries`), and then a fresh read, joining one already running.
-Not TanStack Query's `staleTime: "static"`, which serves a marked answer too.
-The router waits for a page's loaders when it runs them again on a visit back (`defaultStaleReloadMode: "blocking"` in `src/router.tsx`), and runs them again after a preload instead of reusing its result (`defaultPreloadStaleTime: 0`), so a visit after a write draws from the fresh answer: Registration never offers a choice a System email save just changed.
-A write only marks what it changes; it need not read it again itself.
-A refresh that only polls, e.g. mail's every 30 s, reads again with `refetchQueries` and marks nothing, or the next visit would wait for it.
-Besides a read the cache lacks, a visit waits for one a write marked, about one request; the loading view stays hidden for its first 300 ms, so on a slow connection it may show then (accepted).
-A visit made offline gets a marked answer too, under the offline banner, rather than wait for the connection.
-Accepted limits: a connection lost during that one request waits for its return, then draws the fresh answer; a read that began before the write and is still running when the member comes back is joined, and its older answer drawn; and a conversation the list holds opens from its row at once, its messages refreshing in place (DESIGN.md "States").
-The server refuses any change a stale page offers, with its reason.
-A page's test gets the same two router options from `appRouter`, the app's router.
+The server links a fixed set of web addresses in emails and redirects; `../AGENTS.md` "API contract" lists them.
+The pages that take an emailed link's secret, e.g. `/verify-email`, are pages under `_auth` with no guard, so they work signed in or out.
+`/security` and `/connected-accounts` are routes that only redirect into settings, so the server never follows the settings' layout.
+`src/entry-paths.browser.test.tsx` lists every entry address and fails when one stops being a page.
 
-A page whose data it cannot draw without, e.g. System email, Registration, or Members, reads it in its route's loader, made by `cachedLoader` (`src/api/cached-read.ts`), so the router's loading and failure views below cover it, and its route hands the page the answer, as `loaded`; a page with two reads, e.g. Connected accounts, reads them side by side with `cachedRead` and throws a 401 before any other failure; mail's loaders check that the address names a label or account the member has.
-The page's own query counts what the loader read in the last 5 s as fresh (`loadedFreshMs`), so it does not read it again as it opens, and rereads older data then.
-A 403 on such a page is an ordinary failure: no administrator loses the role while signed in today, and a feature that adds a way to, e.g. a role change, decides what an open page does then.
+### When a session ends on an open page
 
-**When a session ends on an open page.**
-One rule, in one place (`watchSessionEnd`, `src/api/session-end.ts`), which the router starts (`src/router.tsx`).
-Every request goes through `transport` (`src/api/transport.ts`), which tells it of each 401 before the caller sees the failure (`onUnauthorized`): reads, writes, mail's actions, mail's collections, and loaders alike.
-It acts only while the router shows a page that needs a session (`_app`'s pages and `/two-factor-setup`): on a signed-out page a 401 is that page's own answer, e.g. a wrong password, and before the first page draws it is the guard's, for a visitor who never had a session, whom sign-in tells nothing; a page's own read that finds the session ended then shows `RouteError`'s signed-out view.
-A signed-in operation answers 401 only when no session is left (`../AGENTS.md`, "API contract").
+One rule answers every 401 a signed-in page gets.
+These give it:
 
-- **Nothing to lose:** it clears the member's data (`clearAccountData`) and opens sign-in with `redirect`, the page's address, and history state `sessionEnded`, so sign-in says "Your session ended. Sign in to continue." and returns to the page afterwards.
-- **Something to lose:** a `LeaveWarning` whose `onSessionEnd` is `"stay"` is active, e.g. a typed reply or System email being edited, or the compose window holds a message (`useHeldWork`).
-  The page stays, with its data, and `SessionEndedBanner` says "You're signed out, so changes here can't be saved. Copy what you need, then sign in." with a Sign in link back to the page, which the leave warning, or the compose window, asks about.
-  The banner sits in the frame, above the others, or under the compose window's title bar while the window covers the page, so exactly one shows.
-  Once nothing is held, e.g. the reply discarded, sign-in opens as above.
-  A loader's 401 then shows `RouteError`'s signed-out view, "You're signed out", with Sign in, since Try again would fail the same way.
-- **Backup codes are not held** (`onSessionEnd="leave"`): they work only once a signed-in Finish makes them active, so copying them after the session ended would keep codes that never work.
-  Sign-in returns to the setup, which shows the same codes again within its 15 minutes; a replacement's old codes still work.
-- A Sign out the member pressed is not a session end: it asks first while the compose window holds a message, and opens sign-in without the message or the way back.
+- `transport` tells each listener registered with `onUnauthorized` of each 401, before the caller sees the failure.
+- `watchSessionEnd`, which `buildRouter` starts, hears it and acts only while the router shows a page under `_app` or `/two-factor-setup`; its doc comment says what it does with work held and without.
+- Work is held (`useHeldWork`) by an active `LeaveWarning` whose `onSessionEnd` is `"stay"`, or by a compose window that would lose its message; `SessionEndedBanner` then says why the page stayed.
+- While work is held, a loader's 401 shows `RouteError`'s signed-out view.
 
-Pages no longer handle a 401 themselves.
-A read's 401 is left out of what a page shows, e.g. its failure alert, the mail list's refresh and older-page notices, and the Outbox's "may be out of date" line; a write the member pressed says why it failed, at the button or in an action's error toast, in the server's words ("Sign in to continue."), as any failure does.
-Accepted: sign-in does not say the session ended after a reload, or when another tab's sign-out reloads this one, since only the open page sees it end (every 401 has the same problem type, so a reloaded page cannot tell an ended session from a first visit); while a page is kept signed out, pages the tab already read still open from memory, under the banner: a revocation stops new data, not what this tab holds, and closing the tab ends it (every API answer is `no-store`, so nothing stays on disk); a tab that ends with nothing held clears the data every tab shares, which closes another tab's compose message, and a tab that keeps its page tells no other tab, which each finds out from its own next read; the listener runs inside the failing request, before its caller, which is harmless while sign-in's navigation supersedes the failed load; typing System email's saved values back counts as no change, so the page moves to sign-in; a slow request from a member who just signed out could end a new member's page, within the 15 s timeout, which signing in again takes longer than; and when the session ends just as the member moves between pages, the guard and the rule may both open sign-in, and the message shows only if the rule's is last.
+`src/session-end.browser.test.tsx` tests the rule.
+`AGENTS.md` "Reading and writing data" says what a page does with a 401.
 
-Every page gets the same states from the router (`src/router.tsx`): `RoutePending`, a spinner with "Loading...", when the page's checks take over 300 ms, then for at least 500 ms so it does not flash.
-The first load, the setup check's included, is one loading period: TanStack shows its view at once, so CSS hides it for the page's first 300 ms and nothing holds it, and a quick first load shows nothing.
-`RouteError` when a read the page needs fails, with Try again, which runs the checks again; and `NotFound` for an address with no page, or with search parameters its route refuses, which Reload would only repeat.
-A search parameter that only filters a view should fall back instead, e.g. with Zod's `.catch()`, so an old link still opens the page; a route that refuses a name in its path throws `notFound()` from its `beforeLoad` or `loader` (thrown while the page draws, it is a crash).
-`CrashScreen` offers Reload and the start page, the way out when a page fails on every load; a `CatchBoundary` in the root shows it when the code around the pages fails.
-Each state names the tab and moves focus to its heading; after Try again the pending view takes focus, unless focus is on something still shown.
+Accepted, and what would reopen each:
 
-The root (`src/routes/__root.tsx`) fixes React Aria's locale to `en-US`, so its own words, e.g. a toast's Close, and its direction never follow the browser's language; sends React Aria's links through the router; and holds the one toast region.
-A React Aria link to a page in the app takes TanStack Router's options, written with its `linkOptions`, e.g. `href={linkOptions({ to: "/mail/outbox/$id", params: { id } })}`, which TypeScript checks against the routes, params included; a bare object misses a param left out.
-Its `routerOptions`, e.g. `replace`, reach the router.
-
-The signed-in pages sit in a frame (`app/frame.tsx`) that fills the window at every width ([DESIGN.md](DESIGN.md#panes-and-widths)): from 1280 px the sidebar sits beside the content, and its open or collapsed state is kept in `localStorage`; from 1024 px it is a rail, which expands into the drawer over the content; below 1024 px a top bar opens the drawer.
-`useLayout` (`hooks/use-layout.ts`) names the layout for the width.
-The frames' routes keep their components in the app's first download (`codeSplitGroupings`), so a page still loading when the member moves between pages shows its loading view inside the frame; the first load is one loading view over the window, as above.
-In mail, the list grows with the window from 300 px to 440 px beside the reading pane (`features/mail/conversations/panes.tsx`), with no divider to drag; below 780 px one pane shows at a time.
-A state in the reading pane, e.g. a conversation not found, is a section with an `h2` (`StateRegion`), since the list holds the page's `main`.
-In the mail sidebar, an account's labels and a parent label's children fold behind a chevron (React Aria's `Disclosure`); what is unfolded is a TanStack DB collection in the tab's `sessionStorage` (`features/mail/conversations/folds.ts`), so each tab keeps its own through reloads, and a tab without folds of its own starts from the folds as the member last pressed a chevron in any tab, a plain `localStorage` key; the sidebar also unfolds the way to the open place, which leaves that key as it was, and the folds clear at sign-out in the tab that signs out, and in another tab when it next signs in.
-A name cut short is offered in full in a tooltip, measured by `useOverflow` (`features/mail/conversations/overflow.ts`).
-The sidebar's scrolling content fades at an edge with more beyond it (`scroll-fade-y` in `styles.css`, a scroll-driven animation).
-Where the sidebar is a drawer, a place's heading, account, and Check for new mail sit in the top bar instead of above the list: `Frame` gives its top bar a box, and the place page puts its header there (`useTopBarSlot`) with a React portal, so the heading keeps its focus and the list's `main` keeps its name.
-The mail sidebar's Outbox, among the views after Sent and outside the account filter (DESIGN.md "Sidebar"), shows how many of its messages are not sent yet, from the Outbox's one read: those the API marks `outstanding` (waiting or being sent, or failed or unconfirmed and neither sent again nor dismissed), so a message sent again or dismissed stops counting.
-The client keeps no copy of that rule; it follows the message's facts, not what its page offers now, so it holds still while accounts load or while an account can't send.
-The member menu at the bottom of the sidebar opens Settings, the theme choice, and Sign out.
-Both frames and the signed-out layout show `OfflineBanner` at the top of the content while the browser reports no connection, read from TanStack Query's `onlineManager`.
-Under it, both frames show `SetupReminder`, a banner for each setup step the member owes, stacked (web/DESIGN.md "Feedback"): for an administrator, system email with nothing saved or without a passing test; for anyone, an unverified address.
-Each follows its own fact from the server, with no order between them: the server, not the reminder, refuses a verification link while nothing is saved.
-The banners sit in a "Setup reminders" landmark, since they come before the heading each page focuses.
-The reminder reads system email for an administrator only, through the System email page's own query, so that page's saves and tests move it on; a failed later read keeps the last answer, as that page does.
-The `_app` loader makes the page load's first try before the page draws, so the banner never pushes a drawn page down; it never waits for the connection, a failure only leaves system email out, and after that first try, answered or not, it waits for nothing.
-Accepted: a first read that hangs holds the first draw until the request times out (15 s), as a page's own read does.
-The reminder's focus reread can be the first to find the session gone, which the session-end rule answers.
-Unlike the frame's other session readers, the reminder rereads the session when the window regains focus, since an address is often verified from the email in another tab.
-A banner shows on every page; on the page where its step is done it drops its link.
-
-A place in mail, `/mail/<place>`, is a view (`inbox`, `starred`, `sent`, `all`, `spam`, `trash`) or a label's ID from the API's places, and `?account=<id>` shows one account's mail.
-A label the member doesn't have says the label is gone (its loader throws `notFound` with data the route's `notFoundComponent` tells from an address that is no place, which stays Page not found).
-The open label's page follows the member's labels as List Places reads them: once its name with its parents' changes, or it leaves them, its loader runs again (`useFollowLabel`), renaming the page or saying it is gone.
-On a view `?account=` only filters, so an account the member doesn't have shows every account's mail, and one that is no ID is dropped; a label opens in its own account, so any other `?account=`, or none, becomes the label's.
-`/mail/<place>/<conversation id>` opens a conversation in the reading pane: one the list holds draws from its row at once while its messages load, and one it doesn't, e.g. from a link, waits for its read; one that no longer exists is Page not found either way.
-Its route splits its loader off (`codeSplitGroupings`), since it reads mail's TanStack DB collection, which must stay out of the app's first download.
-A loader whose read finds the session ended is the session-end rule's (above).
-Rows are React Aria links, which never preload, so resting the pointer or focus on a row for 100 ms calls `router.preloadRoute`, which reads the conversation ahead; sweeping over rows reads none.
-On a phone the reading pane is the page, with Back at the start of the conversation's toolbar, which goes back in history as the phone's own back does.
-
-The application checks setup status once per fresh page load and shares the result during navigation.
-Once it has seen setup done, it keeps that for the rest of the page load, since done never goes back: a reset of the query cache cannot bring back the loading view.
-Before setup is complete, every page redirects to `/setup`, including direct sign-in and unknown URLs.
-The check attempts the API even when the browser reports offline.
-While it runs, the page shows the app's first-load view (above); a failed first check shows the app's failed-read state, whose Try again shows the loading view at once, as the router's does, checks again, and runs the page's own checks too.
-A failed recheck keeps entered setup values and shows the error beside the form.
-
-The `/setup` page shows token configuration instructions or the first-admin form.
-See [First administrator setup](../backend/README.md#first-administrator-setup) for the operator steps.
-Completing setup signs the new administrator in, with a session that may only set up two-factor authentication, updates the shared status, and opens `/`, whose guard sends them on to `/two-factor-setup`.
-That card shows the instructions to remove the setup token and restart the server; if the sign-in failed, or its answer was lost, sign-in shows them instead.
-Later visits to `/setup` redirect to `/`.
-The browser remembers a local setup attempt until reload, so a status check that confirms completion after a lost response also shows the instructions.
-
-The `/sign-in` page submits credentials through the generated mutation hook.
-`/sign-in?redirect=<path>` returns to that path after sign-in, else to `/`; anything but a path on this site is dropped (`features/identity/auth/search.ts`), so a crafted link can't send a member elsewhere.
-Accounts with TOTP then enter six authenticator digits in two groups of three.
-"Use a backup code" switches the same control to ten characters in two groups of five.
-Pasting ignores spaces and dashes.
-Switching clears the previous entry.
-Codes stay in memory and are released when the form closes.
-A rejected code can be retried; an expired or exhausted challenge requires starting sign-in again.
-Reloading also returns to the password step.
-A deactivated account with the right password sees "This account is deactivated. Ask your administrator."
-The code step answers a 403 the same way as an ended challenge: the form gives way to an end screen, "This sign-in has ended", with the server's reason and "Start sign-in again".
-An uncertain response offers a session check before another attempt.
-An administrator without confirmed TOTP gets a session the server lets only set it up, for 15 minutes, so `_app` sends them to `/two-factor-setup`, a signed-out card with the setup and "Not now? Sign out" under it; `/setup` signs the first administrator in and leads there too.
-A 401 there, e.g. when the 15 minutes run out, opens sign-in through the session-end rule, which says the session ended and leads back to the card.
-Members reach two-factor through Security.
-
-Security (`/settings/security`) is a settings page with three sections: Email address, Two-factor authentication, and Signed-in browsers.
-The two-factor row has two states: on, with the "Two-factor on" badge, the backup codes left, and "Manage two-factor authentication"; or off, with "Set up two-factor authentication", which also continues an unfinished setup.
-Both open `/settings/security/two-factor`, which has a "‹ Security" link back.
-Finishing setup, canceling it, and turning two-factor off return to Security, whose notice says what changed (history state `twoFactorChange`).
-Security shows it once: it clears the state from the history entry, so Back or a reload does not repeat it, and drops a notice its own status read contradicts.
-Once the page has shown two-factor on, any status read that finds it off returns to Security the same way, e.g. after a turn-off whose answer was lost, or one from another tab.
-A 401 from any read or write on the page is the session-end rule's, which returns here after sign-in.
-
-Setup (`useSetupFlow`, the same steps on the page and on the card) follows the server's status, so a reload or another tab lands on the right step; only what the server shows after the password stays in memory:
-
-1. The password, before any secret shows, with what the step needs as the field's description; a hidden username field lets a password manager offer the right one.
-   Wrong passwords count against sign-in's limits.
-2. The QR code, drawn locally, and the setup key in groups of four, then the first code from the app.
-   Checking it leaves two-factor off.
-   On a narrow page or a touch pointer, "Add to authenticator app" opens the code's `otpauth://` address, since a phone cannot scan its own screen.
-3. The ten backup codes, with copy and download, then "I've saved these codes", which turns two-factor on, signs out the other browsers, and renews this browser's session.
-   What describes the session, the session itself, its two-factor status, and the browsers signed in, is reset with it (`resetSession`), so none of it stays from the old cookie, even when the member left meanwhile; the member's other data, mail's included, stays.
-   While that request runs, every other request waits for it (`transport`), so none carries the cookie it replaces.
-
-A reload asks for the password again, then shows the same QR code or the same codes, for 15 minutes from the start.
-After that the page says the setup expired and to remove the amplop entry from the app.
-Cancel setup sits on steps 2 and 3 and asks first in an `AlertDialog`, since the app may already hold the secret it throws away; "I've saved these codes" waits while it runs.
-Only step 3 warns before leaving, with `LeaveWarning` ("Leave before two-factor authentication is on?"), because someone may think it is on.
-A conflict or a lost answer rereads the status, which the page then follows; a code another tab showed again asks for the password here too.
-Each step after the first fades in (DESIGN.md "Motion").
-
-While two-factor is on, the page shows the backup codes left and "Replace backup codes": a fresh authenticator code makes a new set, shown with the same step 3, whose "I've saved these codes" swaps it in; the old codes work until then, and its leave warning says so.
-The new codes show only in that answer: the server never shows them again while two-factor is on, since only the authenticator may hand out a new second factor, so codes left unsaved, e.g. after a reload, mean making another set.
-Members turn two-factor off on the page: the red button opens the code field, with "Use a backup code" as at sign-in, and the code confirms it, so no dialog asks again; the answer's status takes the page back to Security.
-A refused turn-off (403) rereads the session, whose role the page reads live, so a member made an administrator since sees that administrators must keep it on.
-
-Security opens with the account's email address and whether it is verified.
-"Send verification link" emails a link that expires in 24 hours.
-A lost reply or failed send can be repeated without a check: the server limits how many links are sent, and every unexpired link works.
-An unverified account also sees the setup reminder on every page, linking to Security from the others.
-Both say a forgotten password can't be reset by email until the address is verified, since the reset page's answer cannot say why nothing arrived.
-"Send verification link" is pending, not disabled, while it sends, so focus stays on it.
-
-The link opens `/verify-email#secret=<secret>`, which works signed in or out.
-The secret after `#` never reaches the server with the page request.
-`getRouter` calls `captureLinkSecret` (`lib/link-secret.ts`) before anything renders or fetches: it keeps the fragment's `secret` in memory, with the page it opened, and removes the fragment from the address, so the address bar and a copied URL lose it even if the setup status check fails, and Back or Forward to the page finds no link.
-A fragment without a `secret` stays.
-The browser's history list still holds the full link.
-Reloading after that asks for the emailed link again.
-Leaving a link page, or reloading it, loses what was typed and this tab's copy of the link, without a warning: the email's link still opens the page, within its lifetime, and the page without it says to open it (web/DESIGN.md "Forms").
-The page reads its secret with `useLinkSecret` (`hooks/use-link-secret.ts`), which drops the kept copy from memory and also removes the secret of a link pasted into the tab later.
-A page for a new kind of link calls the hook, and the server writes its link's secret after `#secret=`.
-
-"Verify email" sends the secret.
-A link that is expired, used, unknown, or sent to an old address cannot be retried; if the signed-in account is already verified, the page says so instead.
-Any other failure offers another try.
-Redeeming needs no session, so a link can verify an account other than the signed-in one; the page then says the signed-in account is still not verified.
-The outcome links lead home (`/`) and to Security, which both ask a visitor without a session to sign in first, so they work whoever opened the page; only a 401 from the session read words them "Sign in", and a failed read words them as for a signed-in member.
-
-`/register` asks for an email address while registration is open, and says the amplop isn't accepting new accounts otherwise.
-A paused registration, open but with untested email settings, reads as closed.
-Every accepted request gets the same "Check your email" answer, with the address on a line of its own, so the page never tells whether an email has an account.
-"Use a different email address" brings the form back with the address kept and focus in the field.
-Sign-in shows "No account yet? Create an account" under its card only while visitors can register.
-
-A sign-up email's link opens `/register/complete`, whose secret is kept the same way as `/verify-email`'s.
-The visitor types the email the link was sent to and chooses a password, 15 to 128 characters, entered twice.
-The server refuses another email on the email field ("Enter the email address this link was sent to."), so a link someone sends for an address they control cannot create that account for a visitor typing their own.
-The email field is marked `autocomplete="username"`, so a password manager saves it with the new password.
-Success creates no session: the page opens sign-in with the email filled in and a notice, the address on a line of its own, then "Your account is created. Sign in with your new password."
-The email travels in history state, data the browser keeps with the history entry, not in the URL.
-Under the card, "Link sent to another address? Ask for a new link" leads to `/register` for every visitor, not only after a refusal.
-A spent or expired link, or an email that already has an account, ends the page with where to go next.
-After a try whose result was lost, a spent link means that try probably created the account, so the page points to sign-in first and says to sign in with the password sent then, since the fields may have changed since.
-
-Sign-in's "Forgot password?" link opens `/forgot-password`, which asks for the email the account signs in with.
-The API answers before it looks the address up, so every accepted request gets the same text: if the address is the verified one of an active account, a link is on its way, can take a few minutes, and expires in 1 hour.
-A 429 says when to try again, from `Retry-After`.
-A lost answer can be repeated: earlier links keep working, and the server limits how many are sent.
-"Use a different email address" brings the form back with the address kept.
-
-The reset email's link opens `/reset-password`, whose secret is kept the same way as `/verify-email`'s.
-Like `/register/complete`, the visitor types the email the link was sent to, marked `autocomplete="username"`, and a new password of 15 to 128 characters, entered twice; another email is refused on the email field, and "Link sent to another address? Ask for a new link" under the card leads to `/forgot-password`.
-Success creates no session: the page opens sign-in in its place with the email filled in and a notice, the address on a line of its own, then "Your password is changed. Sign in with your new password."
-A reset signs the account out everywhere, so success, or a result that may have been one, clears this browser's account data, even if the page has closed.
-A spent or expired link ends the page with "Ask for a new link" and "Sign in"; after a lost result, sign-in comes first, as on `/register/complete`.
-
-Security also lists the account's signed-in browsers, newest sign-in first.
-Each row shows the browser and operating system, or "Unknown browser", the sign-in time, and the address.
-Activity is saved at most hourly, so activity under an hour old reads "Active in the last hour" instead of a time.
-The current row has a "This browser" badge and no end button; "Sign out of this browser" ends it.
-Other rows sign out with one click.
-"Sign out of all other browsers" asks first.
-A short line says this does not stop someone who knows the password.
-Ending sessions is safe to repeat, so every outcome reloads the list instead of requiring a check.
-A session the API reports gone reads "already signed out"; an uncertain outcome asks the user to check the reloaded list.
-"Sign out of this browser" waits for a send or an ending to finish.
-
-Administrators with confirmed TOTP see "This amplop" in the settings sidebar: Members, Registration, and System email (`/settings/members`, `/settings/registration`, `/settings/system-email`).
-An administrator without it never reaches settings: `_app` sends them to `/two-factor-setup`.
-A 401 on these pages is the session-end rule's (above); a 403 is an ordinary failure.
-
-System email configures the server amplop sends its own mail through.
-It shows the saved settings as a summary with "Edit settings"; the form opens in its place and closes on a save (web/DESIGN.md "Settings and signed-out pages").
-The form applies Go's rules between fields before sending, and its password description says when an empty password keeps the saved one.
-A save whose answer is lost keeps the form open and asks to save again: a save replaces the settings whole, so repeating it is safe.
-"Save and send test" saves, then sends a test.
-The username and password inputs carry password-manager opt-outs, so the amplop sign-in is neither filled in nor saved there.
-A save or a test also marks Registration's status out of date, since either can pause or resume it.
-
-Its test section sends to the signed-in address by default and words each failure by the step that failed.
-A lost result can be sent again without a check.
-Editing the recipient or a later save hides an earlier result.
-A save and a test never run at the same time.
-
-The Registration page says whether visitors can create accounts, as a sentence and a badge beside the title (Open, Closed, Paused), and offers one button for the change that fits: Open registration or Close registration.
-The server lists the changes it allows now (`allowedActions`), and the page offers only those: until the system email settings in use pass a test, there is no Open, but a note says why and "Go to System email" leads there.
-An open registration whose settings no longer have a passing test reads Paused, with Close and the same link.
-Each change asks first in a `ConfirmDialog`, which holds it until the server answers: opening says anyone who can reach this amplop can create a member account, and each adds storage and sync work; closing says unused sign-up links stop working.
-Every outcome rereads the status.
-
-Members lists every account, oldest first, in a table that fills the window and scrolls inside its own box, the "Member list" region the keyboard can focus while it scrolls, a fade marking columns to its right, with the header and the Member column held (web/DESIGN.md "Settings and signed-out pages").
-Columns: Member (the address, with badges for You, Admin, and Not verified), Status (Active in grey, or Deactivated with the date), Two-factor, Joined, and the row's action.
-A row offers Deactivate or Reactivate, whichever changes its status, when the member's `allowedActions` from the server include it; administrators have none.
-Each asks first in a `ConfirmDialog` that holds the request: focus returns to the row's button, now the other action.
-The changed row updates from the server's answer at once, and every outcome rereads the list.
-A failed reread keeps the list with "Couldn't refresh the member list." and Try again.
-A lost answer says trying again is safe: repeating either action changes nothing the second time.
-
-Settings' Connected accounts (`/settings/connected-accounts`) is where members connect Gmail accounts.
-Its loader reads the accounts and the offered providers side by side, each through `cachedRead`, and the page then refreshes both in place.
-It lists the member's accounts, oldest first, each by its colour dot and the name the member chose for it, else its address, wrapping at the address's seams (`Address`), with the address under a chosen name, and one line on where it stands.
-Each row offers what its `allowedActions` from the server include, never the page's own copy of the rule: Check now (`sync`) for an account amplop can use whose sync is not already moving, Reconnect for one it can't, and Disconnect.
-The pencil beside the name (Rename) opens the name form (`features/mail/connected-accounts/name-form.tsx`, on the form kit) in its place, under the account's dot and address, so the row still says whose name it is, with focus in the field: Save sends Rename Account and puts the server's answer in the accounts list, so the sidebar and every From list follow; an empty name goes back to the address; Save, Cancel, or Escape closes it and gives the pencil focus back.
-Connect Gmail asks the API for Google's consent page and sends the tab there; Google returns the browser to the API, which redirects to this page with `?outcome=`.
-The page validates it against the generated `ConnectOutcome`, ignores any other value, removes it from the address, so a reload or Back does not repeat it, and then shows it in the page's notice under the lead: green when connected, grey when nothing changed (cancelled, already connected), red, as an alert, when the member has something to fix.
-The notice holds the last action's result until the next action starts.
-
-An account Google stopped accepting is marked "Needs reconnecting", with the date, and so is one whose saved access amplop can't open, e.g. after a server key was lost, which the server checks at each read.
-Reconnect runs the same consent flow for that account, where the member must choose the same Google account.
-Disconnect asks first in a `ConfirmDialog` ("Disconnect Work"), which holds the request until the server answers: it says amplop removes the account with everything it saved for it and asks Google to end its access; for an account whose saved access amplop can't open, it says amplop can't ask Google, and that the member can remove amplop in their Google Account.
-The dialog leaves out that amplop does not ask when another member here connected the same Google account, whose access stays.
-Once the server confirms, the row goes, the notice says "Work is disconnected.", and focus moves to the next row's pencil, else the previous row's, else Connect Gmail; where that one is not on the page, e.g. the last account goes while Gmail isn't offered, to the section's heading.
-An account already gone (the API's 404) closes the dialog with "Work was already disconnected."; a failure or a lost answer shows inside it, where pressing again retries.
-While Gmail isn't offered, i.e. the server has no Google client, a sentence where Connect Gmail would be says so by who can fix it: a member is told their administrator hasn't set Gmail up and to ask them, an administrator to add a Google client as the self-hosting guide's "Connecting Gmail" explains; the server's `allowedActions` hold neither Check now nor Reconnect.
-With no account, the section says "Connect your first account" with Connect Gmail, or "Gmail can't be connected yet" with only the next step under it ("Ask your administrator to set up Gmail on this amplop.", or for an administrator, to add a Google client): the title says what can't happen, so a member doesn't take it for their own Gmail.
-A 401 from any read or write is the session-end rule's.
-A refused start rereads what it shows has changed: the providers on a 409, the list on a 404.
-A lost answer to a start just asks for another try, since an unused start expires.
-A failed refresh keeps the list with "Couldn't refresh this page, so it may be out of date." and Try again, which rereads whichever of the two reads failed.
-A start goes to Google only while the page is still open.
-The browser's back-forward cache can restore the page locked as it left for Google, so a restored page unlocks its buttons and rereads the list.
-
-Each account amplop can use (`status` `usable`) says where its sync stands on its one line: `sync.ts` picks the first that applies, and `text.ts` words it, in the member's terms of getting their mail rather than "sync": "Getting ready to copy your mail."; "Copying your last 90 days of mail into amplop: N messages so far. New mail shows up in the meantime."; on a failure, "Couldn't get mail from Gmail at" a time, then "amplop will try again.", or "within an hour" after a failed full sync, or "Couldn't get mail at" a time "because of a problem on amplop's side. Ask your administrator.", and on an account that was complete, "Your mail here is up to date as of" a time; else "Up to date, checked at" a time.
-A time shows its date only when it is not today.
-Check now, or Try again on a failed account, starts its sync at once; once the server accepts, the button keeps turning ("Checking...") until the list shows a check or failure newer than before, or a full sync, while the list is read every 2 seconds for 30, which also ends the wait (`checkLanded`).
-When the outcome lands, a hidden polite region in the row says the account's name and its line once; the 30 s ending without one says nothing.
-A 429 says "Work was checked moments ago. Check again in a few seconds." in grey: the limit is 15 seconds, so DESIGN.md's clock time rounded up to the minute would overstate it.
-A 409 asks to reconnect the account first; every outcome rereads the list.
-The list is read again every 2 seconds while a sync is waiting or copying, or after a Check now as above, and otherwise every minute, so the checked time stays current; an account amplop cannot use waits for its member, so it does not count.
-When syncing has stopped on the instance, every signed-in page shows a warning banner under the offline one (`SyncStopped`), which reads the list again every minute on any page, so it follows a stop and a recovery: members are asked to tell their administrator, an administrator to check that the worker is running.
-
-Sign out, in the member menu, deletes the current session, then `clearAccountData` clears the account's data, closes any toasts, and sends Back to mail to the Inbox, and sign-in opens without the page's leave warning.
-While the compose window would lose something, Sign out asks first, in words for typed text, a send running, or a try that may have saved (`signOutText`).
-Every sign-in, sign-out, and ended session calls `clearAccountData`, so whatever else holds a member's data clears there too.
-A 401 also completes sign-out because that session is already absent or expired.
-Other failures show an error toast, and the member can sign out again.
-Signing in also clears account data and mutation variables when the request settles, even if the sign-in page has closed, so another account cannot inherit them.
-The public setup status survives the clearing of the account's data.
-Account actions wait for a fresh session check when cached identity is being refreshed.
-Manual session checks attempt immediately despite the browser's offline indicator; editing or leaving the form invalidates their result.
-
-A new message is written in the compose window (DESIGN.md "Compose and reply"), which `_app`'s layout draws after the page, so it stays while the member moves between mail and settings.
-One `ComposeStore` per router (`compose-store.ts`, in the router's context) owns it: whether it is open, what it holds, what closing it would lose, and what opened it, for focus to go back to.
-It closes whenever one member's data ends (`onAccountDataClear`), e.g. on sign-out, so the next member to sign in in the tab never sees it.
-The sidebar's Compose calls its `open()`, which brings back a window holding typed text instead of replacing it; Edit and send calls `open(message)`, which asks before replacing typed text.
-`/compose` is no page: its `beforeLoad` opens the window and redirects to the Inbox, replacing itself in history.
-
-The width when the window opens picks its form until it closes.
-Wide, it is docked bottom right, a landmark region named by its title (the subject, else "New message") that F6 reaches (React Aria's `useLandmark`; the frame registers the page as one too, so F6 goes back), with Minimise, Full screen, and Close in a muted strip; its title also minimises and restores it, and restoring returns focus to the field it left.
-Full screen is a modal dialog over the dimmed page, which turns `inert`, with focus kept inside (React Aria's `FocusScope`); Escape or pressing the dimmed page docks it again, never closing it, and Escape does nothing while docked.
-On a phone it is a full-screen dialog with Close, the title, and Send at the top, where the keyboard can't cover Send, and it adds one history entry (`HistoryState.composeWindow`), so Back closes it and Close steps back.
-Leaving that entry, by Back or a link, asks first while it would lose something, through `useBlocker`, which reads the store at the moment it is asked; Back, a link, and Close all give focus back the same way.
-A window opened wide and then narrowed stays docked, never wider than the screen.
-A message replacing another, e.g. by Edit and send, keeps the window, its layout, and its history entry (`ComposeMessage.window`, a UUID, so an entry kept through a reload never matches a new window).
-Once shown, the editor stays even if a later read finds no account able to send, as the server will refuse it.
-Close and Discard ask first with typed text (`closeText`); closing gives focus back to what opened it, else the page's heading.
-Closing or reloading the tab gets the browser's own question while it holds typed text, is sending, or may have saved.
-
-The form (`ComposeForm`) sends from one of the member's connected accounts, chosen in From and shown by its address.
-From starts with none chosen, so the member picks the address recipients see.
-An account can send when its `allowedActions` from the server include `send`, never by the page's own copy of the rule; one that can't is listed but can't be chosen (marked when it needs reconnecting), and a member with none that can gets a link to Connected accounts instead, with why: no account yet, each needs reconnecting, or, usable as they are, Gmail isn't set up on the amplop ("Your Gmail accounts can't send yet."), which that page words by role.
-Focus starts in the first field to fill in: From, To, or, for Edit and send, the start of the message, which fills the window's height (`MessageField size="fill"`).
-A 401 anywhere, while the window holds a message, keeps it to copy (session-end rule, above): while the window covers the page, the signed-out banner shows under its title bar, and leaving for sign-in asks first.
-The form is the message editor, the same rows as Reply's card (`EditorCard`, `editor.tsx`, whose look "window" lets the window be its edge): rows for From, To, the Cc and Bcc that are filled or added from the To row's buttons, and Subject, then Message and a bar with Send, which Ctrl+Enter, or Cmd+Enter on a Mac, presses from any field.
-It is on the form kit, so its errors show after the first Send and focus moves to the first.
-To, Cc, and Bcc are the kit's `RecipientsField` rows, grouped for both editors as `RecipientRows`: each address is a chip (`RecipientInput`, `src/components/recipient-input.tsx`), on React Aria's `TagGroup`, and the input after them turns typed text into chips on a comma, semicolon, or Enter, on leaving, and on pasting a list, keeping the address of "Name <address>" (`parseRecipients`, `src/lib/recipients.ts`).
-Backspace in the empty input removes the last chip; the chips are one Tab stop with Delete to remove one.
-An address the contract refuses stays a chip, marked and named "not an email address", and its field's error names it.
-At most 100 per list, with at least one recipient in all; the form's values are the lists themselves.
-Edit and send starts the form with a refused message's content (`ComposeForm`'s `edit`) and sends it through Send Message Again with a body, the edits (`editRequest`), instead of Send Message: one operation links a failed message to whatever replaced it, so the refused one reads Tried again and leaves the Outbox count.
-From is then a fixed row (`FixedRow`, the kit's), as is a reply's subject (`reply`), which the API keeps; a note above says what Send does (`EditNote`).
-The reply editor does the same from a refused reply's status in its conversation; either way the copy stays in the reply's thread.
-Both editors run both send hooks, as hooks must, and the edit picks one; Send again takes no Idempotency-Key, as the message is its own: a repeat returns its copy, and other edits after it are refused (`sent-again-otherwise`).
-
-Send saves the message, which the server sends in the background, and the window then holds its status (`MessageStatus look="window"`): a mark, "Sending to …" then "Sent to …", the sending account, and Open in Outbox; a failure names the status, says why, and offers its actions in a bar; a failed reread keeps the status, says it may be out of date, and offers Try again.
-Focus moves to the status.
-The window closes 3 s after Gmail takes the message, waiting while the pointer is on it or focus on one of its controls, and gives focus back only if focus was inside; it stays open on a failure.
-Minimised, its strip shows the status's mark.
-
-Each message the form sends carries an `Idempotency-Key`: a UUID made when the form opens, sent as a quoted string, and kept for every try of that message, so a repeated request returns the message the first one saved instead of saving another.
-The form therefore retries a lost answer by itself, and after an answer it never got, sending again is safe.
-After edits, the server refuses the key if an earlier try saved the old content; the form then asks the member to check the Outbox, with a link that opens it in a new tab so the edits stay, and the next Send uses a new key, as a new message.
-A refusal because the account needs reconnecting rereads the accounts and links Connected accounts.
-
-The Outbox (`outbox-page.tsx`) lists at most 50 of the member's messages from amplop, beside the reading pane, as a mail place (DESIGN.md "Outbox"), in two `GridListSection`s in the API's order: "Not sent yet", the `outstanding` ones, which the API lists first so newer finished ones never push one out, then "Done"; an empty one is left out.
-Each opens with a `GridListSectionHeader`, as tall as `headingHeight`.
-The Outbox reads the list again every 2 seconds while one is waiting or sending (`useOutbox`), and a message changes section with the read that gives its new status, keeping its key, so the open one stays open and focus stays on its row.
-Its rows (`row.tsx`) are mail's list pieces: `GridList`, `SenderAvatar`, mail's rules for names and dates, and mail's open store and history state, so a row opens its message in the reading pane and Back on a phone returns through history as a conversation's does.
-That one read gives every status the app shows: the sidebar's count, the Outbox, the reading pane, the compose window's status after Send, and a sent reply's (`useOutgoingMessage`), so no two of them disagree and only one request polls.
-A message's own read, Get Outgoing Message, gives its content once; its status counts only for a message the list doesn't hold, one outside the 50 listed or saved after the list was read, which that read then follows until its send ends; a message that leaves the list, past 50 newer ones, is read again then.
-Each write that changes a status, Send, Send again, and Dismiss, reads the list again.
-A message opens in the reading pane at `/mail/outbox/$id` (`OutgoingReader`, `reader.tsx`), which reads only an ID that is a UUID, since the client puts it in the API's path as is.
-The pane is a conversation's frame (`ReadingPane`): the subject and the sending account, then the status in a card (`MessageStatus look="pane"`), which it announces, first after the pane has rendered, then the message as an open message (`OpenMessage`).
-A failed reread, of the list or of the message, says what is shown may be out of date, with Try again, which reads again what failed; a failed read stops its own polling until then.
-A failed message says why and what to do, and an `unknown` one says to check the account's Sent folder in Gmail.
-Send again copies a failed or unknown message into a new one from the same account and opens it; for an `unknown` message it asks first, since the first may have gone out.
-It is offered only while the message lists `send-again` in its `allowedActions`, which the server words from the account's own `send` and from Gmail being set up.
-A message is sent again at most once, so its page then says so and links the copy, and drops the reason's advice and every action, which would send it twice.
-A message Gmail refused offers Edit and send instead, while it lists `send-again`, as Gmail would refuse it again unchanged: it opens the compose window on its content and sends it again with the member's edits ("Compose window").
-Open Connected accounts shows while the sending account's status is one a reconnect fixes, whatever the message failed for.
-Dismiss, outlined after them, shows while the message lists `dismiss` in its `allowedActions`: the API's Dismiss Outgoing Message, which moves it to Done, as no longer `outstanding`.
-A dismissed message reads Dismissed (`dismissedAt`), keeps its reason and its ways on, since it can still be sent again, and its status rises anew; focus moves from the gone button to the status, unless the member moved it elsewhere meanwhile.
-Its write waits for the list's reread, so the button stays pending, reading "Dismissing...", until the message shows dismissed; a lost answer the reread shows done says nothing.
-One function, `nextSteps` (`src/features/mail/outgoing-messages/text.ts`), works out both what a message's page says and what it offers, so the two cannot disagree.
+- Sign-in does not say the session ended after a reload, or when another tab's sign-out reloads this one.
+  Every 401 has the same problem type, so a reloaded page cannot tell an ended session from a first visit.
+  Reopened when the server gives an ended session its own problem type.
+- While a page is kept signed out, pages the tab already read still open from memory, under the banner.
+  A revocation stops new data, not what this tab holds, and closing the tab ends it: every signed-in answer is `no-store`, so nothing stays on disk.
+  Reopened by a promise that revoking a session hides what its tab holds.
+- A tab that ends with nothing held tells the browser's other tabs (`clearAccountData`), and each tab showing a signed-in page clears what it holds and reloads, which closes a compose message open in another tab.
+  Reopened when the server saves a compose message as a draft.
+- A tab that keeps its page tells no other tab, and each finds out from its own next read.
+  Reopened by a report of a tab that acted on a session another tab had already seen end.
+- The rule runs inside the failing request, before its caller.
+  That is harmless while sign-in's navigation supersedes the failed load.
+  Reopened by a caller that must act on a 401 before the rule does.
+- A slow request from a member who just signed out could end a new member's page until the request times out (`requestTimeoutMs`), and signing in again takes longer than that.
+  Reopened when signing in gets faster than that limit.
+- When the session ends just as the member moves between pages, the guard and the rule may both open sign-in, and the message shows only if the rule's navigation is last.
+  Reopened by a report of the missing message.
 
 ### Reply
 

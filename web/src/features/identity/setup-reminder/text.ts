@@ -22,6 +22,8 @@ export const reminderText = {
     notice: "Finish setting up system email: until a test message passes, registration can't open.",
     link: "Send a test message",
   },
+  // A forgotten password is the reason to verify: the reset page answers
+  // every address alike, so it cannot say why no email arrived.
   verifyEmail: {
     notice: "Your email address isn't verified, so a forgotten password can't be reset by email.",
     link: "Verify it in Security",

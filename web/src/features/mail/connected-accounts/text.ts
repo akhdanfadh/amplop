@@ -134,6 +134,9 @@ export const disconnectTitle = { before: "Disconnect ", after: "?" };
  * its button and that button's label while it waits, and its body, which
  * says amplop can't end Google's access when unreadable, i.e. the saved
  * permission can no longer be read.
+ *
+ * DESIGN: it leaves out that amplop does not ask Google when another
+ * member here connected the same Google account, whose access stays.
  */
 export function disconnectWords(
   name: string,

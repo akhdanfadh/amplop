@@ -171,9 +171,7 @@ export function FailedRead({
  * with Try again, which runs the page's checks again, or Sign in when the
  * read found the session ended (a 401); an address whose search
  * parameters its route refuses, as Page not found; or its own code, with
- * Reload. A route that refuses a name in its path throws notFound()
- * from its beforeLoad or loader, which shows Page not found; thrown while
- * the page draws, it is a crash.
+ * Reload.
  */
 export function RouteError({ error }: ErrorComponentProps): ReactElement {
   const router = useRouter();

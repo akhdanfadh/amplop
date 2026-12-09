@@ -7,14 +7,18 @@ import type { ApiError } from "./transport";
  * read, joining one already running. Offline when it starts, it returns
  * the cached answer even when marked. It throws the read's failure.
  *
- * DESIGN: every guard and loader reads this one way (web/README.md
- * "Routes"). A staleTime of Infinity, not "static": TanStack Query serves a
- * "static" answer even once it is marked out of date, which would draw a
- * page from what the member's own write just changed. Offline, though, a
- * marked read would wait for the connection, so the page shows what it
- * has under the offline banner instead of loading until then. A
- * connection lost during the read still waits for its return (accepted,
- * web/README.md "Routes").
+ * DESIGN: guards and loaders read this one way (web/AGENTS.md "Reading
+ * and writing data"). A staleTime of Infinity, not "static":
+ * TanStack Query serves a "static" answer even once it is marked out of
+ * date, which would draw a page from what the member's own write just
+ * changed. Offline, though, a marked read would wait for the connection,
+ * so the page shows what it has under the offline banner instead of
+ * loading until then. Three costs are accepted. A visit after a write
+ * waits for one request, so a slow connection can show the loading view.
+ * A connection lost during the read waits for its return. A read that
+ * began before the write and is still running is joined, and draws its
+ * older answer. Each is reopened when a member reports a page that hangs
+ * or shows what their own write just changed.
  */
 export function cachedRead<T>(
   client: QueryClient,
@@ -35,9 +39,9 @@ export const loadedFreshMs = 5_000;
 
 /**
  * cachedLoader returns the loader of a page that cannot draw without the
- * read options describe (web/README.md "Routes"): it reads through
- * cachedRead before the page draws, and throws a failure, a 401 included,
- * for the route's error view.
+ * read options describe (web/AGENTS.md "Reading and writing data"): it
+ * reads through cachedRead before the page draws, and throws a failure, a
+ * 401 included, for the route's error view.
  */
 export function cachedLoader<T>(
   options: () => QueryExecuteOptions<T, ApiError>,

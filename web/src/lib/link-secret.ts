@@ -31,7 +31,10 @@ export function secretIn(fragment: string): string {
  * link to a part of a page, keeps its meaning. It is kept with the
  * address's path as written, so a link whose path differs from the page's,
  * e.g. with a trailing slash, finds no secret: the server writes each path
- * exactly, and amplop serves from the root.
+ * exactly, and amplop serves from the root. The browser's history list
+ * still holds the full link, as the email does: accepted while each link
+ * works once and expires. Reopened if a link page acts on its secret
+ * without a press.
  */
 export function captureLinkSecret(): void {
   if (typeof window === "undefined") return;

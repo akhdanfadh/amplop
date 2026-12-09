@@ -900,7 +900,7 @@ heading, Outbox, heads the list, or sits in the top bar on a phone. No
 search box, no picking, and no row actions: search finds mail, which
 these messages are not until Gmail has them, and nothing acts on several
 messages at once. Statuses read again every 2 s while one is waiting or
-sending (web/README.md, "Routes").
+sending (`useOutbox`).
 
 - **List:** two sections, each newest first by when each was saved: "Not
   sent yet", the messages the API calls outstanding (waiting, sending, or
@@ -1349,7 +1349,7 @@ outcome.
 - **Loading:** routes load data in `loader` through `cachedRead`: a cached
   read serves until the member's own change marks it out of date, and a
   visit back then waits for that reread instead of drawing the page as it
-  was (web/README.md "Routes"); a page visited offline draws what it has
+  was (`cachedRead`); a page visited offline draws what it has
   under the offline banner. The page's own read then refreshes older data
   in place. A load that takes over 300 ms shows a pending view: a list its
   own placeholder rows, shaped like real ones; any other page the router's
