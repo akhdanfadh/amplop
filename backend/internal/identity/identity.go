@@ -6,7 +6,7 @@
 // [Area.MountJobs]. [NewRecovery] builds administrator recovery alone.
 //
 // DESIGN: [New] does no I/O: it opens no connection and no file, and asks
-// nothing of the database or a mail server. So amplop export builds the
+// nothing of the database or a mail server. So amplop export-openapi builds the
 // area with no database behind it, to describe the operations, and a role
 // that mounts one half builds the other at no cost.
 package identity

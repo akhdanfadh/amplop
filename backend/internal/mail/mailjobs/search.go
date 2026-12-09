@@ -109,7 +109,7 @@ func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAc
 }
 
 // The search rebuild's names in DBOS's tables. A rebuild of every member
-// runs on [searchRebuildQueue] when amplop search rebuild asks for it, and
+// runs on [searchRebuildQueue] when amplop rebuild-search asks for it, and
 // nightly on its schedule; each member's rebuild runs on [searchQueue], in
 // the member's partition.
 const (

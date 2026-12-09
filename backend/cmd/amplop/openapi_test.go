@@ -12,11 +12,11 @@ import (
 	"amplop/internal/server"
 )
 
-func TestExport(t *testing.T) {
+func TestOpenAPI(t *testing.T) {
 	t.Setenv("AMPLOP_ENCRYPTION_KEYS", "invalid")
 	t.Setenv("AMPLOP_TRUSTED_PROXIES", "invalid")
 	path := filepath.Join(t.TempDir(), "openapi.json")
-	require.NoError(t, run(context.Background(), []string{"export", path}, discard))
+	require.NoError(t, run(context.Background(), []string{"export-openapi", path}, discard))
 
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)

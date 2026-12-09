@@ -196,7 +196,7 @@ it ends. A rebuild runs:
   whenever search seems to miss mail.
 
 ```sh
-docker compose exec worker amplop search rebuild
+docker compose exec worker amplop rebuild-search
 ```
 
 The command asks the worker to rebuild every member's index, waits until
@@ -323,7 +323,7 @@ restore, including steps that had finished since.
 docker compose stop amplop worker caddy
 docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump
 docker compose up -d --wait worker
-docker compose exec -T worker amplop search rebuild
+docker compose exec -T worker amplop rebuild-search
 docker compose up -d
 ```
 
