@@ -30,6 +30,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -159,7 +160,7 @@ func TestSaveRegistrationNotTested(t *testing.T) {
 // Only administrators with confirmed TOTP read or change the setting; anyone
 // may ask whether registration is open.
 func TestRegistrationAccess(t *testing.T) {
-	member := &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleMember}, Access: access.Member}}
+	member := &fakeSessions{identity: session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleMember}, Access: access.Member}}
 	for _, c := range []struct {
 		method, path, body string
 	}{
@@ -362,7 +363,7 @@ func (f *fakeCompletion) Complete(_ context.Context, secret, email, password str
 const completeBody = `{"secret":"link-secret","email":"Visitor@Example.org","password":"correct horse battery"}`
 
 func TestCompleteRegistration(t *testing.T) {
-	service := &fakeCompletion{user: account.User{ID: 7, Email: "visitor@example.org", Role: account.RoleMember}}
+	service := &fakeCompletion{user: account.User{ID: memberid.From(7), Email: "visitor@example.org", Role: account.RoleMember}}
 	api := newAPI(discard, Services{RegistrationCompletion: service})
 
 	response := postPublic(api, registrationRedeemPath, completeBody)

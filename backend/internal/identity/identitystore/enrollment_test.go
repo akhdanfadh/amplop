@@ -60,45 +60,45 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
 	})
 	require.NoError(t, err)
-	require.Positive(t, user.ID)
+	require.Positive(t, user.ID.Int64())
 	var otherUser int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('other@example.com', 'unused', 'member', now()) RETURNING id").Scan(&otherUser))
 	require.Positive(t, otherUser)
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
-	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
+	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID.Int64(), 10))
 	require.NoError(t, err)
-	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
+	require.NoError(t, saveFactor(t.Context(), db, user.ID.Int64(), totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
 	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{KeyID: "1", Ciphertext: []byte("other ciphertext"), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))
 	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: otherUser, CodeHash: setupTestHash}))
 
 	// This cookie is the base64url encoding of 32 zero bytes.
 	const cookie = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), UserID: user.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), UserID: user.ID.Int64(), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	other, foreign := state, state
 	other.TokenHash = sha256.Sum256([]byte("another session"))
 	foreign.TokenHash, foreign.UserID = sha256.Sum256([]byte("another user's session")), otherUser
 	for _, row := range []session.State{state, other, foreign} {
 		require.NoError(t, db.InsertSession(t.Context(), row))
 	}
-	sessions := session.NewService(db, account.NewService(db), nil, clock)
+	sessions := session.NewService(db, account.New(db), nil, clock)
 	current, err := sessions.Current(t.Context(), cookie)
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
-	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID, "287082")
+	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID.Int64(), "287082")
 	require.NoError(t, err)
-	factor, err := db.ReadTOTP(t.Context(), user.ID)
+	factor, err := db.ReadTOTP(t.Context(), user.ID.Int64())
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	f := &confirmationFixture{
 		db: db, conn: conn, sessions: sessions, current: current, state: state, other: other, foreign: foreign,
-		factor: factor, waiting: readWaitingCodes(t, conn, user.ID), codes: codes, now: now,
+		factor: factor, waiting: readWaitingCodes(t, conn, user.ID.Int64()), codes: codes, now: now,
 	}
 	require.NotNil(t, f.waiting)
 	f.service = session.NewEnrollment(db, clock)
 	for range 2 {
-		id, err := throttle.Begin(t.Context(), user.ID)
+		id, err := throttle.Begin(t.Context(), user.ID.Int64())
 		require.NoError(t, err)
 		f.attemptIDs = append(f.attemptIDs, id)
 	}
@@ -146,7 +146,7 @@ func TestTOTPFinishStorage(t *testing.T) {
 	assert.Equal(t, issued.State, readSession(t, f.db, issued.State.TokenHash))
 	current, err := f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, f.state.UserID, current.Identity.User.ID)
+	assert.Equal(t, f.state.UserID, current.Identity.User.ID.Int64())
 	assert.Equal(t, access.Admin, current.Identity.Access)
 	for _, hash := range [][sha256.Size]byte{f.state.TokenHash, f.other.TokenHash} {
 		err := f.db.UpdateSession(t.Context(), hash, func(session.State) (session.Change, error) {

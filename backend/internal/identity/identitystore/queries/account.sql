@@ -19,10 +19,6 @@ RETURNING id, email, role;
 SELECT id, email, role, password_hash FROM users
 WHERE email = @email;
 
--- name: ReadUserByID :one
-SELECT id, email, role FROM users
-WHERE id = @id;
-
 -- name: LockSignInUser :one
 -- Compare password proof with the current hash while recovery shares this lock,
 -- and see a deactivation that committed while the password was checked.
@@ -31,3 +27,13 @@ FROM users WHERE id = @user_id FOR UPDATE;
 
 -- name: HasUserEmail :one
 SELECT EXISTS (SELECT 1 FROM users WHERE email = @email);
+
+-- name: UpdateUserEmailVerifiedAt :exec
+UPDATE users SET email_verified_at = @email_verified_at WHERE id = @user_id;
+
+-- name: UpdateUserDeactivatedAt :one
+UPDATE users SET deactivated_at = @deactivated_at WHERE id = @user_id
+RETURNING deactivated_at;
+
+-- name: UpdateUserPassword :exec
+UPDATE users SET password_hash = @password_hash WHERE id = @user_id;

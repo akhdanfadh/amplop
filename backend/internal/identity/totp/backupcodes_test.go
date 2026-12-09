@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/sensitive"
 )
 
 func TestNewBackupCodes(t *testing.T) {
@@ -84,9 +85,9 @@ func TestVerifyBackupHashInvalid(t *testing.T) {
 // error.
 func hashPassword(t *testing.T, password string) string {
 	t.Helper()
-	hash, err := passwordhash.Hash(t.Context(), password)
+	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
-	return hash
+	return hash.Reveal()
 }
 
 // A context that ends before the hash reaches the caller as itself, not as a

@@ -18,14 +18,16 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const testPassword = "correct horse battery"
 
 var (
 	testNow  = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
-	testUser = account.User{ID: 7, Email: "member@example.com", Role: account.RoleMember}
+	testUser = account.User{ID: memberid.From(7), Email: "member@example.com", Role: account.RoleMember}
 )
 
 // testPublicURL is the public URL test links start with.
@@ -89,7 +91,7 @@ func (m *completeMemory) CompletePasswordReset(_ context.Context, hash [sha256.S
 		return account.User{}, err
 	}
 	m.changes = append(m.changes, change)
-	m.links = slices.DeleteFunc(m.links, func(l Link) bool { return l.UserID == state.User.ID })
+	m.links = slices.DeleteFunc(m.links, func(l Link) bool { return l.UserID == state.User.ID.Int64() })
 	return state.User, nil
 }
 
@@ -100,7 +102,7 @@ func completeSetup(t *testing.T) (*completeMemory, string) {
 	secret, hash := randomsecret.New()
 	return &completeMemory{
 		user:  testUser,
-		links: []Link{{TokenHash: hash, UserID: testUser.ID, Email: testUser.Email, CreatedAt: testNow, ExpiresAt: testNow.Add(linkLifetime)}},
+		links: []Link{{TokenHash: hash, UserID: testUser.ID.Int64(), Email: testUser.Email, CreatedAt: testNow, ExpiresAt: testNow.Add(linkLifetime)}},
 	}, secret.Reveal()
 }
 
@@ -114,14 +116,14 @@ func testCompletion(t *testing.T, storage *completeMemory) *Completion {
 func TestComplete(t *testing.T) {
 	storage, secret := completeSetup(t)
 	_, otherHash := randomsecret.New()
-	storage.links = append(storage.links, Link{TokenHash: otherHash, UserID: testUser.ID, Email: testUser.Email, ExpiresAt: testNow.Add(linkLifetime)})
+	storage.links = append(storage.links, Link{TokenHash: otherHash, UserID: testUser.ID.Int64(), Email: testUser.Email, ExpiresAt: testNow.Add(linkLifetime)})
 
 	user, err := testCompletion(t, storage).Complete(t.Context(), secret, testUser.Email, testPassword)
 	require.NoError(t, err)
 
 	assert.Equal(t, testUser, user)
 	require.Len(t, storage.changes, 1)
-	ok, err := passwordhash.Verify(t.Context(), testPassword, storage.changes[0].PasswordHash)
+	ok, err := passwordhash.From(storage.changes[0].PasswordHash).Verify(t.Context(), sensitive.NewText(testPassword))
 	require.NoError(t, err)
 	assert.True(t, ok, "the hash is of the password")
 	assert.Empty(t, storage.links, "every link of the user is gone")

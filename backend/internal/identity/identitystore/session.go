@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/memberid"
 )
 
 // InsertSession saves the hash and fixed lifetime chosen by the session rules.
@@ -230,7 +231,7 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 	}
 
 	return session.IdentityState{
-		User:          account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)},
+		User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
 		TOTPConfirmed: row.TotpConfirmed,
 		EmailVerified: row.EmailVerified,
 	}, nil

@@ -258,7 +258,7 @@ func TestCodeSignInBackupEnded(t *testing.T) {
 // error.
 func hashPassword(t *testing.T, password string) string {
 	t.Helper()
-	hash, err := passwordhash.Hash(t.Context(), password)
+	hash, err := passwordhash.New(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
-	return hash
+	return hash.Reveal()
 }

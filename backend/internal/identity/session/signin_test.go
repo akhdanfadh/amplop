@@ -12,7 +12,9 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
@@ -22,8 +24,8 @@ type signInAccounts struct {
 	authenticate func(context.Context, string, string) (account.Credentials, error)
 }
 
-func (f signInAccounts) Authenticate(ctx context.Context, email, password string) (account.Credentials, error) {
-	return f.authenticate(ctx, email, password)
+func (f signInAccounts) Authenticate(ctx context.Context, email string, password sensitive.Text) (account.Credentials, error) {
+	return f.authenticate(ctx, email, password.Reveal())
 }
 
 type signInStorage struct {
@@ -90,7 +92,7 @@ func TestStartSignIn(t *testing.T) {
 		assert.Equal(t, "admin@example.com", email, "the throttle and accounts see the parsed address")
 		assert.Equal(t, " password with spaces ", password)
 		clock.Advance(time.Second)
-		return account.Credentials{User: account.User{ID: 42, Email: "admin@example.com"}}, nil
+		return account.Credentials{User: account.User{ID: memberid.From(42), Email: "admin@example.com"}}, nil
 	}}
 	service := NewService(store, accounts, throttle, clock.Now)
 
@@ -127,7 +129,7 @@ func TestStartSignInThrottled(t *testing.T) {
 	}
 	accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
 		t.Error("throttled attempt reached password verification")
-		return account.Credentials{User: account.User{ID: 42}}, nil
+		return account.Credentials{User: account.User{ID: memberid.From(42)}}, nil
 	}}
 	store := &signInStorage{}
 
@@ -181,7 +183,7 @@ func TestStartSignInErrors(t *testing.T) {
 			checks := 0
 			accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
 				checks++
-				return account.Credentials{User: account.User{ID: 42}}, c.authErr
+				return account.Credentials{User: account.User{ID: memberid.From(42)}}, c.authErr
 			}}
 			store := &signInStorage{err: c.insertErr}
 			service := NewService(store, accounts, NewThrottle(attempts, microtime.Now), microtime.Now)
@@ -217,7 +219,7 @@ func TestPasswordRequiresTOTP(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			store := &signInStorage{factor: c.factor, role: c.role}
 			accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
-				return account.Credentials{User: account.User{ID: 42}}, nil
+				return account.Credentials{User: account.User{ID: memberid.From(42)}}, nil
 			}}
 			throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, clock.Now)
 			service := NewService(store, accounts, throttle, clock.Now)
@@ -255,7 +257,7 @@ func TestStartSignInStalePassword(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			store := &signInStorage{passwordHash: "replacement hash", factor: c.factor}
 			accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
-				return account.Credentials{User: account.User{ID: 42}, PasswordHash: "verified earlier hash"}, nil
+				return account.Credentials{User: account.User{ID: memberid.From(42)}, PasswordHash: passwordhash.From("verified earlier hash")}, nil
 			}}
 			throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, microtime.Now)
 
@@ -284,7 +286,7 @@ func TestStartSignInDeactivated(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			store := &signInStorage{passwordHash: "hash", factor: c.factor, deactivated: true}
 			accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
-				return account.Credentials{User: account.User{ID: 42}, PasswordHash: "hash"}, nil
+				return account.Credentials{User: account.User{ID: memberid.From(42)}, PasswordHash: passwordhash.From("hash")}, nil
 			}}
 			attempts := &memoryAttempts{rows: map[int64]Attempt{}}
 			throttle := NewThrottle(attempts, microtime.Now)
@@ -305,7 +307,7 @@ func TestStartSignInDeactivated(t *testing.T) {
 func TestStartSignInDeactivatedStalePassword(t *testing.T) {
 	store := &signInStorage{passwordHash: "replacement hash", deactivated: true}
 	accounts := signInAccounts{authenticate: func(context.Context, string, string) (account.Credentials, error) {
-		return account.Credentials{User: account.User{ID: 42}, PasswordHash: "verified earlier hash"}, nil
+		return account.Credentials{User: account.User{ID: memberid.From(42)}, PasswordHash: passwordhash.From("verified earlier hash")}, nil
 	}}
 	throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, microtime.Now)
 
@@ -355,7 +357,7 @@ func TestSignInFirstAdminRefused(t *testing.T) {
 
 func TestVerifyPassword(t *testing.T) {
 	addr := netip.MustParseAddr("192.0.2.1")
-	alice := account.User{ID: 42, Email: "alice@example.com"}
+	alice := account.User{ID: memberid.From(42), Email: "alice@example.com"}
 	for _, c := range []struct {
 		name        string
 		password    string
@@ -375,7 +377,7 @@ func TestVerifyPassword(t *testing.T) {
 				if password != "right" {
 					return account.Credentials{}, account.ErrInvalidCredentials
 				}
-				return account.Credentials{User: account.User{ID: c.owner}}, nil
+				return account.Credentials{User: account.User{ID: memberid.From(c.owner)}}, nil
 			}}
 			service := NewService(nil, accounts, NewThrottle(attempts, microtime.Now), microtime.Now)
 
@@ -404,7 +406,7 @@ func TestVerifyPasswordThrottled(t *testing.T) {
 		return account.Credentials{}, nil
 	}}
 
-	err := NewService(nil, accounts, throttle, microtime.Now).VerifyPassword(t.Context(), account.User{ID: 42, Email: "alice@example.com"}, "right", addr)
+	err := NewService(nil, accounts, throttle, microtime.Now).VerifyPassword(t.Context(), account.User{ID: memberid.From(42), Email: "alice@example.com"}, "right", addr)
 
 	require.ErrorIs(t, err, ErrThrottled)
 }

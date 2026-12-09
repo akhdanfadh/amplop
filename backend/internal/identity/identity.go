@@ -66,7 +66,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	// Shared by several features.
 	throttle := session.NewThrottle(db, now)
 	codeThrottle := totp.NewThrottle(db, now, logger)
-	sessions := session.NewService(db, account.NewService(db), throttle, now)
+	sessions := session.NewService(db, account.New(db), throttle, now)
 	requestMailer := systememail.NewMailer(db, keys, sender, logger)
 	jobMailer := systememail.NewMailer(db, keys, sender.WithTimeout(backgroundSendTimeout), logger)
 	setups := setup.NewService(db, setupToken.Reveal(), now)

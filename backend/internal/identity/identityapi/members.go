@@ -78,7 +78,7 @@ func memberOf(m members.Member) member {
 		actions = append(actions, memberActionNames[action])
 	}
 	return member{
-		ID: m.ID, Email: m.Email, Role: m.Role, JoinedAt: m.JoinedAt,
+		ID: m.ID.Int64(), Email: m.Email, Role: m.Role, JoinedAt: m.JoinedAt,
 		EmailVerified: m.EmailVerified, TOTPEnabled: m.TOTPEnabled, DeactivatedAt: m.DeactivatedAt,
 		AllowedActions: actions,
 	}
@@ -178,7 +178,7 @@ func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
 func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
-	changed, err := h.service.Deactivate(ctx, actor.ID, in.ID)
+	changed, err := h.service.Deactivate(ctx, actor.ID.Int64(), in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
@@ -205,7 +205,7 @@ func registerMemberReactivation(api *httpapi.API, handler membersHandler) {
 func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
-	changed, err := h.service.Reactivate(ctx, actor.ID, in.ID)
+	changed, err := h.service.Reactivate(ctx, actor.ID.Int64(), in.ID)
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // SignInStep identifies whether password proof completes sign-in.
@@ -48,7 +49,7 @@ type SignInChange struct {
 
 // accountService verifies password credentials.
 type accountService interface {
-	Authenticate(ctx context.Context, email, password string) (account.Credentials, error)
+	Authenticate(ctx context.Context, email string, password sensitive.Text) (account.Credentials, error)
 }
 
 // Service manages browser sessions and resolves their current identity.
@@ -86,7 +87,7 @@ func (s *Service) StartSignIn(ctx context.Context, email, password string, devic
 	}
 
 	// 3. Verify the password. A failure keeps the attempt, so it counts.
-	credentials, err := s.accounts.Authenticate(ctx, email, password)
+	credentials, err := s.accounts.Authenticate(ctx, email, sensitive.NewText(password))
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -99,9 +100,9 @@ func (s *Service) StartSignIn(ctx context.Context, email, password string, devic
 	// 5. Under the user's lock, check the proof again and issue a session
 	// or a code challenge.
 	var result issuedSignIn
-	err = s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
+	err = s.storage.StartSignIn(ctx, credentials.User.ID.Int64(), func(state SignInState) (SignInChange, error) {
 		// A recovery invalidates password proof even when the plaintext is unchanged.
-		if state.PasswordHash != credentials.PasswordHash {
+		if state.PasswordHash != credentials.PasswordHash.Reveal() {
 			return SignInChange{}, account.ErrInvalidCredentials
 		}
 		// Checked after the password, so only someone who knows it learns
@@ -112,12 +113,12 @@ func (s *Service) StartSignIn(ctx context.Context, email, password string, devic
 
 		// The current factor determines whether a second sign-in step is required.
 		if factorConfirmed(state.Factor) {
-			secret, challenge := newChallenge(credentials.User.ID, s.now)
+			secret, challenge := newChallenge(credentials.User.ID.Int64(), s.now)
 			result = issuedSignIn{SignedIn: SignedIn{Step: SignInStepTOTP, Secret: secret, ExpiresAt: challenge.ExpiresAt}}
 			return SignInChange{Step: result.Step, Challenge: challenge, Cutoff: s.now().UTC()}, nil
 		}
 
-		result = s.signedIn(credentials.User.ID, state, device)
+		result = s.signedIn(credentials.User.ID.Int64(), state, device)
 		return s.sessionChange(result), nil
 	})
 	if errors.Is(err, ErrNotFound) {
@@ -165,7 +166,7 @@ func (s *Service) VerifyPassword(ctx context.Context, user account.User, passwor
 	}
 
 	// 2. Verify the password. A failure keeps the attempt, so it counts.
-	credentials, err := s.accounts.Authenticate(ctx, user.Email, password)
+	credentials, err := s.accounts.Authenticate(ctx, user.Email, sensitive.NewText(password))
 	if err != nil {
 		return err
 	}

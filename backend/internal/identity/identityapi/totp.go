@@ -99,7 +99,7 @@ func registerTOTPStatus(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleGetTOTPStatus(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	status, err := h.service.Status(ctx, user.ID)
+	status, err := h.service.Status(ctx, user.ID.Int64())
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func registerTOTPCancellation(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCancelTOTPEnrollment(ctx context.Context, _ *struct{}) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.service.Cancel(ctx, user.ID); err != nil {
+	if err := h.service.Cancel(ctx, user.ID.Int64()); err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
@@ -300,7 +300,7 @@ func registerTOTPCodeCheck(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleCheckTOTPEnrollmentCode(ctx context.Context, in *struct{ Body totpEnrollmentCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.service.VerifyCode(ctx, user.ID, in.Body.Code)
+	codes, err := h.service.VerifyCode(ctx, user.ID.Int64(), in.Body.Code)
 	if err != nil {
 		return nil, totpCodeCheckProblem(err)
 	}
@@ -466,7 +466,7 @@ func registerBackupReplacement(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleReplaceTOTPBackupCodes(ctx context.Context, in *struct{ Body totpReplacementCode }) (*httpapi.Output[waitingBackupCodes], error) {
 	user := currentFrom(ctx).Identity.User
-	codes, err := h.backups.Replace(ctx, user.ID, in.Body.Code)
+	codes, err := h.backups.Replace(ctx, user.ID.Int64(), in.Body.Code)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}
@@ -533,7 +533,7 @@ func registerBackupReplacementFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPBackupCodeReplacement(ctx context.Context, in *struct{ Body backupCodesToken }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	active, err := h.backups.Finish(ctx, user.ID, in.Body.Token)
+	active, err := h.backups.Finish(ctx, user.ID.Int64(), in.Body.Token)
 	if err != nil {
 		return nil, backupReplacementProblem(err)
 	}
@@ -580,7 +580,7 @@ func registerTOTPDisable(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleDisableTOTP(ctx context.Context, in *struct{ Body totpDisableCode }) (*httpapi.Output[totpStatus], error) {
 	user := currentFrom(ctx).Identity.User
-	if err := h.disabler.Disable(ctx, user.ID, in.Body.Code); err != nil {
+	if err := h.disabler.Disable(ctx, user.ID.Int64(), in.Body.Code); err != nil {
 		return nil, totpDisableProblem(err)
 	}
 

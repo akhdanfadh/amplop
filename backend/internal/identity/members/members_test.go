@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/memberid"
 )
 
 var membersNow = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
@@ -71,8 +72,8 @@ func (s *memberStorage) UpdateMember(_ context.Context, actorID, memberID int64,
 // at [membersNow].
 func newMembers() (*memberStorage, *Service) {
 	storage := &memberStorage{members: map[int64]Member{
-		membersAdminID:  {User: account.User{ID: membersAdminID, Email: "admin@example.com", Role: account.RoleAdmin}},
-		membersMemberID: {User: account.User{ID: membersMemberID, Email: "member@example.com", Role: account.RoleMember}},
+		membersAdminID:  {User: account.User{ID: memberid.From(membersAdminID), Email: "admin@example.com", Role: account.RoleAdmin}},
+		membersMemberID: {User: account.User{ID: memberid.From(membersMemberID), Email: "member@example.com", Role: account.RoleMember}},
 	}}
 	return storage, NewService(storage, func() time.Time { return membersNow })
 }
@@ -140,7 +141,7 @@ func TestMembersReactivateActive(t *testing.T) {
 // unknown account, and a refused change saves nothing.
 func TestMembersRefused(t *testing.T) {
 	storage, members := newMembers()
-	storage.members[3] = Member{User: account.User{ID: 3, Email: "other-admin@example.com", Role: account.RoleAdmin}}
+	storage.members[3] = Member{User: account.User{ID: memberid.From(3), Email: "other-admin@example.com", Role: account.RoleAdmin}}
 	before := maps.Clone(storage.members)
 
 	for _, c := range []struct {

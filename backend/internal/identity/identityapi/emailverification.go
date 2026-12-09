@@ -59,7 +59,7 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 
 func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Context, _ *struct{}) (*httpapi.Output[sentEmailVerification], error) {
 	user := currentFrom(ctx).Identity.User
-	address, err := h.service.Request(ctx, user.ID)
+	address, err := h.service.Request(ctx, user.ID.Int64())
 	if err != nil {
 		return nil, emailVerificationRequestProblem(err)
 	}

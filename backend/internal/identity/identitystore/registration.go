@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -276,7 +277,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
 			return fmt.Errorf("record member registration: %w", err)
 		}
-		user = account.User{ID: inserted.ID, Email: inserted.Email, Role: account.Role(inserted.Role)}
+		user = account.User{ID: memberid.From(inserted.ID), Email: inserted.Email, Role: account.Role(inserted.Role)}
 		return nil
 	})
 	if err != nil {

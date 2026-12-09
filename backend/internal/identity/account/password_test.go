@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/sensitive"
 )
 
 func TestValidatePassword(t *testing.T) {
@@ -25,7 +27,7 @@ func TestValidatePassword(t *testing.T) {
 		{"invalid UTF-8", strings.Repeat("a", 15) + "\xff", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := ValidatePassword(c.password)
+			err := ValidatePassword(sensitive.NewText(c.password))
 
 			if !c.valid {
 				require.ErrorIs(t, err, ErrPasswordInvalid)

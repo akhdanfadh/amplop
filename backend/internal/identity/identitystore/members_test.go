@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 )
 
 // [membersNow] has nanoseconds, which saving drops: a deactivation at
@@ -139,9 +140,9 @@ func TestMembersRead(t *testing.T) {
 
 	deactivated := membersSaved
 	want := []members.Member{
-		{User: account.User{ID: f.admin, Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
-		{User: account.User{ID: f.bystander, Email: "bystander@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), DeactivatedAt: &deactivated},
-		{User: account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true},
+		{User: account.User{ID: memberid.From(f.admin), Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
+		{User: account.User{ID: memberid.From(f.bystander), Email: "bystander@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), DeactivatedAt: &deactivated},
+		{User: account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true},
 	}
 	assert.Equal(t, want, listed)
 }
@@ -159,7 +160,7 @@ func TestMembersDeactivatePersistence(t *testing.T) {
 
 	deactivated := membersSaved
 	assert.Equal(t, members.Member{
-		User:     account.User{ID: f.member, Email: "member@example.com", Role: account.RoleMember},
+		User:     account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
 		JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
 	}, member)
 	listed, err := f.service.List(t.Context())

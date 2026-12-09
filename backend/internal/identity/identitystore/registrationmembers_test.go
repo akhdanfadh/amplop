@@ -44,7 +44,7 @@ func TestRegisteredMemberDeactivation(t *testing.T) {
 	admin, send := deactivatedAPI(t, f)
 	openRegistration(t, f.conn)
 	registered := register(t, f, registeredEmail)
-	path := "/members/" + strconv.FormatInt(registered.ID, 10)
+	path := "/members/" + strconv.FormatInt(registered.ID.Int64(), 10)
 	signIn := `{"email":"` + registeredEmail + `","password":"` + deactivatedPassword + `"}`
 
 	// When the administrator lists members and deactivates the registrant,
@@ -69,7 +69,7 @@ func TestRegisteredMemberDeactivation(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &body))
 	require.Len(t, body.Data.Members, 3)
-	assert.Equal(t, registered.ID, body.Data.Members[2].ID)
+	assert.Equal(t, registered.ID.Int64(), body.Data.Members[2].ID)
 	assert.Equal(t, "member", body.Data.Members[2].Role)
 	assert.True(t, body.Data.Members[2].EmailVerified)
 	require.Equal(t, http.StatusOK, deactivated.Code, deactivated.Body.String())
@@ -78,9 +78,9 @@ func TestRegisteredMemberDeactivation(t *testing.T) {
 	require.Equal(t, http.StatusOK, reactivated.Code, reactivated.Body.String())
 	assert.Equal(t, http.StatusCreated, signedIn.Code, signedIn.Body.String())
 	assert.Equal(t, []auditEvent{
-		{Action: "member-registered", Target: &registered.ID},
-		memberEvent("member-deactivated", f.admin, registered.ID),
-		memberEvent("member-reactivated", f.admin, registered.ID),
+		{Action: "member-registered", Target: new(registered.ID.Int64())},
+		memberEvent("member-deactivated", f.admin, registered.ID.Int64()),
+		memberEvent("member-reactivated", f.admin, registered.ID.Int64()),
 	}, auditEvents(t, f.conn))
 }
 

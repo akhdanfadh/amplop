@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // Status describes whether the first administrator can be created.
@@ -127,13 +128,13 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, error) 
 
 	// 4. Hash the password: Argon2id must finish before storage takes the
 	// table lock.
-	passwordHash, err := passwordhash.Hash(ctx, input.Password)
+	passwordHash, err := passwordhash.New(ctx, sensitive.NewText(input.Password))
 	if err != nil {
 		return account.User{}, err
 	}
 
 	// 5. Under the lock, insert the administrator unless one exists.
-	admin := Admin{Email: email, PasswordHash: passwordHash}
+	admin := Admin{Email: email, PasswordHash: passwordHash.Reveal()}
 	return s.storage.UpdateSetup(ctx, func(state State) (Admin, error) {
 		if state.AdminExists {
 			return Admin{}, ErrDone

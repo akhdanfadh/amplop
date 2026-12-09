@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/memberid"
 )
 
 const passwordResetAction = "password-reset"
@@ -65,7 +66,7 @@ func (db *DB) CompletePasswordReset(ctx context.Context, hash [sha256.Size]byte,
 			return errNoLink
 		}
 		user = state.User
-		userID := user.ID
+		userID := user.ID.Int64()
 
 		// 4. Replace the password and end everything the old one started.
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
@@ -135,7 +136,7 @@ func readPasswordReset(ctx context.Context, queries *sqlc.Queries, hash [sha256.
 			TokenHash: hash, UserID: row.UserID, Email: row.Email,
 			CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
 		},
-		User:        account.User{ID: row.UserID, Email: row.UserEmail, Role: account.Role(row.Role)},
+		User:        account.User{ID: memberid.From(row.UserID), Email: row.UserEmail, Role: account.Role(row.Role)},
 		Deactivated: row.Deactivated,
 	}, nil
 }
@@ -211,7 +212,7 @@ func (db *DB) CreatePasswordResetLink(ctx context.Context, attemptID, userID int
 		// 2. Read the links saved for it within the window.
 		if err == nil {
 			state.Account = &passwordreset.Account{
-				User:     account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)},
+				User:     account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
 				Verified: row.Verified, Deactivated: row.Deactivated,
 			}
 			state.LinksSent, err = queries.ListPasswordResetUserAttempts(ctx, sqlc.ListPasswordResetUserAttemptsParams{UserID: &row.ID, Since: &since})

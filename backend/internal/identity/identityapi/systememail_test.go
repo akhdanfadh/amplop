@@ -20,6 +20,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 )
 
 type fakeSystemEmail struct {
@@ -71,7 +72,7 @@ func systemEmailSettingsFixture() systememail.Settings {
 
 func adminSessions() *fakeSessions {
 	return &fakeSessions{identity: session.Identity{
-		User:   account.User{ID: 42, Email: "admin@example.com", Role: account.RoleAdmin},
+		User:   account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin},
 		Access: access.Admin,
 	}}
 }
@@ -340,8 +341,8 @@ func TestSystemEmailUnexpectedFailure(t *testing.T) {
 // Every operation needs admin access: members and administrators without
 // TOTP are refused before any service runs.
 func TestSystemEmailAccess(t *testing.T) {
-	member := &fakeSessions{identity: session.Identity{User: account.User{ID: 7, Role: account.RoleMember}, Access: access.Member}}
-	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: 42, Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}}
+	member := &fakeSessions{identity: session.Identity{User: account.User{ID: memberid.From(7), Role: account.RoleMember}, Access: access.Member}}
+	pending := &fakeSessions{identity: session.Identity{User: account.User{ID: memberid.From(42), Role: account.RoleAdmin}, Access: access.Enrollment, TOTPRequired: true}}
 	for _, op := range []struct {
 		name, method, path, body string
 	}{

@@ -98,7 +98,7 @@ func (l *Links) Send(ctx context.Context, attemptID, userID int64) (Outcome, err
 		// 3. Save a link for the stored email.
 		to = state.Account.User.Email
 		change.Link = &Link{
-			TokenHash: hash, UserID: state.Account.User.ID, Email: to,
+			TokenHash: hash, UserID: state.Account.User.ID.Int64(), Email: to,
 			CreatedAt: now, ExpiresAt: now.Add(linkLifetime),
 		}
 		return change, nil

@@ -3,6 +3,7 @@ package memberid
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"testing"
 
@@ -34,4 +35,26 @@ func TestIDMarshalJSON(t *testing.T) {
 
 	_, err = json.Marshal(struct{ Owner ID }{From(42)})
 	require.ErrorIs(t, err, errEncode)
+}
+
+// Number verbs and %v print an ID as its number, with the caller's flags.
+func TestIDFormat(t *testing.T) {
+	cases := []struct {
+		format string
+		value  any
+		want   string
+	}{
+		{"%d", From(42), "42"},
+		{"%v", From(42), "42"},
+		{"%+v", struct{ Owner ID }{From(42)}, "{Owner:42}"},
+		{"%5d", From(42), "   42"},
+		{"%x", From(42), "2a"},
+	}
+	for _, c := range cases {
+		t.Run(c.format, func(t *testing.T) {
+			got := fmt.Sprintf(c.format, c.value)
+
+			assert.Equal(t, c.want, got)
+		})
+	}
 }

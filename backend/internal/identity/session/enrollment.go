@@ -64,7 +64,7 @@ type Finished struct {
 // when no live set waits for token.
 func (e *Enrollment) Finish(ctx context.Context, current Authenticated, token string, device Device) (Finished, error) {
 	// 1. Refuse an empty Authenticated value, which Go permits.
-	userID := current.Identity.User.ID
+	userID := current.Identity.User.ID.Int64()
 	if current.Session == (Reference{}) || userID <= 0 {
 		return Finished{}, ErrUnauthenticated
 	}

@@ -19,9 +19,6 @@ VALUES (@token_hash, @user_id, @email, @created_at, @expires_at);
 SELECT user_id, email, created_at, expires_at FROM email_verification_links
 WHERE token_hash = @token_hash;
 
--- name: UpdateUserEmailVerifiedAt :exec
-UPDATE users SET email_verified_at = @email_verified_at WHERE id = @user_id;
-
 -- name: DeleteUserEmailVerificationLinks :exec
 DELETE FROM email_verification_links WHERE user_id = @user_id;
 

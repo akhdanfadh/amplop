@@ -52,3 +52,45 @@ ON CONFLICT (user_id) DO UPDATE SET
 
 -- name: DeleteTOTPWaitingBackupCodes :exec
 DELETE FROM totp_waiting_backup_codes WHERE user_id = @user_id;
+
+-- name: InsertTOTPBackupCode :exec
+INSERT INTO totp_backup_codes (user_id, code_hash)
+VALUES (@user_id, @code_hash);
+
+-- name: ReadTOTPBackupCodes :many
+SELECT id, code_hash FROM totp_backup_codes
+WHERE user_id = @user_id ORDER BY id;
+
+-- name: ConsumeTOTPBackupCode :one
+-- Consume only the matched owner's row, in the protected action's transaction.
+DELETE FROM totp_backup_codes
+WHERE user_id = @user_id AND id = @id
+RETURNING id;
+
+-- name: DeleteTOTPBackupCodes :exec
+DELETE FROM totp_backup_codes WHERE user_id = @user_id;
+
+-- name: DeleteOldTOTPAttempts :exec
+-- Cleanup stays under the same user's lock as reservation and counting.
+DELETE FROM totp_attempts WHERE user_id = @user_id AND created_at <= @cutoff;
+
+-- name: InsertTOTPAttempt :one
+INSERT INTO totp_attempts (user_id, created_at)
+VALUES (@user_id, @created_at)
+RETURNING id;
+
+-- name: ListTOTPAttempts :many
+SELECT user_id, created_at FROM totp_attempts WHERE user_id = @user_id;
+
+-- name: DeleteTOTPAttempt :exec
+DELETE FROM totp_attempts WHERE id = @id;
+
+-- name: DeleteUserTOTPAttempt :exec
+-- Confirmation removes only its owner's successful reservation.
+DELETE FROM totp_attempts WHERE user_id = @user_id AND id = @id;
+
+-- name: DeleteRecoveryUserTOTP :execrows
+DELETE FROM user_totp WHERE user_id = @user_id;
+
+-- name: DeleteRecoveryTOTPAttempts :execrows
+DELETE FROM totp_attempts WHERE user_id = @user_id;

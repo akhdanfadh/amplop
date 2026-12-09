@@ -126,7 +126,7 @@ func (h systemEmailHandler) handleSaveSystemEmail(ctx context.Context, in *struc
 	actor := currentFrom(ctx).Identity.User
 	// Huma's patterns accept surrounding spaces, which DNS and SASL would not;
 	// a blank username means no sign-in. The service checks the From address.
-	saved, err := h.service.Save(ctx, actor.ID, systememail.Input{
+	saved, err := h.service.Save(ctx, actor.ID.Int64(), systememail.Input{
 		Server: systememail.Server{
 			Host:     strings.TrimSpace(in.Body.Host),
 			Port:     in.Body.Port,

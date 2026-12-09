@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/memberid"
 )
 
 const adminRecoveredAction = "admin-recovered"
@@ -34,7 +35,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 2. Let update check the account and return the new hash.
-		change, err := update(account.User{ID: row.ID, Email: row.Email, Role: account.Role(row.Role)})
+		change, err := update(account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)})
 		if err != nil {
 			return err
 		}

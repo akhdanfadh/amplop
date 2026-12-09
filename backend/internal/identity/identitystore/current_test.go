@@ -19,7 +19,7 @@ import (
 
 func TestCurrentPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.NewService(db)
+	accounts := account.New(db)
 	const password = "a long sign-in password"
 	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@example.com", Password: password,
@@ -44,7 +44,7 @@ func TestCurrentPersistence(t *testing.T) {
 	assert.Equal(t, now.Add(15*time.Minute), readSession(t, db, tokenHash).ExpiresAt, "an administrator without two-factor gets a short session")
 
 	// Later checks must use current user data, including a changed role.
-	_, err = conn.Exec(t.Context(), "UPDATE users SET email = $1, role = $2 WHERE id = $3", "member@example.com", account.RoleMember, user.ID)
+	_, err = conn.Exec(t.Context(), "UPDATE users SET email = $1, role = $2 WHERE id = $3", "member@example.com", account.RoleMember, user.ID.Int64())
 	require.NoError(t, err)
 	now = now.Add(10 * time.Minute)
 	current, err = service.Current(t.Context(), issued.Secret)
@@ -96,7 +96,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_session_delete();`)
 	require.NoError(t, err)
 	clock := func() time.Time { return state.LastUsedAt.Add(7 * 24 * time.Hour) }
-	service := session.NewService(db, account.NewService(db), nil, clock)
+	service := session.NewService(db, account.New(db), nil, clock)
 
 	identity, err := service.Current(t.Context(), secret)
 

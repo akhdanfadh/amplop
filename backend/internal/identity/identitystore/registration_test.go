@@ -24,6 +24,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // systemEmailTest is whether saved system email settings passed a test.
@@ -418,18 +419,18 @@ func TestRegistrationComplete(t *testing.T) {
 	assert.Equal(t, account.User{ID: user.ID, Email: "visitor@example.org", Role: account.RoleMember}, user)
 	var role, passwordHash string
 	var verifiedAt, createdAt time.Time
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT role, email_verified_at, password_hash, created_at FROM users WHERE id = $1", user.ID).
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT role, email_verified_at, password_hash, created_at FROM users WHERE id = $1", user.ID.Int64()).
 		Scan(&role, &verifiedAt, &passwordHash, &createdAt))
 	assert.Equal(t, "member", role)
 	assert.Equal(t, requestNow, verifiedAt.UTC())
 	assert.Equal(t, requestNow, createdAt.UTC())
-	ok, err := passwordhash.Verify(t.Context(), password, passwordHash)
+	ok, err := passwordhash.From(passwordHash).Verify(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	assert.True(t, ok, "the saved hash is of the password")
 
 	// Every link to the email is gone; another email's stays.
 	assert.Equal(t, map[string]string{hex.EncodeToString(other[:]): "other@example.org"}, registrationLinkHashes(t, conn))
-	assert.Equal(t, []auditEvent{{Action: "member-registered", Target: &user.ID}}, auditEvents(t, conn))
+	assert.Equal(t, []auditEvent{{Action: "member-registered", Target: new(user.ID.Int64())}}, auditEvents(t, conn))
 	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "member-registered"))
 
 	// So the email's other link no longer works.

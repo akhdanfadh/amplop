@@ -266,7 +266,9 @@ deps:
   # An area's database package imports its own area's rules packages,
   # its own generated queries and the database kit.
   identitystore:
-    mayDependOn: [identity-rules, identity-sqlc, postgres]
+    # identity-util for passwordhash.Hash, which the store reads from a
+    # row.
+    mayDependOn: [identity-rules, identity-sqlc, identity-util, postgres]
     canUse: [pgx]
   identity-sqlc:
     canUse: [pgx]

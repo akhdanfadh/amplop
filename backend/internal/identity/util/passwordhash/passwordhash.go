@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/sync/semaphore"
+
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -51,11 +53,22 @@ const (
 // of them exhaust memory. Hashes wait in arrival order; each waits until
 // its memory is free or its context ends. The budget bounds memory, not
 // cores: hashes beyond the cores share them and finish later, while the
-// total work per second stays the same.
+// total work per second stays the same. It counts what hashes ask for, not
+// what the process holds: the garbage collector frees a finished hash's
+// memory later, so under load the process briefly holds more.
 var budget = semaphore.NewWeighted(memoryBudget)
 
 // ErrInvalidHash means the saved PHC string is malformed or exceeds work limits.
 var ErrInvalidHash = errors.New("invalid password hash")
+
+// Hash is a secret's Argon2id PHC string, which stores the work parameters
+// and the salt with the hash. It prints, logs and encodes as a
+// [sensitive.Text] does; its Reveal returns the string, e.g. for storage.
+type Hash struct {
+	// NOTE: embedded, so fmt, slog and encoders use the Text's methods; in
+	// an unexported field they would skip them, and JSON would write {}.
+	sensitive.Text
+}
 
 type passwordHash struct {
 	memory      uint32
@@ -65,39 +78,44 @@ type passwordHash struct {
 	key         []byte
 }
 
-// Hash returns password's Argon2id PHC string, which stores the work
-// parameters and a fresh salt with the hash. It waits for its memory in the
-// process's budget and returns the context's error if ctx ends first.
-// Callers own input validation and normalization; hashing preserves the
-// input.
-func Hash(ctx context.Context, password string) (string, error) {
+// New returns password's Argon2id [Hash], with the work parameters and a
+// fresh salt. It waits for its memory in the process's budget and returns
+// the context's error if ctx ends first. Callers own input validation and
+// normalization; hashing preserves the input.
+func New(ctx context.Context, password sensitive.Text) (Hash, error) {
 	salt := make([]byte, passwordSaltLength)
 	rand.Read(salt)
-	key, err := deriveKey(ctx, password, passwordHash{
+	key, err := deriveKey(ctx, password.Reveal(), passwordHash{
 		memory: passwordMemory, iterations: passwordIterations, parallelism: passwordParallelism, salt: salt,
 	}, passwordKeyLength)
 	if err != nil {
-		return "", err
+		return Hash{}, err
 	}
 
 	params := fmt.Sprintf(passwordParams, passwordMemory, passwordIterations, passwordParallelism)
-	return fmt.Sprintf("$argon2id$v=%d$%s$%s$%s", argon2.Version, params,
-		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
+	return Hash{Text: sensitive.NewText(fmt.Sprintf("$argon2id$v=%d$%s$%s$%s", argon2.Version, params,
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)))}, nil
 }
 
-// Verify reports whether password matches the PHC string encoded, hashing
-// with encoded's work parameters. It returns [ErrInvalidHash] for an
-// unreadable encoded, without hashing. Like [Hash] it waits for its memory
-// and returns the context's error if ctx ends first.
-func Verify(ctx context.Context, password, encoded string) (bool, error) {
-	hash, err := decodePasswordHash(encoded)
+// From returns the [Hash] whose PHC string is encoded, e.g. one read from
+// storage. It does not check encoded; [Hash.Verify] does.
+func From(encoded string) Hash {
+	return Hash{Text: sensitive.NewText(encoded)}
+}
+
+// Verify reports whether password matches h, hashing with h's work
+// parameters. It returns [ErrInvalidHash] for an unreadable h, without
+// hashing. Like [New] it waits for its memory and returns the context's
+// error if ctx ends first.
+func (h Hash) Verify(ctx context.Context, password sensitive.Text) (bool, error) {
+	hash, err := decodePasswordHash(h.Reveal())
 	if err != nil {
 		return false, err
 	}
 
 	// The stored parameters, not the current ones, so changing the profile
 	// keeps old passwords usable.
-	key, err := deriveKey(ctx, password, hash, uint32(len(hash.key)))
+	key, err := deriveKey(ctx, password.Reveal(), hash, uint32(len(hash.key)))
 	if err != nil {
 		return false, err
 	}

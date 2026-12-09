@@ -33,3 +33,9 @@ UPDATE system_email SET tested_at = @tested_at
 
 -- name: HasSystemEmail :one
 SELECT EXISTS (SELECT 1 FROM system_email);
+
+-- name: LockSystemEmailTested :one
+-- Run after LockRegistration, as its own statement: one statement's subquery
+-- keeps the tested time from before a lock wait. Holding the row until commit
+-- makes a system email save or test wait, so the answer stays true.
+SELECT (tested_at IS NOT NULL)::boolean AS tested FROM system_email FOR SHARE;

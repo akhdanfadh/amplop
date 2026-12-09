@@ -220,7 +220,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 	if err != nil {
 		return Started{}, err
 	}
-	owner := secretOwner(user.ID)
+	owner := secretOwner(user.ID.Int64())
 	keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(fresh.secret), owner)
 	if err != nil {
 		return Started{}, err
@@ -228,7 +228,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 
 	// 3. Under the owner's lock, continue a live enrollment or save the new one.
 	var started Started
-	err = s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
+	err = s.storage.UpdateTOTP(ctx, user.ID.Int64(), func(current Record) (Change, error) {
 		now := s.now().UTC()
 		if factor := current.Factor; factor != nil {
 			if factor.ConfirmedAt != nil {
@@ -364,7 +364,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 
 	token, tokenHash := randomsecret.New()
 	var codes []string
-	err := s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
+	err := s.storage.UpdateTOTP(ctx, user.ID.Int64(), func(current Record) (Change, error) {
 		// 2. Under the owner's lock, refuse a confirmed factor, an expired
 		// enrollment, or a set that ended or has no copy to show.
 		now := s.now()
@@ -386,7 +386,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 		}
 
 		// 3. Decrypt the display copy and replace the token.
-		plaintext, err := s.encryption.Open(waiting.KeyID, waiting.Ciphertext, codesOwner(user.ID))
+		plaintext, err := s.encryption.Open(waiting.KeyID, waiting.Ciphertext, codesOwner(user.ID.Int64()))
 		if err != nil {
 			return Change{}, err
 		}

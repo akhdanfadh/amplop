@@ -15,7 +15,9 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const testPassword = "correct horse battery"
@@ -66,7 +68,7 @@ func (m *completeMemory) CompleteRegistration(_ context.Context, hash [sha256.Si
 	m.members = append(m.members, change)
 	m.accounts = append(m.accounts, email)
 	m.links = slices.DeleteFunc(m.links, func(l Link) bool { return l.Email == email })
-	return account.User{ID: int64(len(m.members)), Email: email, Role: account.RoleMember}, nil
+	return account.User{ID: memberid.From(int64(len(m.members))), Email: email, Role: account.RoleMember}, nil
 }
 
 // completeSetup returns open registration with one live link to visitor,
@@ -93,12 +95,12 @@ func TestCompleteCreatesMember(t *testing.T) {
 	user, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
 	require.NoError(t, err)
 
-	assert.Equal(t, account.User{ID: 1, Email: visitor, Role: account.RoleMember}, user)
+	assert.Equal(t, account.User{ID: memberid.From(1), Email: visitor, Role: account.RoleMember}, user)
 	require.Len(t, storage.members, 1)
 	member := storage.members[0]
 	// Following the link proved the email, at the time they registered.
 	assert.Equal(t, testNow, member.At)
-	ok, err := passwordhash.Verify(t.Context(), testPassword, member.PasswordHash)
+	ok, err := passwordhash.From(member.PasswordHash).Verify(t.Context(), sensitive.NewText(testPassword))
 	require.NoError(t, err)
 	assert.True(t, ok, "the hash is of the password")
 	// The used link is gone; another email's link stays.

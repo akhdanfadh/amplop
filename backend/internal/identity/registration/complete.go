@@ -91,7 +91,7 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 func (c *Completion) Complete(ctx context.Context, secret, email, password string) (account.User, error) {
 	// 1. Refuse what needs no storage: a bad password, an invalid email, or
 	// a malformed secret.
-	if err := account.ValidatePassword(password); err != nil {
+	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
 		return account.User{}, err
 	}
 	email, err := emailaddress.Parse(email)
@@ -115,7 +115,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 	linkEmail := state.Link.Email
 
 	// 3. Hash before storage takes its locks: Argon2id is slow.
-	passwordHash, err := passwordhash.Hash(ctx, password)
+	passwordHash, err := passwordhash.New(ctx, sensitive.NewText(password))
 	if err != nil {
 		return account.User{}, err
 	}
@@ -126,7 +126,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 		if err := checkCompletion(state, email, now); err != nil {
 			return CompleteChange{}, err
 		}
-		return CompleteChange{PasswordHash: passwordHash, At: now}, nil
+		return CompleteChange{PasswordHash: passwordHash.Reveal(), At: now}, nil
 	})
 }
 
