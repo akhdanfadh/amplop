@@ -89,8 +89,7 @@ export function SignedOutPage({
 /**
  * AddressLine shows an email address as one value to check, on a line of
  * its own in the text colour, not broken into a sentence's words: a long
- * address wraps at its own hyphens and reads like hyphenated words
- * (DESIGN.md "Outcome screens").
+ * address wraps at its own hyphens and reads like hyphenated words.
  */
 export function AddressLine({ children }: { children: string }): ReactElement {
   return (

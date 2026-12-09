@@ -167,10 +167,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 - The title says what happened and takes focus, so a screen reader reads the outcome first.
   A short lead or paragraph says why and what next.
-- An email address the outcome is about, e.g. where a link went, sits on a line of its own under the title, in the text colour (`AddressLine`): set inside a sentence, a long address wraps at its own hyphens and reads like hyphenated words.
-  The sign-in notice after an account or password change shows it the same way.
-  After a session ended on an open page, the notice says "Your session ended. Sign in to continue." with no address.
-- The ways on are full-width buttons (`OutcomeLinks`): the most useful primary, any other outlined.
+- The ways on are `OutcomeLinks`.
   A button that only brings the form back, e.g. "Use a different email address" under "Check your email", stays outlined even alone: the way on is the inbox.
   A failed check's "Try again" is its way on, so primary.
   A link out of the flow, e.g. "Back to sign in", stays under the card.
