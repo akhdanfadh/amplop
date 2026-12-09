@@ -69,8 +69,7 @@ export function OutgoingReader({ id, valid }: { id: string; valid: boolean }): R
       <Tooltip>{backToList}</Tooltip>
     </TooltipTrigger>
   );
-  // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Panes and
-  // widths").
+  // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Spacing").
   const gutter = phone ? "p-4" : "p-6";
   // A failed read without data replaces the message, saying why, an ended
   // session too; a failed reread keeps it, unless the message is gone.

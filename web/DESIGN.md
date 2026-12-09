@@ -114,7 +114,7 @@ Icons are `lucide-react`, 16 px, in the text colour of their role.
 | Need                                     | Component                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Sidebar, rail, drawer                    | `sidebar`, its drawer a `sheet`                                                             |
-| List beside the reading pane             | none: the list has a fluid width ("Panes and widths")                                       |
+| List beside the reading pane             | none: the list has a fluid width ("Layout")                                                 |
 | Member menu with the theme choice        | `popover` holding a `toggle-group`                                                          |
 | More menus                               | `dropdown-menu`                                                                             |
 | Icon button names, and shortcuts         | `tooltip`, but none on an in-row toggle whose icon and state are its meaning, e.g. the star |
@@ -132,35 +132,11 @@ Icons are `lucide-react`, 16 px, in the text colour of their role.
 
 ## Layout
 
-### Panes and widths
-
-| Window         | Layout                                                                        |
-| -------------- | ----------------------------------------------------------------------------- |
-| 1280 px and up | Sidebar 240 px, list 26% of the window (300-440 px), reading pane the rest    |
-| 1024-1279      | Sidebar starts as a 56 px rail (68 px coarse); expanding opens it as a drawer |
-| 780-1023       | Sidebar as a drawer from the sidebar button; list and reading pane            |
-| Under 780      | One pane at a time: the list or the conversation                              |
-
-The sidebar collapses with its button (always at the far left of its header, the logo after it) or Ctrl/Cmd+B; its collapsed state is saved per browser.
-The list grows with the window from 300 px to 440 px, so the reading pane keeps at least 480 px down to 780 px.
-No divider to drag: it would need a way to resize without dragging, a handle visible at rest, and its width in pixels, for a choice the fluid width mostly makes; resizing is not built.
-
-### URLs
-
-| Place             | URL                                                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A view            | `/mail/inbox`, `/mail/starred`, `/mail/sent`, `/mail/all`, `/mail/spam`, `/mail/trash`                                                                                         |
-| A label           | `/mail/<label mailbox id>`                                                                                                                                                     |
-| Account filter    | `?account=<account id>`                                                                                                                                                        |
-| Open conversation | `/mail/<place>/<conversation id>`                                                                                                                                              |
-| Search            | `/mail/search?q=...&account=...&place=...&from=...&date=...&since=...&before=...&has=attachment`; a result: `/mail/search/<conversation id>?<the search>&message=<message id>` |
-| Settings          | `/settings/<page>`                                                                                                                                                             |
-| Outbox            | `/mail/outbox`, a message `/mail/outbox/<message id>`                                                                                                                          |
-| A new message     | `/compose`, an entry point only: it opens the compose window over the Inbox                                                                                                    |
+Four layouts by window width; `Layout` in `src/hooks/use-layout.ts` names each and where it starts.
+A wide window shows the sidebar, the list, and the reading pane side by side; a phone shows one at a time.
+The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
-Clicking a conversation adds a history entry.
-Guarded layout routes check access in `beforeLoad` before anything draws: `_app` the session, and sends an administrator without two-factor authentication to `/two-factor-setup`; `_app/settings/_admin` the role; `_auth/_signed-out` that a signed-in member skips sign-in.
 
 ### Sidebar
 

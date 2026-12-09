@@ -123,8 +123,7 @@ export function Reader({
   if (read.error?.status === notFoundStatus && !detail) return <NotFound />;
   // The view needs the conversation and its account: from the list's row
   // at once, or with the messages.
-  // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Panes and
-  // widths").
+  // A phone's gutter is 16 px, a wider pane's 24 (DESIGN.md "Spacing").
   if (!conversation || !account) return <div className={phone ? "p-4" : "p-6"}>{status}</div>;
 
   return (

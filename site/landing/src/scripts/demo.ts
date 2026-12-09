@@ -8,10 +8,10 @@ const failed = byId("demo-failed");
 const cover = byId<HTMLButtonElement>("demo-cover");
 
 // Wide enough for the app's list and reading pane side by side (780 px,
-// web/DESIGN.md "Panes and widths"), the demo opens on a conversation:
-// Harbor Coffee's homepage drafts, by the fixed id its seed entry
-// carries for this link (site/demo/src/seed.ts). On a phone it opens on
-// the inbox. Reset returns to the same place.
+// `Layout` in web/src/hooks/use-layout.ts), the demo opens on a
+// conversation: Harbor Coffee's homepage drafts, by the fixed id its seed
+// entry carries for this link (site/demo/src/seed.ts). On a phone it opens
+// on the inbox. Reset returns to the same place.
 const start = frame.clientWidth >= 780 ? "/demo/mail/inbox/c1000000-0000-4000-8000-000000000001" : "/demo/";
 
 // showsDemo tells whether the frame shows the demo: the app, every page

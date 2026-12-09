@@ -32,7 +32,7 @@ const logoLinkClass =
   "-mx-1 flex h-8 shrink-0 items-center rounded-md px-1 outline-none focus-visible:focus-ring pointer-coarse:h-11";
 
 /**
- * Frame is the signed-in app around a page (DESIGN.md "Panes and widths"):
+ * Frame is the signed-in app around a page (DESIGN.md "Layout"):
  * a sidebar named label with nav in it and the member menu at the bottom,
  * and children beside it. Below 1024 px the sidebar is a drawer that a top
  * bar opens. The frame fills the window; children scroll in their own box,

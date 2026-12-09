@@ -49,7 +49,7 @@ let entries = 0;
  * (DESIGN.md "Message list").
  *
  * DESIGN: an entry, not a URL: the address holds where the member is,
- * never picked rows (DESIGN.md "Addresses"). An entry still under a
+ * never picked rows (DESIGN.md "Layout"). An entry still under a
  * conversation opened since, e.g. by a click while picking, stays when
  * picking stops, and Back passes it on the way: an accepted limit.
  */

@@ -152,7 +152,7 @@ A test checks what a member sees or what the server got, so it still passes afte
   It reads the query cache, a collection, a hook's result, a class, or a library's `data-*` state only where nothing visible says the same fact, e.g. the theme's `dark` class on the page.
 - A request count is asserted only where the request is the outcome: a write the server must get once, an `Idempotency-Key`, a read that must not repeat.
   The test names the doc rule it protects when there is one.
-- An exact pixel value names the `DESIGN.md` rule it comes from, in a comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar is 240 px, its rail 56 px.`
+- An exact pixel value names where its rule is written, in a comment above it: a `DESIGN.md` part or the declaration whose comment states it, e.g. `// DESIGN.md "Control height": 36 px for a fine pointer.`
   A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
 - A test's name says the behaviour, not the mechanism: "shows the focus ring after the keyboard, not after a click", not "sets data-focus-visible".
 
