@@ -2,7 +2,8 @@
  * values below are copied from web/src/styles.css and the component
  * classes from web/src/components/ui, each block naming its source, so
  * the page and the demo it frames look like one product. web/DESIGN.md
- * holds the reasons and the measured contrast of every colour pair. */
+ * says what each colour is for, and web/src/styles.browser.test.tsx
+ * checks the contrast of the app's pairs, whose values these copy. */
 
 /* IBM Plex Sans Variable, the app's one family (DESIGN.md "Type"), from
  * @fontsource-variable/ibm-plex-sans, the package and version the app
@@ -1313,7 +1314,7 @@ h2 {
   }
 }
 
-/* A message's sheet, white in both themes (DESIGN.md "sheet"), as the
+/* A message's sheet, white in both themes (DESIGN.md "Colour"), as the
  * app's HtmlBody frames an HTML body, with an edge to part it from the
  * light tray. */
 .sheet {
@@ -1673,7 +1674,7 @@ h2 {
   line-height: 1.375rem;
 }
 /* The commands' tokens, marked by hand: a command in weight 600, a flag
- * or address in the info tone (primary, DESIGN.md "Colour"), operators
+ * or address in the info tone (primary, web/src/styles.css), operators
  * and comments muted. Each passes 4.5:1 on the block in both themes. */
 .code .k {
   font-weight: 600;

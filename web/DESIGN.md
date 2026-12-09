@@ -8,7 +8,7 @@ This file is what to do; the reasons sit beside the rules that need one.
 
 - **Calm chrome, colour for accounts.** Navigation, buttons, and surfaces are neutral grey.
   The one chrome colour is the primary blue, for what the member can act on.
-  Account colours are the only other colour on screen, and they mean "which account".
+  Account colours are the only other colour in the chrome, and they mean "which account"; a status's tone and a search match are the rest.
 - **Colour never alone.** An account is a colour and its name.
   A status is a colour, an icon, and a word.
   Unread is weight and a bar at the row's edge, with read rows a step quieter; never a colour alone.
@@ -26,70 +26,36 @@ A colour outside a class, e.g. in a `style`, an SVG's `fill` or `stroke`, or a C
 
 ### Colour
 
-Every text pair below meets 4.5:1, every meaningful mark 3:1, checked in both themes.
-A new pair is checked before use with the WCAG contrast formula; never assume a grey pair passes.
+Every pair meets WCAG 2.2 level AA: 4.5:1 for text, 3:1 for a mark that carries meaning.
+`src/styles.browser.test.tsx` computes each pair of tokens in its list, in both themes, and fails below that.
+Any other fill mixed in a component is checked by hand.
+A new pair joins that test's list before it is used; never assume a grey pair passes.
+The values are in `src/styles.css`.
 
-| Token                            | Light                 | Dark                  | Use                                                                                               |
-| -------------------------------- | --------------------- | --------------------- | ------------------------------------------------------------------------------------------------- |
-| `background`                     | `#fafafa`             | `#1c1c1c`             | Page and panes (mild, never pure white or black)                                                  |
-| `foreground`                     | `#0a0a0a`             | `#fafafa`             | Body text                                                                                         |
-| `sidebar`                        | `#f2f2f2`             | `#161616`             | Sidebar; also `muted` and `secondary` surfaces                                                    |
-| `card`, `popover`                | `#ffffff`             | `#262626`             | Raised surfaces, menus                                                                            |
-| `sheet` (new)                    | `#ffffff`             | `#ffffff`             | The message body's sheet, white in both themes                                                    |
-| `muted-foreground`               | `#666666`             | `#a3a3a3`             | Secondary text, meta, snippets                                                                    |
-| `read-foreground` (new)          | `#3d3d3d`             | `#bdbdbd`             | A read row's sender and subject, a step quieter than an unread row's `foreground`                 |
-| `border`                         | `#e3e3e3`             | `#2e2e2e`             | Hairlines; decoration only                                                                        |
-| `input`                          | `#848484`             | `#808080`             | Field outlines (3:1, WCAG 1.4.11)                                                                 |
-| `accent`                         | `#ececec`             | `#2e2e2e`             | Hover surface (shadcn's name; not a brand colour)                                                 |
-| `primary` / `primary-foreground` | `#2557d6` / `#ffffff` | `#86a8ff` / `#1c1c1c` | Primary buttons, links, the focus ring                                                            |
-| `logo-ink` (new)                 | `#132551`             | = `foreground`        | The logo's letters, the logo only                                                                 |
-| `primary-hover` (new)            | `#3a67da`             | `#7b9ae8`             | A hovered primary button: primary at 90% over `background`, solid, so content never shows through |
-| `selection` (new)                | `#e5eaf6`             | `#272a33`             | The open row, the current nav item                                                                |
-| `destructive`                    | `#a8000a`             | `#ffa3a5`             | Text and icons on its 8% tint (12% in dark)                                                       |
-| `success` (new)                  | `#0f6630`             | `#4ade80`             | Same tint rule                                                                                    |
-| `warning` (new)                  | `#904500`             | `#fbbf24`             | Same tint rule                                                                                    |
-| `info` (new)                     | = `primary`           | = `primary`           | Same tint rule                                                                                    |
-| `highlight` (new)                | `#fff3b0`             | `#5c4a00`             | Search matches; text on it uses `foreground`                                                      |
-| `ring`                           | = `primary`           | = `primary`           | Focus ring                                                                                        |
-| `qr` (new)                       | `#ffffff`             | `#ffffff`             | The QR code's frame, white in both themes for scanners                                            |
+| Token                                       | Use                                                                                                                                                      |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `background`                                | Page and panes (mild, never pure white or black)                                                                                                         |
+| `foreground`                                | Body text                                                                                                                                                |
+| `sidebar`, `muted`, `secondary`             | The sidebar, and any surface a step off the page                                                                                                         |
+| `card`, `popover`                           | Raised surfaces, menus                                                                                                                                   |
+| `sheet`                                     | The message body's sheet, white in both themes                                                                                                           |
+| `muted-foreground`                          | Secondary text, meta, snippets                                                                                                                           |
+| `read-foreground`                           | A read row's sender and subject, a step quieter than an unread row's `foreground`                                                                        |
+| `border`                                    | Hairlines; decoration only                                                                                                                               |
+| `input`                                     | Field outlines                                                                                                                                           |
+| `accent`                                    | Hover surface (shadcn's name; not a brand colour)                                                                                                        |
+| `primary`, `primary-foreground`             | Primary buttons, links                                                                                                                                   |
+| `primary-hover`                             | A hovered primary button                                                                                                                                 |
+| `logo-ink`                                  | The logo's letters, the logo only                                                                                                                        |
+| `selection`                                 | The open row, the current nav item, the chosen theme, and the flash on a message a link opened                                                           |
+| `destructive`, `success`, `warning`, `info` | A status's text and icons, alone or on that colour's tint: 8%, 12% in dark. A hovered destructive button's tint is one step stronger (12%, 16% in dark). |
+| `highlight`                                 | Search matches; text on it uses `foreground`                                                                                                             |
+| `ring`                                      | The focus ring                                                                                                                                           |
+| `qr`                                        | The QR code's frame                                                                                                                                      |
+| `account-1` to `account-8`                  | An account's colour, which the server hands out and stores with the account (`Color` in `../backend/internal/mail/connectedaccount`)                     |
 
-**Account colours** (`account-1` ... `account-8`), handed out in the order accounts are connected and stored with the account.
-Each new account takes the lowest colour the member's other accounts use least: a disconnected account's colour goes to the next one connected, and a ninth account repeats one, its name telling them apart.
-
-| #   | Light             | Dark      | Note                                                            |
-| --- | ----------------- | --------- | --------------------------------------------------------------- |
-| 1   | `#dd5309` orange  | `#fb923c` | 1 to 4 stay distinct under protanopia, deuteranopia, tritanopia |
-| 2   | `#0891b2` cyan    | `#67e8f9` |                                                                 |
-| 3   | `#5b21b6` violet  | `#8b5cf6` |                                                                 |
-| 4   | `#9d174d` wine    | `#ec4899` |                                                                 |
-| 5   | `#c026d3` fuchsia | `#e879f9` | 5 to 8 distinct for typical vision only                         |
-| 6   | `#115e59` teal    | `#2dd4bf` |                                                                 |
-| 7   | `#db2777` pink    | `#f9a8d4` |                                                                 |
-| 8   | `#a16207` yellow  | `#facc15` |                                                                 |
-
+Account colours 1 to 4 stay distinct under protanopia, deuteranopia, and tritanopia; 5 to 8 are distinct for typical vision only.
 No account colour is blue, red, or pure green, so an account never reads as a link or a status.
-
-**Measured contrast**, the worst pair per token over every surface it can sit on (background, card, sidebar, accent, selection), WCAG 2 formula, checked 2026-11-11.
-A hover tint is one step stronger (12%, 16% in dark); only the destructive button uses it.
-Recheck a row when its token or a surface changes.
-
-| Token                       | Needs | Light (worst surface) | Dark (worst surface) |
-| --------------------------- | ----- | --------------------- | -------------------- |
-| `foreground`                | 4.5   | 16.43 (selection)     | 8.26 (highlight)     |
-| `muted-foreground`          | 4.5   | 4.77 (selection)      | 5.38 (accent)        |
-| `read-foreground`           | 4.5   | 9.02 (selection)      | 4.59 (highlight)     |
-| `primary` as link text      | 4.5   | 5.11 (selection)      | 5.86 (accent)        |
-| `primary-foreground`        | 4.5   | 6.15 (primary)        | 7.35 (primary)       |
-| `primary-foreground` hover  | 4.5   | 5.08 (primary-hover)  | 6.19 (primary-hover) |
-| `destructive` on its tint   | 4.5   | 5.62 (selection)      | 5.57 (accent)        |
-| `destructive` on hover tint | 4.5   | 5.22 (selection)      | 5.10 (accent)        |
-| `success` on its tint       | 4.5   | 5.23 (selection)      | 6.05 (accent)        |
-| `warning` on its tint       | 4.5   | 5.12 (selection)      | 6.24 (accent)        |
-| `info` on its tint          | 4.5   | 4.57 (selection)      | 4.69 (accent)        |
-| `input` (field outlines)    | 3     | 3.10 (selection)      | 3.44 (accent)        |
-| `ring`                      | 3     | 5.11 (selection)      | 5.86 (accent)        |
-| `logo-ink` (logo letters)   | 4.5   | 13.29 (sidebar)       | 16.33 (background)   |
-| `account-1` ... `account-8` | 3     | 3.06 (2 on selection) | 3.21 (3 on accent)   |
 
 ### Type
 

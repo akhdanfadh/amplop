@@ -6,8 +6,9 @@
 /* The theme script in src/routes/__root.tsx puts .dark on <html>. */
 @custom-variant dark (&:is(.dark *));
 
-/* Tokens: the values are in web/DESIGN.md "Tokens", where each pair's
- * contrast is recorded; change both together. */
+/* Tokens. DESIGN.md "Colour" says what each is for, and
+ * src/styles.browser.test.tsx fails when a pair's contrast drops below
+ * WCAG's level AA. */
 @theme inline {
   /* Only the theme's own colours exist: Tailwind's palette (text-gray-600,
    * bg-white) builds no CSS, since it would skip the dark theme. First, as
@@ -133,6 +134,7 @@
 
   --sidebar: #f2f2f2;
 
+  /* Orange, cyan, violet, wine, fuchsia, teal, pink, yellow. */
   --account-1: #dd5309;
   --account-2: #0891b2;
   --account-3: #5b21b6;

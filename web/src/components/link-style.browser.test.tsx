@@ -18,7 +18,7 @@ describe("link styles", () => {
     const text = page.getByRole("link", { name: "sign in", exact: true }).element();
     const line = page.getByRole("link", { name: "Back to sign in" }).element();
 
-    // The light theme's primary (DESIGN.md "Colour").
+    // The light theme's `--primary` (`src/styles.css`).
     expect(getComputedStyle(text).color).toBe("rgb(37, 87, 214)");
     expect(getComputedStyle(line).color).toBe("rgb(37, 87, 214)");
     // DESIGN.md "Space, size, shape, motion", Links: a link on a line of

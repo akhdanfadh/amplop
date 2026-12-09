@@ -6,7 +6,7 @@ import { contrast, textContrast } from "@/test/contrast";
 import { StatusBadge, type Tone } from "./status-badge";
 
 /**
- * Each tone's text colour in the light theme, from DESIGN.md "Colour".
+ * Each tone's text colour in the light theme, as `src/styles.css` declares it.
  */
 const lightColours: [Tone, string][] = [
   ["neutral", "rgb(10, 10, 10)"],
