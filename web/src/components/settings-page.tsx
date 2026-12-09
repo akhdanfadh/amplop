@@ -31,15 +31,15 @@ const noticeLooks = {
 } as const;
 
 /**
- * SettingsPage is one settings page (DESIGN.md "Settings and signed-out
- * pages"): back, e.g. a link up to the page it belongs to, the title, aside
- * it, e.g. a status badge, a one-sentence lead, notice, a result to report,
- * e.g. "Two-factor authentication is on.", in noticeTone's look, success by
- * default, where a problem is an alert, then the sections, divided by
- * hairlines, capped at 720 px. height "fill" keeps the page to the window
- * and gives its last section, laid out "fill", the height left, e.g. for a
- * table that scrolls inside it. The title takes focus when the page opens,
- * so a screen reader starts there.
+ * SettingsPage is one settings page: back, e.g. a link up to the page it
+ * belongs to, the title, aside it, e.g. a status badge, a one-sentence
+ * lead, notice, a result to report, e.g. "Two-factor authentication is
+ * on.", in noticeTone's look, success by default, where a problem is an
+ * alert, then the sections, divided by hairlines with no card around them,
+ * capped at 720 px. height "fill" keeps the page to the window and gives
+ * its last section, laid out "fill", the height left, e.g. for a table that
+ * scrolls inside it. The title takes focus when the page opens, so a screen
+ * reader starts there.
  */
 export function SettingsPage({
   title,

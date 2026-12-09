@@ -41,11 +41,13 @@
   "devDependencies": {
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/culori": "4.0.1",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/browser-playwright": "catalog:",
+    "culori": "4.0.2",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
     "eslint-plugin-jsdoc": "65.5.7",
     "orval": "^8.51.0",

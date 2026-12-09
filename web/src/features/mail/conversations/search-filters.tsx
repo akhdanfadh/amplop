@@ -69,8 +69,7 @@ const phraseClass =
 
 /**
  * Phrase is one of the sentence's menu words, text; cut short, it shows
- * whole in a tooltip on hover and focus (DESIGN.md "Sidebar" does the same
- * for names).
+ * whole in a tooltip on hover and focus, as the sidebar's names do.
  */
 function Phrase({ children: text }: { children: string }): ReactElement {
   const [ref, cut] = useOverflow(text);
@@ -110,7 +109,7 @@ export function SearchSentence({
       : anyTime;
 
   return (
-    <p className="text-sm leading-7 text-muted-foreground">
+    <p className="text-sm/7 text-muted-foreground">
       {searchingWord}{" "}
       <DropdownMenuTrigger>
         <Phrase>{placesPhrase(places.map((place) => placeLabel(place, labels)))}</Phrase>

@@ -97,8 +97,8 @@ export function RegisterPage(): ReactElement {
           onSent={(email) => setShown({ step: "sent", email })}
         />
       ) : (
-        // Shown after 300 ms, so a quick check shows nothing (DESIGN.md
-        // "States").
+        // Shown after 300 ms, so a quick check shows nothing
+        // (pending-delay).
         <output className="flex pending-delay items-center gap-2 text-muted-foreground">
           <Spinner />
           Checking whether registration is open...

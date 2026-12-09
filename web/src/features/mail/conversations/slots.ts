@@ -18,9 +18,8 @@ const slots: readonly (readonly [Slot, readonly Action[]])[] = [
 ];
 
 /**
- * The action kept in More, chosen by hand (DESIGN.md "Reading pane"):
- * reported less often, and a wrong press sends the conversation out of
- * sight.
+ * The action kept in More, chosen by hand: reported less often, and a wrong
+ * press sends the conversation out of sight.
  */
 const inMore: Action = "spam";
 

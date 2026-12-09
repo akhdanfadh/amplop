@@ -140,7 +140,7 @@ describe("ConversationList", () => {
       .getByRole("row", { name: /Subject 1,/ })
       .element()
       .getBoundingClientRect();
-    // DESIGN.md "Message list": the end's words are 12 px under the last row.
+    // GridListEnd: the end's words are 12 px under the last row.
     expect(words.element().getBoundingClientRect().top - row.bottom).toBe(12);
   });
 
@@ -340,7 +340,7 @@ describe("the list's rows", () => {
     await open(api);
     const row = page.getByRole("row", { name: /Subject 1,/ });
     await expect.element(row).toBeVisible();
-    // DESIGN.md "Space, size, shape, motion": list rows are 76 px.
+    // rowHeight: 4.75 rem, 76 px at the browser's usual 16 px text.
     const usual = 76;
     expect(row.element().getBoundingClientRect().height).toBe(usual);
     // Twice the browser's usual 16 px, as a member's own text size.

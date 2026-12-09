@@ -28,7 +28,10 @@ export type ToastDetail = { heading: string; items: readonly string[] };
  * details, groups of items behind Show details, e.g. which conversations
  * failed and why; and about, the keys of what it is about, e.g. a label
  * on a conversation, which closeAbout closes it by. An action's Undo is
- * not a toast: it has its own bar (DESIGN.md "Feedback").
+ * not a toast: it has its own bar (UndoBar).
+ *
+ * DESIGN: the Undo left the toasts because a floating, timed toast covered
+ * rows and raced keyboard and screen-reader users.
  */
 type ToastMessage = {
   title: string;
@@ -124,6 +127,10 @@ const toastSpace = "--toast-space";
  * shows (--undo-space, which UndoBar sets); toasts that do not fit
  * between there and the window's top scroll. F6 moves focus into it and
  * back. Render it once, in the root.
+ *
+ * DESIGN: amplop's own, on React Aria's Toast: shadcn's React Aria flavour
+ * offers only sonner, whose runtime `<style>` the Content-Security-Policy
+ * blocks.
  */
 export function Toaster(): ReactElement {
   // React Aria draws the region only while a toast shows.
@@ -155,16 +162,16 @@ export function Toaster(): ReactElement {
     <ToastRegionPrimitive
       ref={region}
       queue={queue}
-      className="fixed right-4 bottom-[calc(--spacing(4)+var(--undo-space,0px))] left-4 z-60 flex max-h-[calc(100dvh-var(--undo-space,0px)-2*--spacing(4))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-px outline-none data-focus-visible:focus-ring sm:left-auto sm:w-sm"
+      className="fixed inset-x-4 bottom-[calc(--spacing(4)+var(--undo-space,0px))] z-60 flex max-h-[calc(100dvh-var(--undo-space,0px)-2*(--spacing(4)))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl p-px outline-none data-focus-visible:focus-ring sm:left-auto sm:w-sm"
     >
       {({ toast }) => (
         <ToastPrimitive
           toast={toast}
-          // A dark surface in both themes (DESIGN.md "Components"), so the
-          // toast stands apart from the page: the dark class gives it, and
-          // everything in it, the dark theme's tokens. Its focus ring sits
-          // inside, on that surface: outside, the dark theme's ring colour
-          // would be too light on a light page.
+          // A dark surface in both themes, so the toast stands apart from
+          // the page: the dark class gives it, and everything in it, the
+          // dark theme's tokens. Its focus ring sits inside, on that
+          // surface: outside, the dark theme's ring colour would be too
+          // light on a light page.
           // Fades in, so one toast replacing another is seen (DESIGN.md
           // "Motion"); the duration is the fade's only: with no
           // transition, the focus ring shows at once.
@@ -247,7 +254,7 @@ function Details({ details }: { details: readonly ToastDetail[] }): ReactElement
             <ul aria-labelledby={`${id}-${at}`} className="flex flex-col text-muted-foreground">
               {group.items.map((item, index) => (
                 // oxlint-disable-next-line react/no-array-index-key -- two conversations can share a subject and account; the list never reorders.
-                <li key={`${index} ${item}`} dir="auto" className="break-words">
+                <li key={`${index} ${item}`} dir="auto" className="wrap-break-word">
                   {item}
                 </li>
               ))}

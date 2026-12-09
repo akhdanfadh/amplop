@@ -2,7 +2,8 @@
  * values below are copied from web/src/styles.css and the component
  * classes from web/src/components/ui, each block naming its source, so
  * the page and the demo it frames look like one product. web/DESIGN.md
- * holds the reasons and the measured contrast of every colour pair. */
+ * says what each colour is for, and web/src/styles.browser.test.tsx
+ * checks the contrast of the app's pairs, whose values these copy. */
 
 /* IBM Plex Sans Variable, the app's one family (DESIGN.md "Type"), from
  * @fontsource-variable/ibm-plex-sans, the package and version the app
@@ -55,8 +56,7 @@
   --success-tint: light-dark(color-mix(in srgb, #0f6630 8%, transparent), color-mix(in srgb, #4ade80 12%, transparent));
 
   /* A menu's edge: popover.tsx's ring-border, foreground at 20% in dark
-   * (dark:ring-foreground/20), where border hardly shows on a card
-   * (DESIGN.md "Elevation"). */
+   * (dark:ring-foreground/20), where border hardly shows on a card. */
   --menu-border: light-dark(var(--border), color-mix(in srgb, var(--foreground) 20%, transparent));
 
   /* Elevation, light: styles.css --popover-shadow and --dialog-shadow. */
@@ -149,8 +149,8 @@ pre {
   display: none !important;
 }
 
-/* DESIGN.md "Links": primary, underlined, the underline thickening on
- * hover (link-style.ts textLinkClass). */
+/* The app's link (web/src/components/link-style.ts textLinkClass):
+ * primary, underlined, the underline thickening on hover. */
 a {
   color: var(--primary);
   text-decoration: underline;
@@ -180,7 +180,7 @@ body[tabindex="-1"]:focus {
   width: 100%;
   max-width: 1200px;
   margin-inline: auto;
-  /* DESIGN.md "Space": page edges 24 px on a desktop, 16 px on a phone. */
+  /* DESIGN.md "Spacing": page edges 24 px on a desktop, 16 px on a phone. */
   padding-inline: 24px;
 }
 .sr-only {
@@ -907,7 +907,8 @@ h1 .ln:nth-child(3) > span {
 .demo {
   padding-top: 16px;
 }
-/* The window: a dialog's radius and shadow (DESIGN.md "Elevation"). */
+/* The window: a dialog's radius and shadow (DESIGN.md "Radius",
+ * "Elevation"). */
 .window {
   position: relative;
   overflow: hidden;
@@ -1232,17 +1233,16 @@ h2 {
   fill: currentColor;
 }
 
-/* The Undo bar (actions.ts) as the app's UndoBar draws it
- * (web/DESIGN.md "Feedback"): docked under the list, border-t,
- * bg-muted, py-2 pr-2 pl-4, text-sm; a semibold title over the muted
- * subject, each cut to one line; Undo, a ghost button in primary; Close,
- * a ghost icon button; and a 2 px primary line along its top that
- * drains from right to left, CanvasText in forced colours. It comes in
- * faded and 8 px low over 200 ms (animate-in fade-in-0
+/* The Undo bar (actions.ts) as the app's UndoBar draws it: docked under
+ * the list, border-t, bg-muted, py-2 pr-2 pl-4, text-sm; a semibold title
+ * over the muted subject, each cut to one line; Undo, a ghost button in
+ * primary; Close, a ghost icon button; and a 2 px primary line along its
+ * top that drains from right to left, CanvasText in forced colours. It
+ * comes in faded and 8 px low over 200 ms (animate-in fade-in-0
  * slide-in-from-bottom-2), and Close and its time take it away the same
- * way; Undo, at once (actions.ts). With reduced motion it only fades. Its dock
- * opens and closes with the list's own height (dom.ts reheight), and the
- * bar rises once its room is all but open. Idle, it fades where it
+ * way; Undo, at once (actions.ts). With reduced motion it only fades. Its
+ * dock opens and closes with the list's own height (dom.ts reheight), and
+ * the bar rises once its room is all but open. Idle, it fades where it
  * stands, then is out of reach; actions.ts keeps its words meanwhile, so
  * it never shows empty. */
 .undo-dock {
@@ -1313,7 +1313,7 @@ h2 {
   }
 }
 
-/* A message's sheet, white in both themes (DESIGN.md "sheet"), as the
+/* A message's sheet, white in both themes (DESIGN.md "Colour"), as the
  * app's HtmlBody frames an HTML body, with an edge to part it from the
  * light tray. */
 .sheet {
@@ -1673,7 +1673,7 @@ h2 {
   line-height: 1.375rem;
 }
 /* The commands' tokens, marked by hand: a command in weight 600, a flag
- * or address in the info tone (primary, DESIGN.md "Colour"), operators
+ * or address in the info tone (primary, web/src/styles.css), operators
  * and comments muted. Each passes 4.5:1 on the block in both themes. */
 .code .k {
   font-weight: 600;

@@ -84,15 +84,14 @@ const maxFocusFrames = 30;
 const placeholderRows = 10;
 
 /**
- * ConversationList is the list of a place's conversations, of account
- * alone when given (DESIGN.md "Message list"): newest first, 50 at a time
- * as the member scrolls; new mail waits behind "N new conversations"
- * while the member is scrolled down. openId is the conversation the
- * reading pane shows; placeName names the place in an empty list's words;
- * heading is the place's heading, which takes focus when an action leaves
- * no row to focus. picking holds the picked rows; onRows hears the rows
- * shown and whether the list has reached its end. onRetry starts the list
- * again after a page failed.
+ * ConversationList is the list of a place's conversations, of account alone
+ * when given: newest first, 50 at a time as the member scrolls; new mail
+ * waits behind "N new conversations" while the member is scrolled down.
+ * openId is the conversation the reading pane shows; placeName names the
+ * place in an empty list's words; heading is the place's heading, which
+ * takes focus when an action leaves no row to focus. picking holds the
+ * picked rows; onRows hears the rows shown and whether the list has reached
+ * its end. onRetry starts the list again after a page failed.
  */
 export function ConversationList({
   place,
@@ -392,6 +391,9 @@ export function ConversationList({
                     conversation={conversation}
                     account={rowAccount(accountsById.get(conversation.accountId))}
                     ringed={ringed}
+                    // Outside the Inbox, e.g. in All mail, the chip tells a
+                    // conversation still there from an archived one, as
+                    // Gmail's list does.
                     markInbox={place !== "inbox"}
                     href={conversationHref(conversation.id)}
                     openStore={openStore}
@@ -442,7 +444,7 @@ export function ConversationList({
 /**
  * Placeholder stands for a list whose first page is loading: rows shaped
  * like real ones, shown only after 300 ms so a quick load shows nothing
- * (DESIGN.md "States"); loading is what a screen reader hears meanwhile.
+ * (pending-delay); loading is what a screen reader hears meanwhile.
  */
 export function Placeholder({ loading = listLoading }: { loading?: string }): ReactElement {
   return (

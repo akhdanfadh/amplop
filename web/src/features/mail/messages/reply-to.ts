@@ -1,5 +1,5 @@
-// Whether a message's replies go to another domain than its sender's
-// (DESIGN.md "Reading pane"), which the message's header calls out.
+// Whether a message's replies go to another domain than its sender's,
+// which the message's header calls out.
 
 import type { MailAddressOutput as Address } from "@/api/generated/model";
 

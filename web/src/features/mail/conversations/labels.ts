@@ -82,11 +82,11 @@ export function canMoveFrom(place: Place): boolean {
 export type RowLabel = { name: string; path: string; order: number };
 
 /**
- * rowLabelsOf returns labels by place as rows mark them (DESIGN.md
- * "Message list"): by their own name, a row having no room for the
- * sidebar's nesting, and then their parent's path when another label of
- * the account has the same own name, e.g. "Acme · Clients" beside "Acme ·
- * Vendors": a row cuts a chip at its end, so the own name goes first.
+ * rowLabelsOf returns labels by place as rows mark them: by their own name,
+ * a row having no room for the sidebar's nesting, and then their parent's
+ * path when another label of the account has the same own name, e.g. "Acme
+ * · Clients" beside "Acme · Vendors": a row cuts a chip at its end, so the
+ * own name goes first.
  */
 export function rowLabelsOf(labels: readonly Label[]): Map<string, RowLabel> {
   const twins = new Map<string, number>();

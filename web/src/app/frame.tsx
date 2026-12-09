@@ -32,7 +32,7 @@ const logoLinkClass =
   "-mx-1 flex h-8 shrink-0 items-center rounded-md px-1 outline-none focus-visible:focus-ring pointer-coarse:h-11";
 
 /**
- * Frame is the signed-in app around a page (DESIGN.md "Panes and widths"):
+ * Frame is the signed-in app around a page (DESIGN.md "Layout"):
  * a sidebar named label with nav in it and the member menu at the bottom,
  * and children beside it. Below 1024 px the sidebar is a drawer that a top
  * bar opens. The frame fills the window; children scroll in their own box,
@@ -70,8 +70,8 @@ export function Frame({
   // signed-out banner under it.
   const covering = useCompose().state.covering;
   // The page is a landmark React Aria knows, so F6 goes from it to the
-  // compose window, the Undo bar, or a toast, and back (DESIGN.md
-  // "Compose and reply"): React Aria moves only between landmarks it knows.
+  // compose window, the Undo bar, or a toast, and back: React Aria moves
+  // only between landmarks it knows.
   const pageRef = useRef<HTMLDivElement>(null);
   const { landmarkProps } = useLandmark({ role: "region", "aria-label": `${label} page` }, pageRef);
 
@@ -128,7 +128,7 @@ function TopBar({ slotRef }: { slotRef: (box: HTMLElement | null) => void }): Re
     <header className="group/top-bar flex shrink-0 items-center gap-2 border-b p-3">
       {/* A page's picking bar leads with its own arrow, which stops
           picking (PickingBar). */}
-      <SidebarTrigger className="group-has-[[data-slot=picking-bar]]/top-bar:hidden" />
+      <SidebarTrigger className="group-has-data-[slot=picking-bar]/top-bar:hidden" />
       <Link
         to="/"
         className={cn(

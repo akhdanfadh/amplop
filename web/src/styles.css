@@ -6,8 +6,9 @@
 /* The theme script in src/routes/__root.tsx puts .dark on <html>. */
 @custom-variant dark (&:is(.dark *));
 
-/* Tokens: the values are in web/DESIGN.md "Tokens", where each pair's
- * contrast is recorded; change both together. */
+/* Tokens. DESIGN.md "Colour" says what each is for, and
+ * src/styles.browser.test.tsx fails when a pair's contrast drops below
+ * WCAG's level AA. */
 @theme inline {
   /* Only the theme's own colours exist: Tailwind's palette (text-gray-600,
    * bg-white) builds no CSS, since it would skip the dark theme. First, as
@@ -80,7 +81,7 @@
 }
 
 /* The type scale and motion. Tailwind's text-xs (12/16), text-sm (14/20),
- * and text-2xl (24/32) already match DESIGN.md; these add the rest. */
+ * and text-2xl (24/32) are used as they come; these add the rest. */
 @theme {
   --text-snippet: 0.8125rem;
   --text-snippet--line-height: 1.25rem;
@@ -133,6 +134,7 @@
 
   --sidebar: #f2f2f2;
 
+  /* Orange, cyan, violet, wine, fuchsia, teal, pink, yellow. */
   --account-1: #dd5309;
   --account-2: #0891b2;
   --account-3: #5b21b6;
@@ -185,7 +187,8 @@
 
   /* Menus share the card's surface, so their lighter hairline
    * (ring-foreground/20 in popover.tsx and select.tsx) and this shadow set
-   * them apart from a card they open over. */
+   * them apart from a card they open over. Not a lighter surface: an item
+   * hovered in it takes accent, which would then be darker than the menu. */
   --popover-shadow: 0 4px 12px rgb(0 0 0 / 40%);
   --dialog-shadow: 0 16px 40px rgb(0 0 0 / 50%);
   --scrim: rgb(0 0 0 / 60%);
@@ -227,9 +230,9 @@
   animation-delay: 0s;
 }
 
-/* Reduced motion turns movement into fades (DESIGN.md "Motion"): menus and
- * tooltips keep their fade but neither slide nor zoom. Unlayered, so it
- * wins over the animation utilities, which sit in Tailwind's layers. */
+/* Reduced motion turns movement into fades: menus and tooltips keep
+ * their fade but neither slide nor zoom. Unlayered, so it wins over the
+ * animation utilities, which sit in Tailwind's layers. */
 @media (prefers-reduced-motion: reduce) {
   * {
     --tw-enter-translate-x: 0;
@@ -243,8 +246,8 @@
   }
 }
 
-/* The focus ring every focusable element shows (DESIGN.md "Focus"). React
- * Aria components apply it on data-focus-visible, native elements on
+/* The focus ring a control shows (DESIGN.md "Focus"). React Aria
+ * components apply it on data-focus-visible, native elements on
  * :focus-visible. */
 @utility focus-ring {
   outline: 2px solid var(--ring);
@@ -319,9 +322,9 @@
 
 /* A message the reader was sent to, e.g. by "In reply to": the selection
  * tint, held 600 ms so the eye finds it, then faded out over a second,
- * slow at both ends (ease-in-out; DESIGN.md "Motion"): the interface's
- * easing would spend most of the fade in its first 300 ms. Only colour changes, so reduced motion
- * keeps it. */
+ * slow at both ends (ease-in-out): the interface's easing would spend
+ * most of the fade in its first 300 ms. Only colour changes, so reduced
+ * motion keeps it. */
 @utility flash-selection {
   animation: flash-selection 1.6s;
 }
@@ -371,8 +374,10 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  /* Headings, landmarks, and messages that only code focuses (tabindex
-   * -1), e.g. a page heading after navigation, are not controls: no ring. */
+  /* What only code focuses (tabindex -1), e.g. a page heading after
+   * navigation, is not a control: no ring. One the keyboard should see,
+   * e.g. a landmark F6 reaches or a message a link shows, sets
+   * focus-visible:focus-ring-inset, a utility, which wins over this. */
   [tabindex="-1"]:focus:where(h1, h2, h3, h4, main, section, div, p, output) {
     outline: none;
   }

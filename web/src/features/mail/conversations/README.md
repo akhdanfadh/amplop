@@ -20,7 +20,10 @@ Every source file is under one part.
   `labels.ts`, `label-menu.tsx`, `label-chips.tsx`, `label-dialog.tsx`, `label-actions.tsx`, `label-gone.tsx`
 - **Reader.** The open conversation in the reading pane, and its toolbar.
   `reader.tsx`, `toolbar.tsx`
-- **Data.** Mail's collections and the counts read from them; the rules they follow are in [`DESIGN.md` "Data for mail"](../../../../DESIGN.md#data-for-mail).
+- **Data.** Mail's collections and the counts read from them.
+  Mail lists, the reading pane, and mail actions read and write TanStack DB collections over the generated client functions; a message's content is read through its generated Query hook, in `useMessageContent`.
+  The rules the collections follow are in the comments of `createConversations`, `loadOne`, `viewFlags`, `ConversationList` and `runAction`.
+  A paged list's live query joins no other collection; it looks account details up instead.
   `mail-data.ts`, `place-counts.ts`
 - **Words.** What the folder says to a member.
   `text.ts`, `words.ts`
@@ -41,3 +44,21 @@ What it leaves out, e.g. the Undo, a refusal, or going back from the reading pan
 
 Every file that offers a mail action or a label task leaves out the accounts without `change-mail`.
 `toolbar.tsx`, `picking-bar.tsx`, `row.tsx`, `list.tsx`, `search-results.tsx` and `reader.tsx` take `Changers`, and `reader.tsx` also marks read on open only for them; `label-menu.tsx` and `label-chips.tsx` are handed the answer; `nav.tsx` reads each account's `allowedActions` itself.
+
+## Known limits
+
+A conversation changed elsewhere, below the first page of a list, keeps its old state there until the member opens it or reloads the page.
+Ends with the change feed.
+
+On a touch screen, a sidebar name cut short stays cut, e.g. a label three levels deep in the drawer: touch has no hover or focus to show it whole.
+The page it opens names it again, with more room: a label in its heading, an account in the list's header.
+Reopened when a member on a phone can't tell two labels apart.
+
+A screen reader on a touch screen has no announced way to start picking rows, as no row has a menu.
+Reopened by a member who uses a screen reader on a touch screen.
+
+At 200% text, a search's filter sentence fills most of a short list pane before the first result: it stays above the results, whose own box scrolls.
+Reopened by a member who meets it.
+
+A search match past where a result's subject or snippet is cut short shows only once the row is opened, as in Gmail's list.
+Reopened by a member who misses a result for it.

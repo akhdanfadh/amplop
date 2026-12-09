@@ -51,7 +51,7 @@ Two messages need more than they say:
 ## Components and styling
 
 - `src/components/ui` is our code: edit a component to pass lint.
-  Add one with `make web-add-ui NAME=dialog`, then read it: some registry files lag React Aria.
+  Add one with `make web-add-ui NAME=dialog`, with its first caller, then read it: some registry files lag React Aria.
 - Before `shadcn add --overwrite`, which brings the registry's version back, read the component's `DESIGN:` paragraph on its main part, where it has one: it says how ours differs.
 - React Aria components take React Aria props: `isDisabled`, not `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or switch.
 - A button whose write the screen waits for gets `isPending` while it runs, not `isDisabled`: a disabled button leaves the tab order, and a pending one keeps focus and ignores presses.
@@ -68,6 +68,12 @@ Two messages need more than they say:
   Values that cells need from the component, such as handlers, go through the table's typed `meta`.
   Move to `createTableHook` once several tables share features or cells.
   The package ships agent guides for its installed version in `node_modules/@tanstack/react-table/skills`.
+
+## Before a screen change is done
+
+- Look at it in both themes, at a 390 px phone width, and in a 1024 px and a 1440 px window.
+- Use it with the keyboard only: every control is reachable, the focus ring shows, and Escape closes what opened.
+- See the empty, loading, and failure states, not only the happy path.
 
 ## Under the Content-Security-Policy
 
@@ -152,7 +158,7 @@ A test checks what a member sees or what the server got, so it still passes afte
   It reads the query cache, a collection, a hook's result, a class, or a library's `data-*` state only where nothing visible says the same fact, e.g. the theme's `dark` class on the page.
 - A request count is asserted only where the request is the outcome: a write the server must get once, an `Idempotency-Key`, a read that must not repeat.
   The test names the doc rule it protects when there is one.
-- An exact pixel value names the `DESIGN.md` rule it comes from, in a comment above it, e.g. `// DESIGN.md "Panes and widths": the sidebar is 240 px, its rail 56 px.`
+- An exact pixel value names where its rule is written, in a comment above it: a `DESIGN.md` part or the declaration whose comment states it, e.g. `// DESIGN.md "Control height": 36 px for a fine pointer.`
   A number with no such rule becomes a relation: inside, left of, not wider than, as far above the Undo bar as above the window's edge.
 - A test's name says the behaviour, not the mechanism: "shows the focus ring after the keyboard, not after a click", not "sets data-focus-visible".
 

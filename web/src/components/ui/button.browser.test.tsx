@@ -35,7 +35,7 @@ describe("Button", () => {
 
     await userEvent.click(page.getByRole("textbox", { name: "Name" }));
     await userEvent.keyboard("{Tab}");
-    // DESIGN.md "Space, size, shape, motion", Focus: a 2 px outline.
+    // The focus-ring utility in `src/styles.css`: a 2 px outline.
     await expect.element(button).toHaveStyle({ outlineStyle: "solid", outlineWidth: "2px" });
   });
 
@@ -46,8 +46,7 @@ describe("Button", () => {
 
     await userEvent.keyboard("{ >}");
 
-    // DESIGN.md "Space, size, shape, motion", Press: a pressed button
-    // scales to 97%.
+    // pressedClass: a pressed button scales to 97%.
     await waitFor(() => expect(getComputedStyle(button.element()).scale).toBe("0.97"));
     await userEvent.keyboard("{/ }");
   });

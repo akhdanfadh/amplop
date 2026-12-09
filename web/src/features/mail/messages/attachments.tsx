@@ -33,10 +33,9 @@ export type Attachment = {
 };
 
 /**
- * Attachments shows a message's downloads as chips: an icon for the kind
- * of file, its name, and its size (DESIGN.md "Reading pane"). Each
- * downloads its file, under the sender's name for it, or the server's when
- * it has none.
+ * Attachments shows a message's downloads as chips: an icon for the kind of
+ * file, its name, and its size. Each downloads its file, under the sender's
+ * name for it, or the server's when it has none.
  */
 export function Attachments({
   attachments,
@@ -90,7 +89,7 @@ function Chip({ attachment }: { attachment: Attachment }): ReactElement {
           {/* The start gives way first, down to a character and its
               ellipsis, so what follows never reads as the whole name; then
               the characters before the extension; the extension never. */}
-          {start && <span className="min-w-[2ch] shrink-[1000] truncate">{start}</span>}
+          {start && <span className="min-w-[2ch] shrink-1000 truncate">{start}</span>}
           <span className="truncate whitespace-pre">{beforeExtension}</span>
           {extension && <span className="shrink-0 whitespace-pre">{extension}</span>}
         </bdi>

@@ -16,7 +16,7 @@ import { holdPanel, naturalHeight } from "./panel.ts";
 // so what it shows and when the bar closes cannot drift apart. Script
 // runs it, not CSS, so it keeps draining with reduced motion, which
 // stops the page's CSS animations (global.css): it is the countdown, not
-// decoration (web/DESIGN.md "Motion").
+// decoration.
 const list = byId("action-list");
 const row = byId("action-row");
 const dock = byId("undo-dock");

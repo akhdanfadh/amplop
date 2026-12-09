@@ -27,12 +27,12 @@ import {
 const turnMs = 1000;
 
 /**
- * CheckMail is Check for new mail (DESIGN.md "Message list"): it asks the
- * server to check each account the list shows, accountId's or every one,
- * for new mail now instead of at the next minute, skipping an account
- * whose allowedActions lack sync, then reads the mail pages often while
- * those checks run. A refusal shows in an error toast; the list stays as
- * it is. An ended session is the session-end rule's (watchSessionEnd).
+ * CheckMail is Check for new mail: it asks the server to check each account
+ * the list shows, accountId's or every one, for new mail now instead of at
+ * the next minute, skipping an account whose allowedActions lack sync, then
+ * reads the mail pages often while those checks run. A refusal shows in an
+ * error toast; the list stays as it is. An ended session is the session-end
+ * rule's (watchSessionEnd).
  */
 export function CheckMail({ accountId }: { accountId: number | undefined }): ReactElement {
   const client = useQueryClient();

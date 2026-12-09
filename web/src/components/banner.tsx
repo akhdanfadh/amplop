@@ -21,7 +21,7 @@ export function Banner({
     <p
       className={cn(
         // The line under it, in its tone, keeps stacked banners of one tone
-        // apart.
+        // apart; it only separates, so it needs no contrast.
         "flex shrink-0 items-start gap-2 border-b px-4 py-2 text-sm",
         tone === "warning"
           ? "border-warning/35 bg-warning/8 text-warning dark:bg-warning/12"

@@ -18,10 +18,10 @@ const nameFields = ["name"] as const;
 
 /**
  * NameForm sets what the member calls account, shown in mail instead of
- * its address (DESIGN.md "Sidebar"); an empty name goes back to the
- * address. It opens in the account's row with focus in the field, puts the
- * server's answer into the accounts list, and calls onClose once saved, or
- * on Cancel or Escape, which save nothing.
+ * its address; an empty name goes back to the address. It opens in the
+ * account's row with focus in the field, puts the server's answer into the
+ * accounts list, and calls onClose once saved, or on Cancel or Escape,
+ * which save nothing.
  */
 export function NameForm({
   account,

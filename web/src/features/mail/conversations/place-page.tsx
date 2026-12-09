@@ -303,7 +303,7 @@ export function PlacePage({
   // The Undo bar docks at the bottom of the list, under the row the action
   // took away, and on a phone, which shows one pane at a time, under
   // whichever shows, as an action can keep the reader open there; it covers
-  // neither (DESIGN.md "Feedback").
+  // neither.
   const undoBar = <UndoBar fallbackFocus={headingRef} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -411,9 +411,9 @@ function BarSearch({
 
 /**
  * PlaceHeader is a place's heading, name, with the account the list is
- * filtered to and Check for new mail. inTopBar puts it in the top bar
- * (DESIGN.md "Phones"), with ownName, a label's own name, in place of its
- * path, and searchButton after Check for new mail; else it heads the list.
+ * filtered to and Check for new mail. inTopBar puts it in the top bar, with
+ * ownName, a label's own name, in place of its path, and searchButton after
+ * Check for new mail; else it heads the list.
  */
 function PlaceHeader({
   name,

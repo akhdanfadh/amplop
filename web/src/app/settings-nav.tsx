@@ -24,8 +24,7 @@ import { registrationName } from "@/features/identity/registration/text";
 import { securityName } from "@/features/identity/security/text";
 import { systemEmailName } from "@/features/identity/system-email/text";
 
-// The sidebar's own words (DESIGN.md "Settings and signed-out pages"); a
-// page's name is its feature's.
+// The sidebar's own words; a page's name is its feature's.
 
 const backToMail = "Back to mail";
 const thisAmplop = "This amplop";
@@ -36,9 +35,8 @@ const thisAmplop = "This amplop";
 type SettingsPath = Extract<NonNullable<ToOptions["to"]>, `/settings/${string}`>;
 
 /**
- * SettingsNav is the settings sidebar's content (DESIGN.md "Settings and
- * signed-out pages"): Back to mail, the member's own pages, then, for
- * administrators, "This amplop".
+ * SettingsNav is the settings sidebar's content: Back to mail, the member's
+ * own pages, then, for administrators, "This amplop".
  */
 export function SettingsNav(): ReactElement {
   const pathname = useLocation({ select: (location) => location.pathname });

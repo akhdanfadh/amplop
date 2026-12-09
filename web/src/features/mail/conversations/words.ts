@@ -16,17 +16,17 @@ import type { Action } from "./rules";
 import { conversationCount } from "./text";
 
 /**
- * ActionWords is how the app names one action: label, its button's and
- * menu item's name; icon; failed, the error toast's title, for the one
+ * ActionWords is how the app names one action: label, its button's and menu
+ * item's name; icon; failed, the error toast's title, for the one
  * conversation acted on or for how many of several it failed on (count);
- * done, the Undo bar's title; and, for an
- * action that moves a conversation to another place, where, the place it
- * went, which screen readers hear with it. One conversation's action
- * without where gets no Undo: its result stays in view; several
- * conversations' always do, as which of them it changed does not. One
- * whose result can be out of view without moving the conversation,
- * e.g. a label added, which a row may not show (it shows at most two),
- * has an Undo always (alwaysUndo).
+ * done, the Undo bar's title, the result alone, e.g. "Archived", as its
+ * second line names the conversation; and, for an action that moves a
+ * conversation to another place, where, the place it went, which screen
+ * readers hear with it. One conversation's action without where gets no
+ * Undo: its result stays in view; several conversations' always do, as
+ * which of them it changed does not. One whose result can be out of view
+ * without moving the conversation, e.g. a label added, which a row may not
+ * show (it shows at most two), has an Undo always (alwaysUndo).
  */
 export type ActionWords = {
   label: string;
@@ -48,7 +48,7 @@ function them(count: number | undefined): string {
 
 /**
  * The words of every action, so an action the API adds fails the build
- * until it has them (DESIGN.md "Feedback").
+ * until it has them.
  */
 export const actionWords: Record<Action, ActionWords> = {
   archive: {
@@ -71,6 +71,8 @@ export const actionWords: Record<Action, ActionWords> = {
     label: "Delete",
     icon: Trash2Icon,
     failed: (count) => `Couldn't delete ${them(count)}`,
+    // As Gmail says: Delete moves the conversation rather than deleting it
+    // for good.
     done: "Moved to Trash",
     where: "Trash",
   },

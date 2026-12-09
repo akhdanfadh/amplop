@@ -4,13 +4,13 @@ import { stepEnterClass } from "@/components/step-change";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 
 /**
- * SignedOutPage is a signed-out page's content (DESIGN.md "Settings and
- * signed-out pages"): a card with the page's title, address on a line of
- * its own when the page is about one, e.g. "Check your email", a one-line
- * lead, and children, the form or message, then after, e.g. a link out of
- * the flow, under the card. The title takes focus when the page opens and
- * again when step changes, e.g. from the form to its outcome; describedBy
- * names an element it reads with it, e.g. a notice above the form.
+ * SignedOutPage is a signed-out page's content: a card with the page's
+ * title, address on a line of its own when the page is about one, e.g.
+ * "Check your email", a one-line lead, and children, the form or message,
+ * then after, e.g. a link out of the flow, under the card. The title takes
+ * focus when the page opens and again when step changes, e.g. from the form
+ * to its outcome; describedBy names an element it reads with it, e.g. a
+ * notice above the form.
  */
 export function SignedOutPage({
   title,
@@ -31,7 +31,7 @@ export function SignedOutPage({
 }): ReactElement {
   const titleRef = useRef<HTMLHeadingElement>(null);
   // Whether the step, and the title, have changed since the page opened:
-  // new content fades in and rises 4 px (DESIGN.md "Motion"); the first is
+  // new content fades in and rises 4 px (stepEnterClass); the first is
   // there at once. Set during render, React's way to keep what an earlier
   // render saw (react.dev, "Storing information from previous renders").
   const [first] = useState({ step, title });
@@ -89,8 +89,7 @@ export function SignedOutPage({
 /**
  * AddressLine shows an email address as one value to check, on a line of
  * its own in the text colour, not broken into a sentence's words: a long
- * address wraps at its own hyphens and reads like hyphenated words
- * (DESIGN.md "Outcome screens").
+ * address wraps at its own hyphens and reads like hyphenated words.
  */
 export function AddressLine({ children }: { children: string }): ReactElement {
   return (

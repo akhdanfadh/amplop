@@ -73,7 +73,7 @@ function putBack(row: HTMLElement): void {
 }
 const folds = new WeakMap<HTMLElement, number>();
 const running = new WeakMap<HTMLElement, Animation[]>();
-// The app's list change and fade, in ms (web/DESIGN.md "Motion").
+// The app's list change and fade, in ms.
 const slide = 200;
 const fade = 150;
 

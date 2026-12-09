@@ -18,13 +18,13 @@ import { outboxRowName, rowReason, rowTo } from "./text";
 export type RowAccount = { color: AccountColor; email: string; name: string | null };
 
 /**
- * OutboxRow is one message in the Outbox's list (DESIGN.md "Outbox"): To
- * and its recipients, by mail's rules for names, and the date it was
- * saved; its subject; its status as an icon and word, then a short reason.
- * It is led by its first recipient's initials, ringed in account's colour
- * unless the list shows one account (ringed false). It opens the message
- * in the reading pane, as a conversation's row does; openStore says which
- * message the pane shows; now is the day its date is shown at.
+ * OutboxRow is one message in the Outbox's list: To and its recipients, by
+ * mail's rules for names, and the date it was saved; its subject; its
+ * status as an icon and word, then a short reason. It is led by its first
+ * recipient's initials, ringed in account's colour unless the list shows
+ * one account (ringed false). It opens the message in the reading pane, as
+ * a conversation's row does; openStore says which message the pane shows;
+ * now is the day its date is shown at.
  *
  * DESIGN: no unread weight and no checkbox: the member wrote each message,
  * and the Outbox has no action on several at once.
@@ -105,7 +105,7 @@ const RowText = memo(function RowText({
   const reason = rowReason(message);
   const names = recipientNames(message);
   return (
-    <div className="flex min-w-0 flex-1 flex-col text-sm leading-5 text-read-foreground">
+    <div className="flex min-w-0 flex-1 flex-col text-sm/5 text-read-foreground">
       {/* One 20 px line, as a conversation's row. */}
       <div className="flex h-5 items-baseline gap-2">
         <span className="truncate">
@@ -131,7 +131,7 @@ const RowText = memo(function RowText({
         <time
           dateTime={message.createdAt}
           title={fullDate(new Date(message.createdAt))}
-          className="ml-auto shrink-0 text-xs leading-5 text-muted-foreground tabular-nums"
+          className="ml-auto shrink-0 text-xs/5 text-muted-foreground tabular-nums"
         >
           {shownDate}
         </time>

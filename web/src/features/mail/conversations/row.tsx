@@ -52,10 +52,9 @@ export type RowAccount = { color: AccountColor; email: string; name: string | nu
 
 /**
  * rowHeight returns every row's height in pixels: 4.75 rem, three 20 px
- * lines and 8 px above and below at the browser's usual 16 px text
- * (DESIGN.md "Space, size, shape, motion"). In rem, so a member who sets a
- * larger text size gets taller rows rather than clipped text; the
- * Virtualizer places rows by pixels.
+ * lines and 8 px above and below at the browser's usual 16 px text. In
+ * rem, so a member who sets a larger text size gets taller rows rather
+ * than clipped text; the Virtualizer places rows by pixels.
  */
 export function rowHeight(): number {
   return 4.75 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -63,34 +62,30 @@ export function rowHeight(): number {
 
 /**
  * headingHeight returns a list section heading's height in pixels: 2 rem,
- * 32 px at the browser's usual 16 px text, a nav row's (DESIGN.md "List
- * sections"); in rem as rowHeight is.
+ * 32 px at the browser's usual 16 px text, a nav row's; in rem as rowHeight
+ * is.
  */
 export function headingHeight(): number {
   return 2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 }
 
 /**
- * ConversationRow is one conversation in a list (DESIGN.md "Message
- * list"): its senders, count, and date; its subject; its preview, an
- * Inbox chip while it is in the Inbox and markInbox is set, e.g. in All
- * mail, and its star; led by its newest sender's initials, ringed in
- * account's colour unless the list shows one account (ringed false), which
- * becomes its checkbox while the row is hovered, focused, or picked, and
- * on every row while the list is picking (PickingContext; DESIGN.md
- * "Message list").
- * href opens it, with fromList in its history state as the reading
- * pane's Back needs it; openStore says which conversation the reading
- * pane shows; now is the day its date is shown at; onRest and onLeave run as
- * the pointer comes to rest on it and leaves, to read it ahead; onStar
- * stars or unstars it. Its actions in list, actionsFor's, show over its
- * date while it is hovered (RowActions), and onAction runs one. While its
- * account takes no actions (changers), it has none, and its star is a
- * mark. match,
- * for a search's result, is the message that
- * matched best, whose sender, date, subject, and text around the match the
- * row shows in place of the conversation's, with the matched words marked
- * (DESIGN.md "Message list").
+ * ConversationRow is one conversation in a list: its senders, count, and
+ * date; its subject; its preview, an Inbox chip while it is in the Inbox
+ * and markInbox is set, e.g. in All mail, and its star; led by its newest
+ * sender's initials, ringed in account's colour unless the list shows one
+ * account (ringed false), which becomes its checkbox while the row is
+ * hovered, focused, or picked, and on every row while the list is picking
+ * (PickingContext). href opens it, with fromList in its history state as
+ * the reading pane's Back needs it; openStore says which conversation the
+ * reading pane shows; now is the day its date is shown at; onRest and
+ * onLeave run as the pointer comes to rest on it and leaves, to read it
+ * ahead; onStar stars or unstars it. Its actions in list, actionsFor's,
+ * show over its date while it is hovered (RowActions), and onAction runs
+ * one. While its account takes no actions (changers), it has none, and its
+ * star is a mark. match, for a search's result, is the message that matched
+ * best, whose sender, date, subject, and text around the match the row
+ * shows in place of the conversation's, with the matched words marked.
  */
 export function ConversationRow({
   conversation,
@@ -197,9 +192,11 @@ export function ConversationRow({
         // and hover's.
         "[--row-fill:var(--color-background)] aria-[current=page]:[--row-fill:var(--color-selection)] data-hovered:not-aria-[current=page]:[--row-fill:var(--color-accent)]",
         // An unread row's mark: a 3 px bar in primary at its leading edge,
-        // the text's colour in forced colours, which drop the others.
+        // the text's colour in forced colours, which drop the others. Not
+        // the sidebar's bar for its current item: a row's current state is
+        // its selection fill.
         conversation.unread &&
-          "before:absolute before:inset-y-0 before:start-0 before:w-0.75 before:bg-primary forced-colors:before:bg-[CanvasText]",
+          "before:absolute before:inset-y-0 before:inset-s-0 before:w-0.75 before:bg-primary forced-colors:before:bg-[CanvasText]",
       )}
     >
       {({ isSelected }) => (
@@ -278,7 +275,7 @@ const RowText = memo(function RowText({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col text-sm leading-5",
+        "flex min-w-0 flex-1 flex-col text-sm/5",
         // Unread is weight, heavier in dark, where light text on dark
         // looks bolder at any weight; a read row's text is a step
         // quieter, so the two differ in brightness too.
@@ -304,15 +301,13 @@ const RowText = memo(function RowText({
             : who}
         </span>
         {count !== undefined && (
-          <span className="shrink-0 text-xs leading-5 text-muted-foreground">
-            {messageCount(count)}
-          </span>
+          <span className="shrink-0 text-xs/5 text-muted-foreground">{messageCount(count)}</span>
         )}
         <time
           dateTime={dateText}
           title={fullDate(date)}
           className={cn(
-            "ml-auto shrink-0 text-xs leading-5 tabular-nums",
+            "ml-auto shrink-0 text-xs/5 tabular-nums",
             !conversation.unread && "text-muted-foreground",
           )}
         >
@@ -514,8 +509,8 @@ function PickBox({
       </span>
       {ring !== undefined && (
         // The avatar's account ring stays around the box, as the avatar
-        // draws it (DESIGN.md "Message list"), so a list of several
-        // accounts still says whose each row is while picking.
+        // draws it, so a list of several accounts still says whose each row
+        // is while picking.
         <span
           aria-hidden="true"
           className={cn(
@@ -532,22 +527,21 @@ function PickBox({
 }
 
 /**
- * RowActions is a row's actions in list (DESIGN.md "Message list"): the
- * reading pane toolbar's slots but the star, which the row has, and More,
- * the list header's 32 px buttons, named by tooltips, over the date's place
- * on the first line, on the row's own fill with a 16 px fade at their
- * start. onAction runs one. None while the list is picking, when the
- * picking bar acts, nor while its account takes no actions (changers), nor
- * in a row under 16rem, e.g. a 300 px list at twice
- * the usual text size, where they would cover the whole first line and the
- * checkbox; the reading pane's toolbar and the picking bar still act.
+ * RowActions is a row's actions in list: the reading pane toolbar's slots
+ * but the star, which the row has, and More, the list header's 32 px
+ * buttons, named by tooltips, over the date's place on the first line, on
+ * the row's own fill with a 16 px fade at their start. onAction runs one.
+ * None while the list is picking, when the picking bar acts, nor while its
+ * account takes no actions (changers), nor in a row under 16rem, e.g. a 300
+ * px list at twice the usual text size, where they would cover the whole
+ * first line and the checkbox; the reading pane's toolbar and the picking
+ * bar still act.
  *
- * DESIGN: always drawn, so they are in the row's arrow-key path: → from
- * the row reaches the first, then the star; ← from the row, the star.
- * They show and take presses only while the row is hovered or one of them
- * has keyboard focus, so the date stays while focus moves from row to
- * row. React Aria's hover ignores touch, so a touch screen never shows
- * them.
+ * DESIGN: always drawn, so they are in the row's arrow-key path: → from the
+ * row reaches the first, then the star; ← from the row, the star. They show
+ * and take presses only while the row is hovered or one of them has
+ * keyboard focus, so the date stays while focus moves from row to row.
+ * React Aria's hover ignores touch, so a touch screen never shows them.
  */
 function RowActions({
   conversation,
@@ -604,16 +598,15 @@ function RowActions({
 }
 
 /**
- * StarButton stars a row (DESIGN.md "Message list"), on every row, as
- * Gmail's list and app show it: outlined, then filled in the text colour
- * once starred.
+ * StarButton stars a row, on every row, as Gmail's list and app show it:
+ * outlined, then filled in the text colour once starred.
  *
  * DESIGN: 24 px, the smallest target WCAG 2.2 allows (2.5.8), so it fits
  * its 20 px line with 2 px to spare under the subject's letters; DESIGN.md
  * lets a control in a list row be this size. A touch screen's target
  * reaches 8 px past it, without moving anything. No tooltip: its icon and
- * pressed state are its meaning, and one popping up over the rows below
- * as the pointer drifts would only get in the way.
+ * pressed state are its meaning, and one popping up over the rows below as
+ * the pointer drifts would only get in the way.
  */
 function StarButton({
   starred,

@@ -125,11 +125,10 @@ export function useAnsweredId(): string | null {
 }
 
 /**
- * ReplyProvider holds a conversation's one reply editor (DESIGN.md,
- * "Reading pane"): which message it answers, in which mode, and the last
- * reply sent, for the pieces the conversation places: MessageReplyActions
- * in each message's header, ReplyEditorSlot under each message, and
- * ConversationReply after the last.
+ * ReplyProvider holds a conversation's one reply editor: which message it
+ * answers, in which mode, and the last reply sent, for the pieces the
+ * conversation places: MessageReplyActions in each message's header,
+ * ReplyEditorSlot under each message, and ConversationReply after the last.
  *
  * DESIGN: one editor per conversation. While it is open every Reply
  * button hides, as the bottom's always did, so a second Reply never
@@ -313,6 +312,9 @@ function IconAction({
  * ReplyEditorSlot shows the conversation's editor right below the message
  * with messageId, when it answers that message: inline on every screen,
  * so an earlier message stays a scroll away while the member writes.
+ *
+ * DESIGN: not a full-screen editor on a phone, as a new message's is:
+ * without saved drafts, checking an earlier message would cost the text.
  */
 export function ReplyEditorSlot({ messageId: id }: { messageId: string }): ReactNode {
   const reply = useReply();

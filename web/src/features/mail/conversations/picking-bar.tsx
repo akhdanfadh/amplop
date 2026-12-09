@@ -40,23 +40,22 @@ import {
 import { actionWords } from "./words";
 
 /**
- * PickingBar takes the list header's place while conversations are picked
- * (DESIGN.md "Message list"), or a search's filter sentence's, and the top
- * bar's on a phone (inTopBar),
+ * PickingBar takes the list header's place while conversations are picked,
+ * or a search's filter sentence's, and the top bar's on a phone (inTopBar),
  * after an arrow that stops picking. It leads with a checkbox, mixed while
- * some of the loaded rows are picked, that picks all loaded, or unpicks
- * all once all are; then how many are picked, "All N" once the list has
- * reached its end (complete); then the actions picked offers in the list
- * of places, of account alone when given, as its reading pane offers them
- * (actionsFor, offeredIn): each slot shows its usual action while any picked row
- * needs it, and More holds Move to… and Labels… (LabelPicker), the pair's
- * other action when the rows are mixed, and Report spam, shown while it
- * holds any. An action goes to the picked rows it changes, of accounts
- * that take actions (changersOf), the others keeping their pick;
- * rows it takes out of the list stay picked until it is answered, so a
- * refused one comes back picked, and focus goes to the list's next row
- * (focusKey's) when none is left. heading keeps the place's name for
- * screen readers, headingRef the page's focus target.
+ * some of the loaded rows are picked, that picks all loaded, or unpicks all
+ * once all are; then how many are picked, "All N" once the list has reached
+ * its end (complete); then the actions picked offers in the list of places,
+ * of account alone when given, as its reading pane offers them (actionsFor,
+ * offeredIn): each slot shows its usual action while any picked row needs
+ * it, and More holds Move to… and Labels… (LabelPicker), the pair's other
+ * action when the rows are mixed, and Report spam, shown while it holds
+ * any. An action goes to the picked rows it changes, of accounts that take
+ * actions (changersOf), the others keeping their pick; rows it takes out of
+ * the list stay picked until it is answered, so a refused one comes back
+ * picked, and focus goes to the list's next row (focusKey's) when none is
+ * left. heading keeps the place's name for screen readers, headingRef the
+ * page's focus target.
  */
 export function PickingBar({
   places,
@@ -226,7 +225,7 @@ export function PickingBar({
           {/* The word wraps onto a second line, cut off, when the number
             and it don't fit, e.g. at a phone's touch-size buttons; screen
             readers still hear it. */}
-          <span className="flex h-5 min-w-0 flex-1 flex-wrap overflow-hidden text-sm leading-5 font-semibold tabular-nums">
+          <span className="flex h-5 min-w-0 flex-1 flex-wrap overflow-hidden text-sm/5 font-semibold tabular-nums">
             <span className="min-w-0 truncate">{pickedNumber(picked.length, all && complete)}</span>
             {/* With touch-size buttons, the number alone, as phone mail
                 apps show it: the word, which fits only now and then, would

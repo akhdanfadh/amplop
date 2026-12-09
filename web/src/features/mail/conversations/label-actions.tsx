@@ -38,13 +38,14 @@ export type LabelAsk = { kind: "edit" | "delete"; place: string };
  * opening its menu: Edit… and Delete label…, which run onTask. It sits in
  * the row's count's place, shown on hover, while focus is in the row, and
  * while its menu is open; a touch has no hover, so there it always shows,
- * after the count (DESIGN.md "Sidebar").
+ * after the count.
  *
  * DESIGN: it covers the count rather than taking a column of its own, so a
  * 240 px sidebar keeps room for a third level's names. The count comes back
- * once the pointer or focus leaves; the label's page shows it too (WCAG
+ * once the pointer or focus leaves; the label's page shows it too. WCAG
  * 1.4.13 asks only that content shown on hover stay; this hides some, a
- * grey area recorded in DESIGN.md).
+ * grey area accepted because the count comes back and the page shows it.
+ * Reopened if a member misses a label's count while its menu shows.
  */
 export function LabelActionsMenu({
   path,
@@ -98,14 +99,13 @@ const insideShown = 5;
 
 /**
  * DeleteLabelDialog asks, while isOpen, before deleting label, of labels,
- * the member's, and every label inside it (DESIGN.md "Sidebar"), then
- * deletes them, closing with onClose. Their mail stays. Once the open
- * label is gone, it or one it is inside deleted, even by a delete that
- * then failed, its account's Inbox opens in its place, the conversation
- * closed. Screen readers hear that it went. A delete that
- * failed part way says so, the labels left listed, and pressing again
- * finishes it; one already gone counts as done. fallbackFocus is where
- * focus goes once the row that opened it has gone.
+ * the member's, and every label inside it, then deletes them, closing
+ * with onClose. Their mail stays. Once the open label is gone, it or one it
+ * is inside deleted, even by a delete that then failed, its account's Inbox
+ * opens in its place, the conversation closed. Screen readers hear that it
+ * went. A delete that failed part way says so, the labels left listed, and
+ * pressing again finishes it; one already gone counts as done.
+ * fallbackFocus is where focus goes once the row that opened it has gone.
  */
 export function DeleteLabelDialog({
   isOpen,

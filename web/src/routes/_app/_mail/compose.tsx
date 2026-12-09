@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 /**
- * /compose opens the compose window over the Inbox (DESIGN.md "URLs"): an
+ * /compose opens the compose window over the Inbox (DESIGN.md "Layout"): an
  * entry point only, e.g. typed or bookmarked, which history never keeps,
  * so Back can't open the window again. The window lives in no address.
  */

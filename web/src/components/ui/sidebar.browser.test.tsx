@@ -246,7 +246,7 @@ describe("Sidebar", () => {
   it("collapses to the rail and back with Ctrl+B in a wide window", async () => {
     await render(<Frame />);
     await expect.element(page.getByRole("navigation", { name: "Mail" })).toBeVisible();
-    // DESIGN.md "Panes and widths": the sidebar is 240 px, its rail 56 px.
+    // SidebarProvider: the sidebar is 240 px, its rail 56 px.
     await expect.poll(navWidth).toBe(240);
 
     await userEvent.keyboard("{Control>}b{/Control}");
@@ -336,7 +336,7 @@ describe("Sidebar", () => {
     await render(<Frame />);
     // The member's open choice is for the full layout; this one shows the rail.
     expect(state()).toBe("collapsed");
-    // DESIGN.md "Panes and widths": from 1024 px the sidebar is a 56 px rail.
+    // Layout and SidebarProvider: from 1024 px the sidebar is a 56 px rail.
     await expect.poll(navWidth).toBe(56);
 
     await userEvent.click(expandButton());

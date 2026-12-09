@@ -93,9 +93,8 @@ export function pickersFor(conversations: readonly Conversation[], list: Place):
 }
 
 /**
- * LabelMenuItems are a More menu's Move to… and Labels… (DESIGN.md
- * "Reading pane") for conversations, as pickersFor offers them, each
- * opening its picker (onOpen).
+ * LabelMenuItems are a More menu's Move to… and Labels… for conversations,
+ * as pickersFor offers them, each opening its picker (onOpen).
  */
 export function LabelMenuItems({
   conversations,
@@ -128,15 +127,19 @@ export function LabelMenuItems({
 /**
  * LabelPicker is the open picker, of picker, under More's button
  * (triggerRef), in More's place, so it fits any width: conversations'
- * accounts' labels, one section per account, headed by its name when headings
- * is set, e.g. a list of every account's. labels are the member's, as the
- * screen reads them; onAct runs what the member chose on the conversations it
- * changes; onClose closes it, which Escape and a press outside also do,
- * sending nothing. accountName names an account; canChange reports whether an
- * account's labels can change, as its allowedActions say, where typing a name
- * no label has offers New label, which opens its dialog over the picker
- * (LabelDialog): from Labels the label made comes back ticked, waiting for
- * Apply; from Move to, the dialog's button moves there once it is made.
+ * accounts' labels, one section per account, headed by its name when
+ * headings is set, e.g. a list of every account's. labels are the member's,
+ * as the screen reads them; onAct runs what the member chose on the
+ * conversations it changes; onClose closes it, which Escape and a press
+ * outside also do, sending nothing. accountName names an account; canChange
+ * reports whether an account's labels can change, as its allowedActions
+ * say, where typing a name no label has offers New label, which opens its
+ * dialog over the picker (LabelDialog): from Labels the label made comes
+ * back ticked, waiting for Apply; from Move to, the dialog's button moves
+ * there once it is made, and that move's Undo keeps the label.
+ *
+ * DESIGN: not a submenu beside More, which ran off a 320 px screen and at
+ * large text.
  */
 export function LabelPicker({
   picker,
@@ -569,7 +572,7 @@ function LabelMenuBody({
               onAction={() => onMake?.(typed)}
             >
               <PlusIcon aria-hidden="true" className="mt-0.5" />
-              <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">
+              <span dir="auto" className="min-w-0 wrap-anywhere">
                 {newLabelName} <span className="font-medium">&quot;{typed}&quot;</span>
                 {opensPicker("")}
               </span>
@@ -630,15 +633,17 @@ function TreeName({ label, filtering }: { label: Label; filtering: boolean }): R
 }
 
 /**
- * PathName is a label's name, after its parents' names, muted, when
- * parents is set. A long one wraps rather than being cut, so every label
- * can be told apart on every screen (DESIGN.md "Reading pane"), and a
- * name without spaces, e.g. an address, breaks at the edge. A member's
- * own words, which a browser's translation leaves alone.
+ * PathName is a label's name, after its parents' names, muted, when parents
+ * is set. A long one wraps rather than being cut, and a name without
+ * spaces, e.g. an address, breaks at the edge. A member's own words, which
+ * a browser's translation leaves alone.
+ *
+ * DESIGN: wrapped, not cut, so every label can be told apart on every
+ * screen, a phone's included, which shows no tooltip.
  */
 export function PathName({ parents, name }: { parents: string; name: string }): ReactElement {
   return (
-    <span dir="auto" translate="no" className="min-w-0 [overflow-wrap:anywhere]">
+    <span dir="auto" translate="no" className="min-w-0 wrap-anywhere">
       {parents && (
         // A hovered chip's and a focused item's fills take muted text
         // under 4.5:1, so there its parents take the name's colour.

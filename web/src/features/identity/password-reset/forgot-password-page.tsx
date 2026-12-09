@@ -18,7 +18,7 @@ type Shown =
 export function ForgotPasswordPage(): ReactElement {
   const [shown, setShown] = useState<Shown>({ step: "form", email: "", shown: "first" });
   const back = (
-    // On a line of its own, so 44 px tall (DESIGN.md "Links").
+    // On a line of its own, so 44 px tall (lineLinkClass).
     <Link to="/sign-in" className={cn(lineLinkClass, "self-center text-sm")}>
       Back to sign in
     </Link>

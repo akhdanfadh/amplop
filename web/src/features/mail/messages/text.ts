@@ -37,7 +37,7 @@ export const textFilename = "message.txt";
  */
 export const noText = "This message has no text.";
 
-// A conversation's words (DESIGN.md "Reading pane").
+// A conversation's words.
 
 /**
  * How a header's "to" line names a message with no recipients.

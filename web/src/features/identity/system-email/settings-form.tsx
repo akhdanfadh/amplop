@@ -231,7 +231,8 @@ export function SettingsForm({
 
 /**
  * saveMessage words a failed save: a lost answer asks to save again, which
- * is safe since a save replaces every setting.
+ * is safe since a save replaces every setting, and the form stays open and
+ * editable to do it.
  */
 function saveMessage(err: ApiError): string {
   return uncertainOutcome(err) ? uncertainMessage(err, lostSave) : userMessage(err);

@@ -1,6 +1,5 @@
 /**
- * Counts take a comma, e.g. 1,284 (DESIGN.md "Message list"), in the
- * app's one English locale.
+ * Counts take a comma, e.g. 1,284, in the app's one English locale.
  */
 const counts = new Intl.NumberFormat("en-US");
 

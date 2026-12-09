@@ -461,6 +461,10 @@ export const lint = {
     // Tailwind builds only the class names written out whole, so one
     // pieced together, e.g. `text-${size}`, builds nothing.
     "better-tailwindcss/no-concatenated-classes": "error",
+    // One spelling per style, the one Tailwind's own tools suggest, e.g.
+    // wrap-break-word for break-words, p-2 for px-2 py-2, text-xs/5 for
+    // text-xs leading-5. `pnpm fix` rewrites it.
+    "better-tailwindcss/enforce-canonical-classes": "error",
     // TypeScript's tools show on hover only a /** */ comment, so a //
     // above a declaration tells nothing to whoever meets the name
     // elsewhere. Held where a name is declared: at a module's top level

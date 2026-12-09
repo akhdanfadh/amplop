@@ -51,17 +51,16 @@ export type ConversationMessage = ConversationMessageOutput;
 export type ConversationAccount = MessageAccount & { id: number };
 
 /**
- * ConversationView shows a conversation (DESIGN.md "Reading pane"): a
- * toolbar pinned to the top, which shows the subject once the title has
- * scrolled away; the title, account, and message count; then its messages,
- * oldest first. The newest and unread messages start open, each loading
- * its content; the others fold to one line, and the middle of a long
- * thread folds into "N more messages". Each open message offers Reply,
- * which opens the conversation's one reply editor right below it; after
- * the last message, Reply answers the newest, and a sent reply shows its
- * status. The view takes focus when it opens, so a screen reader starts at
- * its subject. It scrolls itself, so give it a height, and a key per
- * conversation, so the next starts afresh.
+ * ConversationView shows a conversation: a toolbar pinned to the top, which
+ * shows the subject once the title has scrolled away; the title, account,
+ * and message count; then its messages, oldest first. The newest and unread
+ * messages start open, each loading its content; the others fold to one
+ * line, and the middle of a long thread folds into "N more messages". Each
+ * open message offers Reply, which opens the conversation's one reply
+ * editor right below it; after the last message, Reply answers the newest,
+ * and a sent reply shows its status. The view takes focus when it opens, so
+ * a screen reader starts at its subject. It scrolls itself, so give it a
+ * height, and a key per conversation, so the next starts afresh.
  *
  * messages is undefined until they are read; placeholder shows in their
  * place meanwhile, e.g. that they are loading or could not be read.
@@ -271,7 +270,8 @@ function Thread({
   // answersLine returns the line naming the message that message answers,
   // by its sender and its header's date, unless that message is the row
   // just above, which the reader has just read; nothing when it answers
-  // none.
+  // none. The thread is flat by date, as Gmail shows it, so a late reply
+  // to an early message would otherwise read as answering the one above.
   function answersLine(message: ConversationMessage, above: string | undefined) {
     const parent = message.answers === null ? undefined : byId.get(message.answers);
     if (!parent || parent.id === above) return undefined;
@@ -302,7 +302,7 @@ function Thread({
                 <button
                   type="button"
                   onClick={() => showFolded(row.messages[0])}
-                  className="flex w-full items-center gap-3 px-2 py-2 text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:focus-ring-inset"
+                  className="flex w-full items-center gap-3 p-2 text-sm text-muted-foreground outline-none hover:bg-accent focus-visible:focus-ring-inset"
                 >
                   {/* The circle repeats the count the words say. */}
                   <span
@@ -409,7 +409,7 @@ function FoldedMessage({
       id={id}
       aria-expanded={false}
       onClick={onOpen}
-      className="flex w-full items-center gap-3 px-2 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:focus-ring-inset"
+      className="flex w-full items-center gap-3 p-2 text-left text-sm outline-none hover:bg-accent focus-visible:focus-ring-inset"
     >
       <SenderAvatar sender={message.from[0]} />
       <span className="flex min-w-0 flex-1 flex-col @lg:flex-row @lg:items-center @lg:gap-3">
@@ -433,7 +433,7 @@ function FoldedMessage({
       <time
         dateTime={message.date}
         title={when.full}
-        className="shrink-0 self-start text-xs leading-5 text-muted-foreground tabular-nums @lg:self-center"
+        className="shrink-0 self-start text-xs/5 text-muted-foreground tabular-nums @lg:self-center"
       >
         {listDate(new Date(message.date), today)}
       </time>

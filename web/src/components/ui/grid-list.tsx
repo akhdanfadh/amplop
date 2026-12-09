@@ -14,11 +14,11 @@ import {
 } from "react-aria-components";
 
 /**
- * GridList is the message list (DESIGN.md "Components"): React Aria's
- * GridList inside its Virtualizer, so only the rows on screen are drawn,
- * each rowSize pixels tall, in its own scrolling box; a section's heading,
- * if the list has sections, is headingSize pixels tall. Rows navigate
- * through their href. Props go to React Aria's GridList.
+ * GridList is the message list: React Aria's GridList inside its
+ * Virtualizer, so only the rows on screen are drawn, each rowSize pixels
+ * tall, in its own scrolling box; a section's heading, if the list has
+ * sections, is headingSize pixels tall. Rows navigate through their href.
+ * Props go to React Aria's GridList.
  *
  * DESIGN: type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a
@@ -48,7 +48,10 @@ function GridList<T extends object>({
         disallowTypeAhead
         selectionBehavior="toggle"
         // contain: scrolling past the end never moves the page, nor starts
-        // a phone browser's own pull-to-refresh.
+        // a phone browser's own pull-to-refresh. No pull-to-refresh of the
+        // app's own either: Check for new mail is one tap in the top bar,
+        // and the gesture needs touch handling over the Virtualizer's box
+        // that only a real phone can check.
         // scroll-pb: a focused row stops above a toast (toast.tsx).
         className={cn(
           "h-full scroll-pb-(--toast-space) overflow-auto overscroll-y-contain outline-none",
@@ -109,11 +112,12 @@ function GridListLoadMore({ className, ...props }: GridListLoadMoreItemProps) {
 }
 
 /**
- * GridListSectionHeader names the rows of the GridListSection it opens
- * (DESIGN.md "List sections"): a muted band, the sidebar's surface, with
- * the name in small text from the rows' edge, as tall as the list's
- * headingSize. React Aria names the section by it, and arrow keys pass it
- * by, from row to row.
+ * GridListSectionHeader names the rows of the GridListSection it opens: a
+ * muted band, the sidebar's surface, with the name in small text from the
+ * rows' edge, as tall as the list's headingSize. React Aria names the
+ * section by it, and arrow keys pass it by, from row to row.
+ *
+ * DESIGN: the one section header, so every list with sections looks alike.
  */
 function GridListSectionHeader({ children }: { children: string }) {
   return (

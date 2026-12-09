@@ -7,7 +7,7 @@ import { setupDone } from "./text";
  * administrator, in this browser, to remove the setup token. It is the
  * first page after setup: the two-factor setup card, or sign-in when setup's
  * sign-in failed. It reports a result, so it looks like a settings page's
- * notice (DESIGN.md "Settings and signed-out pages").
+ * notice (SettingsPage).
  */
 export function SetupDoneNotice(): ReactElement {
   const { completedHere } = useSetup();

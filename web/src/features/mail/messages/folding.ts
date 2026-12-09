@@ -1,5 +1,5 @@
 // Which messages of a conversation show open, folded to one line, or
-// counted in "N more messages" (DESIGN.md "Reading pane").
+// counted in "N more messages".
 
 /**
  * The newest messages that always show, open or folded.

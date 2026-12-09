@@ -7,11 +7,11 @@ import type { ReactElement, ReactNode } from "react";
 export type Span = { start: number; length: number };
 
 /**
- * Marked shows text with each of spans marked in the highlight colour
- * (DESIGN.md "Search"), as the API placed them, never by matching text in
- * the browser: the API knows which words matched, typos and word starts
- * included. Spans out of order, overlapping, or past the text's end are
- * skipped, so a stale answer can only mark less.
+ * Marked shows text with each of spans marked in the highlight colour, as
+ * the API placed them, never by matching text in the browser: the API knows
+ * which words matched, typos and word starts included. Spans out of order,
+ * overlapping, or past the text's end are skipped, so a stale answer can
+ * only mark less.
  */
 export function Marked({ text, spans }: { text: string; spans: readonly Span[] }): ReactElement {
   const parts: ReactNode[] = [];

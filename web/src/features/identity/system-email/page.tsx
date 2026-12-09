@@ -28,6 +28,10 @@ const unauthorized = 401;
  * the saved settings, a form to change them, and a test message. session
  * is the signed-in member's, and loaded the settings its route read before
  * the page drew.
+ *
+ * DESIGN: the settings save together, so the saved ones show as a summary,
+ * and Edit settings opens the form in its place, which closes on a save:
+ * the page always says what is saved.
  */
 export function SystemEmailPage({
   session,

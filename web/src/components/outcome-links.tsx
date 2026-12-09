@@ -10,8 +10,7 @@ export type OutcomeLink = { to: LinkProps["to"]; label: string };
 
 /**
  * OutcomeLinks shows an outcome screen's ways on as full-width buttons, the
- * first, most useful, primary and the rest outlined (DESIGN.md "Outcome
- * screens").
+ * first, most useful, primary and the rest outlined.
  */
 export function OutcomeLinks({ links }: { links: readonly OutcomeLink[] }): ReactElement {
   return (

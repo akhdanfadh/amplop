@@ -212,7 +212,7 @@ export const undoFailed = "Couldn't undo";
 
 /**
  * undoTooltip is Undo's tooltip: its name and the keys that undo, as the
- * platform's keyboard writes them (DESIGN.md "Wording").
+ * platform's keyboard writes them (shortcutModifier).
  */
 export function undoTooltip(keys: string): string {
   return `${undoName} (${keys})`;
@@ -232,8 +232,7 @@ export const pickedBarName = "Picked conversations";
 export const stopPicking = "Stop picking";
 
 // pickedNumber returns how many conversations are picked, "All 60" once
-// every one of the place is (DESIGN.md "Message list"); the picking bar
-// says pickedWord after it.
+// every one of the place is; the picking bar says pickedWord after it.
 
 export function pickedNumber(count: number, all: boolean): string {
   return all ? `All ${formatCount(count)}` : formatCount(count);
@@ -467,7 +466,7 @@ export function syncingDetail(messagesSoFar: number): string {
   return `Copying the last 90 days: ${messageCount(messagesSoFar)} ${messages} so far.`;
 }
 
-// Search (DESIGN.md "Search").
+// Search.
 
 // The search box's name, and what it says while empty: the places it
 // searches, e.g. "Search Receipts", or mail for every place but Spam and
@@ -646,7 +645,7 @@ export const searchBusy = "Search isn't answering right now. Try again in a mome
 export const searchOffline = "Couldn't search. Check your connection, then try again.";
 export const searchFailed = "Couldn't search your mail.";
 
-// Labels' and Move to's menus (DESIGN.md "Reading pane").
+// Labels' and Move to's menus.
 
 export const moveMenuName = "Move to";
 export const labelsMenuName = "Labels";
@@ -710,7 +709,7 @@ export function moreMarks(count: number): string {
   return `+${formatCount(count)}`;
 }
 
-// Making labels (DESIGN.md "Sidebar").
+// Making labels.
 
 export const newLabelName = "New label";
 export const createText = "Create";
@@ -761,8 +760,8 @@ export const labelGoneBody =
   "It may have been deleted, in amplop or in Gmail, or its account disconnected.";
 export const openInbox = "Open Inbox";
 
-// Editing and deleting labels (DESIGN.md "Sidebar"). The provider is
-// named, as the change happens there too.
+// Editing and deleting labels. The provider is named, as the change
+// happens there too.
 
 export const editItem = "Edit";
 export const deleteLabelItem = "Delete label";

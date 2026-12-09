@@ -1,11 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Layout is how much of the frame the window fits (DESIGN.md "Panes and
- * widths"): "full" from 1280 px, the sidebar beside the panes; "rail" from
- * 1024 px, the sidebar as a 56 px rail that expands into the drawer;
- * "drawer" from 780 px, the sidebar as a drawer; "phone" below, one pane
- * at a time.
+ * Layout is how much of the frame the window fits: "full" from 1280 px,
+ * the sidebar beside the panes; "rail" from 1024 px, the sidebar as a
+ * 56 px rail that expands into the drawer; "drawer" from 780 px, the
+ * sidebar as a drawer; "phone" below, one pane at a time.
  */
 type Layout = "full" | "rail" | "drawer" | "phone";
 

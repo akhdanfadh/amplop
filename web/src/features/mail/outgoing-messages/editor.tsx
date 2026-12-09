@@ -111,13 +111,13 @@ export function EditNote(): ReactElement {
 }
 
 /**
- * EditorCard is the message editor (DESIGN.md "Compose and reply"): one
- * card holding children, the editor's rows, then a bar with Send, its
- * tooltip naming the shortcut, and after, e.g. Discard. Ctrl+Enter, or
- * Cmd+Enter on a Mac, sends from any of its fields. look "card" draws its
- * edge; "window" fills the compose window, which is the edge, its message
- * taking the height left; "full-screen" also leaves Send to the window's
- * top bar (send null), where a phone's keyboard can't cover it.
+ * EditorCard is the message editor: one card holding children, the editor's
+ * rows, then a bar with Send, its tooltip naming the shortcut, and after,
+ * e.g. Discard. Ctrl+Enter, or Cmd+Enter on a Mac, sends from any of its
+ * fields. look "card" draws its edge; "window" fills the compose window,
+ * which is the edge, its message taking the height left; "full-screen" also
+ * leaves Send to the window's top bar (send null), where a phone's keyboard
+ * can't cover it.
  */
 export function EditorCard({
   look = "card",

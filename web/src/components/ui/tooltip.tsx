@@ -19,7 +19,7 @@ const arrowTransform = {
 
 /**
  * restMs is how long the pointer rests on a trigger before the first
- * tooltip shows (DESIGN.md "Motion").
+ * tooltip shows.
  */
 export const restMs = 500;
 
@@ -38,7 +38,7 @@ export const restMs = 500;
  * React Aria's 500 ms close delay dropped, which left a tooltip up after its
  * button's hover had faded (its warm-up keeps its own 500 ms); no styling
  * for a kbd inside, since a shortcut is written in words
- * (DESIGN.md "Wording"). A tooltip holds no words found nowhere else:
+ * (shortcutModifier). A tooltip holds no words found nowhere else:
  * inside a dialog or drawer it is outside the modal, so assistive
  * technology never reads it. React Aria describes the trigger by its open
  * tooltip (aria-describedby), so an icon button whose tooltip is its name

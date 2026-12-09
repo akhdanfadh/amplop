@@ -379,7 +379,7 @@ export function cannotSendNote(account: Pick<ListedAccount, "email" | "status">)
 
 /**
  * sendTooltip is the Send button's tooltip: its name and the keys that
- * send, as the platform's keyboard writes them (DESIGN.md "Wording").
+ * send, as the platform's keyboard writes them (shortcutModifier).
  */
 export function sendTooltip(): string {
   return `Send (${shortcutModifier()}+Enter)`;

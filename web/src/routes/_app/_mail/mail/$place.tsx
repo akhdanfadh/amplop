@@ -86,7 +86,7 @@ export const Route = createFileRoute("/_app/_mail/mail/$place")({
     if (!label?.name) throw notFound({ data: labelGone });
     // A label is one account's and opens in it, so the sidebar marks that
     // account: without its filter, e.g. an old link, or with another's,
-    // the address takes the label's account (DESIGN.md "Sidebar").
+    // the address takes the label's account.
     if (account !== label.accountId) {
       throw redirect({ href: `${location.pathname}?account=${label.accountId}`, replace: true });
     }
