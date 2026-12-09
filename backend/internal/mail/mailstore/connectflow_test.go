@@ -3,74 +3,12 @@ package mailstore
 import (
 	"net/url"
 	"testing"
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/provider/google"
-	"amplop/internal/mail/provider/google/googleemulator"
-	"amplop/internal/util/microtime"
 )
-
-const (
-	flowClientID = "amplop-test.apps.googleusercontent.com"
-	flowSecret   = "test-secret"
-	flowRedirect = "http://localhost:5173/api/v0/connected-accounts/google/callback"
-)
-
-// connectFlowTest is the whole flow and the token access after it:
-// PostgreSQL, the Google emulator with alex and blair, and a member signed
-// in.
-//
-// newConnectFlowTest seeds the emulator with messages and labels, e.g. for
-// a full sync after connecting.
-type connectFlowTest struct {
-	connectedAccountsTest
-	emulator    *googleemulator.Emulator
-	google      *google.Client
-	connections *connectedaccount.Connections
-	access      *connectedaccount.Access
-	session     uuid.UUID
-}
-
-func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ...googleemulator.Message) connectFlowTest {
-	t.Helper()
-	c := newConnectedAccountsTest(t)
-	emulator := googleemulator.Start(t, googleemulator.Seed{
-		Users: []googleemulator.User{
-			{Email: alexIdentity.Email, Name: "Alex Rivera", UID: alexIdentity.Subject},
-			{Email: blairIdentity.Email, Name: "Blair Chen", UID: blairIdentity.Subject},
-		},
-		Clients:  []googleemulator.Client{{ID: flowClientID, Secret: flowSecret, RedirectURIs: []string{flowRedirect}}},
-		Labels:   labels,
-		Messages: messages,
-	})
-	client := google.New(google.Settings{
-		ClientID: flowClientID, ClientSecret: flowSecret, RedirectURL: flowRedirect, BaseURL: emulator.BaseURL,
-	}, microtime.Now)
-	return connectFlowTest{
-		connectedAccountsTest: c,
-		emulator:              emulator,
-		google:                client,
-		connections:           connectedaccount.NewConnections(c.db, c.service, client, microtime.Now),
-		access:                connectedaccount.NewAccess(c.db, c.ring, client, microtime.Now),
-		session:               insertConnectingSession(t, c.conn, c.member),
-	}
-}
-
-// consent starts the flow for accountID, agrees on the emulator's consent
-// page as email, and finishes with what it sends back.
-func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (connectedaccount.Account, error) {
-	t.Helper()
-	page, err := f.connections.Start(t.Context(), f.member, f.session, accountID)
-	require.NoError(t, err)
-	back := f.emulator.Consent(t, page, email).Query()
-	return f.connections.Finish(t.Context(), f.member, f.session, connectedaccount.Callback{
-		State: back.Get("state"), Code: back.Get("code"), Error: back.Get("error"),
-	})
-}
 
 func TestConnectFlow(t *testing.T) {
 	f := newConnectFlowTest(t, nil)
@@ -163,7 +101,7 @@ func TestConnectFlowTokenRevoked(t *testing.T) {
 
 	// Then the account needs reconnecting, and reconnecting mends it.
 	require.ErrorIs(t, err, connectedaccount.ErrNeedsReconnect)
-	accounts, err := f.service.List(t.Context(), f.member)
+	accounts, err := f.accounts.List(t.Context(), f.member)
 	require.NoError(t, err)
 	assert.NotNil(t, accounts[0].NeedsReconnectSince)
 	_, err = f.consent(t, account.ID, alexIdentity.Email)

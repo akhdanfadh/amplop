@@ -181,6 +181,7 @@ type holding struct {
 }
 
 func (h holding) RoundTrip(r *http.Request) (*http.Response, error) {
+	h.e.count(r.Method, r.URL.Path)
 	held := h.e.claim(r.Method, r.URL.Path)
 	resp, err := http.DefaultTransport.RoundTrip(r)
 	if held == nil {
@@ -211,6 +212,13 @@ func (h holding) RoundTrip(r *http.Request) (*http.Response, error) {
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}
+}
+
+// count adds one to the requests with method and path.
+func (e *Emulator) count(method, path string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.requests[request{method, path}]++
 }
 
 // claim returns the oldest unmatched hold for method and path, which no

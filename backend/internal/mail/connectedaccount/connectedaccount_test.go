@@ -458,6 +458,12 @@ func TestRenameRefused(t *testing.T) {
 	}
 }
 
+// A refresh token is sealed under these bytes: one changed byte makes
+// every stored token unreadable.
+func TestTokenOwner(t *testing.T) {
+	assert.Equal(t, "connected-account:7:42:google-refresh-token", tokenOwner(7, 42))
+}
+
 func TestParseNameLength(t *testing.T) {
 	name, err := parseName(strings.Repeat("é", MaxNameLength))
 

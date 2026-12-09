@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // firstAccountID is the first connected account's ID in a [clientStack],
@@ -82,7 +83,30 @@ func connectAdmin(t *testing.T, db *mailstore.DB, conn *pgx.Conn) (connectedacco
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))
 	identity := connectedaccount.Identity{Subject: "100000000000000000001", Email: "admin@example.com"}
-	return connectedaccount.NewService(db, ring, microtime.Now).Connect(t.Context(), admin, identity, "refresh-1")
+	return connectAccount(t, db, ring, admin, identity, "refresh-1")
+}
+
+// connectAccount saves identity as a Gmail account of userID through db,
+// with refreshToken sealed by ring for it, and returns the account or
+// storage's error.
+func connectAccount(t *testing.T, db *mailstore.DB, ring *encryption.Keyring, userID int64, identity connectedaccount.Identity, refreshToken string) (connectedaccount.Account, error) {
+	t.Helper()
+	account := connectedaccount.NewAccount{
+		UserID: userID, Provider: connectedaccount.ProviderGmail,
+		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
+	}
+	return db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {
+		keyID, ciphertext, err := ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
+		return connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext}, err
+	})
+}
+
+// refreshTokenOwner returns the owner that userID's account accountID's
+// refresh token is bound to. It repeats connectedaccount's tokenOwner,
+// whose bytes that package's TestTokenOwner holds: outgoing messages'
+// tests here need a token connectedaccount opens.
+func refreshTokenOwner(userID, accountID int64) string {
+	return "connected-account:" + strconv.FormatInt(userID, 10) + ":" + strconv.FormatInt(accountID, 10) + ":google-refresh-token"
 }
 
 // Connecting an account saves its sync on the Google queue, with the

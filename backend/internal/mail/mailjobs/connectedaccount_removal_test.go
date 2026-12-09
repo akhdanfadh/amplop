@@ -18,7 +18,6 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
-	"amplop/internal/util/microtime"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard
@@ -150,12 +149,11 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
+	account, err := connectAccount(t, db, ring, member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = accounts.Disconnect(t.Context(), member, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
 	require.NoError(t, err)
 
 	// Then its removal waits in the Google queue, holding no token or
@@ -185,8 +183,7 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
+	account, err := connectAccount(t, db, ring, member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), `CREATE FUNCTION reject_removal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal rejected'; END $$`)
 	require.NoError(t, err)
@@ -194,14 +191,15 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member disconnects it.
-	_, err = accounts.Disconnect(t.Context(), member, account.ID)
+	_, err = db.DeleteConnectedAccount(t.Context(), member, account.ID)
 
 	// Then the disconnect fails, the account stays, and no job is saved,
 	// the search index's removal included.
 	require.ErrorContains(t, err, "removal rejected")
-	listed, err := accounts.List(t.Context(), member)
+	listed, err := db.ListConnectedAccounts(t.Context(), member)
 	require.NoError(t, err)
-	assert.Equal(t, []connectedaccount.Account{account}, listed)
+	require.Len(t, listed, 1)
+	assert.Equal(t, account, listed[0].Account)
 	assert.Empty(t, accountRemovalWorkflows(t, conn))
 	assert.Zero(t, runs(t, conn, searchAccountRemovalWorkflow))
 }

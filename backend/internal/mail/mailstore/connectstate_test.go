@@ -101,7 +101,7 @@ func TestConnectStateTakeWaits(t *testing.T) {
 
 func TestConnectStateReconnect(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	state := newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)
 	require.NoError(t, saveConnectState(t, c.db, state))
@@ -119,7 +119,7 @@ func TestConnectStateDeletedWithItsRows(t *testing.T) {
 	// an account in another.
 	c := newConnectedAccountsTest(t)
 	session := insertConnectingSession(t, c.conn, c.member)
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	require.NoError(t, saveConnectState(t, c.db, newConnectState(c.member, session, 0)))
 	require.NoError(t, saveConnectState(t, c.db, newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)))
@@ -127,7 +127,7 @@ func TestConnectStateDeletedWithItsRows(t *testing.T) {
 	// When the first session signs out and the account is disconnected.
 	_, err = c.conn.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
 	require.NoError(t, err)
-	_, err = c.service.Disconnect(t.Context(), c.member, account.ID)
+	_, err = c.db.DeleteConnectedAccount(t.Context(), c.member, account.ID)
 	require.NoError(t, err)
 
 	// Then both states are gone.

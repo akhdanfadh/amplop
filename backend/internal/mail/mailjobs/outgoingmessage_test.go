@@ -279,7 +279,7 @@ func TestClientOutgoingRollback(t *testing.T) {
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member,
+	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), `CREATE FUNCTION reject_message() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'message rejected'; END $$`)
@@ -314,7 +314,7 @@ func TestClientOutgoingMessage(t *testing.T) {
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	accounts := connectedaccount.NewService(db, ring, microtime.Now)
-	account, err := accounts.Connect(t.Context(), member,
+	account, err := connectAccount(t, db, ring, member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 

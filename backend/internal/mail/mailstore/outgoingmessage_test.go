@@ -38,6 +38,9 @@ func (w fakeSendJobs) EnqueueOutgoingMessage(ctx context.Context, tx pgx.Tx, mes
 // a connected account, and the outgoing message service on it.
 type outgoingMessagesTest struct {
 	connectedAccountsTest
+	// accounts is the connected account service messages read their
+	// senders' accounts through.
+	accounts     *connectedaccount.Service
 	messages     *outgoingmessage.Service
 	account      int64
 	otherAccount int64
@@ -49,13 +52,15 @@ func newOutgoingMessagesTest(t *testing.T) outgoingMessagesTest {
 	_, err := c.conn.Exec(t.Context(), "CREATE TABLE test_outgoing_message_jobs (message_id uuid NOT NULL)")
 	require.NoError(t, err)
 	c.db = New(c.db.pool, fakeSendJobs{})
-	account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
-	other, err := c.service.Connect(t.Context(), c.otherMember, blairIdentity, "refresh-2")
+	other, err := c.insert(t, c.otherMember, blairIdentity, "refresh-2")
 	require.NoError(t, err)
+	accounts := connectedaccount.NewService(c.db, c.ring, microtime.Now)
 	return outgoingMessagesTest{
 		connectedAccountsTest: c,
-		messages:              outgoingmessage.NewService(c.db, c.service, microtime.Now),
+		accounts:              accounts,
+		messages:              outgoingmessage.NewService(c.db, accounts, microtime.Now),
 		account:               account.ID,
 		otherAccount:          other.ID,
 	}
@@ -95,7 +100,7 @@ func (o outgoingMessagesTest) countOutgoingMessages(t *testing.T) int64 {
 func TestOutgoingMessageStorage(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	sentAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
-	messages := outgoingmessage.NewService(o.db, o.service, func() time.Time { return sentAt })
+	messages := outgoingmessage.NewService(o.db, o.accounts, func() time.Time { return sentAt })
 
 	created, err := messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
@@ -174,7 +179,7 @@ func TestOutgoingMessageSender(t *testing.T) {
 	assert.Equal(t, "alex@example.com", got.Sender.Email)
 	assert.False(t, got.Sender.NeedsReconnect)
 	// The sealed token, which the service checks a key still opens.
-	require.NoError(t, o.service.CheckToken(o.member, o.account, got.Sender.Credential))
+	require.NoError(t, o.accounts.CheckToken(o.member, o.account, got.Sender.Credential))
 	assert.Empty(t, got.Attempts)
 }
 
@@ -193,7 +198,7 @@ func TestOutgoingMessageDisconnect(t *testing.T) {
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 
-	_, err = o.service.Disconnect(t.Context(), o.member, o.account)
+	_, err = o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
 	require.NoError(t, err)
 
 	_, err = o.messages.Get(t.Context(), o.member, created.ID)
@@ -209,7 +214,7 @@ func TestOutgoingMessageRenamed(t *testing.T) {
 	require.NoError(t, err)
 	renamed := connectedaccount.Identity{Subject: alexIdentity.Subject, Email: "alex.renamed@example.com"}
 
-	_, err = o.service.Reconnect(t.Context(), o.member, o.account, renamed, "refresh-3")
+	_, err = o.reconnect(t, o.member, o.account, renamed, "refresh-3")
 	require.NoError(t, err)
 
 	read, err := o.messages.Get(t.Context(), o.member, created.ID)
@@ -302,7 +307,7 @@ func TestOutgoingMessageJob(t *testing.T) {
 // without one.
 func TestOutgoingMessageJobFails(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	messages := outgoingmessage.NewService(New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")}), o.service, microtime.Now)
+	messages := outgoingmessage.NewService(New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")}), o.accounts, microtime.Now)
 
 	_, err := messages.Create(t.Context(), o.member, o.draft())
 
@@ -394,7 +399,7 @@ func TestOutgoingSenderEmail(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "alex@example.com", saved.From)
-	accounts, err := o.service.List(t.Context(), o.member)
+	accounts, err := o.accounts.List(t.Context(), o.member)
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
 	assert.Equal(t, "alex.renamed@example.com", accounts[0].Email)
@@ -781,7 +786,7 @@ func TestOutgoingMessageAttempts(t *testing.T) {
 	_, err = o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
 
-	_, err = o.service.Disconnect(t.Context(), o.member, o.account)
+	_, err = o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
 	require.NoError(t, err)
 
 	var mine, others int64
