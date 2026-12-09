@@ -3752,8 +3752,12 @@ them together with the migrations and generates typed Go methods, e.g.
 `LockSignInChallenge`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
-`InsertSignInChallenge` for `sign_in_challenges`. Which query file may
-write or name which table is checked by `make lint`, with the program in
+`InsertSignInChallenge` for `sign_in_challenges`. A query file is named
+for the feature that owns its tables, and only that file writes them,
+apart from the exceptions `rules.go` lists. Another feature reaches an owner's write through the owner's query, or a
+function in the owner's store file, inside a transaction, and through
+the owner's service outside one. Which query file may write or name
+which table is checked by `make lint`, with the program in
 `internal/infra/postgres/querylint`, whose `rules.go` lists each table's
 owner. A query names every column it reads or returns, never
 `*`, even when it takes them all: a later migration that adds a column

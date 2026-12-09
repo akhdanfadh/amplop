@@ -15,7 +15,3 @@ SELECT u.id, u.email, u.role, u.created_at, u.deactivated_at,
 FROM users u
 WHERE u.id = @user_id
 FOR UPDATE OF u;
-
--- name: UpdateUserDeactivatedAt :one
-UPDATE users SET deactivated_at = @deactivated_at WHERE id = @user_id
-RETURNING deactivated_at;

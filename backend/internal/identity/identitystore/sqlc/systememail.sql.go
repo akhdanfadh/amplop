@@ -31,6 +31,20 @@ func (q *Queries) LockSystemEmail(ctx context.Context) error {
 	return err
 }
 
+const lockSystemEmailTested = `-- name: LockSystemEmailTested :one
+SELECT (tested_at IS NOT NULL)::boolean AS tested FROM system_email FOR SHARE
+`
+
+// Run after LockRegistration, as its own statement: one statement's subquery
+// keeps the tested time from before a lock wait. Holding the row until commit
+// makes a system email save or test wait, so the answer stays true.
+func (q *Queries) LockSystemEmailTested(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, lockSystemEmailTested)
+	var tested bool
+	err := row.Scan(&tested)
+	return tested, err
+}
+
 const readSystemEmail = `-- name: ReadSystemEmail :one
 SELECT host, port, security, username, password_key_id, password_ciphertext,
     from_address, from_name, tested_at, revision

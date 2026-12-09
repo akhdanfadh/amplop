@@ -20,66 +20,6 @@ func (q *Queries) CountUserBackupCodes(ctx context.Context, userID int64) (int64
 	return count, err
 }
 
-const deleteRecoverySessions = `-- name: DeleteRecoverySessions :execrows
-DELETE FROM sessions WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoverySessions(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoverySessions, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRecoverySignInAttempts = `-- name: DeleteRecoverySignInAttempts :execrows
-DELETE FROM sign_in_attempts WHERE email = $1
-`
-
-func (q *Queries) DeleteRecoverySignInAttempts(ctx context.Context, email *string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoverySignInAttempts, email)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRecoveryTOTPAttempts = `-- name: DeleteRecoveryTOTPAttempts :execrows
-DELETE FROM totp_attempts WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoveryTOTPAttempts(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoveryTOTPAttempts, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRecoveryUserTOTP = `-- name: DeleteRecoveryUserTOTP :execrows
-DELETE FROM user_totp WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoveryUserTOTP(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoveryUserTOTP, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteUserSignInChallenges = `-- name: DeleteUserSignInChallenges :execrows
-DELETE FROM sign_in_challenges WHERE user_id = $1
-`
-
-func (q *Queries) DeleteUserSignInChallenges(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUserSignInChallenges, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const listActiveAdministrators = `-- name: ListActiveAdministrators :many
 SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id
 `
@@ -153,18 +93,4 @@ func (q *Queries) ReadRecoveryNotice(ctx context.Context, arg ReadRecoveryNotice
 	var i ReadRecoveryNoticeRow
 	err := row.Scan(&i.RecipientEmail, &i.RecipientActive, &i.RecoveredEmail)
 	return i, err
-}
-
-const updateUserPassword = `-- name: UpdateUserPassword :exec
-UPDATE users SET password_hash = $1 WHERE id = $2
-`
-
-type UpdateUserPasswordParams struct {
-	PasswordHash string
-	UserID       int64
-}
-
-func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
-	_, err := q.db.Exec(ctx, updateUserPassword, arg.PasswordHash, arg.UserID)
-	return err
 }

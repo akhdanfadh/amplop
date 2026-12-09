@@ -92,20 +92,3 @@ func (q *Queries) ReadMemberUsers(ctx context.Context) ([]ReadMemberUsersRow, er
 	}
 	return items, nil
 }
-
-const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :one
-UPDATE users SET deactivated_at = $1 WHERE id = $2
-RETURNING deactivated_at
-`
-
-type UpdateUserDeactivatedAtParams struct {
-	DeactivatedAt *time.Time
-	UserID        int64
-}
-
-func (q *Queries) UpdateUserDeactivatedAt(ctx context.Context, arg UpdateUserDeactivatedAtParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, updateUserDeactivatedAt, arg.DeactivatedAt, arg.UserID)
-	var deactivated_at *time.Time
-	err := row.Scan(&deactivated_at)
-	return deactivated_at, err
-}

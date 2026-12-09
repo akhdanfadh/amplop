@@ -10,6 +10,82 @@ import (
 	"time"
 )
 
+const consumeTOTPBackupCode = `-- name: ConsumeTOTPBackupCode :one
+DELETE FROM totp_backup_codes
+WHERE user_id = $1 AND id = $2
+RETURNING id
+`
+
+type ConsumeTOTPBackupCodeParams struct {
+	UserID int64
+	ID     int64
+}
+
+// Consume only the matched owner's row, in the protected action's transaction.
+func (q *Queries) ConsumeTOTPBackupCode(ctx context.Context, arg ConsumeTOTPBackupCodeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, consumeTOTPBackupCode, arg.UserID, arg.ID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteOldTOTPAttempts = `-- name: DeleteOldTOTPAttempts :exec
+DELETE FROM totp_attempts WHERE user_id = $1 AND created_at <= $2
+`
+
+type DeleteOldTOTPAttemptsParams struct {
+	UserID int64
+	Cutoff time.Time
+}
+
+// Cleanup stays under the same user's lock as reservation and counting.
+func (q *Queries) DeleteOldTOTPAttempts(ctx context.Context, arg DeleteOldTOTPAttemptsParams) error {
+	_, err := q.db.Exec(ctx, deleteOldTOTPAttempts, arg.UserID, arg.Cutoff)
+	return err
+}
+
+const deleteRecoveryTOTPAttempts = `-- name: DeleteRecoveryTOTPAttempts :execrows
+DELETE FROM totp_attempts WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRecoveryTOTPAttempts(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRecoveryTOTPAttempts, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRecoveryUserTOTP = `-- name: DeleteRecoveryUserTOTP :execrows
+DELETE FROM user_totp WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRecoveryUserTOTP(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRecoveryUserTOTP, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteTOTPAttempt = `-- name: DeleteTOTPAttempt :exec
+DELETE FROM totp_attempts WHERE id = $1
+`
+
+func (q *Queries) DeleteTOTPAttempt(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteTOTPAttempt, id)
+	return err
+}
+
+const deleteTOTPBackupCodes = `-- name: DeleteTOTPBackupCodes :exec
+DELETE FROM totp_backup_codes WHERE user_id = $1
+`
+
+func (q *Queries) DeleteTOTPBackupCodes(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteTOTPBackupCodes, userID)
+	return err
+}
+
 const deleteTOTPWaitingBackupCodes = `-- name: DeleteTOTPWaitingBackupCodes :exec
 DELETE FROM totp_waiting_backup_codes WHERE user_id = $1
 `
@@ -26,6 +102,83 @@ DELETE FROM user_totp WHERE user_id = $1
 func (q *Queries) DeleteUserTOTP(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, deleteUserTOTP, userID)
 	return err
+}
+
+const deleteUserTOTPAttempt = `-- name: DeleteUserTOTPAttempt :exec
+DELETE FROM totp_attempts WHERE user_id = $1 AND id = $2
+`
+
+type DeleteUserTOTPAttemptParams struct {
+	UserID int64
+	ID     int64
+}
+
+// Confirmation removes only its owner's successful reservation.
+func (q *Queries) DeleteUserTOTPAttempt(ctx context.Context, arg DeleteUserTOTPAttemptParams) error {
+	_, err := q.db.Exec(ctx, deleteUserTOTPAttempt, arg.UserID, arg.ID)
+	return err
+}
+
+const insertTOTPAttempt = `-- name: InsertTOTPAttempt :one
+INSERT INTO totp_attempts (user_id, created_at)
+VALUES ($1, $2)
+RETURNING id
+`
+
+type InsertTOTPAttemptParams struct {
+	UserID    int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertTOTPAttempt(ctx context.Context, arg InsertTOTPAttemptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertTOTPAttempt, arg.UserID, arg.CreatedAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertTOTPBackupCode = `-- name: InsertTOTPBackupCode :exec
+INSERT INTO totp_backup_codes (user_id, code_hash)
+VALUES ($1, $2)
+`
+
+type InsertTOTPBackupCodeParams struct {
+	UserID   int64
+	CodeHash string
+}
+
+func (q *Queries) InsertTOTPBackupCode(ctx context.Context, arg InsertTOTPBackupCodeParams) error {
+	_, err := q.db.Exec(ctx, insertTOTPBackupCode, arg.UserID, arg.CodeHash)
+	return err
+}
+
+const listTOTPAttempts = `-- name: ListTOTPAttempts :many
+SELECT user_id, created_at FROM totp_attempts WHERE user_id = $1
+`
+
+type ListTOTPAttemptsRow struct {
+	UserID    int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListTOTPAttempts(ctx context.Context, userID int64) ([]ListTOTPAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listTOTPAttempts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTOTPAttemptsRow
+	for rows.Next() {
+		var i ListTOTPAttemptsRow
+		if err := rows.Scan(&i.UserID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockTOTPUser = `-- name: LockTOTPUser :one
@@ -59,6 +212,36 @@ func (q *Queries) LockTOTPUserRole(ctx context.Context, userID int64) (LockTOTPU
 	var i LockTOTPUserRoleRow
 	err := row.Scan(&i.Role, &i.Deactivated)
 	return i, err
+}
+
+const readTOTPBackupCodes = `-- name: ReadTOTPBackupCodes :many
+SELECT id, code_hash FROM totp_backup_codes
+WHERE user_id = $1 ORDER BY id
+`
+
+type ReadTOTPBackupCodesRow struct {
+	ID       int64
+	CodeHash string
+}
+
+func (q *Queries) ReadTOTPBackupCodes(ctx context.Context, userID int64) ([]ReadTOTPBackupCodesRow, error) {
+	rows, err := q.db.Query(ctx, readTOTPBackupCodes, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadTOTPBackupCodesRow
+	for rows.Next() {
+		var i ReadTOTPBackupCodesRow
+		if err := rows.Scan(&i.ID, &i.CodeHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readTOTPWaitingBackupCodes = `-- name: ReadTOTPWaitingBackupCodes :one

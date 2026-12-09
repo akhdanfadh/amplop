@@ -31,3 +31,13 @@ FROM users WHERE id = @user_id FOR UPDATE;
 
 -- name: HasUserEmail :one
 SELECT EXISTS (SELECT 1 FROM users WHERE email = @email);
+
+-- name: UpdateUserEmailVerifiedAt :exec
+UPDATE users SET email_verified_at = @email_verified_at WHERE id = @user_id;
+
+-- name: UpdateUserDeactivatedAt :one
+UPDATE users SET deactivated_at = @deactivated_at WHERE id = @user_id
+RETURNING deactivated_at;
+
+-- name: UpdateUserPassword :exec
+UPDATE users SET password_hash = @password_hash WHERE id = @user_id;
