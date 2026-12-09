@@ -77,7 +77,9 @@ type Worker struct {
 // DESIGN: DBOS resumes an executor's unfinished workflows only when an
 // executor with the same id launches. A replaced or restarted worker keeps
 // its id, so it resumes its predecessor's work; two workers running at
-// once need different ids, or each would resume the other's.
+// once need different ids, or each would resume the other's. DBOS does not
+// refuse the second one: the caller must, as server's RunWorker does with a
+// lock on id.
 func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.

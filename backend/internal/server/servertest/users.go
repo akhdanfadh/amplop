@@ -278,7 +278,7 @@ func startTemplateProcess(role Role, cfg config.Config, now func() time.Time, lo
 	if err != nil {
 		return nil, err
 	}
-	p.start(now, logger, nil)
+	p.start(now, logger)
 	if err := p.waitReady(); err != nil {
 		p.relay.Stop()
 		return nil, errors.Join(err, p.stop())

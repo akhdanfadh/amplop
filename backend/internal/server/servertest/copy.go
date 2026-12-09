@@ -42,6 +42,10 @@ const readyWait = 30 * time.Second
 // worker gives DBOS to shut down together.
 const stopWait = 20 * time.Second
 
+// nameFreePoll is the wait between two looks at whether a stopped
+// worker's name lock is free.
+const nameFreePoll = 5 * time.Millisecond
+
 // errByItself reports a run that returned before it was asked to stop.
 var errByItself = errors.New("stopped by itself")
 
@@ -118,11 +122,8 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // records failures for a test to check reports them there, after the
 // check.
 //
-// It fails the test if the settings set one the kit keeps, if amplop
-// refuses them, or if a worker's ID (AMPLOP_WORKER_ID) is held. An ID is
-// held from a worker's launch until its run returns, and stays held
-// after a run that returned [dbosutil.ErrShutdownUnfinished]: the work
-// DBOS left running goes on in the test's process.
+// It fails the test if the settings set one the kit keeps, or if amplop
+// refuses them.
 //
 // A worker pauses every schedule it saves before it starts, so none fires
 // on its own; a test fires one by name with [dbos.TriggerSchedule] through
@@ -130,9 +131,7 @@ func (d *Deployment) StartCopy(t testing.TB, options CopyOptions) *Copy {
 // every wait shortened to milliseconds.
 //
 // DESIGN: every copy reaches PostgreSQL through a relay of its own, so
-// [Copy.Crash] can cut it off as a crashed process is cut off. Two
-// workers under one ID would each resume the other's runs, and amplop
-// does not refuse the second, so the kit does.
+// [Copy.Crash] can cut it off as a crashed process is cut off.
 func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	t.Helper()
 	require.Contains(t, []Role{API, Worker}, options.Role, "servertest has no such role")
@@ -152,22 +151,15 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 	require.NoError(t, err)
 	c := &Copy{deployment: d, URL: run.url, Config: run.cfg, logs: gatedio.NewByteBuffer(), run: run}
 
-	// 2. Number the copy and take a worker's ID in one step, so two
-	// launches at once cannot both take it.
+	if options.Role == Worker {
+		c.workerID = cfg.WorkerID
+	}
 	d.mu.Lock()
 	d.copies++
 	c.number = d.copies
-	if options.Role == Worker {
-		c.workerID = cfg.WorkerID
-		err = d.holdWorkerID(c)
-	}
 	d.mu.Unlock()
-	if err != nil {
-		run.close()
-		require.FailNow(t, err.Error())
-	}
 
-	// 3. Run, stopping before the deployment's cleanups run.
+	// 2. Run, stopping before the deployment's cleanups run.
 	output := &testOutput{w: t.Output()}
 	t.Cleanup(func() {
 		defer output.close()
@@ -177,7 +169,7 @@ func (d *Deployment) LaunchCopy(t testing.TB, options CopyOptions) *Copy {
 		}
 	})
 	logger := logging.New(io.MultiWriter(c.logs, d.logs, output))
-	run.start(d.Clock.Now, logger, c.exited)
+	run.start(d.Clock.Now, logger)
 	return c
 }
 
@@ -208,36 +200,6 @@ func (o *testOutput) close() {
 	o.closed = true
 }
 
-// holdWorkerID takes c's worker ID for c, or returns an error naming the
-// copy that holds it. The caller holds d.mu.
-func (d *Deployment) holdWorkerID(c *Copy) error {
-	holder, held := d.workerIDs[c.workerID]
-	if !held {
-		d.workerIDs[c.workerID] = c
-		return nil
-	}
-	select {
-	case <-holder.run.done:
-		return fmt.Errorf("worker ID %q is held: %s left work running when it stopped: %v", c.workerID, holder.describe(), holder.run.err)
-	default:
-		return fmt.Errorf("worker ID %q is held by %s", c.workerID, holder.describe())
-	}
-}
-
-// exited frees c's worker ID once its run returned err, unless the run
-// left DBOS work running.
-func (c *Copy) exited(err error) {
-	if c.workerID == "" || errors.Is(err, dbosutil.ErrShutdownUnfinished) {
-		return
-	}
-	d := c.deployment
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.workerIDs[c.workerID] == c {
-		delete(d.workerIDs, c.workerID)
-	}
-}
-
 // WaitReady waits until the copy answers its health check. It fails the
 // test, with the run's error, if the run ends first, or if no answer comes
 // within readyWait.
@@ -266,7 +228,8 @@ func (c *Copy) WaitExit(t testing.TB) error {
 }
 
 // Stop stops the copy as a signal stops it, and fails the test unless its
-// run returns nil, or if it had stopped already.
+// run returns nil, or if it had stopped already. A worker's Stop returns
+// once its name's lock is free.
 func (c *Copy) Stop(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(false))
@@ -285,7 +248,9 @@ func (c *Copy) Stop(t testing.TB) {
 // past the cancel, e.g. a Gmail send saving Gmail's answer, still writes,
 // as does a request still being served; after a crash it can send nothing
 // more, though a statement PostgreSQL received before the cut may still
-// commit.
+// commit. A worker whose name lock's connection the cut reaches before the
+// cancel returns the loss, wrapping [server.ErrNameLost], instead of nil;
+// that alone passes too.
 func (c *Copy) Crash(t testing.TB) {
 	t.Helper()
 	require.NoError(t, c.stop(true))
@@ -311,13 +276,71 @@ func (c *Copy) stop(crash bool) error {
 		c.run.relay.Stop()
 	}
 	err := c.run.stop()
+	// The cut may reach a worker's name lock before the cancel does, and
+	// that loss alone is a clean crash. errors.Unwrap sees only a single
+	// wrapped loss, so a joined error or a run that stopped by itself
+	// still fails.
+	if crash && errors.Is(errors.Unwrap(err), server.ErrNameLost) {
+		err = nil
+	}
 	switch {
 	case errors.Is(err, errByItself):
 		return fmt.Errorf("%s %w", c.describe(), err)
 	case err != nil:
 		return fmt.Errorf("%s did not stop cleanly: %w", c.describe(), err)
 	}
-	return nil
+
+	// PostgreSQL frees the lock when the lock's session ends, which may
+	// come a moment after the run returned, e.g. after a cut or a ping
+	// the stop cancelled: until then a new worker under the name would be
+	// refused, and a supervisor would start it again.
+	if c.workerID == "" {
+		return nil
+	}
+	return c.waitNameFree()
+}
+
+// waitNameFree waits until no session holds the lock on the copy's
+// worker name, and returns an error naming the copy if one still does
+// after stopWait.
+func (c *Copy) waitNameFree() error {
+	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
+	defer cancel()
+	ticker := time.NewTicker(nameFreePoll)
+	defer ticker.Stop()
+
+	for {
+		held, err := c.nameHeld(ctx)
+		if err != nil {
+			return fmt.Errorf("%s: look up its name lock: %w", c.describe(), err)
+		}
+		if !held {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s still holds its name lock %s after it stopped", c.describe(), stopWait)
+		case <-ticker.C:
+		}
+	}
+}
+
+// nameHeld returns whether a session holds the lock on the copy's worker
+// name, whose key server hashes from "amplop.worker-name:" and the name.
+func (c *Copy) nameHeld(ctx context.Context) (bool, error) {
+	// pg_locks shows an advisory lock's bigint key with its high half in
+	// classid and its low half in objid (PostgreSQL manual, "pg_locks").
+	const query = `
+WITH lock AS (SELECT hashtextextended($1, 0) AS key)
+SELECT EXISTS (
+    SELECT 1 FROM pg_locks, lock
+    WHERE pg_locks.locktype = 'advisory' AND pg_locks.objsubid = 1
+      AND pg_locks.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND pg_locks.classid::bigint = (lock.key >> 32) & 4294967295
+      AND pg_locks.objid::bigint = lock.key & 4294967295)`
+	var held bool
+	err := c.deployment.DB.QueryRow(ctx, query, "amplop.worker-name:"+c.workerID).Scan(&held)
+	return held, err
 }
 
 // observe records that the test has seen, or was told, that the run ended,
@@ -428,16 +451,8 @@ func newProcess(role Role, cfg config.Config) (*process, error) {
 	return p, nil
 }
 
-// close frees the listener and the relay of a process that never started.
-func (p *process) close() {
-	p.listener.Close() //nolint:errcheck // Nothing used it; a failed close loses nothing.
-	p.relay.Stop()
-}
-
-// start runs the process in the background with now and logger, and calls
-// exited, if not nil, with the run's error once it returns, before done
-// closes.
-func (p *process) start(now func() time.Time, logger *slog.Logger, exited func(error)) {
+// start runs the process in the background with now and logger.
+func (p *process) start(now func() time.Time, logger *slog.Logger) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	go func() {
@@ -449,9 +464,6 @@ func (p *process) start(now func() time.Time, logger *slog.Logger, exited func(e
 			err = server.RunWorker(ctx, p.cfg, testJobs(), now, logger, p.listener)
 		}
 		p.err = err
-		if exited != nil {
-			exited(err)
-		}
 		close(p.done)
 	}()
 }

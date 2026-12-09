@@ -116,10 +116,9 @@ type Deployment struct {
 
 	// mu guards the bookkeeping below, which copies and checks running on
 	// other goroutines change.
-	mu        sync.Mutex
-	copies    int              // copies launched so far, which numbers the next
-	workerIDs map[string]*Copy // each worker ID's holder (see [Deployment.LaunchCopy])
-	accepted  map[string]bool  // failed job runs already reported or expected
+	mu       sync.Mutex
+	copies   int             // copies launched so far, which numbers the next
+	accepted map[string]bool // failed job runs already reported or expected
 
 	jobsOnce   sync.Once
 	jobsClient dbos.Client
@@ -151,13 +150,12 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	// whose indexes are deleted after every copy, which stops in a later
 	// cleanup.
 	d := &Deployment{
-		t:         t,
-		empty:     options.Empty,
-		dbURL:     dbURL,
-		Clock:     clockwork.NewFakeClockAt(programTime()),
-		logs:      gatedio.NewByteBuffer(),
-		workerIDs: map[string]*Copy{},
-		accepted:  map[string]bool{},
+		t:        t,
+		empty:    options.Empty,
+		dbURL:    dbURL,
+		Clock:    clockwork.NewFakeClockAt(programTime()),
+		logs:     gatedio.NewByteBuffer(),
+		accepted: map[string]bool{},
 	}
 	if options.Gmail != nil {
 		seed := *options.Gmail

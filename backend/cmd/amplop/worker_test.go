@@ -67,12 +67,12 @@ func TestWorkerSettings(t *testing.T) {
 	}
 }
 
-// A search index that does not answer stops the worker before it opens
-// the database.
+// A search index that does not answer stops the worker.
 func TestWorkerSearchDown(t *testing.T) {
 	// A port of its own: the worker takes it before asking the index.
 	t.Setenv("AMPLOP_HTTP_ADDR", "127.0.0.1:0")
-	t.Setenv("AMPLOP_DATABASE_URL", "postgres://u:p@127.0.0.1:1/amplop")
+	// A real database: the name's lock, taken first, needs one.
+	t.Setenv("AMPLOP_DATABASE_URL", postgrestest.Empty(t))
 	t.Setenv("AMPLOP_WORKER_ID", "")
 	t.Setenv("AMPLOP_PUBLIC_URL", "https://mail.example.com")
 	t.Setenv("AMPLOP_ENCRYPTION_KEYS", "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
