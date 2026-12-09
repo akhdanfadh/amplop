@@ -3601,6 +3601,12 @@ where a rule deserves a pure-function test of its own.
    `internal/util/emailaddress`, which holds what counts as an email
    address.
 
+One test sits outside them: `TestNewBuildsEveryFeature` in each area's
+package checks that `New` sets every service, since a field missing from
+a struct literal compiles and a jobs package reads a nil service as a job
+to leave out. It goes once each area's `Register` refuses a nil service
+at start.
+
 In the Go tests, a stand-in plays only what is outside amplop, e.g.
 Gmail (the [Google emulator](#google-emulator)), a mail server
 (`smtptest`, above), the search engine, the clock
