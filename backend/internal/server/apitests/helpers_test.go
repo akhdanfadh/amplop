@@ -89,6 +89,18 @@ func readAnswer(t testing.TB, resp *http.Response) answer {
 	return answer{StatusCode: resp.StatusCode, Header: resp.Header}
 }
 
+// sendRequest sends request with client and returns the answer's status
+// and body.
+func sendRequest(t testing.TB, client *http.Client, request *http.Request) (int, []byte) {
+	t.Helper()
+	resp, err := client.Do(request)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, body
+}
+
 // getJSON gets target with client, requires status want, and decodes the
 // answer into out.
 func getJSON(t testing.TB, client *http.Client, target string, want int, out any) {
