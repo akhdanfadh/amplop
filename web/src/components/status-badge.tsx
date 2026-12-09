@@ -77,9 +77,9 @@ export function StatusMark({ tone, icon: Icon }: { tone: Tone; icon: StatusIcon 
 }
 
 /**
- * The text colour of each tone's word; each holds 4.5:1 or more on a
- * list's surfaces in both themes, hovered and selected (DESIGN.md "Status
- * badges").
+ * The text colour of each tone's word; each holds 4.5:1 or more on a list's
+ * surfaces in both themes, hovered and selected
+ * (src/styles.browser.test.tsx).
  */
 const wordColors: Record<Tone, string> = {
   neutral: "text-muted-foreground",
@@ -91,9 +91,9 @@ const wordColors: Record<Tone, string> = {
 
 /**
  * StatusWord shows a status inline, as an icon and a word in its tone's
- * colour without the badge's pill, for a line of text that has no room
- * for one, e.g. a list row's (DESIGN.md "Status badges"). icon is hidden
- * from screen readers, and children is the word they read.
+ * colour without the badge's pill, for a line of text that has no room for
+ * one, e.g. a list row's. icon is hidden from screen readers, and children
+ * is the word they read.
  */
 export function StatusWord({
   tone,

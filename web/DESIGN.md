@@ -202,25 +202,18 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### Status badges
 
-A status shows with `StatusBadge` (`src/components/status-badge.tsx`), or `StatusWord` in a line with no room for a pill.
-Its tone says what it asks of the member:
+A status shows with `StatusBadge`, or `StatusWord` in a line with no room for a pill, in the tone (`Tone`) of what it asks of the member:
 
-| Tone        | Asks         | Used for                                                                                                            |
-| ----------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Neutral     | Nothing      | Waiting, Tried again, Dismissed, Waiting to sync, Not verified, Admin, You, Deactivated, This browser, Open, Closed |
-| Info        | To wait      | Sending, Syncing (spinner)                                                                                          |
-| Success     | Nothing more | Sent, Up to date, Verified, Two-factor on, Tested                                                                   |
-| Warning     | A look       | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused                                                    |
-| Destructive | A fix        | Not sent, Sync failed                                                                                               |
+| Tone        | Used for                                                                                           |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Neutral     | Waiting, Tried again, Dismissed, Not verified, Admin, You, Deactivated, This browser, Open, Closed |
+| Info        | Sending, Syncing (spinner)                                                                         |
+| Success     | Sent, Verified, Two-factor on, Tested                                                              |
+| Warning     | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused                                   |
+| Destructive | Not sent, Sync failed                                                                              |
 
 Deactivated, Open, and Closed are an admin's choice, not a fault, so neutral; Paused (registration opened, but system email untested) asks for a look.
 Up to date shows only on the page whose job is that status (Connected accounts); elsewhere the usual state shows nothing.
-Members marks only what differs from an ordinary member, You, Admin, Not verified, Deactivated, and writes Active as plain grey text in its Status column.
-Two-factor on shows on Security and the two-factor page.
-Tested, Not confirmed, and Not set up show beside System email's title: whether amplop can send its own email, which sign-in codes, password resets, and Registration need.
-The sidebar shows an account's Syncing, Reconnect, or Sync failed as the icon alone, in its tone, the words read to screen readers and shown on hover, and with the icon on a line under the name for a touch.
-
-A line of text with no room for a pill, e.g. an Outbox row's third line, shows the status inline: `StatusWord`, its 14 px icon and its word in 500 weight in the tone's colour (`muted-foreground` for neutral), which holds 4.5:1 on a row's surface, hovered and selected, in both themes.
 
 ## Data for mail
 
