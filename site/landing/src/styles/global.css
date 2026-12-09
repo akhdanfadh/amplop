@@ -1233,17 +1233,16 @@ h2 {
   fill: currentColor;
 }
 
-/* The Undo bar (actions.ts) as the app's UndoBar draws it
- * (web/DESIGN.md "Feedback"): docked under the list, border-t,
- * bg-muted, py-2 pr-2 pl-4, text-sm; a semibold title over the muted
- * subject, each cut to one line; Undo, a ghost button in primary; Close,
- * a ghost icon button; and a 2 px primary line along its top that
- * drains from right to left, CanvasText in forced colours. It comes in
- * faded and 8 px low over 200 ms (animate-in fade-in-0
+/* The Undo bar (actions.ts) as the app's UndoBar draws it: docked under
+ * the list, border-t, bg-muted, py-2 pr-2 pl-4, text-sm; a semibold title
+ * over the muted subject, each cut to one line; Undo, a ghost button in
+ * primary; Close, a ghost icon button; and a 2 px primary line along its
+ * top that drains from right to left, CanvasText in forced colours. It
+ * comes in faded and 8 px low over 200 ms (animate-in fade-in-0
  * slide-in-from-bottom-2), and Close and its time take it away the same
- * way; Undo, at once (actions.ts). With reduced motion it only fades. Its dock
- * opens and closes with the list's own height (dom.ts reheight), and the
- * bar rises once its room is all but open. Idle, it fades where it
+ * way; Undo, at once (actions.ts). With reduced motion it only fades. Its
+ * dock opens and closes with the list's own height (dom.ts reheight), and
+ * the bar rises once its room is all but open. Idle, it fades where it
  * stands, then is out of reach; actions.ts keeps its words meanwhile, so
  * it never shows empty. */
 .undo-dock {

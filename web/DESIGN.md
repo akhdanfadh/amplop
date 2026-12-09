@@ -175,37 +175,21 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### Feedback
 
-- **Reversible actions** (archive, delete to Trash, read, star, and bulk versions) happen at once, with the unread counts; an action that moves a conversation to another place, any action on several, and every label change (a row shows at most two labels, so its result can be out of view) shows the **Undo bar** at once, docked at the bottom of the list, under the row the action took away, and on a phone, one pane at a time, under whichever pane shows, as an action can keep the conversation open there: what happened, the conversation's subject, or how many ("12 conversations"), Undo in the primary blue, and Close.
-  It is part of the layout, so it covers nothing, and Tab reaches it from the list; it is a landmark named "Undo", which F6 reaches, and Ctrl or Cmd+Z runs its Undo from anywhere but a text field or an open menu or dialog, as Undo's tooltip says ("Undo (Ctrl+Z)").
-  However it closes, by Undo, Close, its countdown, or its action's refusal, focus inside it goes back to where it came from, a list's row rather than the row's star, else to the list's heading.
-  Screen readers hear it as it appears, through a live region always in the page, with where the conversation went ("Find it in Trash."), and "Undone: <subject>." once an Undo has run; Undo's description names the conversation.
-  Error toasts stand above it while it shows.
-  In the list's width, Undo and Close stay near its words.
-  Under 18em wide, e.g. a phone at large text, its buttons wrap under the words, so the subject keeps the width.
-  It lasts 10 s, a line along its top draining as they pass, paused while the pointer or focus is on it and while the tab is hidden, and running on through a theme change; the next action's Undo takes its place, and opening another conversation leaves it.
-  Undo applies the server's changes for the conversation's row and opens nothing: the API answers each action with the changes that undo it, and Undo sends those, after the action's answer, so it never reaches Gmail first.
-  They restore the row, not each message: a message deleted on its own before a Delete comes back out of Trash with the rest, and undoing a Delete puts the member's own replies in the Inbox too.
-  One conversation's result that stays in view, e.g. a star or Mark read, gets no Undo; several conversations' do, as which of them it changed is no longer in view.
-  A bulk action Gmail refuses for some conversations rolls back only those, the Undo bar's count lowered to what changed (closed when nothing did), and one error toast says why: "Couldn't archive 3 conversations", a sentence per reason (the accounts to reconnect named, the gone and failed counted), and Show details, a disclosure listing the conversations by reason, with their accounts when they span several.
-  A newer answer that changed again what failed on every conversation an older failure's toast named closes that toast: Hiring's removal working leaves Acme's failure said, and a move, e.g. Move to Inbox, covers every place.
-  Several conversations go in requests of at most 25 (the contract's limit, what Gmail changes within the server's budget), one after another, every guess showing at once.
 - **Irreversible actions** (disconnect, deactivate, discard typed text) ask first in an `AlertDialog`: the title asks, the body states the consequence and what is kept, the buttons name the actions ("Disconnect Studio"), focus starts on the safe one.
-  The dialog holds the change until the server answers (`ConfirmDialog`): its button turns and says what is happening ("Deactivating..."), Cancel and Escape wait, it closes on success, and a failure or a lost answer shows inside it, where pressing again retries.
-  Focus then returns to the button that opened it, or, when the change removed that button, to what took its place, e.g. the next account's pencil after a disconnect.
-  Members, Registration, and Disconnect on Connected accounts do this; the sign-outs on Security, Send again, and cancelling two-factor setup still close at once and report on the page (Not now).
+  A change the server must confirm holds in its dialog until the server answers (`ConfirmDialog`).
+  Members, Registration, Disconnect on Connected accounts, and a sidebar label's Delete do this; the sign-outs on Security, Send again, and cancelling two-factor setup close at once and report on the page, until they hold their change in the dialog too.
   One that already asks for a code or a password, e.g. turning off two-factor authentication, confirms with it on the page instead: the red button opens the field, the consequence sits above it, the submit is red (`SubmitButton variant="destructive"`), and a way back keeps things as they are.
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
-- **Toasts:** an action's Undo is the Undo bar's, not a toast's.
-  Form results stay inline.
+- **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
-- **Banners** for conditions that last (`Banner`: an icon, a sentence, and, where something fixes it, a link to it, tinted, with a line in its tone at 35% under it so stacked banners stay apart; the line only separates, so it needs no contrast check): an account problem above that account's mail; at the top of the content of every signed-in page, stacked: first an ended session while the page keeps work to copy (`warning`: "You're signed out, so changes here can't be saved. Copy what you need, then sign in.", its link to sign-in, which returns to the page; under the compose window's title bar instead while the window covers the page, so it is never hidden), then offline (`warning`), syncing stopped on this amplop (`warning`: "amplop has stopped getting new mail for every account.", then "Ask your administrator.", or for an administrator "Check that its worker is running."), then each setup step the member owes (`info`): system email for an administrator (nothing saved: "Finish setting up system email: until it works, members can't reset a password or verify their address."; no passing test: "Finish setting up system email: until a test message passes, registration can't open."), then an unverified address.
+- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, syncing stopped on this amplop, then each setup step the member owes.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
   A banner stays on every page until its step is done; on the page where it is done it keeps its sentence and drops its link, which would lead to itself.
   The setup banners sit in a "Setup reminders" landmark: they come before the heading a page focuses, so a screen reader finds them there.
   For the same reason signed out, offline, and syncing stopped are each a landmark of their own ("Signed out", "Offline", "Mail sync stopped") while they show, as well as announced as they appear.
-  The system email step reflects the last test, not whether mail sent since arrives: the server records only tests (Not now).
+  The system email step reflects the last test, not whether mail sent since arrives: the server records only tests.
+  Ends when the server records failed sends and the step follows them.
   Signed-out pages show only offline.
-- `perform` runs a mail action with its guess, counts, Undo bar, and error toast; toolbars, menus, the picked-rows bar, the Undo bar, and toasts read its words from `features/mail/conversations/words.ts`.
 
 ### States
 

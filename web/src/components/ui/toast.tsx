@@ -28,9 +28,10 @@ export type ToastDetail = { heading: string; items: readonly string[] };
  * details, groups of items behind Show details, e.g. which conversations
  * failed and why; and about, the keys of what it is about, e.g. a label
  * on a conversation, which closeAbout closes it by. An action's Undo is
- * not a toast: it has its own bar (DESIGN.md "Feedback"), since a
- * floating, timed toast covered rows and raced keyboard and screen-reader
- * users.
+ * not a toast: it has its own bar (UndoBar).
+ *
+ * DESIGN: the Undo left the toasts because a floating, timed toast covered
+ * rows and raced keyboard and screen-reader users.
  */
 type ToastMessage = {
   title: string;

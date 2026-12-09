@@ -48,7 +48,7 @@ function them(count: number | undefined): string {
 
 /**
  * The words of every action, so an action the API adds fails the build
- * until it has them (DESIGN.md "Feedback").
+ * until it has them.
  */
 export const actionWords: Record<Action, ActionWords> = {
   archive: {

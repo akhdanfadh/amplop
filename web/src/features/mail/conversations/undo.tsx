@@ -143,19 +143,18 @@ function runUndo(undo: PendingUndo): void {
 
 /**
  * UndoBar is the last action's Undo, docked at the bottom of the list, or
- * of the mail area on a phone (DESIGN.md "Feedback"): what it did and to
- * which conversation, or how many, Undo,
- * and Close. It shows for 10 s, a line draining as they pass, paused while
- * the pointer or focus is on it and while the tab is hidden; the next
- * action's Undo takes its place. It is part of the layout, so it covers
- * nothing, and it follows the panes in the page, so Tab reaches it from
- * the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z runs its Undo
- * from anywhere but a text field or an open menu or dialog. As it closes,
- * by Undo, Close, its countdown, or its action's refusal, focus inside it
- * goes back to where it came from, else to fallbackFocus, e.g. the list's
- * heading. Screen readers hear it as it appears, and where the
- * conversation went, and that an Undo ran. While it shows, its height is
- * --undo-space, which error toasts stand above.
+ * of the mail area on a phone: what it did and to which conversation, or
+ * how many, Undo, and Close. It shows for 10 s, a line draining as they
+ * pass, paused while the pointer or focus is on it and while the tab is
+ * hidden; the next action's Undo takes its place. It is part of the layout,
+ * so it covers nothing, and it follows the panes in the page, so Tab
+ * reaches it from the list; F6 reaches it as a landmark, and Ctrl or Cmd+Z
+ * runs its Undo from anywhere but a text field or an open menu or dialog.
+ * As it closes, by Undo, Close, its countdown, or its action's refusal,
+ * focus inside it goes back to where it came from, else to fallbackFocus,
+ * e.g. the list's heading. Screen readers hear it as it appears, and where
+ * the conversation went, and that an Undo ran. While it shows, its height
+ * is --undo-space, which error toasts stand above.
  *
  * DESIGN: the line's animation is the bar's only clock, so what it shows
  * and when the bar closes cannot drift apart; paused, the animation pauses
