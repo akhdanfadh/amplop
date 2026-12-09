@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/infra/logging"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/microtime"
 )
 
 type memoryCodeAttempts struct {
@@ -111,7 +112,7 @@ func TestThrottleLongWindow(t *testing.T) {
 
 func TestThrottleSuccess(t *testing.T) {
 	store := &memoryCodeAttempts{}
-	limiter := NewThrottle(store, time.Now, slog.New(slog.DiscardHandler))
+	limiter := NewThrottle(store, microtime.Now, slog.New(slog.DiscardHandler))
 	for range 4 {
 		_, err := limiter.Begin(t.Context(), 42)
 		require.NoError(t, err)
@@ -131,7 +132,7 @@ func TestThrottleSuccess(t *testing.T) {
 func TestThrottleParallel(t *testing.T) {
 	const requests = 16
 	store := &memoryCodeAttempts{}
-	now := time.Now()
+	now := microtime.Now()
 	clock := func() time.Time { return now }
 	logger := slog.New(slog.DiscardHandler)
 	limiters := []*Throttle{NewThrottle(store, clock, logger), NewThrottle(store, clock, logger)}
@@ -164,7 +165,7 @@ func TestThrottleParallel(t *testing.T) {
 
 func TestThrottleWarning(t *testing.T) {
 	var logs bytes.Buffer
-	limiter := NewThrottle(&memoryCodeAttempts{}, time.Now, logging.New(&logs))
+	limiter := NewThrottle(&memoryCodeAttempts{}, microtime.Now, logging.New(&logs))
 	for range 5 {
 		_, err := limiter.Begin(t.Context(), 42)
 		require.NoError(t, err)
@@ -183,7 +184,7 @@ func TestThrottleStorageFailure(t *testing.T) {
 	failure := errors.New("storage unavailable")
 	store := &memoryCodeAttempts{reserveErr: failure}
 	var logs bytes.Buffer
-	limiter := NewThrottle(store, time.Now, slog.New(slog.NewTextHandler(&logs, nil)))
+	limiter := NewThrottle(store, microtime.Now, slog.New(slog.NewTextHandler(&logs, nil)))
 	id, err := limiter.Begin(t.Context(), 42)
 	require.ErrorIs(t, err, failure)
 	assert.Zero(t, id)
@@ -199,7 +200,7 @@ func TestThrottleStorageFailure(t *testing.T) {
 
 func TestThrottleInvalidUser(t *testing.T) {
 	store := &memoryCodeAttempts{}
-	limiter := NewThrottle(store, time.Now, slog.New(slog.DiscardHandler))
+	limiter := NewThrottle(store, microtime.Now, slog.New(slog.DiscardHandler))
 	for _, userID := range []int64{0, -1} {
 		id, err := limiter.Begin(t.Context(), userID)
 		require.ErrorIs(t, err, errAttemptUserID)
@@ -212,7 +213,7 @@ func TestThrottleInvalidUser(t *testing.T) {
 // request was cancelled.
 func TestThrottleRelease(t *testing.T) {
 	store := &memoryCodeAttempts{}
-	limiter := NewThrottle(store, time.Now, slog.New(slog.DiscardHandler))
+	limiter := NewThrottle(store, microtime.Now, slog.New(slog.DiscardHandler))
 	var id int64
 	for range 5 {
 		var err error
@@ -232,7 +233,7 @@ func TestThrottleRelease(t *testing.T) {
 func TestThrottleReleaseFailure(t *testing.T) {
 	store := &memoryCodeAttempts{}
 	var logs bytes.Buffer
-	limiter := NewThrottle(store, time.Now, logging.New(&logs))
+	limiter := NewThrottle(store, microtime.Now, logging.New(&logs))
 	var id int64
 	for range 5 {
 		var err error

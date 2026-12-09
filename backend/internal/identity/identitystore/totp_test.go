@@ -20,6 +20,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // testKeyring is an encryption keyring with one fixed test key.
@@ -181,7 +182,7 @@ func TestTOTPWaitingCodesBelongToTheirUser(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := backupCodeUser(t, conn, "alice@example.com")
 	bob := backupCodeUser(t, conn, "bob@example.com")
-	now := time.Now().UTC()
+	now := microtime.Now().UTC()
 	waiting := totp.Waiting{Hashes: []string{"hash"}, KeyID: "1", Ciphertext: []byte("copy"), ExpiresAt: now}
 	require.NoError(t, db.UpdateTOTP(t.Context(), alice, func(totp.Record) (totp.Change, error) {
 		return totp.Change{WaitingWrite: totp.SaveWaiting, Waiting: &waiting}, nil
@@ -198,7 +199,7 @@ func TestTOTPWaitingCodesBelongToTheirUser(t *testing.T) {
 func TestTOTPWaitingCopyWhole(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := backupCodeUser(t, conn, "alice@example.com")
-	now := time.Now().UTC()
+	now := microtime.Now().UTC()
 
 	// A display copy is its key and ciphertext together, or neither.
 	half := totp.Waiting{Hashes: []string{"hash"}, KeyID: "1", ExpiresAt: now}
@@ -282,7 +283,7 @@ func TestTOTPCommitFailure(t *testing.T) {
   CREATE CONSTRAINT TRIGGER reject_totp AFTER INSERT ON user_totp
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp();`)
 	require.NoError(t, err)
-	service := newTOTPService(t, db, time.Now)
+	service := newTOTPService(t, db, microtime.Now)
 	result, err := service.Start(t.Context(), account.User{ID: id, Email: "alice@example.com"}, "password", netip.MustParseAddr("192.0.2.1"))
 	require.ErrorContains(t, err, "forced TOTP failure")
 	assert.Empty(t, result)
@@ -295,7 +296,7 @@ func TestTOTPStatusBackupCodes(t *testing.T) {
 	db, conn := setupStorage(t)
 	alice := backupCodeUser(t, conn, "alice@example.com")
 	bob := backupCodeUser(t, conn, "bob@example.com")
-	service := newTOTPService(t, db, time.Now)
+	service := newTOTPService(t, db, microtime.Now)
 	queries := sqlc.New(conn)
 
 	// Count rows, not hash contents; another user's codes must stay separate.

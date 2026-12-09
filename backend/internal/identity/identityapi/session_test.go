@@ -26,6 +26,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/microtime"
 )
 
 // ========================
@@ -108,14 +109,14 @@ func (referenceStorage) ReadSessionIdentity(context.Context, [sha256.Size]byte) 
 }
 
 func (referenceStorage) UpdateSession(_ context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
-	now := time.Now()
+	now := microtime.Now()
 	_, err := update(session.State{TokenHash: hash, ID: uuid.New(), UserID: 42, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
 	return err
 }
 
 func checkedReference(t *testing.T) session.Reference {
 	t.Helper()
-	service := session.NewService(referenceStorage{}, nil, nil, time.Now)
+	service := session.NewService(referenceStorage{}, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), strings.Repeat("A", encodedSecretLength))
 	require.NoError(t, err)
 	require.NotZero(t, current.Session)

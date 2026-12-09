@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/microtime"
 )
 
 // testAccountID is the account the fetches are paced for.
@@ -255,13 +256,13 @@ func TestMessagesPace(t *testing.T) {
 	client, _ := stubGmail(t, stubMessage(0))
 	const calls = 8
 
-	start := time.Now()
+	start := microtime.Now()
 	for i := range calls {
 		_, err := client.Messages(t.Context(), stubToken, testAccountID, []string{fmt.Sprintf("m%d", i)})
 		require.NoError(t, err)
 	}
 	paced := time.Since(start)
-	start = time.Now()
+	start = microtime.Now()
 	_, err := client.Messages(t.Context(), stubToken, testAccountID+1, []string{"m0"})
 	require.NoError(t, err)
 	other := time.Since(start)

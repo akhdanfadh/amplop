@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -39,7 +40,7 @@ func startEmulator(t *testing.T) (*googleemulator.Emulator, *Client) {
 			{ID: "m1", Mailbox: "alex@example.com", From: "blair@example.com", Subject: "Hello", Body: "Hi."},
 		},
 	})
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: e.BaseURL}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: e.BaseURL}, microtime.Now)
 	return e, client
 }
 

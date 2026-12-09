@@ -2,7 +2,6 @@ package apitests
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -11,6 +10,7 @@ import (
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/microtime"
 )
 
 // Each deployment gets a search index prefix and a bucket of its own,
@@ -31,7 +31,7 @@ func TestOwnIndexesAndBucket(t *testing.T) {
 			SecretAccessKey: api.Config.S3.SecretAccessKey.Reveal(),
 			Bucket:          api.Config.S3.Bucket,
 		})
-		for _, err := range store.ListOlder(t.Context(), time.Now()) {
+		for _, err := range store.ListOlder(t.Context(), microtime.Now()) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
 		index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)

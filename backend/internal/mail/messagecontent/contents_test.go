@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/messagecontent/messagecontenttest"
+	"amplop/internal/util/microtime"
 )
 
 // partsMemory keeps part trees in memory, by message. A save fails with
@@ -239,7 +240,7 @@ func TestContentsSaveRestores(t *testing.T) {
 	again, _, err := storage.MessageParts(t.Context(), 7, message)
 	require.NoError(t, err)
 	assert.Equal(t, root, again)
-	later := time.Now().Add(25 * time.Hour)
+	later := microtime.Now().Add(25 * time.Hour)
 	deleted, _, err := messagecontent.NewCleanup(store, storage, func() time.Time { return later }).DeleteExpired(t.Context())
 	require.NoError(t, err)
 	assert.Zero(t, deleted, "no orphaned copies")
@@ -258,7 +259,7 @@ func TestCleanup(t *testing.T) {
 	}
 
 	// Within the day, nothing goes.
-	now := time.Now()
+	now := microtime.Now()
 	deleted, more, err := messagecontent.NewCleanup(store, storage, func() time.Time { return now }).DeleteExpired(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 0, deleted)
@@ -297,7 +298,7 @@ func TestCleanupBatch(t *testing.T) {
 	for range messagecontent.CleanupBatch + 1 {
 		require.NoError(t, store.Put(t.Context(), messagecontent.Ref{Account: 7, ID: uuid.New()}, strings.NewReader("x")))
 	}
-	later := time.Now().Add(25 * time.Hour)
+	later := microtime.Now().Add(25 * time.Hour)
 	cleanup := messagecontent.NewCleanup(store, newPartsMemory(7), func() time.Time { return later })
 
 	deleted, more, err := cleanup.DeleteExpired(t.Context())
@@ -314,7 +315,7 @@ func TestCleanupBatch(t *testing.T) {
 // A store that cannot list fails the sweep.
 func TestCleanupListFails(t *testing.T) {
 	refused := errors.New("store down")
-	cleanup := messagecontent.NewCleanup(&messagecontenttest.Fake{Fail: refused}, newPartsMemory(7), time.Now)
+	cleanup := messagecontent.NewCleanup(&messagecontenttest.Fake{Fail: refused}, newPartsMemory(7), microtime.Now)
 
 	_, _, err := cleanup.DeleteExpired(t.Context())
 	assert.ErrorIs(t, err, refused)

@@ -4,13 +4,13 @@ import (
 	"log/slog"
 	"net"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/config"
 	"amplop/internal/server"
+	"amplop/internal/util/microtime"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -39,10 +39,10 @@ func testConfig(t *testing.T) config.Config {
 func TestListenerClosedOnFailure(t *testing.T) {
 	run := map[string]func(net.Listener) error{
 		"serve": func(listener net.Listener) error {
-			return server.Serve(t.Context(), testConfig(t), time.Now, discard, listener)
+			return server.Serve(t.Context(), testConfig(t), microtime.Now, discard, listener)
 		},
 		"worker": func(listener net.Listener) error {
-			return server.RunWorker(t.Context(), testConfig(t), server.DefaultJobs(), time.Now, discard, listener)
+			return server.RunWorker(t.Context(), testConfig(t), server.DefaultJobs(), microtime.Now, discard, listener)
 		},
 	}
 	for name, start := range run {

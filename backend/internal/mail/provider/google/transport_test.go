@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/microtime"
 )
 
 // A redirect from the token endpoint is not followed, so the code and
@@ -30,7 +31,7 @@ func TestExchangeNoRedirect(t *testing.T) {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	_, err = client.Exchange(t.Context(), "code-1", "verifier-1")
 
@@ -69,7 +70,7 @@ func TestDialLoopback(t *testing.T) {
 func TestClientLoopbackOnly(t *testing.T) {
 	base, err := url.Parse("http://[2001:db8::1]:4000")
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	_, exchangeErr := client.Exchange(t.Context(), "code-1", "verifier-1")
 	_, refreshErr := client.Refresh(t.Context(), "refresh-1")
@@ -172,7 +173,7 @@ func TestTimeoutReleasedOnError(t *testing.T) {
 // know, such as [oauth2.Transport], it cancels through the deprecated
 // [http.Request.Cancel] and [oauth2.Transport.CancelRequest].
 func TestNoClientTimeout(t *testing.T) {
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, time.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, microtime.Now)
 
 	assert.Zero(t, client.http.Timeout)
 	assert.Zero(t, client.authorized(connectedaccount.NewAccessToken("access-1"), maxResponseBytes).Timeout)

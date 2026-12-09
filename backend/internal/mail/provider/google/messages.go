@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 // Gmail's per-user quota and what each fetch costs of it (Gmail's usage
@@ -216,7 +217,7 @@ func (p *paces) take(accountID int64) *rate.Limiter {
 
 	// 2. Drop idle paces before looking up this account's, so the one this
 	// call gets is never one this loop deletes.
-	now := time.Now()
+	now := microtime.Now()
 	for id, idle := range p.byAccount {
 		if idle.calls == 0 && now.Sub(idle.ended) > paceIdle {
 			delete(p.byAccount, id)
@@ -260,7 +261,7 @@ func (p *paces) release(accountID int64) {
 	defer p.mu.Unlock()
 	current := p.byAccount[accountID]
 	current.calls--
-	current.ended = time.Now()
+	current.ended = microtime.Now()
 }
 
 // fetchMetadata returns providerID's metadata, waiting on pace before each

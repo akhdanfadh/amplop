@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 func totpAttemptUser(t *testing.T, conn *pgx.Conn, email string) int64 {
@@ -132,7 +133,7 @@ func TestTOTPAttemptsRollback(t *testing.T) {
 
 func TestTOTPAttemptsUnknownUser(t *testing.T) {
 	db, _ := setupStorage(t)
-	id, err := db.ReserveTOTPAttempt(t.Context(), totp.Attempt{UserID: 123, CreatedAt: time.Now()}, time.Now().Add(-24*time.Hour), func([]totp.Attempt) error {
+	id, err := db.ReserveTOTPAttempt(t.Context(), totp.Attempt{UserID: 123, CreatedAt: microtime.Now()}, microtime.Now().Add(-24*time.Hour), func([]totp.Attempt) error {
 		t.Fatal("missing users must not reach the check")
 		return nil
 	})
@@ -149,7 +150,7 @@ func TestTOTPAttemptsCommitFailure(t *testing.T) {
   CREATE CONSTRAINT TRIGGER reject_totp_attempt AFTER INSERT ON totp_attempts
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_totp_attempt();`)
 	require.NoError(t, err)
-	limiter := totp.NewThrottle(db, time.Now, slog.New(slog.DiscardHandler))
+	limiter := totp.NewThrottle(db, microtime.Now, slog.New(slog.DiscardHandler))
 	id, err := limiter.Begin(t.Context(), userID)
 	require.ErrorContains(t, err, "forced attempt failure")
 	assert.Zero(t, id)

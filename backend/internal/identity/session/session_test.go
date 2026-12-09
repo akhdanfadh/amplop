@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -38,7 +39,7 @@ func TestNewSession(t *testing.T) {
 func TestNewSessionDevice(t *testing.T) {
 	device := Device{UserAgent: "agent\xff", Addr: netip.MustParseAddr("::ffff:192.0.2.1")}
 
-	issued := newSession(7, device, maxLifetime, time.Now)
+	issued := newSession(7, device, maxLifetime, microtime.Now)
 
 	assert.Equal(t, Device{UserAgent: "agent", Addr: netip.MustParseAddr("192.0.2.1")}, issued.State.Device)
 }

@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 // syncedMailTest is a migrated database with one member who has two
@@ -1022,7 +1023,7 @@ func TestRequestSyncNotFound(t *testing.T) {
 	called := false
 	request := func(mailsync.SyncRequest) (time.Time, error) {
 		called = true
-		return time.Now(), nil
+		return microtime.Now(), nil
 	}
 	_, strangerErr := s.db.RequestSync(t.Context(), stranger, s.account, request)
 	_, goneErr := s.db.RequestSync(t.Context(), s.member, s.other+100, request)

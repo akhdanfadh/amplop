@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/access"
+	"amplop/internal/util/microtime"
 )
 
 type currentStorage struct {
@@ -135,7 +136,7 @@ func TestCurrentExpired(t *testing.T) {
 }
 
 func TestCurrentMissing(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, time.Now)
+	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
 	for _, secret := range []string{"", "invalid-secret", strings.Repeat("A", 43)} {
 		store := &currentStorage{row: &issued.State}
 		store.identity = func(context.Context, int64) (IdentityState, error) {
@@ -143,7 +144,7 @@ func TestCurrentMissing(t *testing.T) {
 			return IdentityState{}, nil
 		}
 
-		identity, err := NewService(store, nil, nil, time.Now).Current(t.Context(), secret)
+		identity, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), secret)
 
 		require.ErrorIs(t, err, ErrUnauthenticated)
 		assert.Zero(t, identity)
@@ -195,13 +196,13 @@ func TestCurrentIdentityErrors(t *testing.T) {
 		{"unknown role", account.User{ID: 42, Role: "unknown"}, nil, errInvalidRole},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			issued := newSession(42, Device{}, maxLifetime, time.Now)
+			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
 			store := &currentStorage{row: &issued.State}
 			store.identity = func(context.Context, int64) (IdentityState, error) {
 				return IdentityState{User: c.user}, c.err
 			}
 
-			identity, err := NewService(store, nil, nil, time.Now).Current(t.Context(), issued.Secret)
+			identity, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), issued.Secret)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, identity)
@@ -224,12 +225,12 @@ func TestCurrentAccess(t *testing.T) {
 		{"member on", account.RoleMember, true, false, access.Member, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			issued := newSession(42, Device{}, maxLifetime, time.Now)
+			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
 			store := &currentStorage{row: &issued.State, identity: func(context.Context, int64) (IdentityState, error) {
 				return IdentityState{User: account.User{ID: 42, Role: c.role}, TOTPConfirmed: c.confirmed, EmailVerified: c.verified}, nil
 			}}
 
-			current, err := NewService(store, nil, nil, time.Now).Current(t.Context(), issued.Secret)
+			current, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), issued.Secret)
 
 			require.NoError(t, err)
 			assert.Equal(t, c.access, current.Identity.Access)

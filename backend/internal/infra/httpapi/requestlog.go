@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"amplop/internal/util/microtime"
 )
 
 // withRequestLog logs one line per request after it completes: a warning
@@ -13,7 +15,7 @@ import (
 // excludes the query string, which may carry secrets.
 func withRequestLog(logger *slog.Logger) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		start := time.Now()
+		start := microtime.Now()
 		ctx.Next()
 
 		status := ctx.Writer.Status()

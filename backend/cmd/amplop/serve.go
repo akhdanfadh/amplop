@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"amplop/internal/infra/config"
 	"amplop/internal/server"
+	"amplop/internal/util/microtime"
 )
 
 // serve reads the settings, takes serve's port, and runs [server.Serve]
@@ -16,5 +16,5 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return server.Serve(ctx, cfg, time.Now, logger, listener)
+	return server.Serve(ctx, cfg, microtime.Now, logger, listener)
 }

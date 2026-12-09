@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +16,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // clientStack returns a migrated database with an administrator,
@@ -73,7 +73,7 @@ func connectAdmin(t *testing.T, db *mailstore.DB, conn *pgx.Conn) (connectedacco
 	var admin int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&admin))
 	identity := connectedaccount.Identity{Subject: "100000000000000000001", Email: "admin@example.com"}
-	return connectedaccount.NewService(db, ring, time.Now).Connect(t.Context(), admin, identity, "refresh-1")
+	return connectedaccount.NewService(db, ring, microtime.Now).Connect(t.Context(), admin, identity, "refresh-1")
 }
 
 // Connecting an account saves its sync on the Google queue, with the

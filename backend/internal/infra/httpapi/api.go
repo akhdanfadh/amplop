@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"amplop/internal/util/access"
+	"amplop/internal/util/microtime"
 )
 
 const schemaTitle = "amplop"
@@ -48,7 +49,7 @@ type API struct {
 
 // Options holds the kit's own settings. The zero value is amplop's.
 type Options struct {
-	// Now is the clock httpapi counts rate limits by. Nil is [time.Now].
+	// Now is the clock httpapi counts rate limits by. Nil is [microtime.Now].
 	Now func() time.Time
 	// RequestTimeout bounds each request's work, e.g. its database queries;
 	// a request still working then answers 503. Zero or less is amplop's
@@ -123,7 +124,7 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	api = humagin.NewWithGroup(router, group, config)
 	now := options.Now
 	if now == nil {
-		now = time.Now
+		now = microtime.Now
 	}
 	// One limiter counts a client's requests across every group.
 	limiter := newRateLimiter(now)

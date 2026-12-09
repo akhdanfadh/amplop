@@ -35,6 +35,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/testkit/deployimage"
 	"amplop/internal/testkit/tlstest"
+	"amplop/internal/util/microtime"
 )
 
 // maxConnections is the test PostgreSQL's max_connections. Tests run side
@@ -64,11 +65,17 @@ type outsideSystems struct {
 // [Main] to have started them.
 var outside func() (outsideSystems, error)
 
-// programTime returns the time every test's clock starts at: the real
-// time of the first call, cut to the second, in UTC. A test's database
-// holds rows the "with users" template saved a minute before it.
+// startFraction is where every test clock starts past the whole second.
+// Cutting or rounding it to the millisecond or the second changes it, so
+// a server test sees any such loss of precision on every run.
+const startFraction = 987_654 * time.Microsecond
+
+// programTime returns the time every test's clock starts at: amplop's
+// clock at the first call, in UTC, with its fraction of a second set to
+// [startFraction]. A test's database holds rows the "with users" template
+// saved a minute before it.
 var programTime = sync.OnceValue(func() time.Time {
-	return time.Now().UTC().Truncate(time.Second)
+	return microtime.Now().UTC().Truncate(time.Second).Add(startFraction)
 })
 
 // Main runs a test program's tests with amplop's outside systems. A

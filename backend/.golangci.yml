@@ -25,6 +25,8 @@ linters:
     forbidigo:
       # Match by type, so a renamed import or a method value still counts.
       analyze-types: true
+      # Check Example functions too, which forbidigo skips by default.
+      exclude-godoc-examples: false
       forbid:
         - pattern: ^http\.Request\.Host$
           pkg: ^net/http$
@@ -68,6 +70,28 @@ linters:
             Take a member's ID from the caller or from a stored row: only
             identity's packages, mailstore and mailjobs make one from a
             number.
+        # The rule cannot tell a saved time from a deadline, so it cannot
+        # see a time amplop saves that came from microtime.Now and not
+        # from the clock passed in. It does not reach a library that
+        # reads the clock itself, e.g. DBOS or x/oauth2, a time a timer's
+        # channel hands over, or PostgreSQL's now() in SQL. time.Since and
+        # time.Until return no time and stay allowed.
+        - pattern: ^time\.Now$
+          pkg: ^time$
+          msg: >-
+            Read amplop's clock: the clock passed in for a time amplop
+            saves, microtime.Now for a deadline or an elapsed time.
+            time.Now has digits below the microsecond on Linux, which
+            PostgreSQL does not keep.
+        # Each of the three gives a clock at the machine's time, which has
+        # digits below the microsecond on Linux. FromContext does so only
+        # when the context holds no clock.
+        - pattern: ^clockwork\.(New(Fake|Real)Clock|FromContext)$
+          pkg: ^github\.com/jonboulle/clockwork$
+          msg: >-
+            This clock starts at or reads the machine's time. Read
+            microtime.Now, or start a clock the test moves at it:
+            clockwork.NewFakeClockAt(microtime.Now().UTC()).
 
     nolintlint:
       require-explanation: true

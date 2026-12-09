@@ -18,6 +18,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // fakeRemovals answers every Revoke with outcome and err and every Discard
@@ -183,7 +184,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, time.Now)
+	accounts := connectedaccount.NewService(db, ring, microtime.Now)
 	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 
@@ -218,7 +219,7 @@ func TestClientRemovalRollback(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, time.Now)
+	accounts := connectedaccount.NewService(db, ring, microtime.Now)
 	account, err := accounts.Connect(t.Context(), member, connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 	_, err = conn.Exec(t.Context(), `CREATE FUNCTION reject_removal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal rejected'; END $$`)

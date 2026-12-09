@@ -15,17 +15,18 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/util/access"
+	"amplop/internal/util/microtime"
 )
 
 func TestStartSignInPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
 	})
 	require.NoError(t, err)
-	service := session.NewService(db, accounts, session.NewThrottle(db, time.Now), time.Now)
+	service := session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now)
 	addr := netip.MustParseAddr("192.0.2.1")
 	for range 4 {
 		issued, err := service.StartSignIn(t.Context(), "admin@example.com", "wrong password", session.Device{Addr: addr})
@@ -44,7 +45,7 @@ func TestStartSignInPersistence(t *testing.T) {
 	assert.Equal(t, user.ID, stored.UserID)
 	assert.Equal(t, device, stored.Device)
 	assert.Equal(t, stored.CreatedAt, stored.LastUsedAt)
-	assert.WithinDuration(t, issued.ExpiresAt, stored.ExpiresAt, time.Microsecond)
+	assert.Equal(t, issued.ExpiresAt, stored.ExpiresAt)
 	var count int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts").Scan(&count))
 	assert.Equal(t, int64(4), count, "success keeps earlier failures")
@@ -63,7 +64,7 @@ func TestStartSignInPersistence(t *testing.T) {
 func TestSignInFirstAdminPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "admin@example.com", Password: "a long sign-in password",
 	})
 	require.NoError(t, err)
@@ -97,7 +98,7 @@ func TestSignInFirstAdminPersistence(t *testing.T) {
 
 func TestStartSignInExpiredSessions(t *testing.T) {
 	f := newUserSessions(t)
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := microtime.Now().UTC()
 	expiry := session.Expiry{ExpiresBy: now, LastUsedBy: now.Add(-7 * 24 * time.Hour)}
 	// f.expired is long idle; these rows sit on each side of both limits.
 	row := func(name string, userID int64, lastUsed, expires time.Time) session.State {

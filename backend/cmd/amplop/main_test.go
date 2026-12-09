@@ -17,6 +17,7 @@ import (
 
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -62,7 +63,7 @@ func startCommand(t *testing.T, command, addr string) {
 	// serve's start. The port is taken before that, so a check connects
 	// and then waits: each gives up after a second.
 	client := &http.Client{Timeout: time.Second}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+	for deadline := microtime.Now().Add(10 * time.Second); microtime.Now().Before(deadline); {
 		select {
 		case err := <-done:
 			stopped = true

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 // Without connect_timeout, pgx waits forever for a server that accepts the
@@ -89,7 +91,7 @@ func TestConnectTimeout(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*defaultConnectTimeout)
 			defer cancel()
 
-			start := time.Now()
+			start := microtime.Now()
 			err := c.connect(ctx)
 
 			require.Error(t, err)

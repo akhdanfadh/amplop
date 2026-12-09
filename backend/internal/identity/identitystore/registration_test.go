@@ -22,6 +22,7 @@ import (
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -122,7 +123,7 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 
 	// When an administrator opens registration meanwhile.
 	opened := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := registration.NewService(db, time.Now).Save(t.Context(), admin, registration.StateOpen)
+		_, err := registration.NewService(db, microtime.Now).Save(t.Context(), admin, registration.StateOpen)
 		return err
 	}, "the open did not wait for the save")
 	require.NoError(t, save.Commit(t.Context()))

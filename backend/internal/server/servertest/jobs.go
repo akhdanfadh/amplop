@@ -10,6 +10,8 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 // jobsWait bounds [Deployment.WaitForJobs]. With [testJobs]' waits a job
@@ -109,7 +111,7 @@ func dbosShutdown(client dbos.Client) {
 // returns an error naming those still unfinished after wait, or DBOS's
 // error.
 func waitForJobs(client dbos.Client, wait time.Duration) error {
-	deadline := time.Now().Add(wait)
+	deadline := microtime.Now().Add(wait)
 	for {
 		runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(unfinished...), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
 		if err != nil {

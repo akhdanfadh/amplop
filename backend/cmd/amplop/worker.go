@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"amplop/internal/infra/config"
 	"amplop/internal/server"
+	"amplop/internal/util/microtime"
 )
 
 // worker reads the settings, takes the worker's port, and runs
@@ -17,5 +17,5 @@ func worker(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return server.RunWorker(ctx, cfg, server.DefaultJobs(), time.Now, logger, listener)
+	return server.RunWorker(ctx, cfg, server.DefaultJobs(), microtime.Now, logger, listener)
 }

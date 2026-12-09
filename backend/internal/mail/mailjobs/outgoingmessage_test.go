@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 // fakeSends answers each step as set and counts the calls. checkGate, when
@@ -277,7 +278,7 @@ func TestClientOutgoingRollback(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, time.Now)
+	accounts := connectedaccount.NewService(db, ring, microtime.Now)
 	account, err := accounts.Connect(t.Context(), member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
@@ -287,7 +288,7 @@ func TestClientOutgoingRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member sends a message.
-	_, err = outgoingmessage.NewService(db, accounts, time.Now).Create(t.Context(), member, outgoingmessage.Draft{
+	_, err = outgoingmessage.NewService(db, accounts, microtime.Now).Create(t.Context(), member, outgoingmessage.Draft{
 		ConnectedAccountID: account.ID,
 		IdempotencyKey:     uuid.New(),
 		Content:            outgoingmessage.Content{To: []string{"blair@example.com"}, Subject: "Lunch", Body: "Friday?"},
@@ -312,13 +313,13 @@ func TestClientOutgoingMessage(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(db, ring, time.Now)
+	accounts := connectedaccount.NewService(db, ring, microtime.Now)
 	account, err := accounts.Connect(t.Context(), member,
 		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
 	require.NoError(t, err)
 
 	// When the member sends a message.
-	message, err := outgoingmessage.NewService(db, accounts, time.Now).Create(t.Context(), member, outgoingmessage.Draft{
+	message, err := outgoingmessage.NewService(db, accounts, microtime.Now).Create(t.Context(), member, outgoingmessage.Draft{
 		ConnectedAccountID: account.ID,
 		IdempotencyKey:     uuid.New(),
 		Content:            outgoingmessage.Content{To: []string{"blair@example.com"}, Subject: "Lunch", Body: "Friday?"},

@@ -75,8 +75,9 @@ type Deployment struct {
 	// signed in as no one.
 	Client *http.Client
 	// Clock is the clock every copy counts by, and dates what it saves and
-	// sends by. It starts at the program's start time, cut to the second,
-	// and moves only when the test moves it.
+	// sends by. It starts at amplop's clock at the program's start, in UTC,
+	// with a fixed fraction of a second, and moves only when the test moves
+	// it.
 	//
 	// Rows made while it stands still share one time, and sessions and
 	// outgoing messages list rows of one time in the order of their random

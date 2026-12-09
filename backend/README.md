@@ -3501,13 +3501,6 @@ checkout changes, so a package that opens one never reuses a cached
 result on GitHub; an embedded file is part of the test binary and keyed
 by its content.
 
-A time read back from PostgreSQL has microseconds: pgx cuts off the
-rest, while Go's clock on Linux, as on GitHub's runner, has nanoseconds.
-A test that compares a clock time with its stored copy gives the clock
-a fixed time with whole microseconds, as `TestClientRecoveryNotice`
-does, or compares at microsecond precision. On macOS, whose clock has
-no nanoseconds, an exact comparison passes and only GitHub fails.
-
 A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
@@ -3809,7 +3802,8 @@ every feature of the area once, for `server` to mount.
   (which addresses count as one client), `encryption` (stored secrets
   under a rotating key list), `sensitive` (a secret that prints as a
   placeholder and that encoders refuse), `access` (the four levels an
-  operation asks of its caller), or `memberid` (a member's ID).
+  operation asks of its caller), `memberid` (a member's ID), or
+  `microtime` (the clock, at the precision PostgreSQL stores).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)

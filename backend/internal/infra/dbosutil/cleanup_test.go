@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 // expiredRows answers DeleteExpired with batches, one per call, then with
@@ -232,7 +233,7 @@ func TestCleanupWorkflowRunsBatches(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	_, err = conn.Exec(t.Context(), "UPDATE dbos.workflow_status SET completed_at = $1", time.Now().Add(-8*24*time.Hour).UnixMilli())
+	_, err = conn.Exec(t.Context(), "UPDATE dbos.workflow_status SET completed_at = $1", microtime.Now().Add(-8*24*time.Hour).UnixMilli())
 	require.NoError(t, err)
 	runs := newWorkflowRuns(worker.ctx, succeeded, succeededKept)
 	runs.batch = 2
@@ -269,7 +270,7 @@ func ageRuns(t *testing.T, conn *pgx.Conn, ids []string, runs []agedRun) {
 		_, err := conn.Exec(t.Context(), `UPDATE dbos.workflow_status SET status = $1, completed_at = $2,
 			queue_name = CASE WHEN $1 IN ('ENQUEUED', 'DELAYED') THEN 'amplop.test-unpolled' ELSE queue_name END
 			WHERE workflow_uuid = $3`,
-			run.status, time.Now().Add(-run.age).UnixMilli(), ids[i])
+			run.status, microtime.Now().Add(-run.age).UnixMilli(), ids[i])
 		require.NoError(t, err)
 	}
 }

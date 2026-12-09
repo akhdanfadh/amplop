@@ -28,6 +28,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/access"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/microtime"
 )
 
 const codeSignInPassword = "a long sign-in password"
@@ -47,9 +48,9 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
 	require.NoError(t, err)
-	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: time.Now().UTC().Truncate(time.Microsecond)}
+	f := &codeFixture{db: db, conn: conn, userID: user.ID, now: microtime.Now().UTC()}
 	clock := func() time.Time { return f.now }
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)

@@ -3,6 +3,7 @@ package smtp
 import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/systememail/smtp/smtptest"
+	"amplop/internal/util/microtime"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,7 +11,6 @@ import (
 	"net"
 	"net/textproto"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -85,7 +85,7 @@ func TestSendRedactsReplies(t *testing.T) {
 				c.after(conn)
 			})
 			server.Username = testUsername
-			sender := &Sender{timeout: testTimeout, hello: testHello, now: time.Now}
+			sender := &Sender{timeout: testTimeout, hello: testHello, now: microtime.Now}
 
 			err := sender.Send(t.Context(), server, testPassword, testMessage())
 

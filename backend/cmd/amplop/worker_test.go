@@ -25,6 +25,7 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 )
 
 // worker names a missing or bad setting before opening a database.
@@ -118,7 +119,7 @@ func TestWorker(t *testing.T) {
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	// A cleanup of the worker's may start a run of its own.
 	var status string
-	for deadline := time.Now().Add(10 * time.Second); status != "SUCCESS" && time.Now().Before(deadline); {
+	for deadline := microtime.Now().Add(10 * time.Second); status != "SUCCESS" && microtime.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 		err := conn.QueryRow(t.Context(), "SELECT status FROM dbos.workflow_status WHERE name = 'amplop.password-reset-link'").Scan(&status)
 		require.NoError(t, err)

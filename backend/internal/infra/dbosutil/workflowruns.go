@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -48,7 +50,7 @@ type workflowRuns struct {
 // newWorkflowRuns returns [workflowRuns] deleting, through client, runs with
 // one of statuses that finished at least kept ago, a batch at a time.
 func newWorkflowRuns(client dbos.Client, statuses []dbos.WorkflowStatusType, kept time.Duration) workflowRuns {
-	return workflowRuns{client: client, statuses: statuses, kept: kept, batch: workflowRunsBatch, now: time.Now}
+	return workflowRuns{client: client, statuses: statuses, kept: kept, batch: workflowRunsBatch, now: microtime.Now}
 }
 
 // DeleteExpired deletes up to one batch of runs with one of r's statuses

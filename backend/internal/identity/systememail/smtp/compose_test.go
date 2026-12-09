@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/emersion/go-message/mail"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/microtime"
 )
 
 // Line breaks in a field are encoded or rejected; they never start a header.
@@ -17,7 +18,7 @@ func TestComposeInjection(t *testing.T) {
 	message.FromName = "amplop\r\nBcc: victim@example.net"
 	message.Subject = "Test\r\nBcc: victim@example.net"
 
-	data, err := compose(message, time.Now())
+	data, err := compose(message, microtime.Now())
 	require.NoError(t, err)
 
 	reader, err := mail.CreateReader(bytes.NewReader(data))
@@ -30,7 +31,7 @@ func TestComposeMessageID(t *testing.T) {
 	message := testMessage()
 	message.FromAddress = "amplop"
 
-	data, err := compose(message, time.Now())
+	data, err := compose(message, microtime.Now())
 	require.NoError(t, err)
 
 	reader, err := mail.CreateReader(bytes.NewReader(data))

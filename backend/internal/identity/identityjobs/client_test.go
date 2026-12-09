@@ -17,6 +17,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 )
 
@@ -60,10 +61,8 @@ func TestClientRecoveryNotice(t *testing.T) {
 	// Given a recovery through storage that saves workflows with a Client.
 	db, conn, url := clientStack(t)
 
-	// When an administrator is recovered, at a time PostgreSQL keeps
-	// exactly: it stores microseconds, and Go's clock has nanoseconds on
-	// Linux.
-	recoveredAt := time.Date(2026, 11, 20, 9, 30, 0, 123456000, time.UTC)
+	// When an administrator is recovered.
+	recoveredAt := microtime.Now().UTC()
 	_, err := recovery.NewService(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
@@ -97,7 +96,7 @@ func TestClientRecoveryRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When an administrator is recovered.
-	_, err = recovery.NewService(db, time.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	_, err = recovery.NewService(db, microtime.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 	// Then the recovery fails and no notice is saved.
 	require.ErrorContains(t, err, "recovery rejected")
@@ -129,7 +128,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		_, err := recovery.NewService(db, time.Now).Recover(ctx, "admin@example.com", "a new recovery password")
+		_, err := recovery.NewService(db, microtime.Now).Recover(ctx, "admin@example.com", "a new recovery password")
 		return err
 	}, "the recovery did not wait for the workflow table")
 
@@ -166,7 +165,7 @@ func linkWorkflows(t *testing.T, conn *pgx.Conn) []string {
 func TestClientPasswordResetLink(t *testing.T) {
 	// Given storage that saves workflows with a Client.
 	db, conn, url := clientStack(t)
-	requests := passwordreset.NewRequests(db, time.Now)
+	requests := passwordreset.NewRequests(db, microtime.Now)
 
 	// When an account's email, and an email with none, are asked about.
 	client := netip.MustParseAddr("192.0.2.1")
@@ -216,7 +215,7 @@ func TestClientPasswordResetRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When a reset is requested.
-	err = passwordreset.NewRequests(db, time.Now).Request(t.Context(), "admin@example.com", netip.MustParseAddr("192.0.2.1"))
+	err = passwordreset.NewRequests(db, microtime.Now).Request(t.Context(), "admin@example.com", netip.MustParseAddr("192.0.2.1"))
 
 	// Then the request fails and no job is saved.
 	require.ErrorContains(t, err, "request rejected")
@@ -246,7 +245,7 @@ func TestClientPasswordChangedNotice(t *testing.T) {
 	_, err := conn.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES ($1, $2, 'admin@example.com', now(), now() + interval '1 hour')`, hash[:], admin)
 	require.NoError(t, err)
-	resetAt := time.Now().UTC()
+	resetAt := microtime.Now().UTC()
 
 	// When the link resets the password.
 	_, err = passwordreset.NewCompletion(db, func() time.Time { return resetAt }).Complete(t.Context(), secret, "admin@example.com", "a new password for the reset")
@@ -288,7 +287,7 @@ func TestClientPasswordChangedNoticeRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the link resets the password.
-	_, err = passwordreset.NewCompletion(db, time.Now).Complete(t.Context(), secret, "admin@example.com", "a new password for the reset")
+	_, err = passwordreset.NewCompletion(db, microtime.Now).Complete(t.Context(), secret, "admin@example.com", "a new password for the reset")
 
 	// Then the reset fails and no notice is saved.
 	require.ErrorContains(t, err, "reset rejected")

@@ -21,6 +21,7 @@ import (
 
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/messagecontent/messagecontenttest"
+	"amplop/internal/util/microtime"
 )
 
 func TestContentContract(t *testing.T) {
@@ -188,7 +189,7 @@ func putMany(t *testing.T, store *Store, account int64, count int) []messagecont
 func listAll(t *testing.T, store *Store) []messagecontent.Ref {
 	t.Helper()
 	var refs []messagecontent.Ref
-	for ref, err := range store.ListOlder(t.Context(), time.Now().Add(time.Hour)) {
+	for ref, err := range store.ListOlder(t.Context(), microtime.Now().Add(time.Hour)) {
 		require.NoError(t, err)
 		refs = append(refs, ref)
 	}

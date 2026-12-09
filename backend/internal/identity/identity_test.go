@@ -4,11 +4,11 @@ import (
 	"log/slog"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"amplop/internal/identity/systememail/smtp"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
@@ -18,8 +18,8 @@ import (
 // struct literal compiles.
 func TestNewBuildsEveryFeature(t *testing.T) {
 	// A sender that never connects: New derives the jobs' sender from it.
-	sender := smtp.NewSender("", time.Now)
-	area := New(nil, nil, nil, nil, sensitive.Text{}, sender, time.Now, slog.New(slog.DiscardHandler))
+	sender := smtp.NewSender("", microtime.Now)
+	area := New(nil, nil, nil, nil, sensitive.Text{}, sender, microtime.Now, slog.New(slog.DiscardHandler))
 
 	for name, state := range fieldStates(area.api) {
 		assert.Equal(t, fieldSet, state, "identityapi.Services.%s", name)

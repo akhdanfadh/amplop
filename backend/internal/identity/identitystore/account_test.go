@@ -2,13 +2,13 @@ package identitystore
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/setup"
+	"amplop/internal/util/microtime"
 )
 
 // Storage matches emails exactly; the account service normalizes them first.
@@ -34,7 +34,7 @@ func TestAccountAuthentication(t *testing.T) {
 	db, _ := setupStorage(t)
 	service := account.NewService(db)
 	const password = "a long sign-in password"
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@Example.COM", Password: password,
 	})
 	require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestAccountAuthentication(t *testing.T) {
 func TestReadUser(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.NewService(db)
-	user, err := setup.NewService(db, setupTestToken, time.Now).Setup(t.Context(), setup.Input{
+	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: "Admin@example.com", Password: "a long setup password",
 	})
 	require.NoError(t, err)

@@ -18,6 +18,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 // syncedAccount is the account the tests' syncs copy.
@@ -787,7 +788,7 @@ func TestSyncRetryStopped(t *testing.T) {
 		return "", mailsync.ErrProviderBusy
 	}
 
-	started := time.Now()
+	started := microtime.Now()
 	result, err := retrySync(ctx, DefaultWaits().SyncRetries, discard, "copy page", fn)
 
 	require.ErrorIs(t, err, context.Canceled)
@@ -816,7 +817,7 @@ func TestClientScoped(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	started := time.Now()
+	started := microtime.Now()
 	_, err = client.SyncScheduleSucceeded(ctx, time.Minute)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
