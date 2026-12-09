@@ -1,9 +1,9 @@
 package mailstore
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/microtime"
 )
@@ -72,32 +73,30 @@ func TestConnectStateStorage(t *testing.T) {
 	assert.Equal(t, state, taken)
 }
 
-// Two callbacks with one state at once: one takes it, the other finds it
-// gone.
-func TestConnectStateTakenOnce(t *testing.T) {
+// A callback taking a state another callback is taking waits for it, then
+// finds the state gone: a state is taken once.
+func TestConnectStateTakeWaits(t *testing.T) {
+	// Given a callback that has deleted the state and not committed,
+	// imitating DeleteConnectState's delete.
 	db, conn := setupStorage(t)
 	member := insertConnectingMember(t, conn, "member@example.com")
 	state := newConnectState(member, insertConnectingSession(t, conn, member), 0)
 	require.NoError(t, saveConnectState(t, db, state))
+	first, err := db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = first.Rollback(context.Background()) })
+	_, err = first.Exec(t.Context(), "DELETE FROM connect_states WHERE state_hash = $1", state.StateHash[:])
+	require.NoError(t, err)
 
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	for i := range errs {
-		wg.Go(func() {
-			_, errs[i] = db.DeleteConnectState(t.Context(), state.StateHash)
-		})
-	}
-	wg.Wait()
+	// When a second callback takes it meanwhile, and the first commits.
+	second := postgrestest.Blocked(t, conn, func() error {
+		_, err := db.DeleteConnectState(t.Context(), state.StateHash)
+		return err
+	}, "the second callback waits for the first")
+	require.NoError(t, first.Commit(t.Context()))
 
-	taken := 0
-	for _, err := range errs {
-		if err == nil {
-			taken++
-			continue
-		}
-		require.ErrorIs(t, err, connectedaccount.ErrStateInvalid)
-	}
-	assert.Equal(t, 1, taken)
+	// Then the second finds no state.
+	require.ErrorIs(t, postgrestest.Receive(t, second), connectedaccount.ErrStateInvalid)
 }
 
 func TestConnectStateReconnect(t *testing.T) {
@@ -157,37 +156,30 @@ func TestConnectStateTimes(t *testing.T) {
 	assert.True(t, first.CreatedAt.Equal(seen[0]))
 }
 
-// Starts at once are counted one after another: with room for one, one is
-// saved.
-func TestConcurrentStarts(t *testing.T) {
+// A start during another start of the member waits for it, and counts
+// its state: with room for one, the second is refused.
+func TestConnectStateStartsCounted(t *testing.T) {
 	db, conn := setupStorage(t)
 	member := insertConnectingMember(t, conn, "member@example.com")
 	session := insertConnectingSession(t, conn, member)
-
-	var wg sync.WaitGroup
-	refused := errors.New("no room")
-	errs := make([]error, 5)
-	for i := range errs {
-		wg.Go(func() {
-			errs[i] = db.InsertConnectState(t.Context(), member, func(started []time.Time) (connectedaccount.ConnectState, error) {
-				if len(started) > 0 {
-					return connectedaccount.ConnectState{}, refused
-				}
-				return newConnectState(member, session, 0), nil
-			})
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
+		return db.InsertConnectState(t.Context(), member, func([]time.Time) (connectedaccount.ConnectState, error) {
+			return newConnectState(member, session, 0), pause()
 		})
-	}
-	wg.Wait()
+	})
 
-	saved := 0
-	for _, err := range errs {
-		if err == nil {
-			saved++
-			continue
-		}
-		require.ErrorIs(t, err, refused)
-	}
-	assert.Equal(t, 1, saved)
+	refused := errors.New("no room")
+	second := postgrestest.Blocked(t, conn, func() error {
+		return db.InsertConnectState(t.Context(), member, func(started []time.Time) (connectedaccount.ConnectState, error) {
+			if len(started) > 0 {
+				return connectedaccount.ConnectState{}, refused
+			}
+			return newConnectState(member, session, 0), nil
+		})
+	}, "the second start waits for the first")
+	require.NoError(t, finish())
+
+	require.ErrorIs(t, postgrestest.Receive(t, second), refused)
 	assert.Equal(t, int64(1), countConnectStates(t, conn))
 }
 
@@ -229,4 +221,36 @@ func TestConnectStateCleanup(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted, "the state expiring at the cutoff")
 	assert.Equal(t, int64(1), countConnectStates(t, conn))
+}
+
+// The cleanup leaves an expired state that a sign-out in progress is
+// deleting with its session, and does not wait for it.
+func TestConnectStateCleanupSkipsHeld(t *testing.T) {
+	// Given two expired states, one of them in a session a sign-out is
+	// deleting.
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+	signingOut := insertConnectingSession(t, conn, member)
+	cutoff := microtime.Now().UTC()
+	for _, session := range []uuid.UUID{signingOut, insertConnectingSession(t, conn, member)} {
+		state := newConnectState(member, session, 0)
+		state.ExpiresAt = cutoff.Add(-time.Hour)
+		require.NoError(t, saveConnectState(t, db, state))
+	}
+	signOut, err := db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = signOut.Rollback(context.Background()) })
+	_, err = signOut.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", signingOut)
+	require.NoError(t, err)
+
+	// When the cleanup runs meanwhile.
+	var deleted int
+	err = postgrestest.NotBlocked(t, conn, func() (err error) {
+		deleted, err = db.DeleteExpiredConnectStates(t.Context(), cutoff, 10)
+		return err
+	}, "the cleanup waited for the sign-out")
+
+	// Then it deletes only the other state.
+	require.NoError(t, err)
+	assert.Equal(t, 1, deleted)
 }

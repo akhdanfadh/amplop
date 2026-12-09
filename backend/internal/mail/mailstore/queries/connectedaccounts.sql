@@ -85,15 +85,12 @@ WHERE r.id = @id;
 DELETE FROM account_removals WHERE id = @id;
 
 -- name: ReadConnectedAccountAccess :one
--- The share lock waits for a deactivation in progress, so the member's flag
--- is read after it, before provider work.
 SELECT ca.user_id, ca.refresh_token_key_id, ca.refresh_token_ciphertext,
     (ca.needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect,
     (NOT m.active)::boolean AS deactivated
 FROM connected_accounts ca
 JOIN members m ON m.id = ca.user_id
-WHERE ca.id = @id
-FOR SHARE OF m;
+WHERE ca.id = @id;
 
 -- name: ReplaceConnectedAccountToken :execrows
 -- Replaces only the token the caller read, so a reconnect or another job's

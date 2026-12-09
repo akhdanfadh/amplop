@@ -413,17 +413,14 @@ again after a crash does only what is left:
    Gmail names the account by another address than the message's `From`,
    e.g. after Google renamed it, nothing is sent: the message fails with
    `sender-changed` and the account takes Gmail's address, so the member's
-   next message shows it. Every save of a step locks the member, then the
-   account, then the message: a disconnect deletes the account and then
-   its messages, so saving the address after locking the message would
-   deadlock with it. The check is in this step because DBOS reuses an
+   next message shows it. The check is in this step because DBOS reuses an
    earlier step's result after a restart, however old. The step then marks
-   the message `sending`, reading the member's deactivation again under
-   their share lock, and calls `messages.send`, with the `threadId` a reply
-   was saved with. From that call on, a stop,
-   e.g. the worker shutting down, cancels neither the request, which keeps
-   its 30-second deadline, nor saving its answer: cutting it off would turn
-   an answered send, or one that never left, into `unknown`. Gmail's IDs end
+   the message `sending`, reading the member's deactivation again, and
+   calls `messages.send`, with the `threadId` a reply was saved with. From
+   that call on, a stop, e.g. the worker shutting down, cancels neither the
+   request, which keeps its 30-second deadline, nor saving its answer:
+   cutting it off would turn an answered send, or one that never left, into
+   `unknown`. Gmail's IDs end
    it `sent`.
    An answer that says the message was not sent ends it `failed`:
    `refused`, or `sending-limit` for Gmail's daily limit, a 429 whose text
@@ -524,9 +521,7 @@ accounts at once, skipping the minute's wait, the check, and the hour
 after a failure; the plan still chooses poll or full sync. One transaction
 locks the sync state, refuses another member's account and one that needs
 reconnecting, allows one request per account every 15 seconds, records
-`sync_requested_at`, and enqueues as above. It locks the account's row
-(`FOR SHARE`) before the sync state, the order a disconnect takes, so the
-reconnect state it read holds until it commits. The limit is there because
+`sync_requested_at`, and enqueues as above. The limit is there because
 a poll that finds nothing ends in about a second, so a script could
 otherwise leave a run in DBOS's tables every second. `plan` records the
 `sync_requested_at` it read, and a poll that succeeds reads it again (the
@@ -2624,13 +2619,11 @@ It then saves in one transaction (`InsertOutgoingMessage`), in this order:
    `*attemptlimit.Error` wrapping `ErrThrottled`.
 
 The message gets an ID on the account's domain and is saved as `waiting`
-with its attempt, its [send job](#sending-a-message), and its key, whose
-primary key also refuses a second message for one key if a request ever
-got past the member's lock. A message moves through `waiting`, `sending`,
-then `sent`, `failed` with a reason (`refused`, `sending-limit`,
-`needs-reconnect`, `token-unreadable`, `deactivated`, `sender-changed`, or
-`gave-up`), or `unknown` when a send may have reached Gmail and no answer
-or check says whether.
+with its attempt, its [send job](#sending-a-message), and its key. A
+message moves through `waiting`, `sending`, then `sent`, `failed` with a
+reason (`refused`, `sending-limit`, `needs-reconnect`, `token-unreadable`,
+`deactivated`, `sender-changed`, or `gave-up`), or `unknown` when a send
+may have reached Gmail and no answer or check says whether.
 
 `Service.SendAgain` copies a `failed` or `unknown` message
 (`InsertOutgoingMessageCopy`): the same content, or the member's edits
@@ -2641,8 +2634,7 @@ job and counted as an attempt. No request named the copy, so it has no key.
 The original's `sent_again_as` names the copy, so sending it again a second
 time returns that copy, and the member never sends one message twice by
 clicking twice; edits other than that copy's content are refused
-(`ErrSentAgainOtherwise`), as they would make a second copy. The transaction locks the member, then the account, then
-the message, the order the send job and a disconnect use. `Service.List`
+(`ErrSentAgainOtherwise`), as they would make a second copy. `Service.List`
 returns at most 50 of the member's messages, without bodies: the
 outstanding ones first (`Message.Outstanding`: waiting, sending, or
 `failed` or `unknown` and neither sent again nor dismissed), then the
@@ -2657,9 +2649,7 @@ them without its own copy of the rule.
 `Service.Dismiss` marks a `failed` or `unknown` message dismissed
 (`dismissed_at`), for one the member gives up on or finds in Gmail's Sent,
 so it is no longer outstanding; its status and failure stay, and it can
-still be sent again. `DismissOutgoingMessage` locks the member's row and
-lets the service decide on what is saved, so a Send again waits for it
-or it for the Send again: dismissing a message already dismissed or sent
+still be sent again. Dismissing a message already dismissed or sent
 again returns it unchanged, as it needs nothing more, and one that is
 `waiting`, `sending`, or `sent` is `ErrNotDismissible`. A CHECK keeps
 `dismissed_at` to `failed` and `unknown` rows.
@@ -3533,6 +3523,11 @@ worker's ID. A test that waits for its own goroutines' results takes them
 with `postgrestest.Receive`. The helpers' docs say when each fails, and
 why.
 
+A test of a wait in code that uses no network, e.g. a limit on checks
+in flight, runs in Go's `testing/synctest`, whose `synctest.Wait`
+returns once every other goroutine of the test is durably blocked. In
+any test, a time limit may only fail the test, never pass it.
+
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on
 request, and `smtptest.Scripted` answers from a script, for replies no
@@ -3586,9 +3581,9 @@ where a rule deserves a pure-function test of its own.
    [server tests](#server-tests), e.g. `TestMembersJoinedAt` in
    `internal/server/apitests`.
 2. **A storage function on a real PostgreSQL** tests locks and
-   transactions that must not interleave, e.g. `TestOutgoingLockOrder`
-   in `internal/mail/mailstore`, where a connect holds the member's
-   lock while a send waits for it.
+   transactions that must not interleave, e.g.
+   `TestOutgoingSendsCounted` in `internal/mail/mailstore`, where a
+   send holds the member's lock while a second waits for it.
 3. **A job step, with a failure forced at the edge to an outside
    system,** tests that mail is not lost or sent twice when a step dies,
    e.g. `TestWorkerCrashDuringSend` in `internal/server/apitests`.
@@ -4134,8 +4129,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   returns `ErrCredentialChanged` if the token changed again. Saving a
   replacement clears a refusal another job recorded against the same
   token, since Google accepted that token to send the replacement.
-- It reads the account under the member's share lock, which waits for a
-  deactivation in progress, and reads it again just before returning, so
+- It reads the account, and reads it again just before returning, so
   an account disconnected, deactivated, or refused while Google answered
   gets no token. Its checks hold at that last read; a job
   that must not act for an account gone since, e.g. one sending mail,

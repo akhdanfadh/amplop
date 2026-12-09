@@ -343,7 +343,6 @@ SELECT ca.user_id, ca.refresh_token_key_id, ca.refresh_token_ciphertext,
 FROM connected_accounts ca
 JOIN members m ON m.id = ca.user_id
 WHERE ca.id = $1
-FOR SHARE OF m
 `
 
 type ReadConnectedAccountAccessRow struct {
@@ -354,8 +353,6 @@ type ReadConnectedAccountAccessRow struct {
 	Deactivated            bool
 }
 
-// The share lock waits for a deactivation in progress, so the member's flag
-// is read after it, before provider work.
 func (q *Queries) ReadConnectedAccountAccess(ctx context.Context, id int64) (ReadConnectedAccountAccessRow, error) {
 	row := q.db.QueryRow(ctx, readConnectedAccountAccess, id)
 	var i ReadConnectedAccountAccessRow

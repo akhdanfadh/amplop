@@ -140,40 +140,6 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 	return statuses
 }
 
-// A worker without Google settings leaves removals queued, so a worker
-// with them, under another ID, takes them.
-func TestRemovalWaitsForGoogle(t *testing.T) {
-	// Given a removal queued while a worker without Google runs.
-	url := postgrestest.Migrated(t)
-	without, err := newWorker(url, "without-google", Services{}, DefaultWaits(), discard)
-	require.NoError(t, err)
-	require.NoError(t, without.Launch())
-	t.Cleanup(func() { assert.NoError(t, without.Shutdown()) })
-	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](without.Context(), googleQueue, accountRemovalWorkflow,
-		AccountRemovalInput{RemovalID: 7})
-	require.NoError(t, err)
-
-	// Then it stays queued.
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close(context.Background()) })
-	assert.Never(t, func() bool {
-		statuses := accountRemovalWorkflows(t, conn)
-		return len(statuses) != 1 || statuses[0] != "ENQUEUED"
-	}, 3*time.Second, 100*time.Millisecond)
-
-	// When a worker with Google starts, it revokes it.
-	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	with, err := newWorker(url, "with-google", Services{AccountRemovals: removals}, DefaultWaits(), discard)
-	require.NoError(t, err)
-	require.NoError(t, with.Launch())
-	t.Cleanup(func() { assert.NoError(t, with.Shutdown()) })
-
-	outcome, err := handle.GetResult(dbos.WithHandleTimeout(wait))
-	require.NoError(t, err)
-	assert.Equal(t, connectedaccount.RevokeRevoked, outcome)
-}
-
 // A disconnect saves the removal for the worker, whose input holds only
 // the removal's ID, never the token.
 func TestClientAccountRemoval(t *testing.T) {

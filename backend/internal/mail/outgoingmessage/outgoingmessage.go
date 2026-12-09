@@ -377,8 +377,7 @@ type Storage interface {
 	//  5. saves the message build returns as waiting, with the job that sends
 	//     it, so no message waits without a job, an attempt at attempt.At,
 	//     deleting the member's attempts at or before attempt.Since, and
-	//     request, returning [ErrKeyExists] if another transaction saved its
-	//     key first.
+	//     request.
 	//
 	// It returns the saved message. An error from build rolls back and is
 	// returned unchanged.
@@ -391,7 +390,7 @@ type Storage interface {
 	//  3. returns the copy already sent again, when there is one, without
 	//     calling build;
 	//  4. reads the message's account, keeping it from being disconnected,
-	//     then locks the message; either gone returns [ErrNotFound];
+	//     or returns [ErrNotFound] when it is gone;
 	//  5. calls build with both and the member's attempts after
 	//     attempt.Since;
 	//  6. saves the copy build returns as waiting, with the job that sends
@@ -565,8 +564,8 @@ func (s *Service) SendAgain(ctx context.Context, userID int64, messageID uuid.UU
 		edits = &parsed
 	}
 
-	// 2. With the member, account, and message held, refuse what would
-	// only fail or go over the limit, and save.
+	// 2. With the member and the account held, refuse what would only
+	// fail or go over the limit, and save.
 	attempt := s.attempt(userID)
 	copied, err := s.storage.InsertOutgoingMessageCopy(ctx, attempt, messageID, func(state CopyState) (NewMessage, error) {
 		original := state.Original

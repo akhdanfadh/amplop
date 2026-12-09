@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 )
@@ -288,6 +289,28 @@ func TestMessagePartsUnused(t *testing.T) {
 	assert.Empty(t, unused)
 }
 
+// A save of a message's parts during a sync write that deletes the
+// message waits for the write, then finds the message gone, and saves no
+// part.
+func TestMessagePartsSaveDuringSyncWrite(t *testing.T) {
+	s := newMessagePartsTest(t)
+	message := s.save(t, "m1")[0]
+	finish := s.holdDeletion(t, "m1")
+
+	saved := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.SaveMessageParts(t.Context(), s.account, message, storedTree())
+		return err
+	}, "the save waits for the sync write")
+	require.NoError(t, finish())
+
+	savedErr := postgrestest.Receive(t, saved)
+	var parts int
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM message_parts").Scan(&parts))
+
+	require.ErrorIs(t, savedErr, messagecontent.ErrMessageNotFound)
+	assert.Zero(t, parts)
+}
+
 // The table refuses what no part can be.
 func TestMessagePartsChecks(t *testing.T) {
 	s := newMessagePartsTest(t)
@@ -306,13 +329,14 @@ func TestMessagePartsChecks(t *testing.T) {
 		disposition string
 		kind        string
 		content     *uuid.UUID
+		constraint  string
 	}{
-		"empty media type":    {s.account, "", 0, "", "text", nil},
-		"negative size":       {s.account, "text/plain", -1, "", "text", nil},
-		"unknown disposition": {s.account, "text/plain", 0, "hidden", "text", nil},
-		"unknown kind":        {s.account, "text/plain", 0, "", "other", nil},
-		"shared content":      {s.account, "text/plain", 0, "", "text", &shared},
-		"another account":     {s.other, "text/plain", 0, "", "text", nil},
+		"empty media type":    {s.account, "", 0, "", "text", nil, "message_parts_media_type_check"},
+		"negative size":       {s.account, "text/plain", -1, "", "text", nil, "message_parts_size_check"},
+		"unknown disposition": {s.account, "text/plain", 0, "hidden", "text", nil, "message_parts_disposition_check"},
+		"unknown kind":        {s.account, "text/plain", 0, "", "other", nil, "message_parts_kind_check"},
+		"shared content":      {s.account, "text/plain", 0, "", "text", &shared, "message_parts_blob_id_key"},
+		"another account":     {s.other, "text/plain", 0, "", "text", nil, "message_parts_connected_account_id_message_id_fkey"},
 	}
 	index := int32(0)
 	for name, c := range tests {
@@ -321,7 +345,7 @@ func TestMessagePartsChecks(t *testing.T) {
 		path := []int32{index}
 		t.Run(name, func(t *testing.T) {
 			_, err := s.conn.Exec(t.Context(), insert, c.account, ids[0], path, c.mediaType, c.size, c.disposition, c.kind, c.content)
-			require.Error(t, err)
+			assert.Equal(t, refusal{Constraint: c.constraint}, refusedBy(err))
 			_, err = s.conn.Exec(t.Context(), insert, s.account, ids[0], path, "text/plain", 0, "", "text", nil)
 			assert.NoError(t, err, "the same row without its fault")
 		})

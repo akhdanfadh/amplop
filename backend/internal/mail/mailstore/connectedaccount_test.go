@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -262,30 +260,33 @@ func TestConnectedAccountSameAccountTwoMembers(t *testing.T) {
 	assert.Equal(t, "refresh-2", c.storedToken(t, c.otherMember, second.ID))
 }
 
-// Connects of one Google account at once save it once; the others are
-// told it is already connected.
-func TestConnectedAccountConnectConcurrent(t *testing.T) {
+// A connect of a Google account during another connect of it waits for
+// it, then is told the account is already connected: it is saved once.
+func TestConnectedAccountConnectDuringConnect(t *testing.T) {
+	// Given a connect of the account that has saved it and not committed,
+	// imitating InsertConnectedAccount's colour lock and insert.
 	c := newConnectedAccountsTest(t)
-	const attempts = 8
+	first, err := c.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = first.Rollback(context.Background()) })
+	_, err = first.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('amplop.account-color:' || $1::bigint::text, 0))", c.member)
+	require.NoError(t, err)
+	_, err = first.Exec(t.Context(), `INSERT INTO connected_accounts (user_id, provider, email, oauth_subject, refresh_token_key_id, refresh_token_ciphertext, color, created_at)
+		VALUES ($1, 'gmail', $2, $3, '1', '\x01', 1, now())`, c.member, alexIdentity.Email, alexIdentity.Subject)
+	require.NoError(t, err)
 
-	var wg sync.WaitGroup
-	errs := make([]error, attempts)
-	for i := range attempts {
-		wg.Go(func() {
-			_, errs[i] = c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-"+strconv.Itoa(i))
+	// When the member connects it again meanwhile, and the first commits.
+	account := connectedaccount.NewAccount{UserID: c.member, Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
+	second := postgrestest.Blocked(t, c.conn, func() error {
+		_, err := c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
+			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}, nil
 		})
-	}
-	wg.Wait()
+		return err
+	}, "the second connect waits for the first")
+	require.NoError(t, first.Commit(t.Context()))
 
-	saved := 0
-	for _, err := range errs {
-		if err == nil {
-			saved++
-			continue
-		}
-		require.ErrorIs(t, err, connectedaccount.ErrAlreadyConnected)
-	}
-	assert.Equal(t, 1, saved)
+	// Then the second is refused, and the account is saved once.
+	require.ErrorIs(t, postgrestest.Receive(t, second), connectedaccount.ErrAlreadyConnected)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
 }
 
@@ -336,30 +337,34 @@ func TestConnectedAccountReconnectOtherMembersAccount(t *testing.T) {
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, account.ID))
 }
 
-// A reconnect and a disconnect of one account at once each either take
-// effect or find the account gone; neither fails otherwise.
-func TestConnectedAccountReconnectDisconnectConcurrent(t *testing.T) {
+// A reconnect during a disconnect of the account waits for it, then finds
+// the account gone.
+func TestConnectedAccountReconnectDuringDisconnect(t *testing.T) {
+	// Given a disconnect that has deleted the account and not committed,
+	// imitating DeleteConnectedAccount's delete.
 	c := newConnectedAccountsTest(t)
-	for round := range 10 {
-		account, err := c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-"+strconv.Itoa(round))
-		require.NoError(t, err)
+	account, _ := c.connectAlex(t)
+	disconnect, err := c.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = disconnect.Rollback(context.Background()) })
+	_, err = disconnect.Exec(t.Context(), "DELETE FROM connected_accounts WHERE id = $1", account.ID)
+	require.NoError(t, err)
 
-		var wg sync.WaitGroup
-		var reconnectErr, disconnectErr error
-		wg.Go(func() {
-			_, reconnectErr = c.service.Reconnect(t.Context(), c.member, account.ID, alexIdentity, "refresh-new")
+	// When the member reconnects it meanwhile, and the disconnect commits.
+	called := false
+	reconnected := postgrestest.Blocked(t, c.conn, func() error {
+		_, err := c.db.UpdateConnectedAccount(t.Context(), c.member, account.ID, func(connectedaccount.Account) (connectedaccount.Reconnection, error) {
+			called = true
+			return connectedaccount.Reconnection{Email: alexIdentity.Email, Credential: connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}}, nil
 		})
-		wg.Go(func() {
-			_, disconnectErr = c.service.Disconnect(t.Context(), c.member, account.ID)
-		})
-		wg.Wait()
+		return err
+	}, "the reconnect waits for the disconnect")
+	require.NoError(t, disconnect.Commit(t.Context()))
 
-		if reconnectErr != nil {
-			require.ErrorIs(t, reconnectErr, connectedaccount.ErrNotFound)
-		}
-		require.NoError(t, disconnectErr)
-		assert.Equal(t, int64(0), c.countConnectedAccounts(t))
-	}
+	// Then the reconnect is not found, before update is called.
+	require.ErrorIs(t, postgrestest.Receive(t, reconnected), connectedaccount.ErrNotFound)
+	assert.False(t, called)
+	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
 }
 
 func TestConnectedAccountList(t *testing.T) {
@@ -443,7 +448,7 @@ func TestAccountRenameOtherMember(t *testing.T) {
 
 // A connect waits for another connect of the same member to commit, so
 // the two never take the same colour.
-func TestAccountColorConcurrent(t *testing.T) {
+func TestAccountColorDuringConnect(t *testing.T) {
 	// Given another connect of the member that holds the colour lock and
 	// has saved its account, colour 1, but not committed.
 	c := newConnectedAccountsTest(t)
@@ -457,14 +462,17 @@ func TestAccountColorConcurrent(t *testing.T) {
 
 	// When this connect starts, and the other commits once it waits.
 	var connected connectedaccount.Account
+	account := connectedaccount.NewAccount{UserID: c.member, Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
-		connected, err = c.service.Connect(t.Context(), c.member, alexIdentity, "refresh-1")
+		connected, err = c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
+			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{1}}, nil
+		})
 		return err
-	})
+	}, "the connect waits for the colour lock")
 	require.NoError(t, tx.Commit(t.Context()))
 
 	// Then it takes the next colour.
-	require.NoError(t, <-done)
+	require.NoError(t, postgrestest.Receive(t, done))
 	assert.Equal(t, 2, connected.Color)
 }
 
@@ -563,21 +571,20 @@ func TestConnectedAccountsChecks(t *testing.T) {
 	cases := []struct {
 		name, provider, email, subject string
 		ciphertext                     []byte
+		constraint                     string
 	}{
-		{"unknown provider", "imap", "alex@example.com", "1", []byte{1}},
-		{"uppercase ASCII in email", "gmail", "Alex@example.com", "1", []byte{1}},
-		{"short email", "gmail", "a@", "1", []byte{1}},
-		{"empty subject", "gmail", "alex@example.com", "", []byte{1}},
-		{"empty ciphertext", "gmail", "alex@example.com", "1", []byte{}},
+		{"unknown provider", "imap", "alex@example.com", "1", []byte{1}, "connected_accounts_provider_check"},
+		{"uppercase ASCII in email", "gmail", "Alex@example.com", "1", []byte{1}, "connected_accounts_email_lowercase"},
+		{"short email", "gmail", "a@", "1", []byte{1}, "connected_accounts_email_check"},
+		{"empty subject", "gmail", "alex@example.com", "", []byte{1}, "connected_accounts_oauth_subject_check"},
+		{"empty ciphertext", "gmail", "alex@example.com", "1", []byte{}, "connected_accounts_refresh_token_ciphertext_check"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := c.conn.Exec(t.Context(), insert, c.member, tc.provider, tc.email, tc.subject, tc.ciphertext)
 
-			var pgErr *pgconn.PgError
-			require.ErrorAs(t, err, &pgErr)
-			assert.Equal(t, checkViolation, pgErr.Code)
+			assert.Equal(t, refusal{Constraint: tc.constraint}, refusedBy(err))
 		})
 	}
 }
@@ -630,29 +637,6 @@ func TestAccountAccess(t *testing.T) {
 		_, err := c.db.ReadConnectedAccountAccess(t.Context(), 1)
 
 		require.ErrorIs(t, err, connectedaccount.ErrNotFound)
-	})
-
-	// A deactivation in progress holds the user lock; the read waits for it
-	// and sees the member deactivated.
-	t.Run("deactivating", func(t *testing.T) {
-		c := newConnectedAccountsTest(t)
-		account, _ := c.connectAlex(t)
-		tx, err := c.conn.Begin(t.Context())
-		require.NoError(t, err)
-		defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-		_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", c.member)
-		require.NoError(t, err)
-		_, err = tx.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", c.member)
-		require.NoError(t, err)
-		var state connectedaccount.AccessState
-		done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
-			state, err = c.db.ReadConnectedAccountAccess(t.Context(), account.ID)
-			return err
-		})
-		require.NoError(t, tx.Commit(t.Context()))
-
-		require.NoError(t, <-done)
-		assert.True(t, state.Deactivated)
 	})
 }
 

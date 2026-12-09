@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -106,24 +107,38 @@ func completeAccounts(n int) []DueSync {
 
 // Many accounts are checked at most checkConcurrency at a time, and every
 // one is answered.
+//
+// DESIGN: The test runs in a testing/synctest bubble, whose Wait returns
+// once every other goroutine of the bubble is durably blocked
+// (https://pkg.go.dev/testing/synctest): the checks then wait to be
+// released and Due waits for a free slot, so the count in flight is the
+// most Due starts, with no sleep that a slow machine could outlast.
 func TestScheduleConcurrency(t *testing.T) {
-	storage := newFakeStorage(SyncState{})
-	storage.due = completeAccounts(3 * checkConcurrency)
-	provider := &blockingProvider{fakeProvider: fakeProvider{position: "101"}, release: make(chan struct{})}
-	s := NewSchedule(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-	go func() {
-		// Let the checks pile up before releasing them one at a time.
-		time.Sleep(50 * time.Millisecond)
-		for range 3 * checkConcurrency {
-			provider.release <- struct{}{}
-		}
-	}()
+	synctest.Test(t, func(t *testing.T) {
+		storage := newFakeStorage(SyncState{})
+		storage.due = completeAccounts(3 * checkConcurrency)
+		provider := &blockingProvider{fakeProvider: fakeProvider{position: "101"}, release: make(chan struct{})}
+		s := NewSchedule(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
+		var due []int64
+		var err error
+		done := make(chan struct{})
+		go func() {
+			due, err = s.Due(t.Context())
+			close(done)
+		}()
 
-	due, err := s.Due(t.Context())
+		synctest.Wait()
+		provider.mu.Lock()
+		inFlight := provider.inFlight
+		provider.mu.Unlock()
+		close(provider.release)
+		<-done
 
-	require.NoError(t, err)
-	assert.Len(t, due, 3*checkConcurrency)
-	assert.Equal(t, checkConcurrency, provider.most)
+		assert.Equal(t, checkConcurrency, inFlight, "the checks Due started before the first ended")
+		require.NoError(t, err)
+		assert.Len(t, due, 3*checkConcurrency)
+		assert.Equal(t, checkConcurrency, provider.most)
+	})
 }
 
 // Checks not done within the run's budget start nothing.

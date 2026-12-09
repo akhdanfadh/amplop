@@ -103,14 +103,6 @@ SELECT id, connected_account_id, from_address, to_addresses, cc_addresses,
     provider_thread_id, created_at, sent_at, sent_again_as, dismissed_at
 FROM outgoing_messages WHERE id = @id;
 
--- name: LockOutgoingMessage :one
--- No key column changes, so foreign key checks on the row need not wait.
-SELECT id, connected_account_id, from_address, to_addresses, cc_addresses,
-    bcc_addresses, subject, body, amplop_message_id, in_reply_to,
-    internet_references, status, failure, provider_message_id,
-    provider_thread_id, created_at, sent_at, sent_again_as, dismissed_at
-FROM outgoing_messages WHERE id = @id FOR NO KEY UPDATE;
-
 -- name: UpdateOutgoingMessageStatus :one
 UPDATE outgoing_messages SET
     status = @status,
@@ -132,23 +124,21 @@ UPDATE connected_accounts SET email = @email WHERE id = @id;
 -- name: LockOutgoingMessageAccount :exec
 -- Locks the account a message is sent from, which a send step may give
 -- Gmail's address. A disconnect deletes the account, then its messages, so
--- the account is locked before the message too; no key column changes, so
--- a send being saved from the account need not wait.
+-- the account is locked before the message is written; no key column
+-- changes, so a send being saved from the account need not wait.
 SELECT ca.id
 FROM connected_accounts ca
 JOIN outgoing_messages om ON om.connected_account_id = ca.id
 WHERE om.id = @id
 FOR NO KEY UPDATE OF ca;
 
--- name: LockOutgoingMessageMember :one
--- The share lock waits for a deactivation in progress, so the member's flag
--- is read after it, before provider work.
+-- name: ReadOutgoingMessageMember :one
+-- Whether the member a message is sent for is deactivated.
 SELECT (NOT m.active)::boolean AS deactivated
 FROM outgoing_messages om
 JOIN connected_accounts ca ON ca.id = om.connected_account_id
 JOIN members m ON m.id = ca.user_id
-WHERE om.id = @id
-FOR SHARE OF m;
+WHERE om.id = @id;
 
 -- name: LockMemberOutgoingMessage :one
 -- A message belongs to its account's owner. No key column changes, so
