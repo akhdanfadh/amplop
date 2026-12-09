@@ -3633,14 +3633,24 @@ lookup works, catches nothing either one misses.
 When the inside of a part is rebuilt, e.g. a feature's service or its
 storage, its tests come first:
 
-1. Write the part's tests at the places above, green on the old code,
-   and commit.
-2. Rebuild the inside, with those tests untouched, and commit.
-3. Green means the behaviour was kept.
-4. Delete the old tests and the fakes.
+1. Write the part's tests at the six places above, green on the old
+   code, and commit. A storage test calls the store's methods directly,
+   never a service: a rebuilt constructor may take other arguments,
+   which no rename can follow.
+2. Rename or retype what the rebuild changes, e.g. a function or an
+   argument's type, in the code and in every test, old and new, and
+   nothing else, then commit. The compiler checks a rename, and no test's
+   check changes its meaning.
+3. Rebuild the inside, with the tests at the six places untouched, and
+   commit. Green means the behaviour was kept. An old test outside the
+   six places that no longer compiles, e.g. one that fakes an interface
+   the rebuild merged away, may go in this commit once a new test holds
+   its promise.
+4. Delete the remaining old tests and the fakes.
 
 No commit changes a part's inside and its tests at these places
-together, or step 3 would show nothing.
+together, except a rename or retype that changes nothing else, or green
+would show nothing.
 
 ### Server tests
 
