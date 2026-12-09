@@ -212,7 +212,7 @@ export const undoFailed = "Couldn't undo";
 
 /**
  * undoTooltip is Undo's tooltip: its name and the keys that undo, as the
- * platform's keyboard writes them (DESIGN.md "Wording").
+ * platform's keyboard writes them (shortcutModifier).
  */
 export function undoTooltip(keys: string): string {
   return `${undoName} (${keys})`;

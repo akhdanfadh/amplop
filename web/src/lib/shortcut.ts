@@ -40,7 +40,7 @@ export type ShortcutModifier = "Cmd" | "Ctrl";
  * shortcutModifier returns the modifier key that shortcuts name on the
  * platform userAgent describes, the browser's own by default: Cmd on Apple
  * keyboards, Ctrl on the rest. Words, not the Command symbol, which no
- * keyboard types (DESIGN.md "Wording").
+ * keyboard types.
  */
 export function shortcutModifier(userAgent: string = navigator.userAgent): ShortcutModifier {
   return /Mac|iPhone|iPad/.test(userAgent) ? "Cmd" : "Ctrl";

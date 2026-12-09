@@ -222,24 +222,23 @@ Up to date shows only on the page whose job is that status (Connected accounts);
 - Sentence case.
   Buttons are a verb and what it acts on, and the verb carries into the result ("Archive", "Conversation archived").
   Gmail's own names win where members know them: "Not spam".
-  The Undo bar's title is the result alone ("Archived"), as its second line names the conversation; Delete's reads "Moved to Trash", as Gmail says, since it moves the conversation rather than deleting it for good.
 - Errors say what happened and what to do; no "Sorry", "Oops", or exclamation marks.
 - Full sentences end with a period; labels, buttons, headings, and badges do not.
 - No em dashes or curly quotes.
-- Digits, with a comma for thousands ("2,140 messages").
-- Placeholders show a format ("name@example.com"), never instructions.
+- Digits, with a comma for thousands ("2,140 messages", `formatCount`).
+- A form field's placeholder shows a format ("name@example.com"), never instructions; a search or filter box's may name what it searches.
 
-| Use                       | Means                                          | Not              |
-| ------------------------- | ---------------------------------------------- | ---------------- |
-| member                    | A person who signs in to amplop                | user, customer   |
-| account                   | A connected mailbox (one Gmail address)        | mailbox, inbox   |
-| this amplop               | The installation, in admin text                | instance, server |
-| conversation              | One list row, a thread                         | thread           |
-| message                   | One email in a conversation                    | mail item        |
-| label                     | A Gmail label (IMAP folders later shown alike) | tag              |
-| sync                      | Copying mail from the provider                 | fetch, import    |
-| Trash, Spam, Archive      | As Gmail names them                            | Bin, Junk        |
-| two-factor authentication | Short: two-factor                              | 2FA, MFA, TOTP   |
+| Use                       | Means                                   | Not              |
+| ------------------------- | --------------------------------------- | ---------------- |
+| member                    | A person who signs in to amplop         | user, customer   |
+| account                   | A connected mailbox (one Gmail address) | mailbox, inbox   |
+| this amplop               | The installation, in admin text         | instance, server |
+| conversation              | One list row, a thread                  | thread           |
+| message                   | One email in a conversation             | mail item        |
+| label                     | A Gmail label                           | tag              |
+| sync                      | Copying mail from the provider          | fetch, import    |
+| Trash, Spam, Archive      | As Gmail names them                     | Bin, Junk        |
+| two-factor authentication | Short: two-factor                       | 2FA, MFA, TOTP   |
 
 ## Known limits
 
