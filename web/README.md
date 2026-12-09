@@ -222,45 +222,24 @@ pnpm exec vp test run src/lib/theme.browser.test.tsx
 ```
 
 `make check` runs both projects, headless.
+`pnpm exec vp test list` prints every test's title without running a test.
 
 ### A browser test
 
 A browser test renders with `render` from `vitest-browser-react`, finds elements with `page`, and acts with `userEvent` from `vite-plus/test/browser/context`, which sends real browser input.
-`src/test/browser-setup.ts` loads the app's stylesheet first, so components lay out, hide, and show as they do in the app, and then the app's font: it is declared `font-display: swap`, so text would otherwise draw in a fallback font first and change width when the font arrives, part-way through a test that measures.
 
-React Aria's Virtualizer stops virtualizing, and keeps lists at their top, when `NODE_ENV` is `test`, as Vitest sets it, unless `VIRT_ON` is set; the browser project sets it (`vite.config.ts`), so a list test sees the list as the app has it.
 Scroll a virtualized list with the keyboard, e.g. End, which React Aria scrolls itself.
-
-Message bodies for the message view's frame come from `src/test/message-server.ts`, which serves them on the test page's origin with the headers the Go server's body route sends.
 
 ### Which harness a test uses
 
-`appRouter(address, server)` (`src/test/app-router.ts`) is the app's router, built by `buildRouter` in `src/router.tsx` as `getRouter` builds the app's, loaded at the address; the test renders it in a `RouterProvider`.
-It differs from the app's in three ways: its history is in memory, at the address the test gives; a failed read is not tried again, which would wait 1 s and then 2 s (`src/api/retry.test.ts` holds those rules); and the test mounts it in a `<div>`, not on the document as the app does.
-So it renders the root route's `AppShell` without the `<html>` and `<body>` around it: React's own `<body>` there makes a later event loop forever ([react#35480](https://github.com/react/react/issues/35480)), and a hanging test never fails by itself, since its timer runs on the frozen page.
-`src/test/app-router.browser.test.tsx` checks that React leaves the page's `<body>` alone; `make` stops the web tests after five minutes.
-
-A component that needs a router around it, for a link, a navigation, or a leave warning, gets one from `stubRouter` (`src/test/stub-router.tsx`).
-It renders the component as the page at an address, beside blank pages to leave to, each only a heading with its path, with an optional layout around them, and returns the router, the query client, and the screen:
-
-```tsx
-const { router } = await stubRouter(<ComposeForm {...props} />, {
-  pages: ["/elsewhere"],
-});
-await router.navigate({ href: "/elsewhere" });
-await expect.element(page.getByRole("heading", { name: "/elsewhere" })).toBeVisible();
-```
-
-The stub holds nothing of the app's routes: no guard, loader, search rule, or root component.
-
-A component that needs no router gets none: `render`, inside a `QueryClientProvider` when it reads the API.
-With or without the stub, the query client is `testQueryClient()` (`src/test/query-client.ts`), which does not try a failed read again; `stubRouter` makes one unless the test passes its own as `client`.
-Only the transport's own tests (`src/api/retry.test.ts`, `timeout.test.ts`, `offline.test.ts`) build a `QueryClient` themselves, from the options they test.
+`AGENTS.md` "Which harness a test uses" says which a test takes; the doc comments of `appRouter`, `stubRouter` and `testQueryClient` say how to use each.
+A component's test that needs no router renders it with `render`, inside a `QueryClientProvider` when it reads the API.
+Only the transport's own tests build a `QueryClient` themselves, from the options they test.
 
 ### Faking the API
 
 A test fakes the API by faking `fetch`, with the fake server in `src/test/server.ts`.
-Only the transport's tests named above and `src/api/transport.test.ts` stub `fetch` by hand.
+Only the transport's own tests stub `fetch` by hand.
 
 ```ts
 const server = fakeServer(memberSession);
@@ -273,35 +252,18 @@ server.on("POST", "/api/v0/connected-accounts/{id}/sync", ({ params }) =>
 const router = await appRouter("/mail/inbox", server);
 ```
 
-- `on` answers a method at a path from then on.
-  Of two routes that match, the one with fewer parameters answers, then the later one, so a test replaces a route by adding it again.
-  To answer once, register with `once`: the earlier route answers again afterwards.
-- A handler gets the request (`url`, `params`, the parsed JSON `body`, `headers`) and returns a `Response`, built with `data(value, status)` for the API's `{ data }` or `problem(status, type, more)` for Problem Details with the required members, `Retry-After` from `retryAfter`.
-  Its second argument, `earlier`, answers as the route it replaced does, e.g. after a wait.
-- To hold an answer, the handler awaits the promise of `held()`, which the test resolves: `const answer = held()`, `await answer.promise` in the handler, then `answer.resolve()`.
-  It stands in for `Promise.withResolvers()`, a type error under `tsconfig.json`'s `lib`, which also types the app's code.
-  To lose the answer after the server acted, as a dropped connection does, the handler ends with `return lose()`, and `fetch` rejects.
-- The server answers as a quiet amplop, one with nothing to report: setup is done, the session read answers its `session`, the member has no connected account and syncing runs, system email is saved and tested (`testedSystemEmail`), and registration is closed.
-  Those are the reads the signed-in frame and sign-in make on their own (the sync banner, an administrator's setup reminder, sign-in's registration link), so a test adds only its page's routes; its own route for one of them replaces the quiet answer.
-  `memberSession` and `adminSession` are the two sessions; `fakeServer()` without one is a visitor's server.
-  `server.session = undefined` ends the session: every operation that needs one then answers a 401 `unauthenticated`.
-- `server.requests` holds every request (method, path with search, body, headers).
-- `appRouter` installs its server; another test calls `server.install()`, which puts the server in `fetch`'s place.
+A handler returns a response, e.g. `data(value, status)` or `problem(status, type, more)`, and may await `held()` or call `lose()`.
+`fakeServer(session)` takes the session the API answers with, e.g. `memberSession`.
+The doc comments of `Server`, `fakeServer`, `held` and `lose` say what each does.
+`appRouter` installs its server; another test calls `server.install()`.
 
-Mail pages use `mailApi` (`src/test/mail-api.ts`), which holds conversations, accounts, and places and answers mail's operations as the server does, on a fake server of its own: `appRouter(address, api.server)`, and `api.server.on(...)` for a route of the test's own.
-Its typed factories build the values several test files need, each taking what varies and the fields to override: `conversation(n)`, `listedAccount(id, email)`, `message(row)` (the one message of a conversation), and `outgoingMessage()`.
-`api.messages[row.id] = [message(row)]` gives a conversation's read its messages; a message's content answers as `noContent`, nothing to show, unless the test adds its own route.
+Mail pages use `mailApi`, which answers mail's operations as the server does, on a fake server of its own: `appRouter(address, api.server)`.
+Its factories build the values several test files need: `conversation(n)`, `listedAccount(id, email)`, `message(row)`, and `outgoingMessage()`.
 
 ### Setup and cleanup
 
-Before every test file, `src/test/setup.ts` loads the app's Zod settings (`src/zod-config.ts`), as `src/router.tsx` does for the app, so a schema's errors read in the app's words in every test.
-
 Cleanup is central (`AGENTS.md` "Setup and cleanup").
-Three test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup below clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), and `src/features/mail/conversations/folds.browser.test.tsx` (the page gets its real `sessionStorage` back before the test goes on).
-
-After each browser test `src/test/browser-setup.ts`, in this order: unmounts what the test rendered; ends the member's data in every query client the harness made, as the end of a session does (`clearTabAccountData`: mail's collections, the undo bar, the folds), and cancels the reads still running (`endQueryClients` in `src/test/query-client.ts`); closes the toasts; sets the connection back online; and clears `localStorage` and `sessionStorage`.
-The harness knows the clients `testQueryClient()` made and the client of `appRouter`'s router.
-Vitest runs the hooks after a test in reverse order of registration: the file's own, then `browser-setup.ts`'s, then `setup.ts`'s, so the page is gone and its reads are cancelled before the unanswered requests are checked.
+Three test files are the exception: each calls `vi.restoreAllMocks()` or `vi.unstubAllGlobals()` itself, to put a real global or method back before its test ends, because something reads it before the next test: `src/lib/local-store.browser.test.tsx` (the cleanup after each test, in `src/test/browser-setup.ts`, clears the real `Storage`), `src/root.browser.test.tsx` (React Aria rereads the browser's language), and `src/features/mail/conversations/folds.browser.test.tsx` (the page gets its real `sessionStorage` back before the test goes on).
 
 ### Time
 
@@ -320,33 +282,8 @@ await clock.advance(sendPollMs);
 expect(reads.outbox).toBe(2);
 ```
 
-`fakeClock` fakes `setTimeout`, `setInterval`, and `Date` together, for a browser test or a unit test, and leaves frames (`requestAnimationFrame`), `performance.now`, and microtasks real, since React and React Aria draw on those.
-Time then stands still until the test moves it.
-`clock.advance(ms)` runs each timer that comes due, in order, and returns once the page has drawn what they changed.
 The last two lines above prove that nothing happened.
-
-What a test author must know about a fake clock in browser mode (`clock.ts` says how each was checked):
-
-- Call `fakeClock()` before the test renders.
-  A timer the app set on the real clock stays real.
-- Only `clock.advance` moves the clock.
-  A retrying wait (`expect.element`, `expect.poll`, and `waitFor` and `repeatUntil` from `src/test/wait.ts`) and an action on an element run on the real clock and leave the fake one where it is.
-  So a check that a timer fired holds only after the clock moved by the app's own constant, and a check that something has not happened yet needs no margin.
-- A zero-delay timer runs on the real clock, as in a browser.
-  TanStack Query hands a result to its components through `setTimeout(0)`, so an answer shows while a retrying assertion waits; `clock.advance` waits for one round of them, so a plain `expect` after a read needs `await clock.advance(0)` first.
-- A poll that comes due while its read is still running joins that read.
-  Between two polls, wait for the first one's answer: what it shows, or `client.isFetching()` back at 0.
-- `advance` gives the page a turn after each timer it runs, so a long move across a short interval is slow: 16 s across a 100 ms poll took 0.6 s.
-- The transport gives up on a request after 15 s of the fake clock, so an answer held across a longer move fails as a timeout.
-  A fake server's handler that waits with `setTimeout` waits on the fake clock.
-
-One app timer reads a clock `fakeClock` leaves real: an alert dialog's confirming button ignores a mouse or touch press within a double-click (`doubleClickTime`) of the dialog opening, by `performance.now`.
-A test gets past it with `pressInDialog("Discard")` (`src/test/dialog.ts`), which waits for the button named exactly that in the open alert dialog, focuses it, and presses Enter: a keyboard press counts at once.
-The guard's own tests (`src/components/ui/alert-dialog.browser.test.tsx`) set `performance.now` themselves.
-
-### Where tests live
-
-The tests of the whole app, in `src`: `entry-paths` (the addresses the server links), `session-end` (a session that ends on an open page), `guards` (the route table's guards), `signed-out-pages` (what every signed-out page does), and `router` and `root` (the app router's options and the root route).
+`fakeClock`'s doc comment says what it fakes, what `advance` waits for, and what a test author must know in browser mode.
 
 ## Styling and components
 
