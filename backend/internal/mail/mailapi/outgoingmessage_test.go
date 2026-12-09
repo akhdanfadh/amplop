@@ -109,7 +109,7 @@ func requestSend(api *httpapi.API, key, body string) *httptest.ResponseRecorder 
 }
 
 func newOutgoingMessagesAPI(messages *fakeOutgoingMessages) *httpapi.API {
-	return newAPI(discard, memberCheck, Services{OutgoingMessages: messages, Connections: &fakeConnections{}})
+	return newAPI(discard, memberCheck, Services{OutgoingMessages: messages, ConnectedAccounts: gmailOffered()})
 }
 
 // ========================

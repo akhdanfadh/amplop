@@ -104,14 +104,15 @@ func Serve(ctx context.Context, cfg config.Config, now func() time.Time, logger 
 	return listen(ctx, listener, api.Handler(), logger)
 }
 
-// googleClient returns the Google client for settings, or nil when there
-// are none. It sends members back to redirectURL after a connect, and
-// counts tokens' lifetimes by now.
+// googleClient returns the Google client for settings, one without
+// credentials when there are none. It sends members back to redirectURL
+// after a connect, and counts tokens' lifetimes by now.
 func googleClient(settings *config.Google, redirectURL string, now func() time.Time) *google.Client {
-	// Without a client, mail.New builds no Gmail feature, so Gmail is not
-	// offered.
+	// Without credentials the client reports itself not configured, and
+	// connected accounts then offer no Gmail. A nil client stored in a
+	// feature's interface would pass a nil check and fail at its first call.
 	if settings == nil {
-		return nil
+		return google.New(google.Settings{}, now)
 	}
 	return google.New(google.Settings{
 		ClientID:     settings.ClientID,

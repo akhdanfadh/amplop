@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
+	"log/slog"
 	"time"
 
 	"amplop/internal/util/memberid"
@@ -19,7 +19,7 @@ import (
 // a new one, through [AccessToken.Refused].
 const tokenRenewBefore = 5 * time.Minute
 
-// Errors [Access.Token] returns. None includes a token or email.
+// Errors [Service.Token] returns. None includes a token or email.
 var (
 	// ErrNeedsReconnect means Google refused the account's refresh token,
 	// now or before, and provider work for it waits until the member
@@ -33,13 +33,14 @@ var (
 	ErrTokenUnreadable = errors.New("connected account's refresh token is unreadable")
 	// ErrCredentialChanged means the account's credential changed, or the
 	// account went, after it was read: storage returns it for a write
-	// meant for the credential read, and [Access.Token] after a second change.
+	// meant for the credential read, and [Service.Token] after a second
+	// change.
 	ErrCredentialChanged = errors.New("connected account's credential changed")
 )
 
 // ErrRefreshRefused means Google refused a refresh token: it was revoked,
-// expired, or dropped. Google's side returns it; [Access.Token] records the
-// account as needing a reconnect.
+// expired, or dropped. Google's side returns it; [Service.Token] records
+// the account as needing a reconnect.
 var ErrRefreshRefused = errors.New("google refused the refresh token")
 
 // ErrRefreshFailed means Google's token endpoint failed to answer a
@@ -48,52 +49,66 @@ var ErrRefreshRefused = errors.New("google refused the refresh token")
 var ErrRefreshFailed = errors.New("google failed to refresh the token")
 
 // AccessToken is a short-lived token for one account's Gmail, about an
-// hour at Google. It is never stored, and printing it with any verb or
-// saving it as JSON shows nothing.
+// hour at Google. It is never stored. It prints and logs as a placeholder,
+// and encoders refuse it, as its [sensitive.Text] does.
 type AccessToken struct {
-	value string
-	// keptBy is the [Access] that handed the token out and keeps it, nil
+	text sensitive.Text
+	// keptBy is the [Service] that handed the token out and keeps it, nil
 	// for one from [NewAccessToken].
 	keptBy *keeper
 }
 
-// keeper is the [Access] keeping an access token for account accountID.
+// keeper is the [Service] keeping an access token for account accountID.
 type keeper struct {
-	access    *Access
+	service   *Service
 	accountID int64
 }
 
-// NewAccessToken returns value as an access token no [Access] keeps.
+// NewAccessToken returns value as an access token no [Service] keeps.
 func NewAccessToken(value string) AccessToken {
-	return AccessToken{value: value}
+	return AccessToken{text: sensitive.NewText(value)}
 }
 
 // Reveal returns the token itself, for the request that carries it.
 func (t AccessToken) Reveal() string {
-	return t.value
+	return t.text.Reveal()
 }
 
-// Refused tells the [Access] that handed t out that the provider refused
+// IsZero reports whether t holds no token, e.g. before a step took one.
+func (t AccessToken) IsZero() bool {
+	return t.text.IsZero()
+}
+
+// Format writes the placeholder for every verb, as [sensitive.Text.Format]
+// does. It implements [fmt.Formatter].
+func (t AccessToken) Format(f fmt.State, verb rune) {
+	t.text.Format(f, verb)
+}
+
+// LogValue returns the placeholder, as [sensitive.Text.LogValue] does. It
+// implements [slog.LogValuer].
+func (t AccessToken) LogValue() slog.Value {
+	return t.text.LogValue()
+}
+
+// MarshalText returns an error, as [sensitive.Text.MarshalText] does, so
+// JSON and every other encoder that asks for text refuses the token, e.g.
+// in a job step's saved output. It implements [encoding.TextMarshaler].
+func (t AccessToken) MarshalText() ([]byte, error) {
+	return t.text.MarshalText()
+}
+
+// Refused tells the [Service] that handed t out that the provider refused
 // it, e.g. after the member revoked amplop's access at Google, so its next
-// [Access.Token] for the account trades the refresh token again rather
+// [Service.Token] for the account trades the refresh token again rather
 // than handing t out. It does nothing for a token from [NewAccessToken].
 //
 // DESIGN: the provider's client calls it where it sees the refusal, so no
 // feature that calls the provider has to.
 func (t AccessToken) Refused() {
 	if t.keptBy != nil {
-		t.keptBy.access.refused(t.keptBy.accountID, t.value)
+		t.keptBy.service.refused(t.keptBy.accountID, t)
 	}
-}
-
-// String returns a placeholder, so printing the token leaks nothing.
-func (t AccessToken) String() string {
-	return "AccessToken{...}"
-}
-
-// GoString returns the same placeholder for %#v.
-func (t AccessToken) GoString() string {
-	return t.String()
 }
 
 // Renewal is what Google returns for a refresh token.
@@ -102,21 +117,11 @@ type Renewal struct {
 	// Expiry is when the access token stops working; zero when Google did
 	// not say.
 	Expiry time.Time
-	// RefreshToken replaces the saved one; empty when Google keeps it.
-	RefreshToken string `json:"-"`
+	// RefreshToken replaces the saved one; zero when Google keeps it.
+	RefreshToken sensitive.Text
 }
 
-// String returns r without its tokens.
-func (r Renewal) String() string {
-	return fmt.Sprintf("Renewal{Replaced: %t}", r.RefreshToken != "")
-}
-
-// GoString returns the same for %#v.
-func (r Renewal) GoString() string {
-	return r.String()
-}
-
-// AccessState is what [Access.Token] reads about an account before calling
+// AccessState is what [Service.Token] reads about an account before calling
 // Google.
 type AccessState struct {
 	UserID     memberid.ID
@@ -127,71 +132,12 @@ type AccessState struct {
 	Deactivated bool
 }
 
-// refresher is Google's side of [Access.Token].
-type refresher interface {
-	// Refresh trades refreshToken for an access token. It returns
-	// [ErrRefreshRefused] when Google refuses refreshToken.
-	Refresh(ctx context.Context, refreshToken string) (Renewal, error)
-}
-
-// opener opens saved refresh tokens.
-type opener interface {
-	Open(id string, ciphertext []byte, owner string) (sensitive.Text, error)
-}
-
-// keyring opens saved refresh tokens and seals their replacements.
-type keyring interface {
-	sealer
-	opener
-}
-
-// accessStorage keeps what [Access.Token] reads and changes.
-type accessStorage interface {
-	// ReadConnectedAccountAccess returns account accountID's state, or
-	// [ErrNotFound] when there is no such account.
-	ReadConnectedAccountAccess(ctx context.Context, accountID int64) (AccessState, error)
-
-	// ReplaceConnectedAccountToken saves next as account accountID's credential if
-	// its ciphertext is still current. It returns [ErrCredentialChanged]
-	// otherwise, including when the account went.
-	ReplaceConnectedAccountToken(ctx context.Context, accountID int64, current []byte, next Credential) error
-
-	// MarkConnectedAccountReconnect records at as when account accountID started needing
-	// a reconnect, keeping an earlier time, if its ciphertext is still
-	// current. It returns [ErrCredentialChanged] otherwise, including when the
-	// account went.
-	MarkConnectedAccountReconnect(ctx context.Context, accountID int64, current []byte, at time.Time) error
-}
-
-// Access hands out access tokens for connected accounts, for the jobs that
-// call Gmail. It exists only when a Google client is configured.
-//
-// DESIGN: Each account's access token is kept in memory and handed out again
-// until shortly before it expires, while every call still reads the account:
-// a schedule that checks every account each minute would otherwise trade
-// every refresh token at Google each minute. It is never stored.
-type Access struct {
-	storage    accessStorage
-	encryption keyring
-	google     refresher
-	now        func() time.Time
-
-	mu   sync.Mutex
-	kept map[int64]keptToken
-}
-
-// keptToken is an access token [Access] hands out again, with when it
+// keptToken is an access token [Service] hands out again, with when it
 // expires and the sealed refresh token it was traded for.
 type keptToken struct {
 	token      AccessToken
 	expiry     time.Time
 	ciphertext []byte
-}
-
-// NewAccess returns token access given storage, the keys that sealed the
-// refresh tokens, a configured Google client, and a clock.
-func NewAccess(storage accessStorage, encryption keyring, google refresher, now func() time.Time) *Access {
-	return &Access{storage: storage, encryption: encryption, google: google, now: now, kept: make(map[int64]keptToken)}
 }
 
 // Token returns an access token for account accountID's Gmail: one it traded at
@@ -201,40 +147,44 @@ func NewAccess(storage accessStorage, encryption keyring, google refresher, now 
 // account, just before returning; a job that must not act for an account gone
 // or a member deactivated since checks again where it acts.
 //
-// It returns [ErrNotFound] when the account is gone, [ErrDeactivated],
-// [ErrNeedsReconnect] when Google refuses the refresh token, now or before,
-// [ErrTokenUnreadable], [ErrCredentialChanged] when the credential changed
-// twice while this call held it, an error wrapping [ErrRefreshFailed] when
-// Google's token endpoint failed, and any other error, e.g. storage's, as a
-// failure that may pass.
+// It returns [ErrNotConfigured] without credentials, [ErrNotFound] when
+// the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when Google
+// refuses the refresh token, now or before, [ErrTokenUnreadable],
+// [ErrCredentialChanged] when the credential changed twice while this call
+// held it, an error wrapping [ErrRefreshFailed] when Google's token endpoint
+// failed, and any other error, e.g. storage's, as a failure that may pass.
 //
 // DESIGN: a refresh token Google replaces is left alone at Google, not revoked:
 // revoking it would end the grant the replacement belongs to.
-func (a *Access) Token(ctx context.Context, accountID int64) (AccessToken, error) {
-	token, err := a.token(ctx, accountID)
+func (s *Service) Token(ctx context.Context, accountID int64) (AccessToken, error) {
+	provider, err := s.configured()
+	if err != nil {
+		return AccessToken{}, err
+	}
+	token, err := s.token(ctx, provider, accountID)
 	// A credential that changed while this call held it, by a reconnect or
 	// another job's replacement, is read again once: the new one may work
 	// where the old did not.
 	if errors.Is(err, ErrCredentialChanged) {
-		return a.token(ctx, accountID)
+		return s.token(ctx, provider, accountID)
 	}
 	return token, err
 }
 
 // forget drops the access token kept for account accountID.
-func (a *Access) forget(accountID int64) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.kept, accountID)
+func (s *Service) forget(accountID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.kept, accountID)
 }
 
 // refused drops the access token kept for account accountID if it is
-// still value, which the provider refused; a newer one traded since stays.
-func (a *Access) refused(accountID int64, value string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if kept, ok := a.kept[accountID]; ok && kept.token.value == value {
-		delete(a.kept, accountID)
+// still token, which the provider refused; a newer one traded since stays.
+func (s *Service) refused(accountID int64, token AccessToken) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if kept, ok := s.kept[accountID]; ok && kept.token.Reveal() == token.Reveal() {
+		delete(s.kept, accountID)
 	}
 }
 
@@ -242,28 +192,30 @@ func (a *Access) refused(accountID int64, value string) {
 // accountID: the account exists, needs no reconnect, its member is active,
 // and its refresh token opens. It asks Google nothing, so it suits a step
 // that only writes amplop's own data. It returns the same stop errors as
-// [Access.Token]: [ErrNotFound], [ErrDeactivated], [ErrNeedsReconnect], or
-// [ErrTokenUnreadable]; any other error is storage's.
-func (a *Access) Check(ctx context.Context, accountID int64) error {
-	state, err := a.read(ctx, accountID)
+// [Service.Token]: [ErrNotConfigured], [ErrNotFound], [ErrDeactivated],
+// [ErrNeedsReconnect], or [ErrTokenUnreadable]; any other error is
+// storage's.
+func (s *Service) Check(ctx context.Context, accountID int64) error {
+	if _, err := s.configured(); err != nil {
+		return err
+	}
+	state, err := s.read(ctx, accountID)
 	if err != nil {
 		return err
 	}
-	_, err = a.encryption.Open(state.Credential.KeyID, state.Credential.Ciphertext, tokenOwner(state.UserID, accountID))
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrTokenUnreadable, err)
-	}
-	return nil
+	_, err = s.open(state.UserID, accountID, state.Credential)
+	return err
 }
 
-// token is one attempt of [Access.Token], returning [ErrCredentialChanged]
-// when the credential it read changed before it could write.
-func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error) {
+// token is one attempt of [Service.Token] with provider, returning
+// [ErrCredentialChanged] when the credential it read changed before it
+// could write.
+func (s *Service) token(ctx context.Context, provider Provider, accountID int64) (AccessToken, error) {
 	// 1. Read the account, and stop before Google for one whose provider
 	// work has stopped, dropping any token kept for it.
-	state, err := a.read(ctx, accountID)
+	state, err := s.read(ctx, accountID)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrDeactivated) || errors.Is(err, ErrNeedsReconnect) {
-		a.forget(accountID)
+		s.forget(accountID)
 	}
 	if err != nil {
 		return AccessToken{}, err
@@ -272,22 +224,22 @@ func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error
 	// 2. Open the refresh token. An unreadable one is not recorded as
 	// needing a reconnect: a worker started with a wrong key list would
 	// mark every account.
-	refreshToken, err := openToken(a.encryption, state.UserID, accountID, state.Credential)
+	refreshToken, err := s.open(state.UserID, accountID, state.Credential)
 	if err != nil {
 		return AccessToken{}, err
 	}
 
 	// 3. Hand out the token kept for this credential while it lasts. A
 	// reconnect or a replacement saved other bytes, so it is traded anew.
-	if token, ok := a.keptFor(accountID, state.Credential.Ciphertext); ok {
+	if token, ok := s.keptFor(accountID, state.Credential.Ciphertext); ok {
 		return token, nil
 	}
 
 	// 4. Trade it at Google. A refusal is recorded only against the token
 	// refused: one a reconnect saved meanwhile has not been tried.
-	renewal, err := a.google.Refresh(ctx, refreshToken.Reveal())
+	renewal, err := provider.Refresh(ctx, refreshToken)
 	if errors.Is(err, ErrRefreshRefused) {
-		if err := a.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential.Ciphertext, a.now().UTC()); err != nil {
+		if err := s.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential.Ciphertext, s.now().UTC()); err != nil {
 			return AccessToken{}, err
 		}
 		return AccessToken{}, ErrNeedsReconnect
@@ -299,12 +251,12 @@ func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error
 	// 5. Save a replacement before the access token is used, so the old
 	// refresh token is dropped only once the new one is stored.
 	saved := state.Credential.Ciphertext
-	if renewal.RefreshToken != "" {
-		next, err := seal(a.encryption, state.UserID, accountID, renewal.RefreshToken)
+	if !renewal.RefreshToken.IsZero() {
+		next, err := s.seal(state.UserID, accountID, renewal.RefreshToken)
 		if err != nil {
 			return AccessToken{}, err
 		}
-		if err := a.storage.ReplaceConnectedAccountToken(ctx, accountID, saved, next); err != nil {
+		if err := s.storage.ReplaceConnectedAccountToken(ctx, accountID, saved, next); err != nil {
 			return AccessToken{}, err
 		}
 		saved = next.Ciphertext
@@ -313,7 +265,7 @@ func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error
 	// 6. Read the account again, so a disconnect, deactivation, or refusal
 	// while Google answered stops the job too, and a credential changed
 	// meanwhile is read again.
-	latest, err := a.read(ctx, accountID)
+	latest, err := s.read(ctx, accountID)
 	if err != nil {
 		return AccessToken{}, err
 	}
@@ -323,19 +275,19 @@ func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error
 
 	// 7. Keep it for the next calls, under the credential now saved, as a
 	// token that can report its refusal.
-	renewal.AccessToken.keptBy = &keeper{access: a, accountID: accountID}
-	a.keep(accountID, renewal, saved)
+	renewal.AccessToken.keptBy = &keeper{service: s, accountID: accountID}
+	s.keep(accountID, renewal, saved)
 	return renewal.AccessToken, nil
 }
 
 // keptFor returns the access token kept for account accountID if it was
 // traded for the sealed refresh token ciphertext and more than
 // tokenRenewBefore remains of it.
-func (a *Access) keptFor(accountID int64, ciphertext []byte) (AccessToken, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	kept, ok := a.kept[accountID]
-	if !ok || !bytes.Equal(kept.ciphertext, ciphertext) || !a.now().Before(kept.expiry.Add(-tokenRenewBefore)) {
+func (s *Service) keptFor(accountID int64, ciphertext []byte) (AccessToken, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept, ok := s.kept[accountID]
+	if !ok || !bytes.Equal(kept.ciphertext, ciphertext) || !s.now().Before(kept.expiry.Add(-tokenRenewBefore)) {
 		return AccessToken{}, false
 	}
 	return kept.token, true
@@ -344,26 +296,26 @@ func (a *Access) keptFor(accountID int64, ciphertext []byte) (AccessToken, bool)
 // keep keeps renewal's access token for account accountID, traded for the
 // sealed refresh token ciphertext, unless Google gave no expiry, and drops
 // the expired tokens of other accounts, e.g. one disconnected since.
-func (a *Access) keep(accountID int64, renewal Renewal, ciphertext []byte) {
+func (s *Service) keep(accountID int64, renewal Renewal, ciphertext []byte) {
 	if renewal.Expiry.IsZero() {
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := a.now()
-	for id, kept := range a.kept {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for id, kept := range s.kept {
 		if !now.Before(kept.expiry) {
-			delete(a.kept, id)
+			delete(s.kept, id)
 		}
 	}
-	a.kept[accountID] = keptToken{token: renewal.AccessToken, expiry: renewal.Expiry, ciphertext: ciphertext}
+	s.kept[accountID] = keptToken{token: renewal.AccessToken, expiry: renewal.Expiry, ciphertext: ciphertext}
 }
 
 // read returns account accountID's state. It returns [ErrNotFound],
 // [ErrDeactivated], or [ErrNeedsReconnect] when provider work for it has
 // stopped.
-func (a *Access) read(ctx context.Context, accountID int64) (AccessState, error) {
-	state, err := a.storage.ReadConnectedAccountAccess(ctx, accountID)
+func (s *Service) read(ctx context.Context, accountID int64) (AccessState, error) {
+	state, err := s.storage.ReadConnectedAccountAccess(ctx, accountID)
 	if err != nil {
 		return AccessState{}, err
 	}

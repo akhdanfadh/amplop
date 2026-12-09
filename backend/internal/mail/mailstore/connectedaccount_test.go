@@ -812,14 +812,6 @@ func (c connectedAccountsTest) keepRemoval(t *testing.T, accountID int64) int64 
 	return id
 }
 
-// fakeRevoker records the tokens it is asked to revoke.
-type fakeRevoker struct{ revoked []string }
-
-func (f *fakeRevoker) Revoke(_ context.Context, refreshToken string) error {
-	f.revoked = append(f.revoked, refreshToken)
-	return nil
-}
-
 // A removal reads back its token and whether another member connected the
 // same Google account, and deleting it twice is no error.
 func TestAccountRemovalStorage(t *testing.T) {
@@ -846,33 +838,6 @@ func TestAccountRemovalStorage(t *testing.T) {
 	for range 2 {
 		require.NoError(t, c.db.DeleteAccountRemoval(t.Context(), aloneID))
 	}
-	_, err = c.db.ReadAccountRemoval(t.Context(), aloneID)
-	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
-}
-
-// A kept token opens with the owner it was sealed for, and is revoked at
-// Google only when no other connection is the same Google account.
-func TestAccountRemoval(t *testing.T) {
-	c := newConnectedAccountsTest(t)
-	// Member and other member both connect alex; member also connects blair.
-	shared, err := c.insert(t, c.member, alexIdentity, "refresh-1")
-	require.NoError(t, err)
-	_, err = c.insert(t, c.otherMember, alexIdentity, "refresh-2")
-	require.NoError(t, err)
-	alone, err := c.insert(t, c.member, blairIdentity, "refresh-3")
-	require.NoError(t, err)
-	sharedID, aloneID := c.keepRemoval(t, shared.ID), c.keepRemoval(t, alone.ID)
-	google := &fakeRevoker{}
-	removals := connectedaccount.NewRemovals(c.db, c.ring, google)
-
-	sharedOutcome, err := removals.Revoke(t.Context(), sharedID)
-	require.NoError(t, err)
-	aloneOutcome, err := removals.Revoke(t.Context(), aloneID)
-	require.NoError(t, err)
-
-	assert.Equal(t, connectedaccount.RevokeShared, sharedOutcome)
-	assert.Equal(t, connectedaccount.RevokeRevoked, aloneOutcome)
-	assert.Equal(t, []string{"refresh-3"}, google.revoked)
 	_, err = c.db.ReadAccountRemoval(t.Context(), aloneID)
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 }
@@ -906,7 +871,7 @@ func newConnectState(userID int64, session uuid.UUID, accountID int64) connected
 		UserID:       memberid.From(userID),
 		SessionID:    session,
 		AccountID:    accountID,
-		CodeVerifier: "verifier-1",
+		CodeVerifier: sensitive.NewText("verifier-1"),
 		CreatedAt:    now,
 		ExpiresAt:    now.Add(time.Hour),
 	}

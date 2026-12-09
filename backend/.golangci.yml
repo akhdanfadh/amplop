@@ -56,9 +56,9 @@ linters:
         - pattern: ^connectedaccount\.NewAccessToken$
           pkg: ^amplop/internal/mail/connectedaccount$
           msg: >-
-            Get an account's access token from connectedaccount.Access: a
-            token NewAccessToken makes has no Access to hear Google refuse
-            it, so nothing trades the refresh token again.
+            Get an account's access token from connectedaccount.Service's
+            Token: a token NewAccessToken makes has no Service to hear Google
+            refuse it, so nothing trades the refresh token again.
         - pattern: ^(identityapi|mailapi|identityjobs|mailjobs)\.Register$
           pkg: ^amplop/internal/(identity/identity|mail/mail)(api|jobs)$
           msg: >-
@@ -143,7 +143,7 @@ linters:
         linters: [forbidigo]
         text: "because \"(Build a link from the configured public URL|Read mail HTML with html\\.NewTokenizer|Get an account's access token)"
       # The Google connector builds an access token from each answer of
-      # Google's token endpoint; Access.Token keeps the one it trades for.
+      # Google's token endpoint; Service.Token keeps the one it trades for.
       - path: internal/mail/provider/google/
         linters: [forbidigo]
         text: "because \"Get an account's access token"

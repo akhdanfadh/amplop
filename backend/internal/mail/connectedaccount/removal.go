@@ -1,10 +1,11 @@
 package connectedaccount
 
 import (
-	"amplop/internal/util/memberid"
 	"context"
 	"errors"
 	"fmt"
+
+	"amplop/internal/util/memberid"
 )
 
 // RevokeOutcome is what became of a disconnected account's refresh token.
@@ -37,42 +38,11 @@ type Removal struct {
 	Shared bool
 }
 
-// revoker is Google's side of [Removals.Revoke].
-type revoker interface {
-	// Revoke ends refreshToken's grant at Google. A token Google no longer
-	// knows counts as revoked.
-	Revoke(ctx context.Context, refreshToken string) error
-}
-
-// removalStorage keeps the tokens of disconnected accounts.
-type removalStorage interface {
-	// ReadAccountRemoval returns removal removalID, or [ErrNotFound]
-	// when there is none.
-	ReadAccountRemoval(ctx context.Context, removalID int64) (Removal, error)
-	// DeleteAccountRemoval deletes removal removalID; deleting one
-	// already gone succeeds.
-	DeleteAccountRemoval(ctx context.Context, removalID int64) error
-}
-
-// Removals finishes removing disconnected accounts, for the job a disconnect
-// saves: so far, it revokes their refresh tokens at Google. It exists only when
-// a Google client is configured.
-type Removals struct {
-	storage    removalStorage
-	encryption opener
-	google     revoker
-}
-
-// NewRemovals returns removals given storage, the keys that sealed the
-// refresh tokens, and a configured Google client.
-func NewRemovals(storage removalStorage, encryption opener, google revoker) *Removals {
-	return &Removals{storage: storage, encryption: encryption, google: google}
-}
-
 // Revoke revokes the token of removal removalID at Google, unless
 // another connected account is the same Google account, then deletes the
-// removal. It returns what became of the token, or Google's error, after
-// which the removal stays for another try. Running it again after a
+// removal, for the job a disconnect saves. It returns what became of the
+// token, or [ErrNotConfigured] without credentials or Google's error,
+// after which the removal stays for another try. Running it again after a
 // success returns [RevokeGone].
 //
 // DESIGN: the same Google account connected by another member shares the
@@ -80,9 +50,14 @@ func NewRemovals(storage removalStorage, encryption opener, google revoker) *Rem
 // disconnect, so it sees connections made since. A member who connects the
 // same Google account between the check and Google's answer still loses that
 // connection; the window is one call to Google.
-func (r *Removals) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, error) {
+func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, error) {
+	provider, err := s.configured()
+	if err != nil {
+		return "", err
+	}
+
 	// 1. Read the removal; one already done leaves nothing to do.
-	removal, err := r.storage.ReadAccountRemoval(ctx, removalID)
+	removal, err := s.storage.ReadAccountRemoval(ctx, removalID)
 	if errors.Is(err, ErrNotFound) {
 		return RevokeGone, nil
 	}
@@ -92,27 +67,26 @@ func (r *Removals) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, 
 
 	// 2. Leave a grant another connection uses alone.
 	if removal.Shared {
-		return RevokeShared, r.storage.DeleteAccountRemoval(ctx, removalID)
+		return RevokeShared, s.storage.DeleteAccountRemoval(ctx, removalID)
 	}
 
 	// 3. Open the token. No key opens it on any later try either, so the
 	// removal goes.
-	credential := removal.Credential
-	token, err := r.encryption.Open(credential.KeyID, credential.Ciphertext, tokenOwner(removal.UserID, removal.AccountID))
+	token, err := s.open(removal.UserID, removal.AccountID, removal.Credential)
 	if err != nil {
-		return RevokeUnreadable, r.storage.DeleteAccountRemoval(ctx, removalID)
+		return RevokeUnreadable, s.storage.DeleteAccountRemoval(ctx, removalID)
 	}
 
 	// 4. Revoke it at Google before deleting, so a failure leaves the
 	// removal for another try.
-	if err := r.google.Revoke(ctx, token.Reveal()); err != nil {
+	if err := provider.Revoke(ctx, token); err != nil {
 		return "", fmt.Errorf("revoke token: %w", err)
 	}
-	return RevokeRevoked, r.storage.DeleteAccountRemoval(ctx, removalID)
+	return RevokeRevoked, s.storage.DeleteAccountRemoval(ctx, removalID)
 }
 
 // Discard deletes removal removalID without revoking its token, for a
 // job that gave up on Google: the token is left to lapse rather than kept.
-func (r *Removals) Discard(ctx context.Context, removalID int64) error {
-	return r.storage.DeleteAccountRemoval(ctx, removalID)
+func (s *Service) Discard(ctx context.Context, removalID int64) error {
+	return s.storage.DeleteAccountRemoval(ctx, removalID)
 }

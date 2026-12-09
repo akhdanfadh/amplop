@@ -12,6 +12,9 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/util/microtime"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -32,6 +35,14 @@ func newWorker(url, id string, services Services, waits Waits, logger *slog.Logg
 		return nil, errors.Join(err, worker.Shutdown())
 	}
 	return worker, nil
+}
+
+// gmailAccounts returns connected accounts with a Google client that has
+// made-up credentials, so a worker given them takes the Google queue's
+// runs. The client is built only: nothing here calls it.
+func gmailAccounts() *connectedaccount.Service {
+	client := google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+	return connectedaccount.New(nil, nil, client, microtime.Now)
 }
 
 // wait bounds every wait for a workflow in these tests.

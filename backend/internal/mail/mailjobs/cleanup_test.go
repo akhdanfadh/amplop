@@ -16,6 +16,8 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/util/microtime"
 )
 
 // expiredRows answers DeleteExpired with batches, one per call, then with
@@ -66,7 +68,8 @@ func TestCleanupConnectStates(t *testing.T) {
 		_, err = conn.Exec(t.Context(), sql, args...)
 		require.NoError(t, err)
 	}
-	worker := cleanupWorker(t, url, Services{ConnectStateCleanup: connectedaccount.NewStateCleanup(db, func() time.Time { return now })})
+	accounts := connectedaccount.New(db, nil, google.New(google.Settings{}, microtime.Now), func() time.Time { return now })
+	worker := cleanupWorker(t, url, Services{Accounts: accounts})
 
 	// When the cleanup runs.
 	deleted, err := triggerCleanup(t, worker, "connect-states")

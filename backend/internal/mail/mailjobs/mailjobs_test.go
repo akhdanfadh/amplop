@@ -9,6 +9,9 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider/google"
+	"amplop/internal/util/microtime"
 )
 
 // queueWorker launches a worker on url with the jobs' queues and no
@@ -23,7 +26,8 @@ func queueWorker(t *testing.T, url string) *dbosutil.Worker {
 }
 
 // A worker takes runs only from the queues whose workflows it runs: without
-// Google settings, sends stay queued for a worker that has them.
+// Google settings, sends and the Google queue's runs stay queued for a
+// worker that has them, whatever other Gmail jobs it was given.
 func TestListenedQueues(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	listened := func(services Services) []string {
@@ -36,9 +40,11 @@ func TestListenedQueues(t *testing.T) {
 	// Only the kit's own queue, which keeps the listen set from being empty.
 	assert.Len(t, listened(Services{}), 1)
 	assert.Equal(t, []string{googleQueue, googleSendQueue},
-		listened(Services{AccountRemovals: &fakeRemovals{}, OutgoingMessages: newFakeSends()}))
+		listened(Services{Accounts: gmailAccounts(), OutgoingMessages: newFakeSends()}))
 	assert.Equal(t, []string{contentQueue}, listened(Services{MessageContent: &fakeContent{}}))
-	assert.Equal(t, []string{googleQueue}, listened(Services{MessageBodies: &fakeBodies{}}))
+	noGmail := connectedaccount.New(nil, nil, google.New(google.Settings{}, microtime.Now), microtime.Now)
+	assert.NotContains(t, listened(Services{MessageBodies: &fakeBodies{}}), googleQueue)
+	assert.NotContains(t, listened(Services{Accounts: noGmail}), googleQueue)
 	assert.Equal(t, []string{searchQueue}, listened(Services{SearchIndex: &fakeSearch{}}))
 	assert.Equal(t, []string{searchRebuildQueue}, listened(Services{SearchRebuild: &fakeRebuild{}}))
 	assert.Equal(t, []string{searchQueue, searchRebuildQueue},

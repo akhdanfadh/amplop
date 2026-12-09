@@ -99,7 +99,7 @@ type Storage interface {
 	SaveMailboxes(ctx context.Context, accountID int64, mailboxes []mailsync.Mailbox) error
 }
 
-// accountAccess hands out access tokens, e.g. [connectedaccount.Access].
+// accountAccess hands out access tokens, e.g. [connectedaccount.Service].
 type accountAccess interface {
 	Token(ctx context.Context, accountID int64) (connectedaccount.AccessToken, error)
 }
@@ -184,7 +184,7 @@ func ValidateName(name string) error {
 // it as the provider lists it after, e.g. with its name's white space
 // collapsed. It returns the errors of [ValidateName] and [Provider],
 // [connectedaccount.ErrNotFound] when userID has no account accountID, and
-// those of [connectedaccount.Access.Token] for an account the provider
+// those of [connectedaccount.Service.Token] for an account the provider
 // can't be reached for.
 func (s *Service) Create(ctx context.Context, userID, accountID int64, name string, parent uuid.UUID) (Label, error) {
 	// 1. Refuse bad input before any read or provider call.

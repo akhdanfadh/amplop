@@ -79,15 +79,14 @@ func messageBodiesDeduplication(accountID int64) string {
 
 // registerMessageBodies registers the body fetch workflow with bodies, or
 // nothing when bodies is nil, as when no Google client is configured.
-func registerMessageBodies(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) error {
+func registerMessageBodies(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) {
 	if bodies == nil {
-		return nil
+		return
 	}
 	run := func(ctx dbos.Context, input MessageBodiesInput) (MessageBodiesOutput, error) {
 		return runMessageBodies(ctx, bodies, input, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(messageBodiesWorkflow))
-	return w.Listen(googleQueue)
 }
 
 // runMessageBodies fetches account input.AccountID's due bodies, a batch

@@ -29,7 +29,7 @@ var ErrSuperseded = errors.New("the account's sync is no longer this one")
 var errProvider = errors.New("provider failed")
 
 // accountAccess hands out access tokens for connected accounts and says
-// whether their provider work may still run, e.g. [connectedaccount.Access].
+// whether their provider work may still run, e.g. [connectedaccount.Service].
 // A token the provider refused is dropped by the provider's client
 // ([connectedaccount.AccessToken.Refused]), so a step's next try takes a
 // new one.
@@ -271,7 +271,7 @@ func (s *FullSync) CopyPage(ctx context.Context, accountID int64, run Run, pageT
 // DeleteEarlier deletes up to deleteBatch of account accountID's messages
 // that no step of run saved: the provider no longer has them. It reports whether more may be left, and returns [ErrSuperseded]
 // when run is no longer the account's full sync, or a stop error of
-// [connectedaccount.Access.Check] when its provider work stopped.
+// [connectedaccount.Service.Check] when its provider work stopped.
 func (s *FullSync) DeleteEarlier(ctx context.Context, accountID int64, run Run) (bool, error) {
 	// 1. Stop for a stopped account before deleting anything, so a member
 	// deactivated after the last page keeps their copy as it was.
@@ -296,7 +296,7 @@ func (s *FullSync) DeleteEarlier(ctx context.Context, accountID int64, run Run) 
 // Finish records account accountID's full sync run as complete, and the
 // last sync as finished now, without a failure. It returns [ErrSuperseded]
 // when run is no longer the account's full sync, or a stop error of
-// [connectedaccount.Access.Check] when its provider work stopped.
+// [connectedaccount.Service.Check] when its provider work stopped.
 func (s *FullSync) Finish(ctx context.Context, accountID int64, run Run) error {
 	// 1. Stop for a stopped account before recording the sync complete, so
 	// it ends waiting whichever step it reached.

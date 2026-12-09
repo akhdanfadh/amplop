@@ -13,6 +13,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // InsertConnectedAccount saves account with the credential seal returns for
@@ -358,11 +359,15 @@ func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create
 		}
 
 		// 3. Save the state. The locked user owns it, whatever create put in it.
+		// The verifier is saved as it is, not hashed: the callback must send
+		// Google the verifier itself. Alone it proves nothing, as Google sends
+		// the code it goes with only to the browser that started the flow,
+		// and the state lasts minutes.
 		params := sqlc.InsertConnectStateParams{
 			StateHash:    state.StateHash[:],
 			UserID:       userID.Int64(),
 			SessionID:    state.SessionID,
-			CodeVerifier: state.CodeVerifier,
+			CodeVerifier: state.CodeVerifier.Reveal(),
 			CreatedAt:    state.CreatedAt,
 			ExpiresAt:    state.ExpiresAt,
 		}
@@ -403,7 +408,7 @@ func (db *DB) DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byt
 		StateHash:    stateHash,
 		UserID:       memberid.From(row.UserID),
 		SessionID:    row.SessionID,
-		CodeVerifier: row.CodeVerifier,
+		CodeVerifier: sensitive.NewText(row.CodeVerifier),
 		CreatedAt:    row.CreatedAt.UTC(),
 		ExpiresAt:    row.ExpiresAt.UTC(),
 	}

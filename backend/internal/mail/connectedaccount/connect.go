@@ -15,16 +15,20 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// stateLifetime is how long a member has to finish at Google: long enough to
+// StateLifetime is how long a member has to finish at Google: long enough to
 // sign in and read the consent page, short enough that a stray link soon
 // stops working.
-const stateLifetime = 10 * time.Minute
+const StateLifetime = 10 * time.Minute
+
+// MaxUnfinishedStarts is how many starts a member may leave unfinished at
+// once.
+const MaxUnfinishedStarts = 5
 
 // startLimit bounds a member's unfinished starts: a finished flow deletes
 // its state, so only abandoned ones count, and each counts until it
 // expires. amplop's choice, so one member cannot fill the table between
 // cleanups.
-var startLimit = attemptlimit.Limit{Window: stateLifetime, Max: 5}
+var startLimit = attemptlimit.Limit{Window: StateLifetime, Max: MaxUnfinishedStarts}
 
 // errorAccessDenied is the error Google's redirect carries when the member
 // declines (RFC 6749 section 4.1.2.1).
@@ -59,13 +63,13 @@ var (
 	errGoogleEmail    = errors.New("google sent an email amplop cannot store")
 )
 
-// Grant is what Google returns for an authorization code, as the adapter
+// Grant is what Google returns for an authorization code, as the connector
 // read and checked it.
 type Grant struct {
-	// RefreshToken is empty when Google sent none.
-	RefreshToken string `json:"-"`
+	// RefreshToken is zero when Google sent none.
+	RefreshToken sensitive.Text
 	// AccessToken is used once, to check the mailbox.
-	AccessToken AccessToken `json:"-"`
+	AccessToken AccessToken
 	// Identity comes from the ID token in the same response.
 	Identity      Identity
 	EmailVerified bool
@@ -73,32 +77,16 @@ type Grant struct {
 	GmailGranted bool
 }
 
-// String returns g without its tokens, so printing a grant leaks neither.
+// String returns g's subject and checks, without its tokens and its email,
+// so printing a grant with %v, %+v, or %s shows no address; %#v prints
+// its fields, the identity's email among them.
 func (g Grant) String() string {
 	return fmt.Sprintf("Grant{Subject: %q, EmailVerified: %t, GmailGranted: %t}", g.Identity.Subject, g.EmailVerified, g.GmailGranted)
-}
-
-// GoString returns the same for %#v.
-func (g Grant) GoString() string {
-	return g.String()
 }
 
 // Profile is the Gmail mailbox an access token reaches.
 type Profile struct {
 	Email string
-}
-
-// googleClient is Google's side of the flow.
-type googleClient interface {
-	// AuthCodeURL returns the consent page address for state, with a PKCE
-	// challenge for verifier.
-	AuthCodeURL(state, verifier string) string
-	// Exchange trades code and its verifier for a grant. It returns an error
-	// when Google refuses the code or its ID token fails a check.
-	Exchange(ctx context.Context, code, verifier string) (Grant, error)
-	// Profile returns the mailbox accessToken reaches. It returns
-	// [ErrNoGmail] when the Google account has none.
-	Profile(ctx context.Context, accessToken AccessToken) (Profile, error)
 }
 
 // ConnectState is one start of the flow, saved until its callback.
@@ -108,65 +96,31 @@ type ConnectState struct {
 	SessionID uuid.UUID
 	// AccountID is the account to reconnect; 0 connects a new one.
 	AccountID    int64
-	CodeVerifier string
+	CodeVerifier sensitive.Text
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
-}
-
-// String returns s without its verifier.
-func (s ConnectState) String() string {
-	return fmt.Sprintf("ConnectState{UserID: %d, AccountID: %d, ExpiresAt: %s}", s.UserID.Int64(), s.AccountID, s.ExpiresAt)
-}
-
-// GoString returns the same for %#v.
-func (s ConnectState) GoString() string {
-	return s.String()
-}
-
-// connectStorage keeps connect states.
-type connectStorage interface {
-	// InsertConnectState locks userID, calls create with when each of its
-	// saved states was created, and saves the state create returns, in one
-	// transaction. It returns [ErrDeactivated] when userID is deactivated or
-	// gone. An error from create saves nothing and is returned unchanged.
-	InsertConnectState(ctx context.Context, userID memberid.ID, create func(started []time.Time) (ConnectState, error)) error
-	// DeleteConnectState deletes the state saved under stateHash and returns
-	// it, or [ErrStateInvalid] when there is none.
-	DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byte) (ConnectState, error)
 }
 
 // Callback is what Google's redirect brings back: the state, and either a
 // code or an error.
 type Callback struct {
-	State string
-	Code  string
+	State sensitive.Text
+	Code  sensitive.Text
 	Error string
-}
-
-// Connections runs the connect flow: [Connections.Start] sends the member to
-// Google, and [Connections.Finish] saves what Google sends back. It exists
-// only when a Google client is configured.
-type Connections struct {
-	storage  connectStorage
-	accounts *Service
-	google   googleClient
-	now      func() time.Time
-}
-
-// NewConnections returns the flow given storage, the account rules it saves
-// with, a configured Google client, and a clock.
-func NewConnections(storage connectStorage, accounts *Service, google googleClient, now func() time.Time) *Connections {
-	return &Connections{storage: storage, accounts: accounts, google: google, now: now}
 }
 
 // Start saves a new state for userID's session sessionID and returns the
 // address of Google's consent page. accountID names the account to
-// reconnect, or is 0 to connect a new one. It returns [ErrNotFound] when
-// userID has no account accountID, an [*attemptlimit.Error] wrapping
-// [ErrStartThrottled] when userID has too many unfinished starts, and
-// [ErrDeactivated] when userID was deactivated since its session was
-// checked.
-func (c *Connections) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
+// reconnect, or is 0 to connect a new one. It returns [ErrNotConfigured]
+// without credentials, [ErrNotFound] when userID has no account
+// accountID, an [*attemptlimit.Error] wrapping [ErrStartThrottled] when
+// userID has too many unfinished starts, and [ErrDeactivated] when userID
+// was deactivated since its session was checked.
+func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
+	provider, err := s.configured()
+	if err != nil {
+		return "", err
+	}
 	if sessionID == (uuid.UUID{}) {
 		return "", errNoSession
 	}
@@ -175,7 +129,7 @@ func (c *Connections) Start(ctx context.Context, userID memberid.ID, sessionID u
 	// saving a state that names it. A disconnect after this check deletes
 	// the state with the account.
 	if accountID != 0 {
-		accounts, err := c.accounts.List(ctx, userID)
+		accounts, err := s.List(ctx, userID)
 		if err != nil {
 			return "", err
 		}
@@ -189,8 +143,8 @@ func (c *Connections) Start(ctx context.Context, userID memberid.ID, sessionID u
 	// base64url is a valid PKCE verifier.
 	state, stateHash := randomsecret.New()
 	verifier, _ := randomsecret.New()
-	err := c.storage.InsertConnectState(ctx, userID, func(started []time.Time) (ConnectState, error) {
-		now := c.now().UTC()
+	err = s.storage.InsertConnectState(ctx, userID, func(started []time.Time) (ConnectState, error) {
+		now := s.now().UTC()
 		if wait := attemptlimit.Wait(started, now, startLimit); wait > 0 {
 			return ConnectState{}, &attemptlimit.Error{Err: ErrStartThrottled, Wait: wait}
 		}
@@ -199,46 +153,53 @@ func (c *Connections) Start(ctx context.Context, userID memberid.ID, sessionID u
 			UserID:       userID,
 			SessionID:    sessionID,
 			AccountID:    accountID,
-			CodeVerifier: verifier.Reveal(),
+			CodeVerifier: verifier,
 			CreatedAt:    now,
-			ExpiresAt:    now.Add(stateLifetime),
+			ExpiresAt:    now.Add(StateLifetime),
 		}, nil
 	})
 	if err != nil {
 		return "", err
 	}
-	return c.google.AuthCodeURL(state.Reveal(), verifier.Reveal()), nil
+	return provider.AuthCodeURL(state, verifier), nil
 }
 
 // Finish ends the flow userID's session sessionID started with callback's
 // state: it trades the code for a grant, checks it and the mailbox, and
 // connects or reconnects the account, which it returns. The state works
-// once, whatever the outcome.
+// once, whatever the outcome. A callback without a session gives the zero
+// userID, whose state check fails.
 //
-// It returns [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
+// It returns [ErrNotConfigured] without credentials, before it takes
+// the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
 // [ErrEmailNotVerified], [ErrNoGmail], [ErrAlreadyConnected],
-// [ErrDifferentAccount], or
-// [ErrNotFound] when the reconnected account went in the moment before the
-// save; any other error is a failure the member cannot fix.
+// [ErrDifferentAccount], or [ErrNotFound] when the reconnected account went
+// in the moment before the save; any other error is a failure the member
+// cannot fix.
 //
 // DESIGN: a grant that is not saved is left alone at Google, not revoked.
 // Revoking any token ends the Google account's whole grant to amplop's
 // Google project, which another connection of the same account in the
 // instance may be using.
-func (c *Connections) Finish(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, callback Callback) (Account, error) {
+func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, callback Callback) (Account, error) {
+	provider, err := s.configured()
+	if err != nil {
+		return Account{}, err
+	}
+
 	// 1. Take the state, so it cannot be used again whatever follows.
-	hash, err := randomsecret.Hash(sensitive.NewText(callback.State))
+	hash, err := randomsecret.Hash(callback.State)
 	if err != nil {
 		return Account{}, ErrStateInvalid
 	}
-	state, err := c.storage.DeleteConnectState(ctx, hash)
+	state, err := s.storage.DeleteConnectState(ctx, hash)
 	if err != nil {
 		return Account{}, err
 	}
 
 	// 2. Refuse a state another session started, or one that expired, before
 	// anything reaches Google: the code may be someone else's.
-	if err := checkState(state, userID, sessionID, c.now()); err != nil {
+	if err := checkState(state, userID, sessionID, s.now()); err != nil {
 		return Account{}, err
 	}
 
@@ -248,40 +209,30 @@ func (c *Connections) Finish(ctx context.Context, userID memberid.ID, sessionID 
 		return Account{}, ErrCancelled
 	case callback.Error != "":
 		return Account{}, errAuthorization
-	case callback.Code == "":
+	case callback.Code.IsZero():
 		return Account{}, errNoCode
 	}
 
 	// 4. Trade the code. Only this state holds the verifier, so a code taken
 	// from someone else's browser is useless here.
-	grant, err := c.google.Exchange(ctx, callback.Code, state.CodeVerifier)
+	grant, err := provider.Exchange(ctx, callback.Code, state.CodeVerifier)
 	if err != nil {
 		return Account{}, fmt.Errorf("exchange code: %w", err)
 	}
 
 	// 5. Refuse a grant amplop cannot use before spending a Gmail call on it.
-	switch {
-	// Jobs reach Gmail later only with a refresh token, which Google sends
-	// for offline access with the consent prompt.
-	case grant.RefreshToken == "":
-		return Account{}, errNoGrantToken
-	// Google's granular consent lets the member untick Gmail access.
-	case !grant.GmailGranted:
-		return Account{}, ErrGmailNotGranted
-	// amplop's choice: the member never types the email, so it must be one
-	// Google vouches for.
-	case !grant.EmailVerified:
-		return Account{}, ErrEmailNotVerified
+	if err := validateGrant(grant); err != nil {
+		return Account{}, err
 	}
 
 	// 6. Confirm that the token reaches the Google account's own mailbox
 	// before saving it.
-	if err := c.validateMailbox(ctx, grant); err != nil {
+	if err := validateMailbox(ctx, provider, grant); err != nil {
 		return Account{}, err
 	}
 
 	// 7. Save the account, or replace the reconnected one's token.
-	account, err := c.save(ctx, userID, state.AccountID, grant)
+	account, err := s.save(ctx, userID, state.AccountID, grant)
 	if errors.Is(err, emailaddress.ErrInvalid) {
 		// The email came from Google; the member typed nothing to fix.
 		return Account{}, errGoogleEmail
@@ -289,30 +240,59 @@ func (c *Connections) Finish(ctx context.Context, userID memberid.ID, sessionID 
 	return account, err
 }
 
+// validateGrant returns nil when grant is one amplop can use, and the reason
+// it cannot otherwise: no refresh token, [ErrGmailNotGranted], or
+// [ErrEmailNotVerified].
+func validateGrant(grant Grant) error {
+	switch {
+	// Jobs reach Gmail later only with a refresh token, which Google sends
+	// for offline access with the consent prompt.
+	case grant.RefreshToken.IsZero():
+		return errNoGrantToken
+	// Google's granular consent lets the member untick Gmail access.
+	case !grant.GmailGranted:
+		return ErrGmailNotGranted
+	// amplop's choice: the member never types the email, so it must be one
+	// Google vouches for.
+	case !grant.EmailVerified:
+		return ErrEmailNotVerified
+	}
+	return nil
+}
+
 // save connects grant as a new account of userID, or, when accountID is not
 // 0, reconnects that account with it, and returns the account.
-func (c *Connections) save(ctx context.Context, userID memberid.ID, accountID int64, grant Grant) (Account, error) {
+func (s *Service) save(ctx context.Context, userID memberid.ID, accountID int64, grant Grant) (Account, error) {
 	if accountID == 0 {
-		return c.accounts.Connect(ctx, userID, grant.Identity, grant.RefreshToken)
+		return s.connect(ctx, userID, grant.Identity, grant.RefreshToken)
 	}
-	return c.accounts.Reconnect(ctx, userID, accountID, grant.Identity, grant.RefreshToken)
+	return s.reconnect(ctx, userID, accountID, grant.Identity, grant.RefreshToken)
 }
 
 // validateMailbox returns nil when grant's access token reaches the Gmail
-// mailbox of grant's identity, and an error otherwise.
-func (c *Connections) validateMailbox(ctx context.Context, grant Grant) error {
-	profile, err := c.google.Profile(ctx, grant.AccessToken)
+// mailbox of grant's identity at provider, and an error otherwise.
+func validateMailbox(ctx context.Context, provider Provider, grant Grant) error {
+	profile, err := provider.Profile(ctx, grant.AccessToken)
 	if errors.Is(err, ErrNoGmail) {
 		return ErrNoGmail
 	}
 	if err != nil {
 		return fmt.Errorf("read gmail profile: %w", err)
 	}
+	return validateProfile(grant.Identity, profile)
+}
+
+// validateProfile returns nil when profile's mailbox is identity's email, as
+// [emailaddress.Parse] spells both, so letter case Gmail and the ID token
+// write differently does not count; it returns an error otherwise.
+func validateProfile(identity Identity, profile Profile) error {
 	mailbox, mailboxErr := emailaddress.Parse(profile.Email)
-	tokenEmail, tokenErr := emailaddress.Parse(grant.Identity.Email)
+	tokenEmail, tokenErr := emailaddress.Parse(identity.Email)
 	if mailboxErr != nil || tokenErr != nil {
 		return errGoogleEmail
 	}
+	// amplop's choice: the account is saved under the ID token's identity,
+	// so the mailbox its token reaches must be that identity's.
 	if mailbox != tokenEmail {
 		return errProfileMailbox
 	}

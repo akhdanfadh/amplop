@@ -152,7 +152,7 @@ type ActionStorage interface {
 	ListPlaceMailboxes(ctx context.Context, userID int64) ([]PlaceMailbox, error)
 }
 
-// accountAccess hands out access tokens, e.g. [connectedaccount.Access].
+// accountAccess hands out access tokens, e.g. [connectedaccount.Service].
 type accountAccess interface {
 	Token(ctx context.Context, accountID int64) (connectedaccount.AccessToken, error)
 }

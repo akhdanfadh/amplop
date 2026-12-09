@@ -226,7 +226,7 @@ func fullPlan() *fakePolls {
 // retrying as jobs says.
 func syncWorker(t *testing.T, url string, full fullSyncs, polls polls, jobs Waits) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{FullSyncs: full, Polls: polls}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{Accounts: gmailAccounts(), FullSyncs: full, Polls: polls}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	return worker
@@ -672,7 +672,7 @@ func (f fakeDue) Due(context.Context) ([]int64, error) {
 // only the test triggers it, and shuts it down when the test ends.
 func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Waits) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, jobs, discard)
+	worker, err := newWorker(url, "worker", Services{Accounts: gmailAccounts(), FullSyncs: &fakeSyncs{}, Polls: polls, SyncSchedule: due}, jobs, discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
 	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))

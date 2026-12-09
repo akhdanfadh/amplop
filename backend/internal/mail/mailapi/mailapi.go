@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/connectedaccount"
 )
 
 // Each of mail's operations lists one of these tags, or the kit's
@@ -23,14 +24,13 @@ const (
 // e.g. in a test of one feature's operations. The Gmail fields are nil
 // when no Google client is configured, as each says.
 type Services struct {
-	ConnectedAccounts connectedAccountService
-	// Connections is nil when no Google client is configured, and Gmail is
-	// then not offered.
-	Connections      connectionService
-	OutgoingMessages outgoingMessageService
-	Syncs            syncService
-	MessageContent   messageContentService
-	Conversations    conversationService
+	// ConnectedAccounts says whether Gmail is offered, which the
+	// operations of connected accounts, sync-now and the sends ask.
+	ConnectedAccounts *connectedaccount.Service
+	OutgoingMessages  outgoingMessageService
+	Syncs             syncService
+	MessageContent    messageContentService
+	Conversations     conversationService
 	// ConversationActions is nil when no Google client is configured, and
 	// actions then refuse with a 409.
 	ConversationActions conversationActionService
@@ -45,9 +45,11 @@ type Services struct {
 func Register(api *httpapi.API, services Services, logger *slog.Logger) {
 	addTags(api)
 
-	// Gmail's client is set up exactly when Gmail connections are.
-	providers := offeredProviders{gmail: services.Connections != nil}
-	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Connections, providers, services.Syncs)
+	// Asked once: whether Gmail is offered changes only with the settings,
+	// which a restart reads. A test of another feature's operations may
+	// leave the service out, and then Gmail is not offered.
+	providers := offeredProviders{gmail: services.ConnectedAccounts != nil && services.ConnectedAccounts.Offers(connectedaccount.ProviderGmail)}
+	registerConnectedAccounts(api, logger, services.ConnectedAccounts, providers, services.Syncs)
 	registerOutgoingMessages(api, services.OutgoingMessages, providers)
 	registerMessageContent(api, services.MessageContent)
 	registerConversations(api, logger, services.Conversations, services.ConversationActions)

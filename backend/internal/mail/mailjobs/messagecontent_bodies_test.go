@@ -84,7 +84,7 @@ func (f *fakeBodies) recorded() (checks int, fetches []int64) {
 // the test triggers them.
 func bodiesWorker(t *testing.T, url string, bodies bodyFetches, due dueSyncs) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultWaits(), discard)
+	worker, err := newWorker(url, "worker", Services{Accounts: gmailAccounts(), FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
 	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))

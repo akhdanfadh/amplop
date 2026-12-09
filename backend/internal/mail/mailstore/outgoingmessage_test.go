@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
@@ -57,7 +58,7 @@ func newOutgoingMessagesTest(t *testing.T) outgoingMessagesTest {
 	require.NoError(t, err)
 	other, err := c.insert(t, c.otherMember, blairIdentity, "refresh-2")
 	require.NoError(t, err)
-	accounts := connectedaccount.NewService(c.db, c.ring, microtime.Now)
+	accounts := connectedaccount.New(c.db, c.ring, google.New(google.Settings{}, microtime.Now), microtime.Now)
 	return outgoingMessagesTest{
 		connectedAccountsTest: c,
 		accounts:              accounts,

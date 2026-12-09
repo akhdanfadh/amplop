@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -34,12 +35,12 @@ const (
 // a full sync after connecting.
 type connectFlowTest struct {
 	connectedAccountsTest
-	emulator    *googleemulator.Emulator
-	google      *google.Client
-	accounts    *connectedaccount.Service
-	connections *connectedaccount.Connections
-	access      *connectedaccount.Access
-	session     uuid.UUID
+	emulator *googleemulator.Emulator
+	google   *google.Client
+	// access is the connected account service the features take their
+	// tokens from, which runs the connect flow too.
+	access  *connectedaccount.Service
+	session uuid.UUID
 }
 
 func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ...googleemulator.Message) connectFlowTest {
@@ -57,14 +58,11 @@ func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ..
 	client := google.New(google.Settings{
 		ClientID: flowClientID, ClientSecret: flowSecret, RedirectURL: flowRedirect, BaseURL: emulator.BaseURL,
 	}, microtime.Now)
-	accounts := connectedaccount.NewService(c.db, c.ring, microtime.Now)
 	return connectFlowTest{
 		connectedAccountsTest: c,
 		emulator:              emulator,
 		google:                client,
-		accounts:              accounts,
-		connections:           connectedaccount.NewConnections(c.db, accounts, client, microtime.Now),
-		access:                connectedaccount.NewAccess(c.db, c.ring, client, microtime.Now),
+		access:                connectedaccount.New(c.db, c.ring, client, microtime.Now),
 		session:               insertConnectingSession(t, c.conn, c.member),
 	}
 }
@@ -73,11 +71,11 @@ func newConnectFlowTest(t *testing.T, labels []googleemulator.Label, messages ..
 // page as email, and finishes with what it sends back.
 func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (connectedaccount.Account, error) {
 	t.Helper()
-	page, err := f.connections.Start(t.Context(), memberid.From(f.member), f.session, accountID)
+	page, err := f.access.Start(t.Context(), memberid.From(f.member), f.session, accountID)
 	require.NoError(t, err)
 	back := f.emulator.Consent(t, page, email).Query()
-	return f.connections.Finish(t.Context(), memberid.From(f.member), f.session, connectedaccount.Callback{
-		State: back.Get("state"), Code: back.Get("code"), Error: back.Get("error"),
+	return f.access.Finish(t.Context(), memberid.From(f.member), f.session, connectedaccount.Callback{
+		State: sensitive.NewText(back.Get("state")), Code: sensitive.NewText(back.Get("code")), Error: back.Get("error"),
 	})
 }
 

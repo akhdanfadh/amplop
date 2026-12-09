@@ -104,6 +104,12 @@ func New(settings Settings, now func() time.Time) *Client {
 	}
 }
 
+// Configured reports whether c has a client ID and secret to work with; a
+// client built without them answers false.
+func (c *Client) Configured() bool {
+	return c.oauth.ClientID != "" && c.oauth.ClientSecret != ""
+}
+
 // origin returns base's scheme and host, as config already normalized them.
 func origin(base *url.URL) string {
 	return base.Scheme + "://" + base.Host

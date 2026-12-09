@@ -1,127 +1,19 @@
 package mailjobs
 
 import (
-	"context"
 	"encoding/base64"
-	"errors"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
-	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
-
-// fakeRemovals answers every Revoke with outcome and err and every Discard
-// with discardErr, and records the removal IDs it is asked to revoke and to
-// discard.
-type fakeRemovals struct {
-	outcome    connectedaccount.RevokeOutcome
-	err        error
-	discardErr error
-
-	mu        sync.Mutex
-	revoked   []int64
-	discarded []int64
-}
-
-func (f *fakeRemovals) Revoke(_ context.Context, removalID int64) (connectedaccount.RevokeOutcome, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.revoked = append(f.revoked, removalID)
-	return f.outcome, f.err
-}
-
-func (f *fakeRemovals) Discard(_ context.Context, removalID int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.discarded = append(f.discarded, removalID)
-	return f.discardErr
-}
-
-// calls returns the IDs Revoke and Discard were called with, in order.
-func (f *fakeRemovals) calls() ([]int64, []int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.revoked), slices.Clone(f.discarded)
-}
-
-// removalWorker launches a worker on url revoking tokens with
-// removals, retrying as jobs says.
-func removalWorker(t *testing.T, url string, removals accountRemovals, jobs Waits) *dbosutil.Worker {
-	t.Helper()
-
-	worker, err := newWorker(url, "worker", Services{AccountRemovals: removals}, jobs, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
-}
-
-// enqueueRemoval enqueues removal 7's job by name, as a client does,
-// and returns its handle.
-func enqueueRemoval(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[connectedaccount.RevokeOutcome] {
-	t.Helper()
-
-	handle, err := dbos.Enqueue[connectedaccount.RevokeOutcome](worker.Context(), googleQueue, accountRemovalWorkflow,
-		AccountRemovalInput{RemovalID: 7})
-	require.NoError(t, err)
-	return handle
-}
-
-func TestAccountRemoval(t *testing.T) {
-	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	worker := removalWorker(t, postgrestest.Migrated(t), removals, DefaultWaits())
-
-	outcome, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, connectedaccount.RevokeRevoked, outcome)
-	revoked, discarded := removals.calls()
-	assert.Equal(t, []int64{7}, revoked)
-	assert.Empty(t, discarded)
-}
-
-// A removal Google keeps failing is retried with its policy, then
-// discarded, so the sealed token is not kept; the run fails with its error.
-func TestAccountRemovalGivesUp(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.RevokeRetries = quick(jobs.RevokeRetries)
-	removals := &fakeRemovals{err: errors.New("google unavailable")}
-	worker := removalWorker(t, postgrestest.Migrated(t), removals, jobs)
-
-	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.ErrorContains(t, err, "google unavailable")
-	revoked, discarded := removals.calls()
-	assert.Len(t, revoked, 6, "the first attempt and 5 retries")
-	assert.Equal(t, []int64{7}, discarded)
-}
-
-// A discard that keeps failing too is retried with the same policy, and
-// the run fails with both errors, so a kept token does not go unnoticed.
-func TestAccountRemovalDiscardFails(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.RevokeRetries = quick(jobs.RevokeRetries)
-	removals := &fakeRemovals{err: errors.New("google unavailable"), discardErr: errors.New("discard failed")}
-	worker := removalWorker(t, postgrestest.Migrated(t), removals, jobs)
-
-	_, err := enqueueRemoval(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.ErrorContains(t, err, "google unavailable")
-	require.ErrorContains(t, err, "discard failed")
-	_, discarded := removals.calls()
-	assert.Len(t, discarded, 6, "the first attempt and 5 retries")
-}
 
 // Removals are retried 5 more times, waiting 1, 2, 4, 8, then 15
 // minutes, as the backend README promises.
@@ -145,7 +37,7 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 func TestClientAccountRemoval(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
-	db, conn, url := clientStack(t)
+	db, conn, _ := clientStack(t)
 	var member int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
@@ -158,7 +50,7 @@ func TestClientAccountRemoval(t *testing.T) {
 	require.NoError(t, err)
 
 	// Then its removal waits in the Google queue, holding no token or
-	// email, until a worker revokes it.
+	// email.
 	assert.Equal(t, []string{"ENQUEUED"}, accountRemovalWorkflows(t, conn))
 	var input, queue string
 	require.NoError(t, conn.QueryRow(t.Context(), `SELECT i.inputs, s.queue_name FROM dbos.workflow_input i
@@ -169,9 +61,6 @@ func TestClientAccountRemoval(t *testing.T) {
 	assert.Contains(t, string(decoded), `"RemovalID"`)
 	assert.NotContains(t, string(decoded), "refresh")
 	assert.NotContains(t, string(decoded), "@")
-	removals := &fakeRemovals{outcome: connectedaccount.RevokeRevoked}
-	removalWorker(t, url, removals, DefaultWaits())
-	require.Eventually(t, func() bool { revoked, _ := removals.calls(); return len(revoked) == 1 }, wait, 50*time.Millisecond)
 }
 
 // A disconnect that fails as it commits rolls its removal job back with

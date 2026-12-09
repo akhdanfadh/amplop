@@ -1,0 +1,264 @@
+package mailapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"uuid"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
+)
+
+// authorization is where the browser goes next: Google's consent page.
+type authorization struct {
+	URL string `json:"url" format:"uri" doc:"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for 10 minutes, and only for this session."`
+}
+
+func registerGmailConnect(api *httpapi.API, handler connectedAccountHandler) {
+	huma.Register(api.Member(), huma.Operation{
+		OperationID: "connectGmail",
+		Method:      http.MethodPost,
+		Path:        connectedAccountsPath + "/google",
+		Summary:     "Connect Gmail",
+		Tags:        []string{tagConnectedAccounts},
+		Description: "Starts connecting a Gmail account: returns the address of Google's consent page. " +
+			fmt.Sprintf("At most %d connections or reconnections may be unfinished at once; each counts for %s unless finished.",
+				connectedaccount.MaxUnfinishedStarts, httpapi.Span(connectedaccount.StateLifetime)),
+		Responses: connectStartResponses(api),
+	}, handler.handleConnectGmail)
+}
+
+func (h connectedAccountHandler) handleConnectGmail(ctx context.Context, _ *struct{}) (*httpapi.Output[authorization], error) {
+	return h.start(ctx, 0)
+}
+
+// start begins the flow for the signed-in account; accountID is the
+// account to reconnect, or 0 for a new one.
+func (h connectedAccountHandler) start(ctx context.Context, accountID int64) (*httpapi.Output[authorization], error) {
+	// Start refuses without a Google client before it looks the account up,
+	// so a reconnect of an account that does not exist answers 409 too.
+	caller := httpapi.CallerFrom(ctx)
+	consentURL, err := h.accounts.Start(ctx, caller.MemberID, caller.SessionID, accountID)
+	if err != nil {
+		return nil, connectStartProblem(err)
+	}
+	return httpapi.Data(authorization{URL: consentURL}), nil
+}
+
+func connectStartResponses(api *httpapi.API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusTooManyRequests)
+
+	conflict := responses[strconv.Itoa(http.StatusConflict)]
+	conflict.Description = "No Google client is configured, so Gmail is not offered."
+	conflict.Content[httpapi.ProblemContentType].Example = connectStartProblem(connectedaccount.ErrNotConfigured)
+
+	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
+	throttled.Description = "Too many connections are unfinished."
+	throttled.Content[httpapi.ProblemContentType].Example = connectStartProblem(connectedaccount.ErrStartThrottled)
+	return responses
+}
+
+func connectStartProblem(err error) error {
+	switch {
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
+		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail can't be connected until an administrator sets up a Google client.")
+	case errors.Is(err, connectedaccount.ErrStartThrottled):
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, connectThrottledType, "Too many connections", "Too many Gmail connections were started recently."), err)
+	default:
+		return connectedAccountProblem(err)
+	}
+}
+
+func registerAccountReconnect(api *httpapi.API, handler connectedAccountHandler) {
+	responses := connectStartResponses(api)
+	maps.Copy(responses, api.ProblemResponses(http.StatusNotFound))
+	accountNotFoundResponse(responses)
+
+	huma.Register(api.Member(), huma.Operation{
+		OperationID: "reconnectConnectedAccount",
+		Method:      http.MethodPost,
+		Path:        connectedAccountsPath + "/{id}/reconnect",
+		Summary:     "Reconnect Account",
+		Tags:        []string{tagConnectedAccounts},
+		Description: "Starts reconnecting a connected account, e.g. one that needs reconnecting: returns the address of Google's consent page. " +
+			"The member must choose the same Google account there. Limits as for connecting.",
+		Responses: responses,
+	}, handler.handleReconnectAccount)
+}
+
+func (h connectedAccountHandler) handleReconnectAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[authorization], error) {
+	return h.start(ctx, in.ID)
+}
+
+// connectOutcome is how a connect flow ended, as the landing route's
+// outcome parameter says.
+type connectOutcome string
+
+const (
+	outcomeConnected        connectOutcome = "connected"
+	outcomeCancelled        connectOutcome = "cancelled"
+	outcomeGmailNotGranted  connectOutcome = "gmail-not-granted"
+	outcomeEmailNotVerified connectOutcome = "email-not-verified"
+	outcomeNoGmail          connectOutcome = "no-gmail"
+	outcomeAlreadyConnected connectOutcome = "already-connected"
+	outcomeDifferentAccount connectOutcome = "different-account"
+	outcomeExpired          connectOutcome = "expired"
+	outcomeFailed           connectOutcome = "failed"
+)
+
+// connectOutcomes lists every outcome, for the contract.
+var connectOutcomes = []connectOutcome{
+	outcomeConnected, outcomeCancelled, outcomeGmailNotGranted,
+	outcomeEmailNotVerified, outcomeNoGmail, outcomeAlreadyConnected, outcomeDifferentAccount,
+	outcomeExpired, outcomeFailed,
+}
+
+// googleCallbackInput is Google's redirect: the state, and either a code or
+// an error, each a string without limits.
+type googleCallbackInput struct {
+	State string `query:"state" doc:"The state amplop sent to Google."`
+	Code  string `query:"code" doc:"The authorization code, when the member agreed."`
+	Error string `query:"error" doc:"Google's error, e.g. access_denied when the member cancelled."`
+
+	// secret is the session cookie's value; empty when there is none.
+	secret string
+}
+
+// Resolve reads the session cookie: the operation checks the session itself,
+// so a refused one still ends on the landing route.
+func (in *googleCallbackInput) Resolve(ctx huma.Context) []error {
+	in.secret = httpapi.SessionSecret(ctx)
+	return nil
+}
+
+// landing is the redirect to the landing route.
+type landing struct {
+	Location     string `header:"Location" doc:"The web app's /connected-accounts page with an outcome parameter."`
+	CacheControl string `header:"Cache-Control"`
+}
+
+func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
+	huma.Register(api.Public(), huma.Operation{
+		OperationID: "finishGoogleConnect",
+		Method:      http.MethodGet,
+		Path:        googleCallbackPath,
+		Summary:     "Finish Gmail Connection",
+		Tags:        []string{httpapi.TagRedirects},
+		Description: "Google sends the browser here after its consent page; clients never call it. " +
+			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
+			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, or the session is missing or ended; a request that is not a page load, or a failure on amplop's side, gets a problem instead. The state works once.",
+		// Public to the access check: a refused session must still end on
+		// the landing route, not on a Problem Details body. The handler
+		// checks the session, and the state is bound to it.
+		Security:      []map[string][]string{{httpapi.SessionScheme: {}}},
+		DefaultStatus: http.StatusSeeOther,
+		// No parameter is refused: a refusal would show the member a
+		// problem body where the landing route should open.
+		SkipValidateParams: true,
+		// The landing route reads the outcome from its address, which no
+		// response body carries. The reference names the outcomes' schema
+		// and keeps it in the contract, which drops schemas nothing
+		// references, for the web to type them.
+		Extensions: map[string]any{"x-landing-outcome": map[string]any{"$ref": "#/components/schemas/" + connectOutcomeSchemaName}},
+	}, handler.handleGoogleCallback)
+
+	enum := make([]any, len(connectOutcomes))
+	for i, outcome := range connectOutcomes {
+		enum[i] = string(outcome)
+	}
+	api.AddSchema(connectOutcomeSchemaName, &huma.Schema{
+		Type:        huma.TypeString,
+		Description: "How a Gmail connection ended, as the outcome parameter of the web app's /connected-accounts page says.",
+		Enum:        enum,
+	})
+}
+
+// connectOutcomeSchemaName names the contract's list of connect outcomes.
+const connectOutcomeSchemaName = "ConnectOutcome"
+
+func (h connectedAccountHandler) handleGoogleCallback(ctx context.Context, in *googleCallbackInput) (*landing, error) {
+	outcome := h.finish(ctx, in)
+	// A relative reference: the browser resolves it against amplop's own
+	// address, whatever the request's Host header says.
+	location := connectLandingPath + "?" + url.Values{outcomeParam: {string(outcome)}}.Encode()
+	// The redirect is the only record of a code's use; caching it would
+	// replay a stale outcome.
+	return &landing{Location: location, CacheControl: "no-store"}, nil
+}
+
+// finish ends the flow in's state started and returns its outcome. It logs
+// failures the member cannot fix, never the code, state, or query string.
+func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackInput) connectOutcome {
+	// Without a Google client the flow never runs, so the state is not
+	// used: it still expires in minutes, bound to its session and PKCE
+	// verifier. Asked before the session, and no failure to log.
+	if !h.accounts.Offers(connectedaccount.ProviderGmail) {
+		return outcomeFailed
+	}
+
+	// 1. Identify the session. Without one, or when the check fails, the
+	// state is still taken below, so it cannot be used again; it then fails
+	// the session check.
+	var userID memberid.ID
+	var sessionID uuid.UUID
+	var sessionErr error
+	if in.secret != "" {
+		caller, found, err := h.lookup(ctx, in.secret)
+		switch {
+		case found:
+			userID, sessionID = caller.MemberID, caller.SessionID
+		case err != nil:
+			// No session to finish with; the state is still taken below.
+			h.logger.ErrorContext(ctx, "gmail connect failed", "err", err)
+			sessionErr = err
+		}
+	}
+
+	// 2. Finish the flow. A reconnect ends as connected too.
+	callback := connectedaccount.Callback{State: sensitive.NewText(in.State), Code: sensitive.NewText(in.Code), Error: in.Error}
+	_, err := h.accounts.Finish(ctx, userID, sessionID, callback)
+	if sessionErr != nil {
+		return outcomeFailed
+	}
+	if err == nil {
+		return outcomeConnected
+	}
+	outcome := callbackOutcome(err)
+	if outcome == outcomeFailed {
+		h.logger.WarnContext(ctx, "gmail connect failed", "err", err)
+	}
+	return outcome
+}
+
+// callbackOutcome returns the outcome of a flow [connectedaccount.Service.Finish]
+// ended with err.
+func callbackOutcome(err error) connectOutcome {
+	switch {
+	case errors.Is(err, connectedaccount.ErrStateInvalid):
+		return outcomeExpired
+	case errors.Is(err, connectedaccount.ErrCancelled):
+		return outcomeCancelled
+	case errors.Is(err, connectedaccount.ErrGmailNotGranted):
+		return outcomeGmailNotGranted
+	case errors.Is(err, connectedaccount.ErrEmailNotVerified):
+		return outcomeEmailNotVerified
+	case errors.Is(err, connectedaccount.ErrNoGmail):
+		return outcomeNoGmail
+	case errors.Is(err, connectedaccount.ErrAlreadyConnected):
+		return outcomeAlreadyConnected
+	case errors.Is(err, connectedaccount.ErrDifferentAccount):
+		return outcomeDifferentAccount
+	default:
+		return outcomeFailed
+	}
+}

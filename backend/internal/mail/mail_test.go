@@ -15,13 +15,11 @@ import (
 )
 
 // gmailFields names the services that call Gmail, which [New] builds only
-// with a Google client. Each struct has its own: both have an
-// OutgoingMessages, and only the jobs' one calls Gmail.
+// with a Google client that has credentials. Each struct has its own: both
+// have an OutgoingMessages, and only the jobs' one calls Gmail.
 var gmailFields = map[string]bool{
-	"mailapi.Services.Connections":         true,
 	"mailapi.Services.ConversationActions": true,
 	"mailapi.Services.Labels":              true,
-	"mailjobs.Services.AccountRemovals":    true,
 	"mailjobs.Services.OutgoingMessages":   true,
 	"mailjobs.Services.FullSyncs":          true,
 	"mailjobs.Services.Polls":              true,
@@ -31,20 +29,22 @@ var gmailFields = map[string]bool{
 
 // [New] sets every field of the services each role mounts, so no
 // operation answers 500 and no job is left out for a service someone
-// forgot to build. Without a Google client it leaves Gmail's fields nil
-// interfaces, which the operations and jobs read as "Gmail is not set
-// up". The compiler cannot hold this: a field missing from a struct
-// literal or from [addGmail] compiles.
+// forgot to build. With a Google client that has no credentials it leaves
+// Gmail's fields nil interfaces, which the operations and jobs read as
+// "Gmail is not set up". The compiler cannot hold this: a field missing
+// from a struct literal or from [addGmail] compiles.
 func TestNewBuildsEveryFeature(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	// Real connectors, built without asking anything: a nil store would sit
 	// in a field as a nil pointer.
 	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
 	index := meilisearch.New("http://localhost", "", "")
-	gmail := google.New(google.Settings{}, microtime.Now)
+	// Made-up credentials: building the client calls no one.
+	gmail := google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+	noGmail := google.New(google.Settings{}, microtime.Now)
 
 	withGmail := New(nil, nil, nil, gmail, content, index, microtime.Now, logger)
-	withoutGmail := New(nil, nil, nil, nil, content, index, microtime.Now, logger)
+	withoutGmail := New(nil, nil, nil, noGmail, content, index, microtime.Now, logger)
 
 	// What the Gmail build sets, to tell an unlisted Gmail service from a
 	// missing one.

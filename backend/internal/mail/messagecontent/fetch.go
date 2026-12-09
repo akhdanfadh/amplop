@@ -61,7 +61,7 @@ type Provider interface {
 	PartContent(ctx context.Context, token connectedaccount.AccessToken, accountID int64, providerID, partID string) ([]byte, string, error)
 }
 
-// accountAccess hands out access tokens, e.g. [connectedaccount.Access].
+// accountAccess hands out access tokens, e.g. [connectedaccount.Service].
 type accountAccess interface {
 	Token(ctx context.Context, accountID int64) (connectedaccount.AccessToken, error)
 }
@@ -226,7 +226,7 @@ func failsForGood(err error) bool {
 // failure, as when a member opens it. A message whose parts are saved
 // keeps them, and its text is stored again under the IDs they name, which
 // restores text the store lost. It returns [ErrMessageNotFound], an
-// access error from [connectedaccount.Access.Token], a [Provider]'s
+// access error from [connectedaccount.Service.Token], a [Provider]'s
 // errors, [ErrTooManyParts], or a store's or storage's error.
 func (f *Fetcher) FetchMessage(ctx context.Context, accountID int64, messageID uuid.UUID) error {
 	providerID, err := f.storage.MessageProviderID(ctx, accountID, messageID)

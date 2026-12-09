@@ -94,15 +94,14 @@ func syncDeduplication(accountID int64) string {
 
 // registerSync registers the sync workflow with full and polls, or nothing
 // when either is nil, as when no Google client is configured.
-func registerSync(w *dbosutil.Worker, full fullSyncs, polls polls, retries dbosutil.Retries, logger *slog.Logger) error {
+func registerSync(w *dbosutil.Worker, full fullSyncs, polls polls, retries dbosutil.Retries, logger *slog.Logger) {
 	if full == nil || polls == nil {
-		return nil
+		return
 	}
 	run := func(ctx dbos.Context, input SyncInput) (SyncOutput, error) {
 		return runSync(ctx, full, polls, input, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(syncWorkflow))
-	return w.Listen(googleQueue)
 }
 
 // registerSyncSchedule registers the workflow that starts the sync runs due
