@@ -76,7 +76,7 @@ The worker reads the settings listed under
 |---|---|---|
 | `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL, as for `serve`. |
 | `AMPLOP_HTTP_ADDR` | `127.0.0.1:8081`; the image sets `0.0.0.0:8080` | Address the worker answers health checks on: port 8081 for the worker, 8080 for `serve`, so both run on one machine. `.env` sets `serve`'s, so the Make commands pass the worker `AMPLOP_WORKER_HTTP_ADDR` instead; `deploy/compose.yaml` sets `127.0.0.1:8081`. |
-| `AMPLOP_WORKER_ID` | `worker` | The name the worker resumes unfinished work under: 1 to 64 letters, digits, `.`, `-`, or `_`. |
+| `AMPLOP_WORKER_ID` | `worker` | The name the worker resumes unfinished work under, and amplop refuses a second worker under (see [Which worker resumes what](#which-worker-resumes-what)): 1 to 64 letters, digits, `.`, `-`, or `_`. |
 | `AMPLOP_PUBLIC_URL` | none, required | As for `serve`: links in the email the worker sends start with it, and its host names amplop to mail servers. |
 | `AMPLOP_ENCRYPTION_KEYS` | none, required | As for `serve`: they decrypt the saved system email password and the refresh tokens of Gmail accounts, connected or removed. |
 | `AMPLOP_GOOGLE_CLIENT_ID`, `AMPLOP_GOOGLE_CLIENT_SECRET` | empty | As for `serve`: the client the [account removal](#account-removal) job revokes tokens with, the [send](#sending-a-message) job sends with, and the [syncs](#synchronization) read Gmail with. Empty: the worker runs none of them and leaves them queued. |
@@ -108,8 +108,9 @@ AMPLOP_HTTP_ADDR=127.0.0.1:8081 go run ./cmd/amplop check-health
 
 Ctrl+C or SIGTERM closes the health listener, then shuts DBOS down: it
 cancels the running workflows and waits up to 3 seconds for each stage of
-its shutdown, and the worker exits after 7 seconds at most. A workflow
-cancelled this way is not marked failed: it stays pending. So does one
+its shutdown, and the worker exits after 8 seconds at most: up to 7 for
+DBOS, and up to 1 to let go of the lock on its ID. A workflow cancelled
+this way is not marked failed: it stays pending. So does one
 whose worker was killed or lost power. Only DBOS's own shutdown leaves a
 workflow pending; DBOS marks one cancelled any other way as `CANCELLED`,
 which no worker resumes, so the worker never hands DBOS a context that a
@@ -131,7 +132,16 @@ a workflow to a worker with another ID. Therefore:
 
 - Keep the ID when restarting or replacing a worker.
 - Never run two workers with one ID: each start would rerun the other's
-  running workflows, side effects and all, e.g. a second email.
+  running workflows, side effects and all, e.g. a second email. amplop
+  refuses it: a worker holds a PostgreSQL advisory lock (a lock on a
+  name amplop picks, which PostgreSQL frees when the connection that
+  took it ends) on its ID, and a second worker under that ID stops at
+  once with an error naming it. A worker whose connection to that lock
+  ends stops as on a signal and exits with an error, since another
+  worker may take the ID from then on.
+- Run a connection pooler between amplop and PostgreSQL, if any, in
+  session mode: in transaction mode it hands the lock's PostgreSQL
+  session to other clients.
 - A worker removed for good leaves its started workflows pending. Start a
   worker once with its ID, e.g. `AMPLOP_WORKER_ID=worker-2`, to finish
   them; DBOS's `ResumeWorkflow` also queues one for any worker, but only
@@ -1030,11 +1040,14 @@ the database, so a busy port stops it before anything starts.
 In PostgreSQL's `pg_stat_activity`, `serve`'s connections show as
 `amplop serve`, a worker's as `amplop worker` and its `AMPLOP_WORKER_ID`,
 e.g. `amplop worker worker`, and `migrate`'s and `recover-admin`'s as
-`amplop migrate` and `amplop recover-admin`, unless `AMPLOP_DATABASE_URL`
-or `PGAPPNAME` sets `application_name`; PostgreSQL keeps a name's first
-63 bytes, so workers whose IDs share their first 49 characters show under
-one name. The connections DBOS opens for background work show as `amplop`
-either way.
+`amplop migrate` and `amplop recover-admin`. The connection that holds a
+worker's [lock on its ID](#which-worker-resumes-what) shows as
+`amplop name-lock` and the ID, e.g. `amplop name-lock worker`.
+`AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
+each of these names. PostgreSQL keeps a name's first 63 bytes, so workers
+whose IDs share their first 49 characters show under one name, and the
+connections holding their locks when the IDs share their first 46. The
+connections DBOS opens for background work show as `amplop` either way.
 
 ### Message content store
 
@@ -3814,8 +3827,9 @@ every feature of the area once, for `server` to mount.
   schedules and cleanups, launches and shuts down, and a client that
   saves runs in a caller's transaction), `logging` (how loggers are
   built and tagged with the request), `postgres`, the database kit (the
-  connection pool, the migrations, audit events, and `querylint`, the
-  query files' check), `httpapi`, the HTTP kit, and `webapp`.
+  connection pool, the migrations, audit events, a session's advisory
+  lock, and `querylint`, the query files' check), `httpapi`, the HTTP
+  kit, and `webapp`.
 - A feature can use another feature through an interface it declares:
   `emailverification` sends through a `mailer` interface, which
   `identity.New` fills with `systememail`'s `Mailer`. A feature may

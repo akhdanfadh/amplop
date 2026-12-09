@@ -16,6 +16,7 @@ import (
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/server"
 	"amplop/internal/server/servertest"
 )
 
@@ -29,30 +30,32 @@ func workerSessions(t *testing.T, deployment *servertest.Deployment, id string) 
 	return n
 }
 
-// A worker copy under an ID another copy holds fails the test, as two
-// workers under one ID would each resume the other's runs; a worker under
-// another ID starts. An ID is free again once its holder has stopped
-// cleanly.
-func TestWorkerIDHeld(t *testing.T) {
+// A worker under a name another copy holds refuses to start, naming it,
+// before any other step; a worker under another name starts. The name is
+// free again once its holder has stopped.
+func TestNameHeld(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	workerOptions := servertest.CopyOptions{Role: servertest.Worker}
 	first := deployment.StartCopy(t, workerOptions)
 
-	second := record(t, func(t testing.TB) { deployment.LaunchCopy(t, workerOptions) })
+	// A search index and a store that do not answer: a step before the
+	// lock would fail on them instead.
+	unreachable := map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1", "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
+	second := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: unreachable})
+	err := second.WaitExit(t)
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_WORKER_ID": "other"}})
 	first.Stop(t)
 	deployment.StartCopy(t, workerOptions)
 
-	assert.True(t, second.Failed(), "a second worker took a held ID")
-	assert.Contains(t, second.Messages(), `worker ID "worker" is held by copy 1 (worker "worker", http://`)
+	require.ErrorIs(t, err, server.ErrNameHeld)
+	require.ErrorContains(t, err, `a copy named "worker" already runs jobs on this database`)
 }
 
 // A worker whose stop left DBOS work running, here a Gmail send whose
-// reply is held past DBOS's wait for it, keeps its ID: the stop fails,
-// and so does a new worker under the ID, naming the reason, as the send
-// goes on in the test's process.
-func TestWorkerIDHeldAfterUnfinishedStop(t *testing.T) {
+// reply is held past DBOS's wait for it, keeps its name: the stop fails,
+// and amplop refuses a new worker under the name while the send goes on.
+func TestNameHeldAfterUnfinishedStop(t *testing.T) {
 	t.Parallel()
 
 	// Given a member's message whose send reached Gmail, its reply held.
@@ -68,17 +71,33 @@ func TestWorkerIDHeldAfterUnfinishedStop(t *testing.T) {
 	held.Accepted(t)
 
 	// When the worker stops while Gmail holds the reply, and a new worker
-	// starts under its ID.
+	// starts under its name.
 	stopped := record(t, func(t testing.TB) { worker.Stop(t) })
-	restarted := record(t, func(t testing.TB) { deployment.LaunchCopy(t, workerOptions) })
+	restarted := deployment.LaunchCopy(t, workerOptions)
+	err := restarted.WaitExit(t)
 	held.Release(t)
 
-	// Then both fail: DBOS left the send running.
+	// Then the stop fails, as DBOS left the send running, and amplop
+	// refuses the new worker.
 	assert.True(t, stopped.Failed(), "the stop passed with the send still running")
 	assert.Contains(t, stopped.Messages(), dbosutil.ErrShutdownUnfinished.Error())
-	assert.True(t, restarted.Failed(), "a worker took the ID while the send ran on")
-	assert.Contains(t, restarted.Messages(), `worker ID "worker" is held: copy 2 (worker "worker", http://`)
-	assert.Contains(t, restarted.Messages(), dbosutil.ErrShutdownUnfinished.Error())
+	assert.ErrorIs(t, err, server.ErrNameHeld)
+}
+
+// A worker whose name's lock session ends stops by itself with
+// [server.ErrNameLost]: another copy may take the name from then on.
+func TestNameLost(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+
+	var ended int64
+	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop name-lock worker").Scan(&ended)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), ended, "sessions of the worker's name lock ended")
+	err = worker.WaitExit(t)
+
+	require.ErrorIs(t, err, server.ErrNameLost)
 }
 
 // A worker runs the jobs a request saved, and once stopped, its run having

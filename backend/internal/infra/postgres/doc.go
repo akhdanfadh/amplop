@@ -1,6 +1,6 @@
 // Package postgres is amplop's database kit: it opens the connection pool,
-// applies the migrations, records audit events, and holds the order in
-// which every transaction takes its locks.
+// applies the migrations, records audit events, holds a session's advisory
+// lock, and holds the order in which every transaction takes its locks.
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
@@ -52,6 +52,13 @@
 // none of those. One does not fit yet: identitystore's UpdateMember writes
 // the member's users row and only then takes the acting administrator's,
 // through its audit event.
+//
+// DESIGN: A session's advisory lock, which [HoldLock] takes, stands outside
+// this order: no transaction holds it, and it is taken with
+// pg_try_advisory_lock, which never waits, so it joins no deadlock. It
+// shares rank 1's key space, the 64-bit hash of a text; every amplop lock's
+// text starts with amplop. and its purpose, e.g. amplop.sign-in: or
+// amplop.worker-name:, so two purposes never lock the same text.
 //
 // DESIGN: SERIALIZABLE was tried and not taken. A sync write and a
 // member's action both write an account's one sync_states row, and under

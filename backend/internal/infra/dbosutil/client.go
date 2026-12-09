@@ -98,9 +98,8 @@ func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context,
 // holds an insert, as callerTx explains; DBOS's own transaction would wait
 // for the lock however long it is held.
 func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
-	// The pool's connection settings, not pgx.Connect's: pgx sends a
-	// parameter it does not know, e.g. the pool's pool_max_conns, to
-	// PostgreSQL, which refuses it.
+	// The pool's connection settings, not pgx.Connect's, for the reason
+	// postgres.HoldLock gives.
 	cfg, err := pgxpool.ParseConfig(c.url)
 	if err != nil {
 		return err
