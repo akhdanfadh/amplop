@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // CompleteState is what completeStorage reads for one reset link.
@@ -87,7 +88,7 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 	if err != nil {
 		return account.User{}, err
 	}
-	hash, err := randomsecret.Hash(secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(secret))
 	if err != nil {
 		return account.User{}, ErrLinkInvalid
 	}

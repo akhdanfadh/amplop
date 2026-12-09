@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 type memoryStorage struct {
@@ -70,17 +71,17 @@ type fakeKeyring struct {
 	err       error
 }
 
-func (f *fakeKeyring) Seal(plaintext []byte, owner string) (string, []byte, error) {
-	f.owner, f.plaintext = owner, plaintext
-	return "1", []byte("sealed:" + owner + ":" + string(plaintext)), f.err
+func (f *fakeKeyring) Seal(plaintext sensitive.Text, owner string) (string, []byte, error) {
+	f.owner, f.plaintext = owner, []byte(plaintext.Reveal())
+	return "1", []byte("sealed:" + owner + ":" + plaintext.Reveal()), f.err
 }
 
-func (f *fakeKeyring) Open(id string, ciphertext []byte, owner string) ([]byte, error) {
+func (f *fakeKeyring) Open(id string, ciphertext []byte, owner string) (sensitive.Text, error) {
 	plaintext, ok := strings.CutPrefix(string(ciphertext), "sealed:"+owner+":")
 	if f.err != nil || id != "1" || !ok {
-		return nil, errors.Join(f.err, errors.New("cannot open"))
+		return sensitive.Text{}, errors.Join(f.err, errors.New("cannot open"))
 	}
-	return []byte(plaintext), nil
+	return sensitive.NewText(plaintext), nil
 }
 
 // inputWithSignIn is a typical provider's settings with a username and password.

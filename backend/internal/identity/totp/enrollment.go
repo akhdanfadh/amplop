@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // State identifies whether a factor is absent, being set up, past its enrollment
@@ -95,7 +96,7 @@ func VerifyWaiting(waiting *Waiting, token string, now time.Time) error {
 	if err := checkWaiting(waiting, now); err != nil {
 		return err
 	}
-	hash, err := randomsecret.Hash(token)
+	hash, err := randomsecret.Hash(sensitive.NewText(token))
 	if err != nil || hash != waiting.TokenHash {
 		return ErrNotWaiting
 	}
@@ -155,8 +156,8 @@ type Storage interface {
 }
 
 type sealer interface {
-	Seal(plaintext []byte, owner string) (string, []byte, error)
-	Open(keyID string, ciphertext []byte, owner string) ([]byte, error)
+	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
+	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
 }
 
 type passwordVerifier interface {
@@ -220,7 +221,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 		return Started{}, err
 	}
 	owner := secretOwner(user.ID)
-	keyID, ciphertext, err := s.encryption.Seal([]byte(fresh.secret), owner)
+	keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(fresh.secret), owner)
 	if err != nil {
 		return Started{}, err
 	}
@@ -241,7 +242,7 @@ func (s *Service) Start(ctx context.Context, user account.User, password string,
 				if err != nil {
 					return Change{}, err
 				}
-				existing, err := existingEnrollment(user.Email, string(secret))
+				existing, err := existingEnrollment(user.Email, secret.Reveal())
 				if err != nil {
 					return Change{}, err
 				}
@@ -314,7 +315,7 @@ func (s *Service) VerifyCode(ctx context.Context, userID int64, code string) (Co
 			return Change{}, err
 		}
 		verified = true
-		step, err := s.verifier.Verify(string(secret), code, factor.LastStep)
+		step, err := s.verifier.Verify(secret.Reveal(), code, factor.LastStep)
 		if err != nil {
 			return Change{}, err
 		}
@@ -389,7 +390,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 		if err != nil {
 			return Change{}, err
 		}
-		codes, err = parseDisplayCodes(plaintext)
+		codes, err = parseDisplayCodes([]byte(plaintext.Reveal()))
 		if err != nil {
 			return Change{}, err
 		}
@@ -400,7 +401,7 @@ func (s *Service) ShowWaiting(ctx context.Context, user account.User, password s
 	if err != nil {
 		return Codes{}, err
 	}
-	return Codes{Codes: codes, Token: token}, nil
+	return Codes{Codes: codes, Token: token.Reveal()}, nil
 }
 
 // Cancel discards an unfinished enrollment, with any codes waiting. Repeating a

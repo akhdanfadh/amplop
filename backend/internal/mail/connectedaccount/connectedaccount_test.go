@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/sensitive"
 )
 
 // stored is one saved account with its credential, as the table keeps it.
@@ -173,7 +174,7 @@ func storedToken(t *testing.T, ring *encryption.Keyring, storage *memoryStorage,
 	credential := storage.accounts[i].credential
 	token, err := ring.Open(credential.KeyID, credential.Ciphertext, tokenOwner(userID, accountID))
 	require.NoError(t, err)
-	return string(token)
+	return token.Reveal()
 }
 
 func TestConnect(t *testing.T) {
@@ -493,12 +494,12 @@ func TestDisconnectOtherMembersAccount(t *testing.T) {
 // another sealer may.
 type failingSealer struct{ err error }
 
-func (f failingSealer) Seal([]byte, string) (string, []byte, error) {
+func (f failingSealer) Seal(sensitive.Text, string) (string, []byte, error) {
 	return "", nil, f.err
 }
 
-func (f failingSealer) Open(string, []byte, string) ([]byte, error) {
-	return nil, f.err
+func (f failingSealer) Open(string, []byte, string) (sensitive.Text, error) {
+	return sensitive.Text{}, f.err
 }
 
 func TestConnectSealFails(t *testing.T) {

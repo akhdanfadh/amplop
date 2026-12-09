@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // ErrLinkInvalid means a link is malformed, unknown, used, expired, sent to
@@ -36,7 +37,7 @@ type RedeemChange struct {
 // one is hopeless however fast the guesses come.
 func (s *Service) Redeem(ctx context.Context, secret string) error {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(secret))
 	if err != nil {
 		return ErrLinkInvalid
 	}

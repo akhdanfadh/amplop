@@ -162,7 +162,7 @@ func saveResetLink(t *testing.T, conn *pgx.Conn, userID int64, email string) (st
 	_, err := conn.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5)`, hash[:], userID, email, resetNow, resetNow.Add(time.Hour))
 	require.NoError(t, err)
-	return secret, hash
+	return secret.Reveal(), hash
 }
 
 // resetMailer records the messages password reset sends.
@@ -512,7 +512,7 @@ func TestPasswordResetDeactivationRace(t *testing.T) {
 		var wg sync.WaitGroup
 		var resetErr, deactivateErr error
 		wg.Go(func() {
-			_, resetErr = completion.Complete(t.Context(), secret, "member@example.com", resetPassword)
+			_, resetErr = completion.Complete(t.Context(), secret.Reveal(), "member@example.com", resetPassword)
 		})
 		wg.Go(func() {
 			time.Sleep(delay)

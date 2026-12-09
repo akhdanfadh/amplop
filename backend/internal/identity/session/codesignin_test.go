@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // RFC 6238's SHA-1 test secret; code 287082 matches step 1 at Unix second 59.
@@ -28,10 +29,10 @@ type codeOpener struct {
 	calls int
 }
 
-func (f *codeOpener) Open(keyID string, data []byte, owner string) ([]byte, error) {
+func (f *codeOpener) Open(keyID string, data []byte, owner string) (sensitive.Text, error) {
 	f.calls++
 	f.keyID, f.data, f.owner = keyID, data, owner
-	return []byte(vectorSecret), f.err
+	return sensitive.NewText(vectorSecret), f.err
 }
 
 type codeAttemptsFake struct {
@@ -109,7 +110,7 @@ func TestCodeSignInTOTP(t *testing.T) {
 	assert.Zero(t, store.change.BackupCodeID)
 	assert.Equal(t, int64(7), store.change.AttemptID)
 	assert.Equal(t, int64(42), attempts.userID)
-	hash, err := randomsecret.Hash(issued.Secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(issued.Secret))
 	require.NoError(t, err)
 	assert.Equal(t, hash, issued.State.TokenHash)
 }

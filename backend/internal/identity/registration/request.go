@@ -224,7 +224,7 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	}
 	// A failed send keeps its link: a timed-out message may still arrive, and
 	// no one else holds the secret.
-	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret), Private: true})
+	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret.Reveal()), Private: true})
 	return err
 }
 

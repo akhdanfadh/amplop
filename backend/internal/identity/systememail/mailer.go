@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // maxLoggedReply is how much of a failed send's error is logged.
@@ -31,7 +32,7 @@ type mailerStorage interface {
 }
 
 type opener interface {
-	Open(id string, ciphertext []byte, owner string) ([]byte, error)
+	Open(id string, ciphertext []byte, owner string) (sensitive.Text, error)
 }
 
 // Mailer sends amplop's own messages with the saved settings.
@@ -108,7 +109,7 @@ func (m *Mailer) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 		if err != nil {
 			return saved.Revision, fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
 		}
-		password = string(plaintext)
+		password = plaintext.Reveal()
 	}
 
 	// 4. Send, and log a failure.

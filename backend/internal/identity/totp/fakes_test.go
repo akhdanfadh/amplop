@@ -7,6 +7,7 @@ import (
 	"net/netip"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/sensitive"
 )
 
 // memoryTOTP is [Storage] in memory. It applies a [Change] the way
@@ -85,21 +86,21 @@ type fakeCipher struct {
 	opens            int
 }
 
-func (f *fakeCipher) Seal(plaintext []byte, owner string) (string, []byte, error) {
+func (f *fakeCipher) Seal(plaintext sensitive.Text, owner string) (string, []byte, error) {
 	f.sealed = append(f.sealed, owner)
-	return "1", append([]byte(owner+"|"), plaintext...), f.sealErr
+	return "1", append([]byte(owner+"|"), plaintext.Reveal()...), f.sealErr
 }
 
-func (f *fakeCipher) Open(_ string, ciphertext []byte, owner string) ([]byte, error) {
+func (f *fakeCipher) Open(_ string, ciphertext []byte, owner string) (sensitive.Text, error) {
 	f.opens++
 	if f.openErr != nil {
-		return nil, f.openErr
+		return sensitive.Text{}, f.openErr
 	}
 	plaintext, ok := bytes.CutPrefix(ciphertext, []byte(owner+"|"))
 	if !ok {
-		return nil, errors.New("wrong owner")
+		return sensitive.Text{}, errors.New("wrong owner")
 	}
-	return plaintext, nil
+	return sensitive.NewText(string(plaintext)), nil
 }
 
 // sealedSecret is vectorSecret as [fakeCipher] seals it for user 42.
@@ -128,10 +129,10 @@ type backupOpener struct {
 	calls int
 }
 
-func (f *backupOpener) Open(_ string, _ []byte, owner string) ([]byte, error) {
+func (f *backupOpener) Open(_ string, _ []byte, owner string) (sensitive.Text, error) {
 	f.calls++
 	f.owner = owner
-	return []byte(vectorSecret), f.err
+	return sensitive.NewText(vectorSecret), f.err
 }
 
 type backupAttempts struct {

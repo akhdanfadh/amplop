@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/sensitive"
 )
 
 func key(seed byte) string {
@@ -18,15 +19,15 @@ func key(seed byte) string {
 func TestSealOpen(t *testing.T) {
 	ring, err := encryption.New("1:" + key(1))
 	require.NoError(t, err)
-	plaintext := []byte("authenticator secret")
-	id, sealed, err := ring.Seal(plaintext, "totp:42")
+	plaintext := "authenticator secret"
+	id, sealed, err := ring.Seal(sensitive.NewText(plaintext), "totp:42")
 	require.NoError(t, err)
 	assert.Equal(t, "1", id)
-	assert.NotContains(t, string(sealed), string(plaintext))
+	assert.NotContains(t, string(sealed), plaintext)
 	opened, err := ring.Open(id, sealed, "totp:42")
 	require.NoError(t, err)
-	assert.Equal(t, plaintext, opened)
-	_, second, err := ring.Seal(plaintext, "totp:42")
+	assert.Equal(t, plaintext, opened.Reveal())
+	_, second, err := ring.Seal(sensitive.NewText(plaintext), "totp:42")
 	require.NoError(t, err)
 	assert.NotEqual(t, sealed, second, "each encryption needs a fresh nonce")
 }
@@ -34,7 +35,7 @@ func TestSealOpen(t *testing.T) {
 func TestOpenRejectsChanges(t *testing.T) {
 	ring, err := encryption.New("1:" + key(1) + ",2:" + key(2))
 	require.NoError(t, err)
-	id, sealed, err := ring.Seal([]byte("secret"), "totp:42")
+	id, sealed, err := ring.Seal(sensitive.NewText("secret"), "totp:42")
 	require.NoError(t, err)
 	damaged := bytes.Clone(sealed)
 	damaged[len(damaged)-1] ^= 1
@@ -52,7 +53,7 @@ func TestOpenRejectsChanges(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			opened, err := ring.Open(c.id, c.data, c.owner)
 			require.Error(t, err)
-			assert.Empty(t, opened)
+			assert.True(t, opened.IsZero())
 			assert.NotContains(t, err.Error(), "secret")
 		})
 	}
@@ -61,13 +62,13 @@ func TestOpenRejectsChanges(t *testing.T) {
 func TestKeyRotation(t *testing.T) {
 	old, err := encryption.New("1:" + key(1))
 	require.NoError(t, err)
-	id, sealed, err := old.Seal([]byte("secret"), "totp:42")
+	id, sealed, err := old.Seal(sensitive.NewText("secret"), "totp:42")
 	require.NoError(t, err)
 	rotated, err := encryption.New("2:" + key(2) + ",1:" + key(1))
 	require.NoError(t, err)
 	opened, err := rotated.Open(id, sealed, "totp:42")
 	require.NoError(t, err)
-	assert.Equal(t, []byte("secret"), opened)
+	assert.Equal(t, "secret", opened.Reveal())
 	newID, _, err := rotated.Seal(opened, "totp:42")
 	require.NoError(t, err)
 	assert.Equal(t, "2", newID)

@@ -17,6 +17,7 @@ import (
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 func (m *memoryStorage) InsertConnectState(_ context.Context, userID int64, create func([]time.Time) (ConnectState, error)) error {
@@ -134,7 +135,7 @@ func TestStart(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "https://accounts.example/consent?state="+c.google.state, consent)
-	hash, err := randomsecret.Hash(c.google.state)
+	hash, err := randomsecret.Hash(sensitive.NewText(c.google.state))
 	require.NoError(t, err)
 	saved := c.storage.states[hash]
 	assert.Equal(t, member, saved.UserID)
@@ -334,7 +335,7 @@ func TestFinishStateRefused(t *testing.T) {
 	}{
 		{name: "unknown state", userID: member, state: func(string) string {
 			other, _ := randomsecret.New()
-			return other
+			return other.Reveal()
 		}},
 		{name: "malformed state", userID: member, state: func(string) string { return "not-a-state" }},
 		{name: "another session", userID: member, session: func(*connectTest) uuid.UUID { return uuid.New() }},

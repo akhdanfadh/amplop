@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"amplop/internal/util/sensitive"
 )
 
 // tokenRenewBefore is how long before its expiry a kept access token is
@@ -133,7 +135,7 @@ type refresher interface {
 
 // opener opens saved refresh tokens.
 type opener interface {
-	Open(id string, ciphertext []byte, owner string) ([]byte, error)
+	Open(id string, ciphertext []byte, owner string) (sensitive.Text, error)
 }
 
 // keyring opens saved refresh tokens and seals their replacements.
@@ -282,7 +284,7 @@ func (a *Access) token(ctx context.Context, accountID int64) (AccessToken, error
 
 	// 4. Trade it at Google. A refusal is recorded only against the token
 	// refused: one a reconnect saved meanwhile has not been tried.
-	renewal, err := a.google.Refresh(ctx, string(refreshToken))
+	renewal, err := a.google.Refresh(ctx, refreshToken.Reveal())
 	if errors.Is(err, ErrRefreshRefused) {
 		if err := a.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential.Ciphertext, a.now().UTC()); err != nil {
 			return AccessToken{}, err

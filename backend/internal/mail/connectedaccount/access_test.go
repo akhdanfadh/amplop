@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/sensitive"
 )
 
 func (m *memoryStorage) ReadConnectedAccountAccess(_ context.Context, accountID int64) (AccessState, error) {
@@ -573,7 +574,7 @@ type failingKeyring struct {
 	err error
 }
 
-func (f failingKeyring) Seal([]byte, string) (string, []byte, error) {
+func (f failingKeyring) Seal(sensitive.Text, string) (string, []byte, error) {
 	return "", nil, f.err
 }
 

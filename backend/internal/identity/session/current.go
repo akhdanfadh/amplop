@@ -8,6 +8,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/util/access"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // ErrUnauthenticated means no valid session identifies a current user.
@@ -42,7 +43,7 @@ type Authenticated struct {
 // It deletes expired sessions and writes last-use time at most once an hour.
 func (s *Service) Current(ctx context.Context, secret string) (Authenticated, error) {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(secret))
 	if err != nil {
 		return Authenticated{}, ErrUnauthenticated
 	}

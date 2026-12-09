@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // connectedAccountsTest is a migrated database with two members and the
@@ -168,7 +169,7 @@ func (c connectedAccountsTest) storedToken(t *testing.T, userID, accountID int64
 	keyID, ciphertext := c.storedCiphertext(t, accountID)
 	token, err := c.ring.Open(keyID, ciphertext, refreshTokenOwner(userID, accountID))
 	require.NoError(t, err)
-	return string(token)
+	return token.Reveal()
 }
 
 // countConnectedAccounts returns how many accounts are saved for anyone.
@@ -748,7 +749,7 @@ func TestReconnectMark(t *testing.T) {
 // connectedaccount package seals it.
 func (c connectedAccountsTest) seal(t *testing.T, userID, accountID int64, refreshToken string) connectedaccount.Credential {
 	t.Helper()
-	keyID, ciphertext, err := c.ring.Seal([]byte(refreshToken), refreshTokenOwner(userID, accountID))
+	keyID, ciphertext, err := c.ring.Seal(sensitive.NewText(refreshToken), refreshTokenOwner(userID, accountID))
 	require.NoError(t, err)
 	return connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext}
 }

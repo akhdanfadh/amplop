@@ -70,7 +70,7 @@ func (s *Disabler) Disable(ctx context.Context, userID int64, code string) error
 			}
 
 			verified = true
-			_, err = s.verifier.Verify(string(secret), code, state.Factor.LastStep)
+			_, err = s.verifier.Verify(secret.Reveal(), code, state.Factor.LastStep)
 			return err
 		}
 

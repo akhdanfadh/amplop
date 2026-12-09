@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 type enrollmentStorage struct {
@@ -54,7 +55,7 @@ func enrollmentFixture() (*Enrollment, *enrollmentStorage, Authenticated, string
 		Waiting: &totp.Waiting{Hashes: []string{"a", "b"}, TokenHash: tokenHash, ExpiresAt: clock.now.Add(14 * time.Minute)},
 	}}
 	current := Authenticated{Identity: Identity{User: account.User{ID: 42}}, Session: Reference{hash: issued.State.TokenHash}}
-	return NewEnrollment(store, clock.Now), store, current, token, clock
+	return NewEnrollment(store, clock.Now), store, current, token.Reveal(), clock
 }
 
 func TestFinishEnrollment(t *testing.T) {
@@ -76,7 +77,7 @@ func TestFinishEnrollment(t *testing.T) {
 	assert.Equal(t, current.Identity.User.ID, issued.State.UserID)
 	assert.Equal(t, clock.Now().Add(maxLifetime), issued.State.ExpiresAt, "the replacement is a full session")
 	assert.NotEqual(t, current.Session.hash, issued.State.TokenHash)
-	hash, err := randomsecret.Hash(issued.Secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(issued.Secret))
 	require.NoError(t, err)
 	assert.Equal(t, issued.State.TokenHash, hash)
 	assert.Equal(t, issued.State, store.change.Session)
@@ -97,7 +98,7 @@ func TestFinishEnrollmentRejected(t *testing.T) {
 		}, nil, totp.ErrAlreadyOn},
 		{"enrollment expired", func(_ *enrollmentStorage, c *fakeClock) { c.Advance(14 * time.Minute) }, nil, totp.ErrEnrollmentExpired},
 		{"code not checked", func(s *enrollmentStorage, _ *fakeClock) { s.state.Waiting = nil }, nil, totp.ErrNotWaiting},
-		{"wrong token", func(*enrollmentStorage, *fakeClock) {}, func(string) string { other, _ := randomsecret.New(); return other }, totp.ErrNotWaiting},
+		{"wrong token", func(*enrollmentStorage, *fakeClock) {}, func(string) string { other, _ := randomsecret.New(); return other.Reveal() }, totp.ErrNotWaiting},
 		{"malformed token", func(*enrollmentStorage, *fakeClock) {}, func(string) string { return "malformed" }, totp.ErrNotWaiting},
 		{"expired session", func(s *enrollmentStorage, c *fakeClock) { s.state.Session.ExpiresAt = c.Now() }, nil, ErrUnauthenticated},
 		{"wrong owner", func(s *enrollmentStorage, _ *fakeClock) { s.state.Session.UserID++ }, nil, ErrUnauthenticated},

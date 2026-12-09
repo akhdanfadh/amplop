@@ -80,7 +80,7 @@ func TestExchangeWrongVerifier(t *testing.T) {
 	code, _ := consent(t, e, client, "alex@example.com")
 	other, _ := randomsecret.New()
 
-	_, err := client.Exchange(t.Context(), code, other)
+	_, err := client.Exchange(t.Context(), code, other.Reveal())
 
 	var refused *tokenRefusal
 	require.ErrorAs(t, err, &refused)

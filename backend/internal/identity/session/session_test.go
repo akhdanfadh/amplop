@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 type fakeClock struct{ now time.Time }
@@ -49,7 +50,7 @@ func TestNewSessionSecrets(t *testing.T) {
 
 	first := newSession(7, Device{}, maxLifetime, clock.Now)
 	second := newSession(7, Device{}, maxLifetime, clock.Now)
-	hash, err := randomsecret.Hash(first.Secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(first.Secret))
 	require.NoError(t, err)
 
 	assert.NotEqual(t, first.Secret, second.Secret)

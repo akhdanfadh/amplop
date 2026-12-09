@@ -28,7 +28,7 @@ type Challenge struct {
 
 func newChallenge(userID int64, now func() time.Time) (string, Challenge) {
 	secret, hash := randomsecret.New()
-	return secret, Challenge{
+	return secret.Reveal(), Challenge{
 		TokenHash: hash,
 		UserID:    userID,
 		ExpiresAt: now().UTC().Add(challengeLifetime),

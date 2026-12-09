@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 func TestNewChallenge(t *testing.T) {
@@ -19,7 +20,7 @@ func TestNewChallenge(t *testing.T) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(secret)
 	require.NoError(t, err)
 	assert.Len(t, raw, 32)
-	hash, err := randomsecret.Hash(secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(secret))
 	require.NoError(t, err)
 	assert.Equal(t, hash, state.TokenHash)
 	assert.Equal(t, int64(42), state.UserID)
