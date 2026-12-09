@@ -51,7 +51,7 @@ Two messages need more than they say:
 ## Components and styling
 
 - `src/components/ui` is our code: edit a component to pass lint.
-  Add one with `make web-add-ui NAME=dialog`, then read it: some registry files lag React Aria.
+  Add one with `make web-add-ui NAME=dialog`, with its first caller, then read it: some registry files lag React Aria.
 - Before `shadcn add --overwrite`, which brings the registry's version back, read the component's `DESIGN:` paragraph on its main part, where it has one: it says how ours differs.
 - React Aria components take React Aria props: `isDisabled`, not `disabled`; `onPress`, not `onClick`; `isSelected` and `onChange` on a checkbox or switch.
 - A button whose write the screen waits for gets `isPending` while it runs, not `isDisabled`: a disabled button leaves the tab order, and a pending one keeps focus and ignores presses.

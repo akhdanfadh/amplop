@@ -14,11 +14,11 @@ import {
 } from "react-aria-components";
 
 /**
- * GridList is the message list (DESIGN.md "Components"): React Aria's
- * GridList inside its Virtualizer, so only the rows on screen are drawn,
- * each rowSize pixels tall, in its own scrolling box; a section's heading,
- * if the list has sections, is headingSize pixels tall. Rows navigate
- * through their href. Props go to React Aria's GridList.
+ * GridList is the message list: React Aria's GridList inside its
+ * Virtualizer, so only the rows on screen are drawn, each rowSize pixels
+ * tall, in its own scrolling box; a section's heading, if the list has
+ * sections, is headingSize pixels tall. Rows navigate through their href.
+ * Props go to React Aria's GridList.
  *
  * DESIGN: type-to-find is off: a row's text is a whole conversation, and
  * letter keys are left for app keyboard shortcuts. Selection toggles, so a

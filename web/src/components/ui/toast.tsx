@@ -28,7 +28,9 @@ export type ToastDetail = { heading: string; items: readonly string[] };
  * details, groups of items behind Show details, e.g. which conversations
  * failed and why; and about, the keys of what it is about, e.g. a label
  * on a conversation, which closeAbout closes it by. An action's Undo is
- * not a toast: it has its own bar (DESIGN.md "Feedback").
+ * not a toast: it has its own bar (DESIGN.md "Feedback"), since a
+ * floating, timed toast covered rows and raced keyboard and screen-reader
+ * users.
  */
 type ToastMessage = {
   title: string;
@@ -124,6 +126,10 @@ const toastSpace = "--toast-space";
  * shows (--undo-space, which UndoBar sets); toasts that do not fit
  * between there and the window's top scroll. F6 moves focus into it and
  * back. Render it once, in the root.
+ *
+ * DESIGN: amplop's own, on React Aria's Toast: shadcn's React Aria flavour
+ * offers only sonner, whose runtime `<style>` the Content-Security-Policy
+ * blocks.
  */
 export function Toaster(): ReactElement {
   // React Aria draws the region only while a toast shows.
@@ -160,11 +166,11 @@ export function Toaster(): ReactElement {
       {({ toast }) => (
         <ToastPrimitive
           toast={toast}
-          // A dark surface in both themes (DESIGN.md "Components"), so the
-          // toast stands apart from the page: the dark class gives it, and
-          // everything in it, the dark theme's tokens. Its focus ring sits
-          // inside, on that surface: outside, the dark theme's ring colour
-          // would be too light on a light page.
+          // A dark surface in both themes, so the toast stands apart from
+          // the page: the dark class gives it, and everything in it, the
+          // dark theme's tokens. Its focus ring sits inside, on that
+          // surface: outside, the dark theme's ring colour would be too
+          // light on a light page.
           // Fades in, so one toast replacing another is seen (DESIGN.md
           // "Motion"); the duration is the fade's only: with no
           // transition, the focus ring shows at once.

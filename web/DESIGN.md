@@ -106,48 +106,29 @@ A date or time a member reads goes through `src/lib/datetime.ts`, or, in mail, `
 - **Links:** `textLinkClass`; `lineLinkClass` for a link on a line of its own; `smallLinkClass` for one in small text beside a label.
   An action inside a line of muted text that stays on the page, e.g. the reading pane's "In reply to", is a muted link: a button drawn as a link (`Button variant="link"`) in `muted-foreground`, underlined, with the arrow cursor of a button.
 
-### Themes
-
-Light, dark, and system, chosen in the member menu and stored per browser.
-A script in the root route's head applies the class before the first paint (the Content-Security-Policy allows the shell's inline script; see `web/AGENTS.md` "Under the Content-Security-Policy").
-Every screen is checked in both themes.
-
 ## Components
 
-shadcn/ui's **React Aria flavour** for every component, added with `make web-add-ui NAME=...` into `src/components/ui`, which is our code to edit, each with its first caller.
+shadcn/ui's **React Aria flavour** for every component.
 Icons are `lucide-react`, 16 px, in the text colour of their role.
 
 | Need                                     | Component                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Sidebar, rail, drawer                    | `sidebar`                                                                                   |
+| Sidebar, rail, drawer                    | `sidebar`, its drawer a `sheet`                                                             |
 | List beside the reading pane             | none: the list has a fluid width ("Panes and widths")                                       |
 | Member menu with the theme choice        | `popover` holding a `toggle-group`                                                          |
 | More menus                               | `dropdown-menu`                                                                             |
 | Icon button names, and shortcuts         | `tooltip`, but none on an in-row toggle whose icon and state are its meaning, e.g. the star |
-| Error toasts                             | `toast.tsx` on React Aria's Toast (see below)                                               |
-| An action's Undo                         | the Undo bar, `UndoBar` ("Feedback")                                                        |
-| Phone editors                            | `sheet`                                                                                     |
+| Error toasts                             | `Toaster`, on React Aria's Toast                                                            |
+| An action's Undo                         | the Undo bar, `UndoBar`                                                                     |
 | From picker in compose and reply         | `select` (shows the account mark)                                                           |
-| Recipient chips                          | React Aria's `TagGroup` in the field; `combobox` once contacts suggest addresses            |
+| Recipient chips                          | React Aria's `TagGroup` in the field                                                        |
 | Search box                               | `input-group` holding a search input; no dropdown ("Search")                                |
 | A day, and a range of days               | `calendar` (month and year menus), React Aria's `DateField` for typed days                  |
 | Placeholder rows, spinners, empty states | `skeleton`, `spinner`, `empty`                                                              |
-| Settings rows                            | `item`                                                                                      |
 | Status                                   | `badge` with tones neutral, info, success, warning, destructive                             |
 | Initials avatars                         | `avatar`, plus the account ring                                                             |
 | Confirmations                            | `alert-dialog`                                                                              |
-| A short form over the page               | `dialog`, e.g. New label: the alert dialog's surface; Escape closes it, a press outside not |
-
-**Toasts** use React Aria's own [Toast](https://react-aria.adobe.com/Toast), wrapped in amplop's `src/components/ui/toast.tsx`: it pauses its timer while hovered or focused, and F6 reaches it.
-It is a dark surface in both themes, so it stands apart from the page.
-React Aria labels it alpha (`UNSTABLE_` names), so it may change in a release.
-shadcn's React Aria flavour offers only `sonner`, whose runtime `<style>` the Content-Security-Policy blocks and whose timer keeps running when the keyboard reaches Undo.
-Toasts report failures only: they stay until closed, an error already showing is not shown again, and they stack newest first, a scrolling box keeping what it shows above them (`--toast-space`).
-An action's Undo is the Undo bar (see Feedback), not a toast: a floating, timed toast covered rows and raced keyboard and screen-reader users.
-
-**The message list** is amplop's own `src/components/ui/grid-list.tsx` on React Aria's [GridList](https://react-aria.adobe.com/GridList) inside its [Virtualizer](https://react-aria.adobe.com/Virtualizer), with `selectionMode="multiple"`, `selectionBehavior="toggle"`, and `disallowTypeAhead`.
-Rows navigate through `href` and React Aria's `RouterProvider` wired to TanStack Router (click opens, Ctrl/Cmd-click opens a new tab).
-The list scrolls its own box on every screen size.
+| A short form over the page               | `dialog`, e.g. New label                                                                    |
 
 ## Layout
 

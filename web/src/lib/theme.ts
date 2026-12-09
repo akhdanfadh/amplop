@@ -1,5 +1,5 @@
-// The theme a member picks in this browser (DESIGN.md "Themes"): light,
-// dark, or the system's. The page is dark while <html> has the class dark.
+// The theme a member picks in this browser: light, dark, or the system's.
+// The page is dark while <html> has the class dark.
 
 const themes = ["light", "dark", "system"] as const;
 export type Theme = (typeof themes)[number];
