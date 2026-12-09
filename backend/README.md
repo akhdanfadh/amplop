@@ -3523,6 +3523,11 @@ worker's ID. A test that waits for its own goroutines' results takes them
 with `postgrestest.Receive`. The helpers' docs say when each fails, and
 why.
 
+A test of a wait in code that uses no network, e.g. a limit on checks
+in flight, runs in Go's `testing/synctest`, whose `synctest.Wait`
+returns once every other goroutine of the test is durably blocked. In
+any test, a time limit may only fail the test, never pass it.
+
 A test that sends mail starts a mail server of its own with `smtptest`:
 `smtptest.Server` records the messages it accepts and refuses a step on
 request, and `smtptest.Scripted` answers from a script, for replies no

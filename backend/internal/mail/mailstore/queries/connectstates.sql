@@ -21,7 +21,9 @@ SELECT created_at FROM connect_states WHERE user_id = @user_id;
 
 -- name: DeleteExpiredConnectStateBatch :execrows
 -- The cleanup job deletes every member's expired states, a batch at a time.
--- Rows a callback holds are left for a later batch instead of waited for.
+-- Rows a cascade is deleting, e.g. a disconnect's with the account or a
+-- sign-out's with the session, are left for a later batch instead of
+-- waited for: that delete may wait for a row the batch holds.
 DELETE FROM connect_states WHERE state_hash IN (
     SELECT expired.state_hash FROM connect_states expired
     WHERE expired.expires_at <= @expired_by

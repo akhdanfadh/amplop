@@ -55,7 +55,9 @@ type DeleteExpiredConnectStateBatchParams struct {
 }
 
 // The cleanup job deletes every member's expired states, a batch at a time.
-// Rows a callback holds are left for a later batch instead of waited for.
+// Rows a cascade is deleting, e.g. a disconnect's with the account or a
+// sign-out's with the session, are left for a later batch instead of
+// waited for: that delete may wait for a row the batch holds.
 func (q *Queries) DeleteExpiredConnectStateBatch(ctx context.Context, arg DeleteExpiredConnectStateBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredConnectStateBatch, arg.ExpiredBy, arg.BatchSize)
 	if err != nil {
