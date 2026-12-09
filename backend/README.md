@@ -3633,14 +3633,24 @@ lookup works, catches nothing either one misses.
 When the inside of a part is rebuilt, e.g. a feature's service or its
 storage, its tests come first:
 
-1. Write the part's tests at the places above, green on the old code,
-   and commit.
-2. Rebuild the inside, with those tests untouched, and commit.
-3. Green means the behaviour was kept.
-4. Delete the old tests and the fakes.
+1. Write the part's tests at the six places above, green on the old
+   code, and commit. A storage test calls the store's methods directly,
+   never a service: a rebuilt constructor may take other arguments,
+   which no rename can follow.
+2. Rename or retype what the rebuild changes, e.g. a function or an
+   argument's type, in the code and in every test, old and new, and
+   nothing else, then commit. The compiler checks a rename, and no test's
+   check changes its meaning.
+3. Rebuild the inside, with the tests at the six places untouched, and
+   commit. Green means the behaviour was kept. An old test outside the
+   six places that no longer compiles, e.g. one that fakes an interface
+   the rebuild merged away, may go in this commit once a new test holds
+   its promise.
+4. Delete the remaining old tests and the fakes.
 
 No commit changes a part's inside and its tests at these places
-together, or step 3 would show nothing.
+together, except a rename or retype that changes nothing else, or green
+would show nothing.
 
 ### Server tests
 
@@ -3936,29 +3946,23 @@ A package splits into files by concept, named for its noun, as `smtp`
 does with `compose.go`, `signin.go`, and `redaction.go`. Give a part its
 own file when it stands alone and is worth testing on its own, such as
 `s3`'s `contentkey.go` (building and parsing object keys) beside
-`content.go` (the S3 calls). Within a long file, a three-line banner
-comment groups related code for readability, as
-[HTTP feature files](#http-feature-files) do for each operation:
-
-```go
-// ========================
-// First administrator
-// ========================
-```
+`content.go` (the S3 calls).
 
 ### HTTP feature files
 
-Keep shared paths, service interfaces, handler dependencies, and the
-`register<Feature>` entry point at the top. That entry point calls a
-`register<Operation>` function for each operation, which registers it on
-the group of its access level, e.g. `api.Member()`; the group gives it
-its access check and, beyond `Public()`, its `Security`.
+A feature's handlers sit in `<feature>.go`, which holds what its
+operations share, e.g. shared paths, service interfaces, handler
+dependencies, and the `register<Feature>` entry point. When one file
+needs headings to be found in, each part of the feature, a few related
+operations, gets a file of its own, `<feature>_<part>.go`. The entry
+point calls a `register<Operation>` function for each operation, which
+registers it on the group of its access level, e.g. `api.Member()`; the
+group gives it its access check and, beyond `Public()`, its `Security`.
 
-Group each operation under a banner (see
-[Files and sections](#files-and-sections)), and keep its constants,
-request and response types, input resolvers, registration, named handler,
-response helper, and error mapping together under that banner. Helpers
-used by only one operation stay in its section. Handler types and
+Inside a file, each operation's declarations stand together, in the
+order the operations are registered: its types, `register<Operation>`,
+`handle<Operation>`, `<operation>Responses`, and `<operation>Problem`.
+Helpers used by only one operation stay with it. Handler types and
 methods are private; operations without dependencies can use plain functions.
 
 ## Adding a feature

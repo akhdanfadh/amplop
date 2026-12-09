@@ -97,7 +97,7 @@ func TestRedeemUnknown(t *testing.T) {
 		name   string
 		secret string
 	}{
-		{"unknown", other},
+		{"unknown", other.Reveal()},
 		{"empty", ""},
 		{"short", secret[:len(secret)-1]},
 		{"long", secret + "A"},

@@ -162,6 +162,11 @@ The web app reads these from the contract; keep them stable:
 - A rule a tool holds, e.g. a lint setting or a test, stays with it: its
   message says what to do instead, and a comment beside it says why. No
   doc restates it.
+- A README sits beside what it describes: one per area, one in a
+  feature's rules package when there is more than one sentence to say,
+  and one in `mail/provider`. It says how parts fit and why, and holds no
+  number or limit the code holds. A number in a contract description is
+  built from its constant.
 - `README.md` says what amplop is and does, how to run it, what it cannot
   do, and where the docs are. It may name the technologies and standards a
   design decision chose, and keeps the quick start's commands and steps,
@@ -172,7 +177,10 @@ The web app reads these from the contract; keep them stable:
 
 - A doc comment says what the code does, its inputs, and what it returns.
   A reason sits inline above the line it explains. A reason that belongs
-  to no single line is a `DESIGN:` paragraph after the doc sentence.
+  to no single line is a `DESIGN:` paragraph after the doc sentence. A
+  feature's or area's package comment is one sentence, and its
+  package-wide reasons go to its README; every other package keeps a
+  `DESIGN:` paragraph where it has one.
 - A doc comment, including one on a field or a test, writes another
   declaration's name as a doc link, e.g. `[account.ErrUserNotFound]` or
   `[Outgoing.To]`, when `go doc` can resolve it: an exported name in the

@@ -104,7 +104,7 @@ func (r *Removals) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, 
 
 	// 4. Revoke it at Google before deleting, so a failure leaves the
 	// removal for another try.
-	if err := r.google.Revoke(ctx, string(token)); err != nil {
+	if err := r.google.Revoke(ctx, token.Reveal()); err != nil {
 		return "", fmt.Errorf("revoke token: %w", err)
 	}
 	return RevokeRevoked, r.storage.DeleteAccountRemoval(ctx, removalID)

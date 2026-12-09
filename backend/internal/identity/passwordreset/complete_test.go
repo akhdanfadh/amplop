@@ -101,7 +101,7 @@ func completeSetup(t *testing.T) (*completeMemory, string) {
 	return &completeMemory{
 		user:  testUser,
 		links: []Link{{TokenHash: hash, UserID: testUser.ID, Email: testUser.Email, CreatedAt: testNow, ExpiresAt: testNow.Add(linkLifetime)}},
-	}, secret
+	}, secret.Reveal()
 }
 
 // testCompletion returns a [Completion] over storage whose clock reads
@@ -140,7 +140,7 @@ func TestCompleteRefuses(t *testing.T) {
 		{name: "long password", password: strings.Repeat("a", account.PasswordMaxLength+1), want: account.ErrPasswordInvalid},
 		{name: "password not UTF-8", password: testPassword + "\xff", want: account.ErrPasswordInvalid},
 		{name: "malformed secret", secret: func(string) string { return "not-a-secret" }, want: ErrLinkInvalid},
-		{name: "unknown secret", secret: func(string) string { secret, _ := randomsecret.New(); return secret }, want: ErrLinkInvalid},
+		{name: "unknown secret", secret: func(string) string { secret, _ := randomsecret.New(); return secret.Reveal() }, want: ErrLinkInvalid},
 		{name: "expired link", change: func(m *completeMemory) { m.links[0].ExpiresAt = testNow }, want: ErrLinkInvalid},
 		{name: "deactivated", change: func(m *completeMemory) { m.deactivated = true }, want: ErrLinkInvalid},
 		{name: "email changed", change: func(m *completeMemory) { m.user.Email = "new@example.com" }, want: ErrLinkInvalid},

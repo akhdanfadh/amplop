@@ -114,7 +114,7 @@ func (l *Links) Send(ctx context.Context, attemptID, userID int64) (Outcome, err
 	// fix into an outcome. A failed send keeps its link: a timed-out
 	// message may still arrive, and no one else holds the secret.
 	_, err = l.mailer.Send(ctx, systememail.Outgoing{
-		Purpose: linkPurpose, To: to, Subject: linkSubject, Body: l.linkBody(secret), Private: true,
+		Purpose: linkPurpose, To: to, Subject: linkSubject, Body: l.linkBody(secret.Reveal()), Private: true,
 	})
 	return sendOutcome(err, ErrLinkNotSent)
 }

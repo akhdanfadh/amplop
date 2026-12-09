@@ -248,7 +248,7 @@ func TestClientPasswordChangedNotice(t *testing.T) {
 	resetAt := microtime.Now().UTC()
 
 	// When the link resets the password.
-	_, err = passwordreset.NewCompletion(db, func() time.Time { return resetAt }).Complete(t.Context(), secret, "admin@example.com", "a new password for the reset")
+	_, err = passwordreset.NewCompletion(db, func() time.Time { return resetAt }).Complete(t.Context(), secret.Reveal(), "admin@example.com", "a new password for the reset")
 	require.NoError(t, err)
 
 	// Then its notice waits in the queue, holding no email, until a worker
@@ -287,7 +287,7 @@ func TestClientPasswordChangedNoticeRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the link resets the password.
-	_, err = passwordreset.NewCompletion(db, microtime.Now).Complete(t.Context(), secret, "admin@example.com", "a new password for the reset")
+	_, err = passwordreset.NewCompletion(db, microtime.Now).Complete(t.Context(), secret.Reveal(), "admin@example.com", "a new password for the reset")
 
 	// Then the reset fails and no notice is saved.
 	require.ErrorContains(t, err, "reset rejected")

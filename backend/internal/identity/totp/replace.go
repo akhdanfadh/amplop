@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"amplop/internal/util/sensitive"
 )
 
 // ErrNotOn means a confirmed authenticator is required for this operation.
 var ErrNotOn = errors.New("TOTP is not on")
 
 type opener interface {
-	Open(keyID string, ciphertext []byte, owner string) ([]byte, error)
+	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
 }
 
 type codeAttempts interface {
@@ -69,7 +71,7 @@ func (s *Backups) Replace(ctx context.Context, userID int64, code string) (Codes
 			return Change{}, err
 		}
 		verified = true
-		step, err := s.verifier.Verify(string(secret), code, factor.LastStep)
+		step, err := s.verifier.Verify(secret.Reveal(), code, factor.LastStep)
 		if err != nil {
 			return Change{}, err
 		}

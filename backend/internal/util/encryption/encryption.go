@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"amplop/internal/util/sensitive"
 )
 
 const keySize = 32
@@ -59,22 +61,24 @@ func New(value string) (*Keyring, error) {
 	return ring, nil
 }
 
-// Seal returns a key ID and ciphertext containing its random nonce and tag.
-// Store both together. Owner binds the value to its purpose and user, e.g. totp:42.
+// Seal encrypts secret and returns a key ID and ciphertext containing its
+// random nonce and tag. Store both together. Owner binds the value to its
+// purpose and user, e.g. totp:42.
 // Rotate keys before encrypting 2^32 values under any one key.
-func (r *Keyring) Seal(plaintext []byte, owner string) (string, []byte, error) {
-	return r.current, r.keys[r.current].Seal(nil, nil, plaintext, []byte(owner)), nil
+func (r *Keyring) Seal(secret sensitive.Text, owner string) (string, []byte, error) {
+	return r.current, r.keys[r.current].Seal(nil, nil, []byte(secret.Reveal()), []byte(owner)), nil
 }
 
-// Open authenticates the owner and ciphertext before returning plaintext.
-func (r *Keyring) Open(id string, ciphertext []byte, owner string) ([]byte, error) {
+// Open authenticates the owner and ciphertext before returning the secret
+// [Keyring.Seal] encrypted.
+func (r *Keyring) Open(id string, ciphertext []byte, owner string) (sensitive.Text, error) {
 	aead, ok := r.keys[id]
 	if !ok {
-		return nil, errOpen
+		return sensitive.Text{}, errOpen
 	}
 	plaintext, err := aead.Open(nil, nil, ciphertext, []byte(owner))
 	if err != nil {
-		return nil, errOpen
+		return sensitive.Text{}, errOpen
 	}
-	return plaintext, nil
+	return sensitive.NewText(string(plaintext)), nil
 }

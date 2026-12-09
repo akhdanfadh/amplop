@@ -233,7 +233,7 @@ func TestParseEncryptionKeys(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotNil(t, cfg.Encryption)
-		id, _, err := cfg.Encryption.Seal([]byte("secret"), "totp:1")
+		id, _, err := cfg.Encryption.Seal(sensitive.NewText("secret"), "totp:1")
 		require.NoError(t, err)
 		assert.Equal(t, "1", id)
 	})

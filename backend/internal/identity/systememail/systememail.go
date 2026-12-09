@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // Security selects how the connection to the mail server is protected.
@@ -106,7 +107,7 @@ type Storage interface {
 }
 
 type sealer interface {
-	Seal(plaintext []byte, owner string) (string, []byte, error)
+	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
 }
 
 // Service reads and saves the settings.
@@ -150,7 +151,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, input Input) (Setting
 	// 2. Encrypt the password before the write lock is taken.
 	var sealed *Password
 	if input.Password != "" {
-		keyID, ciphertext, err := s.encryption.Seal([]byte(input.Password), passwordOwner(input.Server))
+		keyID, ciphertext, err := s.encryption.Seal(sensitive.NewText(input.Password), passwordOwner(input.Server))
 		if err != nil {
 			return Settings{}, err
 		}

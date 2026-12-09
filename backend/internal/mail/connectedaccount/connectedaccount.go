@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 // Errors a caller shows the member. None includes an email, subject, or
@@ -217,7 +218,7 @@ type Storage interface {
 }
 
 type sealer interface {
-	Seal(plaintext []byte, owner string) (string, []byte, error)
+	Seal(plaintext sensitive.Text, owner string) (string, []byte, error)
 }
 
 // Service applies the rules for connected accounts.
@@ -348,9 +349,7 @@ func (s *Service) Disconnect(ctx context.Context, userID, accountID int64) (Acco
 // credential, the sealed refresh token of userID's account accountID, and
 // nil when one does.
 func (s *Service) CheckToken(userID, accountID int64, credential Credential) error {
-	token, err := openToken(s.encryption, userID, accountID, credential)
-	// Only whether it opens matters; the token leaves memory sooner.
-	clear(token)
+	_, err := openToken(s.encryption, userID, accountID, credential)
 	return err
 }
 
@@ -382,7 +381,7 @@ func usable(account Account, err error) (Account, error) {
 // seal returns refreshToken sealed with encryption for userID's account
 // accountID.
 func seal(encryption sealer, userID, accountID int64, refreshToken string) (Credential, error) {
-	keyID, ciphertext, err := encryption.Seal([]byte(refreshToken), tokenOwner(userID, accountID))
+	keyID, ciphertext, err := encryption.Seal(sensitive.NewText(refreshToken), tokenOwner(userID, accountID))
 	if err != nil {
 		return Credential{}, err
 	}
@@ -391,10 +390,10 @@ func seal(encryption sealer, userID, accountID int64, refreshToken string) (Cred
 
 // openToken returns credential, the sealed refresh token of userID's account
 // accountID, opened with keys, or an error wrapping [ErrTokenUnreadable].
-func openToken(keys opener, userID, accountID int64, credential Credential) ([]byte, error) {
+func openToken(keys opener, userID, accountID int64, credential Credential) (sensitive.Text, error) {
 	token, err := keys.Open(credential.KeyID, credential.Ciphertext, tokenOwner(userID, accountID))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrTokenUnreadable, err)
+		return sensitive.Text{}, fmt.Errorf("%w: %w", ErrTokenUnreadable, err)
 	}
 	return token, nil
 }

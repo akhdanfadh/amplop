@@ -50,9 +50,9 @@ func consent(t *testing.T, e *googleemulator.Emulator, client *Client, email str
 	t.Helper()
 	state, _ := randomsecret.New()
 	verifier, _ := randomsecret.New()
-	back := e.Consent(t, client.AuthCodeURL(state, verifier), email)
-	require.Equal(t, state, back.Query().Get("state"))
-	return back.Query().Get("code"), verifier
+	back := e.Consent(t, client.AuthCodeURL(state.Reveal(), verifier.Reveal()), email)
+	require.Equal(t, state.Reveal(), back.Query().Get("state"))
+	return back.Query().Get("code"), verifier.Reveal()
 }
 
 // idToken returns an unsigned JWT with claims, as a token response carries

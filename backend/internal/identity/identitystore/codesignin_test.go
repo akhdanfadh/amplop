@@ -29,6 +29,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 const codeSignInPassword = "a long sign-in password"
@@ -54,7 +55,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	clock := func() time.Time { return f.now }
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
-	id, ciphertext, err := ring.Seal([]byte(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
+	id, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
 	require.NoError(t, err)
 	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: id, Ciphertext: ciphertext, ConfirmedAt: &f.now, LastStep: -1, StartedAt: f.now}))
 	require.NoError(t, sqlc.New(conn).InsertTOTPBackupCode(t.Context(), sqlc.InsertTOTPBackupCodeParams{UserID: user.ID, CodeHash: hashPassword(t, "ABCDEFGHJK")}))

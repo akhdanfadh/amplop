@@ -89,7 +89,7 @@ func TestSystemEmailStorage(t *testing.T) {
 	assert.NotContains(t, string(record.Password.Ciphertext), "app password")
 	opened, err := ring.Open(record.Password.KeyID, record.Password.Ciphertext, `system-email:"smtp.example.com":587:"amplop@example.com"`)
 	require.NoError(t, err)
-	assert.Equal(t, "app password", string(opened))
+	assert.Equal(t, "app password", opened.Reveal())
 	_, err = ring.Open(record.Password.KeyID, record.Password.Ciphertext, `system-email:"smtp.attacker.example":587:"amplop@example.com"`)
 	require.Error(t, err, "the password does not decrypt for another server")
 	settings, err = service.Settings(t.Context())

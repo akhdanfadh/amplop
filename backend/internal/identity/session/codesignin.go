@@ -10,6 +10,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const signInCodeDigits = 6 // RFC 4226 minimum; matches the authenticator settings.
@@ -61,7 +62,7 @@ type codeSignInStore interface {
 }
 
 type secretOpener interface {
-	Open(keyID string, ciphertext []byte, owner string) ([]byte, error)
+	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
 }
 
 type codeAttempts interface {
@@ -90,7 +91,7 @@ func NewCodeSignIn(storage codeSignInStore, encryption secretOpener, verifier *t
 // [account.ErrDeactivated].
 func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device Device) (Issued, error) {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(secret))
 	if err != nil {
 		return Issued{}, ErrInvalidChallenge
 	}
@@ -134,7 +135,7 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 		}
 
 		// 5. Decrypt the factor's secret, for a TOTP code only.
-		var secret []byte
+		var secret sensitive.Text
 		if isTOTPCode(code) {
 			var err error
 			secret, err = s.encryption.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID, 10))
@@ -146,7 +147,7 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 		// 6. Verify the code. A wrong code counts against the challenge, and
 		// the last allowed failure deletes it.
 		verified = true
-		factor, backupID, err := s.verifyCode(ctx, state, secret, code)
+		factor, backupID, err := s.verifyCode(ctx, state, []byte(secret.Reveal()), code)
 		// A request that ended while waiting to compare made no guess.
 		if errors.Is(err, totp.ErrNotVerified) {
 			verified = false

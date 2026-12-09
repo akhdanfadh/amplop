@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 var (
@@ -153,7 +154,7 @@ func TestVerifyCode(t *testing.T) {
 	assert.Equal(t, started.Add(enrollmentLifetime), waiting.ExpiresAt, "the codes wait as long as the enrollment")
 	assert.Equal(t, []string{"totp-backup-codes:42"}, cipher.sealed)
 	assert.Equal(t, []byte("totp-backup-codes:42|"+strings.Join(codes.Codes, "\n")), waiting.Ciphertext)
-	tokenHash, err := randomsecret.Hash(codes.Token)
+	tokenHash, err := randomsecret.Hash(sensitive.NewText(codes.Token))
 	require.NoError(t, err)
 	assert.Equal(t, tokenHash, waiting.TokenHash)
 	assert.Equal(t, []int64{7}, store.clearedAttempts)
@@ -302,11 +303,11 @@ func TestVerifyWaiting(t *testing.T) {
 	other, _ := randomsecret.New()
 	waiting := &Waiting{TokenHash: hash, ExpiresAt: now.Add(time.Second)}
 
-	require.NoError(t, VerifyWaiting(waiting, token, now))
-	require.ErrorIs(t, VerifyWaiting(waiting, other, now), ErrNotWaiting)
+	require.NoError(t, VerifyWaiting(waiting, token.Reveal(), now))
+	require.ErrorIs(t, VerifyWaiting(waiting, other.Reveal(), now), ErrNotWaiting)
 	require.ErrorIs(t, VerifyWaiting(waiting, "malformed", now), ErrNotWaiting)
-	require.ErrorIs(t, VerifyWaiting(waiting, token, now.Add(time.Second)), ErrNotWaiting, "expiry is exclusive")
-	require.ErrorIs(t, VerifyWaiting(nil, token, now), ErrNotWaiting)
+	require.ErrorIs(t, VerifyWaiting(waiting, token.Reveal(), now.Add(time.Second)), ErrNotWaiting, "expiry is exclusive")
+	require.ErrorIs(t, VerifyWaiting(nil, token.Reveal(), now), ErrNotWaiting)
 }
 
 func TestCancelEnrollment(t *testing.T) {

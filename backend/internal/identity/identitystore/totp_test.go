@@ -21,6 +21,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // testKeyring is an encryption keyring with one fixed test key.
@@ -84,7 +85,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	assert.NotContains(t, string(factor.Ciphertext), first.Secret)
 	opened, err := ring.Open(factor.KeyID, factor.Ciphertext, "totp:"+fmt.Sprint(id))
 	require.NoError(t, err)
-	assert.Equal(t, first.Secret, string(opened))
+	assert.Equal(t, first.Secret, opened.Reveal())
 	assert.Nil(t, factor.ConfirmedAt)
 	assert.Equal(t, int64(-1), factor.LastStep)
 	assert.True(t, now.Equal(factor.StartedAt))
@@ -112,7 +113,7 @@ func TestTOTPEnrollmentStorage(t *testing.T) {
 	require.NoError(t, err)
 	opened, err = ring.Open(factor.KeyID, factor.Ciphertext, "totp:"+fmt.Sprint(id))
 	require.NoError(t, err)
-	assert.Equal(t, third.Secret, string(opened))
+	assert.Equal(t, third.Secret, opened.Reveal())
 
 	// A callback error rolls back a replacement.
 	rejected := errors.New("replacement rejected")
@@ -142,7 +143,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
 	service := newTOTPService(t, db, clock)
-	keyID, ciphertext, err := ring.Seal([]byte(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
+	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+fmt.Sprint(alice.ID))
 	require.NoError(t, err)
 	require.NoError(t, saveFactor(t.Context(), db, alice.ID, totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now}))
 
@@ -157,7 +158,7 @@ func TestTOTPWaitingCodesStorage(t *testing.T) {
 	}
 	copied, err := ring.Open(waiting.KeyID, waiting.Ciphertext, "totp-backup-codes:"+fmt.Sprint(alice.ID))
 	require.NoError(t, err)
-	assert.Equal(t, strings.Join(codes.Codes, "\n"), string(copied))
+	assert.Equal(t, strings.Join(codes.Codes, "\n"), copied.Reveal())
 	assert.True(t, now.Add(15*time.Minute).Equal(waiting.ExpiresAt))
 	require.NoError(t, totp.VerifyWaiting(waiting, codes.Token, now))
 	status, err := service.Status(t.Context(), alice.ID)

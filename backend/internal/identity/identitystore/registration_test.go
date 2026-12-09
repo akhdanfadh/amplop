@@ -398,7 +398,7 @@ func saveRegistrationLink(t *testing.T, conn *pgx.Conn, email string) (string, [
 	_, err := conn.Exec(t.Context(), "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ($1, $2, $3, $4)",
 		hash[:], email, requestNow, requestNow.Add(24*time.Hour))
 	require.NoError(t, err)
-	return secret, hash
+	return secret.Reveal(), hash
 }
 
 func TestRegistrationComplete(t *testing.T) {

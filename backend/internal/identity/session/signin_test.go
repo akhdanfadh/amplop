@@ -15,6 +15,7 @@ import (
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 type signInAccounts struct {
@@ -105,7 +106,7 @@ func TestStartSignIn(t *testing.T) {
 	assert.Equal(t, clock.Now(), store.states[0].CreatedAt, "lifetime starts after credential verification")
 	assert.Equal(t, []Expiry{{ExpiresBy: clock.Now(), LastUsedBy: clock.Now().Add(-idleTimeout)}}, store.expiries,
 		"the new session clears the user's expired ones")
-	hash, err := randomsecret.Hash(first.Secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(first.Secret))
 	require.NoError(t, err)
 	assert.Equal(t, hash, store.states[0].TokenHash)
 	assert.Len(t, attempts.rows, 4, "remove only the successful reservation")
@@ -234,7 +235,7 @@ func TestPasswordRequiresTOTP(t *testing.T) {
 			}
 			assert.Empty(t, store.states)
 			require.Len(t, store.challenges, 1)
-			hash, err := randomsecret.Hash(result.Secret)
+			hash, err := randomsecret.Hash(sensitive.NewText(result.Secret))
 			require.NoError(t, err)
 			assert.Equal(t, hash, store.challenges[0].TokenHash)
 			assert.Equal(t, clock.Now().Add(5*time.Minute), result.ExpiresAt)
@@ -327,7 +328,7 @@ func TestSignInFirstAdmin(t *testing.T) {
 	assert.Equal(t, clock.Now().Add(enrollmentSessionLifetime), store.states[0].ExpiresAt, "enrollment access only")
 	assert.Equal(t, store.states[0].ExpiresAt, result.ExpiresAt)
 	assert.Equal(t, device, store.states[0].Device)
-	hash, err := randomsecret.Hash(result.Secret)
+	hash, err := randomsecret.Hash(sensitive.NewText(result.Secret))
 	require.NoError(t, err)
 	assert.Equal(t, hash, store.states[0].TokenHash)
 }

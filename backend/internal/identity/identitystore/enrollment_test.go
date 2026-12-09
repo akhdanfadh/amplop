@@ -22,6 +22,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/access"
+	"amplop/internal/util/sensitive"
 )
 
 // RFC 6238's SHA-1 secret matches code 287082 at Unix second 59.
@@ -66,7 +67,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	ring := testKeyring(t)
 	now := time.Unix(59, 0).UTC()
 	clock := func() time.Time { return now }
-	keyID, ciphertext, err := ring.Seal([]byte(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
+	keyID, ciphertext, err := ring.Seal(sensitive.NewText(confirmationSecret), "totp:"+strconv.FormatInt(user.ID, 10))
 	require.NoError(t, err)
 	require.NoError(t, saveFactor(t.Context(), db, user.ID, totp.Factor{KeyID: keyID, Ciphertext: ciphertext, LastStep: -1, StartedAt: now.Add(-time.Minute)}))
 	require.NoError(t, saveFactor(t.Context(), db, otherUser, totp.Factor{KeyID: "1", Ciphertext: []byte("other ciphertext"), ConfirmedAt: &now, LastStep: 1, StartedAt: now}))

@@ -81,7 +81,7 @@ func (s *Service) Request(ctx context.Context, userID int64) (string, error) {
 		Purpose: messagePurpose,
 		To:      link.Email,
 		Subject: messageSubject,
-		Body:    s.messageBody(secret),
+		Body:    s.messageBody(secret.Reveal()),
 		Private: true,
 	}); err != nil {
 		return "", err

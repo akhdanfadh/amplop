@@ -49,7 +49,7 @@ func newSession(userID int64, device Device, lifetime time.Duration, now func() 
 	secret, hash := randomsecret.New()
 	createdAt := now().UTC()
 	return Issued{
-		Secret: secret,
+		Secret: secret.Reveal(),
 		State: State{
 			TokenHash:  hash,
 			UserID:     userID,

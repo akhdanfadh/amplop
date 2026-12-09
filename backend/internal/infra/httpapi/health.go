@@ -12,10 +12,6 @@ func registerHealth(api *API) {
 	registerGetHealth(api)
 }
 
-// ========================
-// Health
-// ========================
-
 const healthPath = "/health"
 
 type healthStatus struct {

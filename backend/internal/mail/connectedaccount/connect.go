@@ -11,6 +11,7 @@ import (
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // stateLifetime is how long a member has to finish at Google: long enough to
@@ -197,7 +198,7 @@ func (c *Connections) Start(ctx context.Context, userID int64, sessionID uuid.UU
 			UserID:       userID,
 			SessionID:    sessionID,
 			AccountID:    accountID,
-			CodeVerifier: verifier,
+			CodeVerifier: verifier.Reveal(),
 			CreatedAt:    now,
 			ExpiresAt:    now.Add(stateLifetime),
 		}, nil
@@ -205,7 +206,7 @@ func (c *Connections) Start(ctx context.Context, userID int64, sessionID uuid.UU
 	if err != nil {
 		return "", err
 	}
-	return c.google.AuthCodeURL(state, verifier), nil
+	return c.google.AuthCodeURL(state.Reveal(), verifier.Reveal()), nil
 }
 
 // Finish ends the flow userID's session sessionID started with callback's
@@ -225,7 +226,7 @@ func (c *Connections) Start(ctx context.Context, userID int64, sessionID uuid.UU
 // instance may be using.
 func (c *Connections) Finish(ctx context.Context, userID int64, sessionID uuid.UUID, callback Callback) (Account, error) {
 	// 1. Take the state, so it cannot be used again whatever follows.
-	hash, err := randomsecret.Hash(callback.State)
+	hash, err := randomsecret.Hash(sensitive.NewText(callback.State))
 	if err != nil {
 		return Account{}, ErrStateInvalid
 	}

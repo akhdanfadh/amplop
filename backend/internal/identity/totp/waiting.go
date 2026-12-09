@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 var errDisplayCodes = errors.New("invalid stored backup-code display copy")
@@ -31,7 +32,7 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 		return waitingSet{}, err
 	}
 	token, tokenHash := randomsecret.New()
-	return waitingSet{set: set, token: token, tokenHash: tokenHash}, nil
+	return waitingSet{set: set, token: token.Reveal(), tokenHash: tokenHash}, nil
 }
 
 // sealCopy seals a display copy of the codes, bound to userID, so an
@@ -43,7 +44,7 @@ func newWaitingSet(ctx context.Context) (waitingSet, error) {
 // (NIST SP 800-63B, look-up secrets). A replacement set keeps no copy:
 // [Service.ShowWaiting] says why.
 func (w *waitingSet) sealCopy(encryption sealer, userID int64) error {
-	keyID, ciphertext, err := encryption.Seal([]byte(strings.Join(w.set.Codes, "\n")), codesOwner(userID))
+	keyID, ciphertext, err := encryption.Seal(sensitive.NewText(strings.Join(w.set.Codes, "\n")), codesOwner(userID))
 	if err != nil {
 		return err
 	}
