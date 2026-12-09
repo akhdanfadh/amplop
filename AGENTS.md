@@ -13,6 +13,10 @@ the area you change before editing it:
 - The public site (landing page and demo): `site/README.md`.
 - The icon, the logo, and their copies: `brand/README.md`.
 
+Then read the `README.md` of the folder you change and of each folder
+above it, up to `backend/` or `web/`, where one exists: it says how that
+folder's parts fit together. No tool loads a README by itself.
+
 ## Done
 
 - `make lint` passes. It takes seconds, so run it after each change;
@@ -167,9 +171,20 @@ The web app reads these from the contract; keep them stable:
 
 ## Docs
 
-- The code is the source of truth. A fact lives in one place: in code or
-  its comment, or in the technical doc section that owns it. Any other doc
-  describes the behaviour and links to that place instead of copying it.
+- The code is the source of truth, and a fact is written once. What code
+  does and why, and what one component draws, sits in the comment beside
+  it. What every screen shares, and a behaviour or rule that crosses many
+  files, sits in the doc. The other side links and does not repeat, and
+  neither does a second doc.
+- A doc says about one screen only what no comment, test title or API
+  description already states: how several files together give one
+  behaviour, naming each, and a decision across files with its reason,
+  or a choice rejected or left for later. What one component draws or
+  does is said once, in its comment, and each behaviour a member sees is
+  named by a test's title. Before a sentence stays, search the comments
+  and test titles for it; one that holds it takes its place.
+- A doc says what is. A description of something not built yet lives in
+  the issue that asks for it.
 - A rule a tool holds, e.g. a lint setting or a test, stays with it: its
   message says what to do instead, and a comment beside it says why. No
   doc restates it.
