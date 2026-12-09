@@ -1,9 +1,9 @@
 # amplop backend
 
-The Go server: the `amplop` command (`serve`, `worker`, `migrate`,
-`check-health`, `export-openapi`, `recover-admin`, `rebuild-search`), its HTTP API, the built web app it
+The Go server: the `amplop` command, its HTTP API, the built web app it
 serves, its background work, and its database code. Running `make` in the repository root lists a
 shortcut for most commands here.
+`amplop` with no arguments lists its commands; `commands` in `cmd/amplop/main.go` holds them, with the rule that names them.
 
 ## Run the server
 
@@ -3919,8 +3919,8 @@ every feature of the area once, for `server` to mount.
   each secret, e.g. the database URL or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `serve` and `worker`; `migrate`, `check-health`,
-  `export-openapi`, `recover-admin`, and `rebuild-search` live there.
+  port, and calls `server` for `serve` and `worker`; the other commands
+  live there.
 
 ### Files and sections
 

@@ -3,16 +3,65 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"amplop/internal/infra/logging"
 )
 
-var errUsage = errors.New("usage: amplop serve | amplop worker | amplop migrate | amplop check-health | amplop export-openapi <path> | amplop recover-admin <email> | amplop rebuild-search")
+// errUsage reports arguments no command takes; main prints [usage] for it.
+var errUsage = errors.New("wrong arguments")
+
+// command is one amplop command: its name, the names of its arguments as
+// the usage text prints them, e.g. "path" for <path>, and its code, which
+// receives those arguments.
+type command struct {
+	name string
+	args []string
+	run  func(ctx context.Context, args []string, logger *slog.Logger) error
+}
+
+// commands lists every command, in the order the usage text prints them.
+//
+// A command's name says what it does, verb first: one verb when that is
+// enough, e.g. serve, or a verb then its object, as lower-case words
+// joined by single hyphens, e.g. recover-admin. What a command acts on
+// follows it as an argument, e.g. recover-admin <email>. An option is two
+// dashes and hyphenated words, and changes how a command does its work,
+// never which work it does: other work is a command of its own.
+// [TestCommandNames] holds each name's form; review holds the rest.
+//
+// DESIGN: Commands are not grouped under a shared first word, the way a
+// search command holding a rebuild command would be. With about ten, a
+// flat list is short, and groups would give two ways to name one command.
+var commands = []command{
+	{name: "serve", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
+		return serve(ctx, logger)
+	}},
+	{name: "worker", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
+		return worker(ctx, logger)
+	}},
+	{name: "migrate", run: func(ctx context.Context, _ []string, logger *slog.Logger) error {
+		return migrate(ctx, logger)
+	}},
+	{name: "check-health", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return checkHealth(ctx, healthTimeout)
+	}},
+	{name: "export-openapi", args: []string{"path"}, run: func(_ context.Context, args []string, logger *slog.Logger) error {
+		return exportOpenAPI(args[0], logger)
+	}},
+	{name: "recover-admin", args: []string{"email"}, run: func(ctx context.Context, args []string, _ *slog.Logger) error {
+		return recoverAdmin(ctx, args[0])
+	}},
+	{name: "rebuild-search", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return rebuildSearch(ctx, os.Stdout)
+	}},
+}
 
 func main() {
 	// Count time in UTC, before anything reads the clock. DBOS names each
@@ -33,6 +82,12 @@ func main() {
 	err := run(ctx, os.Args[1:], logger)
 	stop()
 
+	// Plain text, not a log line: a log value would print the usage
+	// text's line breaks as \n.
+	if errors.Is(err, errUsage) {
+		fmt.Fprint(os.Stderr, usage())
+		os.Exit(1)
+	}
 	if err != nil {
 		logger.ErrorContext(ctx, "amplop failed", "err", err)
 		os.Exit(1)
@@ -45,21 +100,25 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return errUsage
 	}
 
-	switch {
-	case args[0] == "serve" && len(args) == 1:
-		return serve(ctx, logger)
-	case args[0] == "worker" && len(args) == 1:
-		return worker(ctx, logger)
-	case args[0] == "migrate" && len(args) == 1:
-		return migrate(ctx, logger)
-	case args[0] == "check-health" && len(args) == 1:
-		return checkHealth(ctx, healthTimeout)
-	case args[0] == "recover-admin" && len(args) == 2:
-		return recoverAdmin(ctx, args[1])
-	case args[0] == "export-openapi" && len(args) == 2:
-		return exportOpenAPI(args[1], logger)
-	case args[0] == "rebuild-search" && len(args) == 1:
-		return rebuildSearch(ctx, os.Stdout)
+	for _, c := range commands {
+		if args[0] == c.name && len(args)-1 == len(c.args) {
+			return c.run(ctx, args[1:], logger)
+		}
 	}
 	return errUsage
+}
+
+// usage returns the usage text: every command with its arguments, one per
+// line, e.g. "  amplop export-openapi <path>".
+func usage() string {
+	var text strings.Builder
+	text.WriteString("usage:\n")
+	for _, c := range commands {
+		fmt.Fprintf(&text, "  amplop %s", c.name)
+		for _, arg := range c.args {
+			fmt.Fprintf(&text, " <%s>", arg)
+		}
+		text.WriteString("\n")
+	}
+	return text.String()
 }

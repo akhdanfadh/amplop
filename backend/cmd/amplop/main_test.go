@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,11 +89,66 @@ func freeAddr(t *testing.T) string {
 }
 
 func TestRunUsage(t *testing.T) {
-	cases := [][]string{nil, {"unknown"}, {"serve", "extra"}, {"migrate", "extra"}, {"check-health", "extra"}, {"worker", "extra"}, {"export-openapi"}, {"export-openapi", "a", "b"}, {"rebuild-search", "extra"}}
+	// No arguments, an unknown word, one argument too few, one too many.
+	cases := [][]string{nil, {"unknown"}, {"export-openapi"}, {"export-openapi", "a", "b"}}
 	for _, args := range cases {
 		err := run(context.Background(), args, discard)
 		require.ErrorIs(t, err, errUsage, "run(%q)", args)
 	}
+}
+
+// wantUsage is the usage text, one command per line.
+const wantUsage = `usage:
+  amplop serve
+  amplop worker
+  amplop migrate
+  amplop check-health
+  amplop export-openapi <path>
+  amplop recover-admin <email>
+  amplop rebuild-search
+`
+
+// Every command's name follows the naming rule on [commands], no two
+// commands share a name, and the usage text lists them all.
+func TestCommandNames(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range commands {
+		assert.True(t, validName(c.name), "%q: a name is lower-case words joined by single hyphens", c.name)
+		assert.False(t, seen[c.name], "%q is listed twice", c.name)
+		seen[c.name] = true
+	}
+	assert.Equal(t, wantUsage, usage())
+}
+
+// validName reports whether name is lower-case words joined by single
+// hyphens, e.g. "check-health".
+func validName(name string) bool {
+	for word := range strings.SplitSeq(name, "-") {
+		// An empty word means "", "-x", "x-" or "a--b".
+		if word == "" || strings.ContainsFunc(word, func(r rune) bool { return r < 'a' || r > 'z' }) {
+			return false
+		}
+	}
+	return true
+}
+
+// A command line no command takes prints the usage text, not a log line,
+// and fails.
+func TestMainUsage(t *testing.T) {
+	// Given amplop started as its own process with an unknown command.
+	command := exec.CommandContext(t.Context(), os.Args[0], "unknown")
+	command.Env = append(os.Environ(), runMainEnv+"=1")
+	var stderr strings.Builder
+	command.Stderr = &stderr
+
+	// When it runs.
+	err := command.Run()
+
+	// Then it exits 1 and prints only the usage text.
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	assert.Equal(t, 1, exit.ExitCode())
+	assert.Equal(t, wantUsage, stderr.String())
 }
 
 // applicationNames returns the application_name of every other session on
