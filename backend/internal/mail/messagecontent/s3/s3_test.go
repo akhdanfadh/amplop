@@ -57,8 +57,8 @@ func TestOpenConcurrent(t *testing.T) {
 	}
 }
 
-// [New] asks the store nothing, so serve starts while the store is down,
-// and uses the bucket [Open] creates.
+// [New] asks the store nothing, so a copy in the role api starts while
+// the store is down, and uses the bucket [Open] creates.
 func TestNew(t *testing.T) {
 	settings := testSettings()
 	settings.Endpoint = &url.URL{Scheme: "http", Host: "127.0.0.1:1"}

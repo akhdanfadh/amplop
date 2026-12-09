@@ -73,4 +73,4 @@ USER 65532:65532
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
     CMD ["/usr/local/bin/amplop", "check-health"]
 ENTRYPOINT ["/usr/local/bin/amplop"]
-CMD ["serve"]
+CMD ["start"]

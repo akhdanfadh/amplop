@@ -51,8 +51,8 @@ func TestParseDefault(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "127.0.0.1:8080", cfg.HTTPAddr)
-	assert.Equal(t, "127.0.0.1:8081", cfg.WorkerHTTPAddr)
-	assert.Equal(t, "worker", cfg.WorkerID)
+	assert.Equal(t, RoleAll, cfg.Role)
+	assert.Equal(t, "worker", cfg.WorkerName)
 	assert.Empty(t, cfg.TrustedProxies)
 	assert.Empty(t, cfg.SetupToken.Reveal())
 }
@@ -66,7 +66,7 @@ func TestParseFixed(t *testing.T) {
 	assert.Equal(t, "messages_", cfg.Search.IndexPrefix)
 }
 
-// HTTPAddr reads serve's address alone, as amplop check-health does, and
+// HTTPAddr reads the copy's address alone, as amplop check-health does, and
 // defaults to the loopback interface.
 func TestHTTPAddrDefault(t *testing.T) {
 	t.Setenv("AMPLOP_HTTP_ADDR", "")
@@ -77,8 +77,6 @@ func TestHTTPAddrDefault(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:8080", addr)
 }
 
-// One address applies to serve and the worker alike; unset, the worker's
-// default differs from serve's, so both run on one machine.
 func TestParseAddr(t *testing.T) {
 	e := validEnv()
 	e[envHTTPAddr] = "0.0.0.0:9090"
@@ -87,7 +85,6 @@ func TestParseAddr(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "0.0.0.0:9090", cfg.HTTPAddr)
-	assert.Equal(t, "0.0.0.0:9090", cfg.WorkerHTTPAddr)
 }
 
 func TestParseBadAddr(t *testing.T) {
@@ -414,34 +411,69 @@ func TestParseBadGoogle(t *testing.T) {
 	}
 }
 
-// Without a setting the worker is "worker", so a replaced worker resumes
-// the work its predecessor left unfinished.
-func TestParseWorkerID(t *testing.T) {
-	cases := map[string]string{"": "worker", "worker-2": "worker-2", "a.b_C9": "a.b_C9"}
+// Each role is read as written.
+func TestParseRole(t *testing.T) {
+	cases := map[string]Role{"all": RoleAll, "api": RoleAPI, "worker": RoleWorker}
 	for value, want := range cases {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
-			e[envWorkerID] = value
+			e[envRole] = value
 
 			cfg, err := Parse(e.get)
 			require.NoError(t, err)
 
-			assert.Equal(t, want, cfg.WorkerID)
+			assert.Equal(t, want, cfg.Role)
 		})
 	}
 }
 
-// An ID that is too long or has other characters stops the worker and names
-// the setting.
-func TestParseBadWorkerID(t *testing.T) {
-	for _, value := range []string{" ", "worker 2", "w/1", "w\n", strings.Repeat("w", 65)} {
+// Any other value stops every role and names the setting, without the
+// value.
+func TestParseBadRole(t *testing.T) {
+	for _, value := range []string{"serve", "API", "All ", "all,worker"} {
 		t.Run(value, func(t *testing.T) {
 			e := validEnv()
-			e[envWorkerID] = value
+			e[envRole] = value
 
 			_, err := Parse(e.get)
 
-			require.ErrorContains(t, err, envWorkerID)
+			require.ErrorContains(t, err, envRole)
+			assert.NotContains(t, err.Error(), value)
+		})
+	}
+}
+
+// Without a setting the name is "worker", so a replaced copy resumes the
+// work its predecessor left unfinished. A valid name is read in the api
+// role too, which runs no background work.
+func TestParseWorkerName(t *testing.T) {
+	cases := map[string]string{"": "worker", "worker-2": "worker-2", "a.b_C9": "a.b_C9"}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			e := validEnv()
+			e[envWorkerName] = value
+			e[envRole] = string(RoleAPI)
+
+			cfg, err := Parse(e.get)
+			require.NoError(t, err)
+
+			assert.Equal(t, want, cfg.WorkerName)
+		})
+	}
+}
+
+// A name that is too long or has other characters stops the api role too,
+// which runs no background work, and names the setting.
+func TestParseBadWorkerName(t *testing.T) {
+	for _, value := range []string{" ", "worker 2", "w/1", "w\n", strings.Repeat("w", 65)} {
+		t.Run(value, func(t *testing.T) {
+			e := validEnv()
+			e[envWorkerName] = value
+			e[envRole] = string(RoleAPI)
+
+			_, err := Parse(e.get)
+
+			require.ErrorContains(t, err, envWorkerName)
 		})
 	}
 }

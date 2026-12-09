@@ -15,20 +15,18 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// Each role starts without a Google client and leaves Gmail out: serve
-// offers members no provider, refuses every operation that needs Gmail
-// with 409 gmail-not-configured before it reads or saves anything, a
-// reconnect of an account that does not exist included, and lands Google's
-// redirect on a failure; the worker saves none of Gmail's two schedules,
-// so no run asks a Gmail that is not set up. [TestGmail] holds the start
-// with a client.
+// A copy started without a Google client leaves Gmail out: its API offers
+// members no provider, refuses every operation that needs Gmail with 409
+// gmail-not-configured before it reads or saves anything, a reconnect of
+// an account that does not exist included, and lands Google's redirect on
+// a failure; its jobs save none of Gmail's two schedules, so no run asks a
+// Gmail that is not set up. [TestGmail] holds the start with a client.
 func TestStartWithoutGmail(t *testing.T) {
 	t.Parallel()
 
-	// Given a server and a worker started without a Google client.
+	// Given a copy started without a Google client.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member := deployment.Member(t)
 	// Every schedule a worker may save, but Gmail's.
 	var withoutGmail []string
@@ -40,7 +38,7 @@ func TestStartWithoutGmail(t *testing.T) {
 
 	// When the member asks for the providers and for each operation that
 	// needs Gmail, Google's redirect comes back, and the test reads the
-	// schedules saved once the worker started.
+	// schedules saved once the copy started.
 	var providers struct{ Data struct{ Offered []string } }
 	getJSON(t, member, api.URL.JoinPath("/api/v0/connected-accounts/providers").String(), http.StatusOK, &providers)
 	const message = "00000000-0000-0000-0000-000000000000"

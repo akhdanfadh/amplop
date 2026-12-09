@@ -155,9 +155,9 @@ loopback address, so nothing else can reach it. Stopping, restarting, or
 replacing it is
 safe: work it left unfinished resumes when it starts again, from the step
 that had not finished, so a step can run twice. That relies on its
-`AMPLOP_WORKER_ID`, which defaults to `worker`; keep it. Do not scale it,
+`AMPLOP_WORKER_NAME`, which defaults to `worker`; keep it. Do not scale it,
 e.g. with `docker compose up --scale worker=2`: both copies would share
-one ID, so the second refuses to start, with an error naming the ID,
+one name, so the second refuses to start, with an error naming it,
 and Compose keeps restarting it. One worker runs many jobs at once.
 [Background work](../backend/README.md#background-work) explains the rest.
 

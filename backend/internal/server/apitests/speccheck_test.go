@@ -57,9 +57,8 @@ func TestSpecCheck(t *testing.T) {
 	// Given an administrator, and a member with a Gmail account whose one
 	// message, with an HTML body, is synchronized.
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	admin, member := deployment.Admin(t), deployment.Member(t)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 	connectGmail(t, deployment, api, member)
 	deployment.WaitForJobs(t)
 	var list struct {

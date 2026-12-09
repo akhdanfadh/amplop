@@ -34,8 +34,7 @@ const (
 	// running workflows to unwind.
 	stageTimeout = 3 * time.Second
 
-	// shutdownBudget bounds all of [Worker.Shutdown]. With serve's 5-second
-	// limit for the health listener it stays inside the worker's 15-second
-	// stop grace period in deploy/compose.yaml.
+	// shutdownBudget bounds all of [Worker.Shutdown], so a copy's stop,
+	// which runs it while requests drain, ends in a known time.
 	shutdownBudget = 7 * time.Second
 )

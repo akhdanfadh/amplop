@@ -15,9 +15,9 @@ import (
 // reports unhealthy instead of the check being killed.
 const healthTimeout = 3 * time.Second
 
-// checkHealth requests the health operation on the address serve listens on,
-// giving up after timeout. Returns nil if it answers 200, or an error
-// naming what failed.
+// checkHealth requests the health operation on the address amplop start
+// listens on, giving up after timeout. Returns nil if it answers 200, or
+// an error naming what failed.
 func checkHealth(ctx context.Context, timeout time.Duration) error {
 	addr, err := config.HTTPAddr()
 	if err != nil {

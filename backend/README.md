@@ -7,15 +7,24 @@ shortcut for most commands here.
 
 ## Run the server
 
-`serve` needs PostgreSQL with its migrations applied; see Local services
-in `CONTRIBUTING.md` and Migrations below. From the repository root, load
-`.env` and start the
-development server:
+`amplop start` runs one process, a **copy** of amplop, in the **role**
+`AMPLOP_ROLE` names:
+
+- `all`, the default: the copy answers the API, serves the web app, and
+  runs the [background work](#background-work).
+- `api`: it answers the API and serves the web app; another copy runs the
+  background work it saves.
+- `worker`: it runs the background work and answers only its health
+  check.
+
+Every role needs PostgreSQL with its migrations applied; see Local
+services in `CONTRIBUTING.md` and Migrations below. From the repository
+root, load `.env` and start the development server:
 
 ```sh
 cd backend
 set -a; . ../.env; set +a
-go run ./cmd/amplop serve
+go run ./cmd/amplop start
 ```
 
 Or, to rebuild and restart the server whenever a Go file changes, use
@@ -27,8 +36,12 @@ make dev-backend
 ```
 
 Edits to `_test.go` files do not trigger a restart. The first run builds
-Air. Air passes its shell's environment to `serve`; `make dev-backend`
-loads `.env` first.
+Air. Air passes its shell's environment to `amplop start`;
+`make dev-backend` loads `.env` first. Air stops the running copy with
+SIGINT and starts the rebuilt one once it has exited ([Timeouts and
+shutdown](#timeouts-and-shutdown)). `make dev` runs `make dev-backend`
+beside the web app's Vite, and `make backend-start` runs the copy once,
+without restarts.
 
 In another terminal, check process health:
 
@@ -42,9 +55,9 @@ Expect HTTP 200 with:
 {"data": {"status": "ok"}}
 ```
 
-`amplop check-health` makes the same request to the address `serve` listens on
+`amplop check-health` makes the same request to the address `amplop start` listens on
 (`AMPLOP_HTTP_ADDR`; an all-interfaces address such as `0.0.0.0:8080`
-reaches this machine), with a 3-second limit and no proxy. It exits 0 if the
+reaches this machine), within `healthTimeout` (`cmd/amplop/health.go`) and with no proxy. It exits 0 if the
 answer is HTTP 200 and 1 otherwise, printing the reason. It reads no other
 setting, so it needs no secrets. The container image runs it as its health
 check, since the image has no `curl`.
@@ -52,69 +65,56 @@ check, since the image has no `curl`.
 ## Background work
 
 Work that outlasts a request, or must happen even if a process stops
-halfway, runs in a separate process, `amplop worker`, on
-[DBOS](https://docs.dbos.dev). DBOS saves each piece of work as a
-**workflow** in PostgreSQL, in the `dbos` schema, and records each
-finished **step**, so a stopped workflow resumes where it left off.
-`serve` runs no workflows; it saves one with the change that needs it,
-e.g. a [password reset link](#password-reset-link) with its request,
-through its area's jobs client, e.g. `identityjobs.Client`, so it too
-needs the workflow tables `migrate` creates. DBOS keeps its workflow
-state in PostgreSQL, so amplop runs no message broker.
-
-`make dev` runs the worker beside `serve`, restarting it when a Go file
-changes; `make dev-worker` runs only the worker, and `make backend-worker`
-runs it once without restarts. The worker needs the workflow tables that
-`migrate` creates; on a database that lacks them, or has them at an older
-version than its DBOS needs, it stops with an error saying the system
-database is at a lower schema version, and `migrate` fixes it.
-
-The worker reads the settings listed under
-[Configuration](#configuration). It uses these:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL, as for `serve`. |
-| `AMPLOP_HTTP_ADDR` | `127.0.0.1:8081`; the image sets `0.0.0.0:8080` | Address the worker answers health checks on: port 8081 for the worker, 8080 for `serve`, so both run on one machine. `.env` sets `serve`'s, so the Make commands pass the worker `AMPLOP_WORKER_HTTP_ADDR` instead; `deploy/compose.yaml` sets `127.0.0.1:8081`. |
-| `AMPLOP_WORKER_ID` | `worker` | The name the worker resumes unfinished work under, and amplop refuses a second worker under (see [Which worker resumes what](#which-worker-resumes-what)): 1 to 64 letters, digits, `.`, `-`, or `_`. |
-| `AMPLOP_PUBLIC_URL` | none, required | As for `serve`: links in the email the worker sends start with it, and its host names amplop to mail servers. |
-| `AMPLOP_ENCRYPTION_KEYS` | none, required | As for `serve`: they decrypt the saved system email password and the refresh tokens of Gmail accounts, connected or removed. |
-| `AMPLOP_GOOGLE_CLIENT_ID`, `AMPLOP_GOOGLE_CLIENT_SECRET` | empty | As for `serve`: the client the [account removal](#account-removal) job revokes tokens with, the [send](#sending-a-message) job sends with, and the [syncs](#synchronization) read Gmail with. Empty: the worker runs none of them and leaves them queued. |
-| `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | As for `serve`: points that client at the [Google emulator](#google-emulator). |
-| `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. Serve [searches](#searching) it; the worker applies the [search index](#search-index)'s settings when it starts and keeps the index in step. |
-| `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
-| `AMPLOP_S3_ENDPOINT`, `AMPLOP_S3_ACCESS_KEY_ID`, `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | As for `serve`: the [message content store](#message-content-store), whose bucket the worker creates when it starts. |
+halfway, runs as jobs on [DBOS](https://docs.dbos.dev). DBOS saves each
+piece of work as a **workflow** in PostgreSQL, in the `dbos` schema, and
+records each finished **step**, so a stopped workflow resumes where it
+left off. The **worker** is the part of a copy in the role `all` or
+`worker` that runs workflows; a copy in the role `api` runs none. Every
+role saves a workflow with the change that needs it, e.g. a [password
+reset link](#password-reset-link) with its request, through its area's
+jobs client, e.g. `identityjobs.Client`, so every role needs the
+workflow tables `migrate` creates. DBOS keeps its workflow state in
+PostgreSQL, so amplop runs no message broker. On a database that lacks
+those tables, or has them at an older version than its DBOS needs, a
+copy stops with an error saying the system database is at a lower schema
+version, and `migrate` fixes it.
 
 DBOS's own `DBOS__APPVERSION` and `DBOS__VMID` would replace the version
-and the ID that decide which work a worker resumes (see below), so the
-worker refuses to start while either is set.
+and the name that decide which work a worker resumes (see below), so a
+copy that runs jobs refuses to start while either is set.
 
-Every amplop command, the worker included, runs in UTC whatever the
+Every amplop command, `amplop start` in every role included, runs in UTC whatever the
 machine's time zone, so its log times are UTC. DBOS names each scheduled
 run after its time with the local offset, and workers in different zones
 would otherwise name, and run, one hour's run twice.
 
-The worker serves HTTP only for its health check. Once DBOS has started
-and resumed the worker's unfinished workflows, it answers every request on
-`AMPLOP_HTTP_ADDR` with HTTP 200 and no body, including the
-`/api/v0/health` that `amplop check-health` asks for. That says the worker started, not that it is
-still making progress: DBOS exposes no state of its queue loop to check.
-`amplop check-health`, run with the worker's `AMPLOP_HTTP_ADDR`, checks it like
-the server:
+A copy that runs jobs takes its [name's
+lock](#which-worker-resumes-what) first, so a refused copy changes
+nothing. It then sends the [search index](#search-index)'s settings,
+opens the [message content store](#message-content-store), creating its
+bucket if missing, and launches DBOS, which resumes the worker's
+unfinished workflows before it takes queued and scheduled ones. It does
+not wait for Meilisearch to apply the settings: `applySearchSettings` in
+`internal/server/jobs.go` says how it waits for them in the background,
+logs a failure, and tries again.
 
-```sh
-AMPLOP_HTTP_ADDR=127.0.0.1:8081 go run ./cmd/amplop check-health
-```
+A copy answers `GET /api/v0/health` with HTTP 200 once it serves, which,
+for a copy that runs jobs, is once DBOS has launched. That says the copy
+started, not that its worker is still making progress: DBOS exposes no
+state of its queue loop to check. A copy in the role `worker` serves
+that health check alone. `amplop check-health`, run with the copy's
+`AMPLOP_HTTP_ADDR`, checks any role.
 
-Ctrl+C or SIGTERM closes the health listener, then shuts DBOS down: it
-cancels the running workflows and waits up to 3 seconds for each stage of
-its shutdown, and the worker exits after 8 seconds at most: up to 7 for
-DBOS, and up to 1 to let go of the lock on its ID. A workflow cancelled
-this way is not marked failed: it stays pending. So does one
-whose worker was killed or lost power. Only DBOS's own shutdown leaves a
-workflow pending; DBOS marks one cancelled any other way as `CANCELLED`,
-which no worker resumes, so the worker never hands DBOS a context that a
-signal cancels.
+Ctrl+C or SIGTERM stops a copy as [Timeouts and
+shutdown](#timeouts-and-shutdown) says: it shuts DBOS down while
+requests drain. DBOS cancels the running workflows and waits for each
+stage of its shutdown, up to `stageTimeout`
+(`internal/infra/dbosutil/dbosutil.go`) each. A workflow cancelled this
+way is not marked failed: it stays pending. So does one whose worker was
+killed or lost power. Only DBOS's own shutdown leaves a workflow
+pending; DBOS marks one cancelled any other way as `CANCELLED`, which no
+worker resumes, so the worker never hands DBOS a context that a signal
+cancels.
 
 ### Which worker resumes what
 
@@ -122,30 +122,31 @@ Work waiting in a queue belongs to no worker: every worker polls the same
 queue tables, and each workflow goes to exactly one of them. Scheduled
 runs are shared the same way, since each run's workflow ID comes from the
 schedule's name and time. Once a worker starts a workflow, though, the
-workflow belongs to that worker's `AMPLOP_WORKER_ID` until it finishes.
+workflow belongs to that worker's `AMPLOP_WORKER_NAME` until it finishes.
 
-When a worker starts, it puts every pending workflow of its own ID back
+When a worker starts, it puts every pending workflow of its own name back
 on the queue, and they resume from the first step that had not finished.
 So a step can run twice when a worker stops during it. DBOS does not check
-whether another worker with that ID is still running it, and nothing hands
-a workflow to a worker with another ID. Therefore:
+whether another worker with that name is still running it, and nothing hands
+a workflow to a worker with another name. Therefore:
 
-- Keep the ID when restarting or replacing a worker.
-- Never run two workers with one ID: each start would rerun the other's
-  running workflows, side effects and all, e.g. a second email. amplop
-  refuses it: a worker holds a PostgreSQL advisory lock (a lock on a
-  name amplop picks, which PostgreSQL frees when the connection that
-  took it ends) on its ID, and a second worker under that ID stops at
-  once with an error naming it. A worker whose connection to that lock
-  ends stops as on a signal and exits with an error, since another
-  worker may take the ID from then on.
+- Keep the name when restarting or replacing a copy that runs jobs.
+- Never run two copies that run jobs under one name: each start would
+  rerun the other's running workflows, side effects and all, e.g. a
+  second email. amplop refuses it: a copy that runs jobs holds a
+  PostgreSQL advisory lock (a lock on a name amplop picks, which
+  PostgreSQL frees when the connection that took it ends) on its name,
+  and a second copy under that name stops at once with an error naming
+  it, and serves nothing, in the role `all` too. A copy whose connection
+  to that lock ends stops as on a signal and exits with an error, since
+  another copy may take the name from then on.
 - Run a connection pooler between amplop and PostgreSQL, if any, in
   session mode: in transaction mode it hands the lock's PostgreSQL
   session to other clients.
 - A worker removed for good leaves its started workflows pending. Start a
-  worker once with its ID, e.g. `AMPLOP_WORKER_ID=worker-2`, to finish
+  copy in the role `worker` once with its name, e.g. `AMPLOP_WORKER_NAME=worker-2`, to finish
   them; DBOS's `ResumeWorkflow` also queues one for any worker, but only
-  once the old worker is surely gone.
+  once the old copy is surely gone.
 
 ### Scaling
 
@@ -153,12 +154,25 @@ Run one worker and raise how many workflows it runs at once. A worker runs
 each workflow in its own goroutine, so more worker processes on the same
 machine do no more than more concurrency in one. A second worker is worth
 it for another machine, or to keep one kind of work apart from another,
-and it needs its own stable ID. Concurrency is a DBOS queue setting, kept
-in the database and re-read by workers about every second, so `serve`
+and it needs its own stable name. Concurrency is a DBOS queue setting, kept
+in the database and re-read by workers about every second, so the API
 could change it at runtime, e.g. from an admin setting. No queue needs
 that yet; the first job that does adds the setting. A worker starting
 keeps a queue's saved settings rather than resetting them, so a change
 to a queue's options in code needs its own update.
+
+Each copy opens three kinds of PostgreSQL connections: amplop's own
+pool, its DBOS client's pool, and, in a copy that runs jobs, the
+worker's DBOS pool and the one connection that holds its name's lock.
+amplop's pool takes pgxpool's default size
+([`pool_max_conns`](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig)),
+and the worker's takes DBOS's ([Go configuration
+reference](https://docs.dbos.dev/golang/reference/configuration)).
+The client's pool takes `clientPoolSize`
+(`internal/infra/dbosutil/client.go`). A `pool_max_conns` parameter in
+`AMPLOP_DATABASE_URL` sizes all three pools at once, and DBOS's
+[FAQ](https://docs.dbos.dev/faq) asks for no value below 5. Count every
+copy's pools against PostgreSQL's `max_connections`.
 
 DBOS records a version on every workflow and resumes only workflows of its
 own version. amplop fixes that version at `1` instead of DBOS's default, a
@@ -270,8 +284,8 @@ address.
 
 The workflow `amplop.password-reset-link`, run from the queue
 `amplop.email`, sends the link a [password reset request](#asking-for-a-link-1)
-asked for. `serve` saves it in the request's own transaction, so a request
-that was answered always gets its job, even if `serve` stops right after.
+asked for. The API saves it in the request's own transaction, so a request
+that was answered always gets its job, even if its copy stops right after.
 Its input is the request's attempt ID and the ID of the account with the
 requested email, 0 for none; it holds no email. Its one step, `send link`,
 locks the account and sends nothing when there is none, it is unverified
@@ -386,7 +400,7 @@ failed`, and the sweep deletes the blobs one to two days later, since
 the account's part rows went with it.
 
 The worker saves these jobs from its own steps, so it opens a DBOS client
-for its storage, as `serve` does: DBOS refuses a workflow's own context in
+for its storage, as the API does: DBOS refuses a workflow's own context in
 a caller's transaction. Every worker runs the workflow and listens to
 `amplop.content`.
 
@@ -749,9 +763,11 @@ unreachable from other containers. Containers on the same Docker network
 can then reach it, and the host's network only if the port is published.
 To publish it for a proxy on the same host, bind loopback, e.g.
 `-p 127.0.0.1:8080:8080`: a bare `-p 8080:8080` listens on every host
-interface, and Docker's rules bypass host firewalls such as ufw. Its entry point is `amplop`, and its default command is
-`serve`, so `docker run amplop:local migrate` runs a migration and
-`docker run amplop:local worker` the worker.
+interface, and Docker's rules bypass host firewalls such as ufw. Its
+entry point is `amplop` and its default command `start`, so it runs
+`amplop start`; `docker run amplop:local migrate` runs a migration, and
+`docker run -e AMPLOP_ROLE=worker amplop:local` a copy in the role
+`worker`.
 
 The base images are pinned by version and digest; the `Dockerfile` says
 how to update one. Builds cache downloaded Go modules and pnpm packages
@@ -760,10 +776,10 @@ between runs, and a change under `backend/` reuses the cached web build.
 
 ## The web app
 
-`serve` also serves the built web app on every path outside `/api`, so the
+A copy that answers the API also serves the built web app on every path outside `/api`, so the
 page and the API share one origin and one version. During development
 Vite serves the page instead (`make dev`), and a `go build` or `go run`
-from a fresh checkout includes no web app: `serve` logs
+from a fresh checkout includes no web app: `amplop start` logs
 `this build has no web app; paths outside /api answer 404` and does
 exactly that. To build one binary with the web app inside, from the
 repository root:
@@ -818,7 +834,7 @@ base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 Pages load only amplop's own files and call only its own API. No `<style>`
 element or `style` attribute in the HTML applies; styles set from script,
 e.g. React's `style` props, still do. The build's shell has inline
-scripts, and their text changes with every build, so `serve` reads the
+scripts, and their text changes with every build, so `amplop start` reads the
 embedded shell at startup and allows each one by its SHA-256 hash; no
 other inline script runs. Nothing in the policy names a part of the web
 app's code: whatever the build's shell holds is allowed, and the web app
@@ -991,71 +1007,91 @@ the cause as a warning, "request timed out". The request's own log line is a
 warning too, as for every 503; other 5xx lines are errors. A deadline error
 from inside a call while the request still has time stays an unexpected 500. A
 write may have committed before the deadline, so the 503 does not say it was
-not. A client that leaves cancels its request's context; serve's shutdown
+not. A client that leaves cancels its request's context; a copy's stop
 never does, as it waits for requests instead. Returning that cancellation
 logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
 while the client leaves stays an unexpected 500.
 
-Stop the server with Ctrl+C or SIGTERM. It stops accepting connections, closes
-those that have not sent a request, e.g. a browser's preconnect, and gives
-in-flight requests up to 5 seconds to finish. The password reset link and
-the password changed notice are [background jobs](#background-work) saved
-with their request, so stopping loses neither; other email is sent inside
-its request.
+Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
+closes those that have not sent a request, e.g. a browser's preconnect,
+and gives in-flight requests up to `shutdownTimeout`
+(`internal/server/listen.go`) to finish. A copy that runs jobs shuts
+DBOS down at the same time, within `shutdownBudget`
+(`internal/infra/dbosutil/dbosutil.go`), so its stop takes the longer of
+the two, not both. It then closes its DBOS client and its pool, and last
+lets go of its [name's lock](#which-worker-resumes-what), within
+`releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
+still running after the drain keeps the pool open until its deadline
+(`requestTimeout`, `internal/infra/httpapi/timeout.go`), so a stop can
+take that long plus the lock's release; Air waits for that before it
+kills (`kill_delay` in `backend/.air.toml`). When DBOS's shutdown leaves
+work running, the copy keeps the client, the pool, and the lock until
+the process exits. The password
+reset link and the password changed notice are [background
+jobs](#background-work) saved with their request, so stopping loses
+neither; other email is sent inside its request.
 
 ## Configuration
 
-`serve` reads these environment variables:
+`amplop start` reads these environment variables, in every role:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`. |
+| `AMPLOP_ROLE` | `all` | What the copy runs: `all`, `api`, or `worker`; see [Run the server](#run-the-server). Any other value stops startup. |
+| `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`, in every role; a copy in the role `worker` answers only its health check there. |
+| `AMPLOP_WORKER_NAME` | `worker` | The name a copy that runs jobs resumes unfinished work under, and amplop refuses a second copy under (see [Which worker resumes what](#which-worker-resumes-what)): letters, digits, `.`, `-`, or `_`, at most `maxWorkerName` (`internal/infra/config/config.go`). A copy in the role `api` ignores a valid name; a malformed one stops every role. |
 | `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL; see Migrations below. |
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
 | `AMPLOP_ENCRYPTION_KEYS` | none, required | Keys that encrypt stored TOTP secrets, the system email password, and connected Gmail accounts' refresh tokens; see Encryption keys below. Invalid entries stop startup. |
-| `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with. Set it and the secret together, or neither. |
+| `AMPLOP_GOOGLE_CLIENT_ID` | empty, Gmail not offered | The Google OAuth client members connect Gmail accounts with, and the worker's [account removal](#account-removal), [send](#sending-a-message), and [sync](#synchronization) jobs use; without it the worker runs none of them and leaves them queued. Set it and the secret together, or neither. |
 | `AMPLOP_GOOGLE_CLIENT_SECRET` | empty, Gmail not offered | That client's secret. Surrounding spaces are removed from both. |
 | `AMPLOP_GOOGLE_BASE_URL` | empty, Google itself | For development and tests only: one server on this machine that answers for Google, e.g. `http://127.0.0.1:4000`; see [Google emulator](#google-emulator). Any other host, or no client, stops startup. |
 | `AMPLOP_S3_ENDPOINT` | none, required | The S3 service that holds message content, e.g. `http://127.0.0.1:8333`; see Message content store below. |
 | `AMPLOP_S3_ACCESS_KEY_ID` | none, required | The key ID amplop signs in to it with. |
 | `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | The secret for that key ID. |
-| `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers, as the worker reads it; serve [searches](#searching) it. Serve starts without asking it, and a search answers 503 while it is down. |
-| `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, as the worker reads it. |
+| `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. The API [searches](#searching) it, and a search answers 503 while it is down; a copy that runs jobs applies the [search index](#search-index)'s settings and keeps the index in step. A copy starts without asking it. |
+| `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
 | `GIN_MODE` | `debug`; the image sets `release` | Read by Gin itself. Use `release` for a deployed server; `debug` prints routes at startup. |
 
 `export-openapi` reads none of them, so the committed document is the same on every
 machine.
 
-`serve` and the worker read their settings together, so a value only one
-of them uses still stops both when it is unusable, e.g. a malformed
-`AMPLOP_WORKER_ID`. Each then takes its port, and only after that opens
-the database, so a busy port stops it before anything starts.
+Every role reads every setting, so a value only one role uses still
+stops each when it is unusable, e.g. a malformed `AMPLOP_WORKER_NAME`
+stops a copy in the role `api`. A copy then takes its port, and only
+after that opens the database, so a busy port stops it before anything
+starts.
 
-In PostgreSQL's `pg_stat_activity`, `serve`'s connections show as
-`amplop serve`, a worker's as `amplop worker` and its `AMPLOP_WORKER_ID`,
-e.g. `amplop worker worker`, and `migrate`'s and `recover-admin`'s as
-`amplop migrate` and `amplop recover-admin`. The connection that holds a
-worker's [lock on its ID](#which-worker-resumes-what) shows as
-`amplop name-lock` and the ID, e.g. `amplop name-lock worker`.
+In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
+`amplop` and its role, then, for a copy that runs jobs, its
+`AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
+`migrate`'s and `recover-admin`'s show as `amplop migrate` and
+`amplop recover-admin`. A copy's DBOS client's connections show as the
+copy's own name and `dbos client`, e.g. `amplop api dbos client` or
+`amplop all worker dbos client`; `recover-admin`'s and
+`rebuild-search`'s show as `amplop recover-admin dbos client` and
+`amplop rebuild-search dbos client`. The connection that holds a copy's
+[lock on its name](#which-worker-resumes-what) shows as
+`amplop name-lock` and the name, e.g. `amplop name-lock worker`.
 `AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
-each of these names. PostgreSQL keeps a name's first 63 bytes, so workers
-whose IDs share their first 49 characters show under one name, and the
-connections holding their locks when the IDs share their first 46. The
-connections DBOS opens for background work show as `amplop` either way.
+each of these names. PostgreSQL keeps only a name's first bytes
+(`NAMEDATALEN`, less one), so long names that share their start may show
+under one name. The worker's DBOS connections show as `amplop` either
+way.
 
 ### Message content store
 
 Message content, such as the text of a message, lives in an S3-compatible
 object store; PostgreSQL keeps what describes it. Every stack runs
 [SeaweedFS](https://github.com/seaweedfs/seaweedfs) for it, one container
-started with `weed mini`. Both `serve` and the worker read the three
-`AMPLOP_S3_*` settings. The worker, which writes most content, creates the
+started with `weed mini`. Every role reads the three
+`AMPLOP_S3_*` settings. A copy that runs jobs, which writes most content, creates the
 bucket `amplop` at startup if it is missing, so a wrong address or key
-stops it there, and a store that does not answer stops it within 10
-seconds. `serve` starts without contacting the store: the store is a
+stops it there, and a store that does not answer stops it within `openTimeout` (`internal/mail/messagecontent/s3/s3.go`).
+A copy in the role `api` starts without contacting the store: the store is a
 cache, so while it is down, only requests that read content fail.
 
 `AMPLOP_S3_ENDPOINT` is the origin alone: `http` or `https`, a host, and an
@@ -1613,7 +1649,7 @@ the way down, e.g. `0.1.2`, the `path` of its row; Gmail's `partId` of
 the top part is empty, which a path segment cannot carry. Content not
 stored, e.g. of a message older than the background fetch's 90 days or
 an attachment never downloaded, is fetched in the request through
-`FetchMessage` or `FetchPart`, with `serve`'s own Google client at its
+`FetchMessage` or `FetchPart`, with the API's Google client at its
 own pace. That keeps the request's 10 seconds: a provider that keeps
 refusing answers 503 `mail-provider-busy` with `Retry-After: 30`, or the
 shared `service-busy` once the backoff outlasts the request. The part
@@ -1664,7 +1700,7 @@ After applying migrations, create the first administrator through the web app:
 4. After setup succeeds, remove the token from `.env` and restart the backend.
 
 An unset or empty token leaves setup unavailable while no administrator
-exists. A nonempty token shorter than 32 Unicode code points stops `serve`
+exists. A nonempty token shorter than 32 Unicode code points stops `amplop start`
 before it connects to PostgreSQL or opens the HTTP port. Token comparison
 preserves the configured contents, including whitespace. The server never
 logs the token or returns it in an error.
@@ -1678,7 +1714,7 @@ up two-factor authentication (`session.Service.SignInFirstAdmin`), the same
 session sign-in gives an administrator without it. That sign-in runs after
 the administrator is saved: if it fails, the request answers 500 and the
 administrator signs in as usual. If the token remains configured after
-setup, `serve` logs a startup warning asking the operator to remove it.
+setup, a copy that answers the API logs a startup warning asking the operator to remove it.
 
 The web app opens two-factor setup after completion and shows the
 token-removal instructions there. Before setup is complete, every web page
@@ -1882,7 +1918,7 @@ Use a password manager or another trusted program to supply that line; never
 put the password in arguments, environment variables, or shell history.
 
 In a container from the image, the binary is on the `PATH`. The
-container must have `AMPLOP_DATABASE_URL` set, as one running `serve` does.
+container must have `AMPLOP_DATABASE_URL` set, as one running `amplop start` does.
 Replace the container name with yours:
 
 ```sh
@@ -3210,12 +3246,12 @@ read re-reads its stored body text too.
   so order 4471829 never finds 4471828. An update leaves the settings it
   omits as the index has them, which on a new index are Meilisearch's
   defaults. Applying the same settings again, or from two processes at
-  once, changes nothing. The worker calls `Prepare` when it starts,
-  before any job runs and before it reports healthy. Since every write
-  applies its worker's settings too, an old worker still running would
-  undo a new release's, so `deploy/upgrade.sh` replaces the worker before
-  the server, and a rollback the server before the worker: no server
-  filters on a field the index does not allow.
+  once, changes nothing. A copy that runs jobs calls `Prepare` when it
+  starts, without waiting for it (`applySearchSettings` in
+  `internal/server/jobs.go`). Since every write applies its worker's
+  settings too, an old worker still running would undo a new release's,
+  so `deploy/upgrade.sh` replaces the worker before the server, and a
+  rollback the server before the worker.
 - `messagecontent.Texts` reads a message's stored text parts from
   content storage, apart by whether a view shows them: the bodies
   `messagecontent.Choose` picks, in that order, and every other text
@@ -3347,12 +3383,12 @@ Cutting excerpts is most of a search's cost in Meilisearch, and it grows
 with each result's body text: on 100 crafted 64 KiB messages, a page of
 100 took 0.76 s against 4 ms for IDs alone. So a page holds at most 50
 results, and a member may have two searches running at once
-(`runningSearches`, counted in serve's memory); a third answers 429
+(`runningSearches`, counted in the copy's memory); a third answers 429
 `searches-running` with `Retry-After: 1` before it reaches
 Meilisearch. A search runs apart from its request and gives its place
 back only when it ends, within 15 seconds, so a client that gives up and
-asks again cannot run more; Meilisearch may go on past that, but serve
-stops waiting. Each serve process counts on its own.
+asks again cannot run more; Meilisearch may go on past that, but the copy
+stops waiting. Each copy counts on its own.
 
 ### Rebuilding the index
 
@@ -3425,7 +3461,7 @@ and pick a member's index.
 
 ## Logs and request IDs
 
-`serve` writes text logs to stderr, one line per request with its method,
+`amplop start` writes text logs to stderr, one line per request with its method,
 path, status, and duration. Server errors (5xx) log at `ERROR` level,
 except a 503, which is temporary and logs at `WARN`. A handler panic
 returns a 500 Problem Details response and logs `msg=panic` with its stack
@@ -3500,8 +3536,7 @@ that checks that an operation does not wait for a lock the test holds
 runs it with `postgrestest.NotBlocked` instead. The test gives the
 operation `t.Context()`. When the waiter is not the test's own, e.g. a
 job of a worker the test started, `postgrestest.WaitForLockBy` names it
-by its connections' `application_name`, e.g. `amplop worker` and the
-worker's ID. A test that waits for its own goroutines' results takes them
+by its connections' `application_name`, e.g. `amplop worker worker` for a copy in the role `worker` under its default name. A test that waits for its own goroutines' results takes them
 with `postgrestest.Receive`. The helpers' docs say when each fails, and
 why.
 
@@ -3540,7 +3575,7 @@ worker := deployment.StartCopy(t, workerOptions)
 postgrestest.WaitForLockBy(t, deployment.DB, ...)
 
 // When the worker crashes, the row is let go, and a new worker starts
-// under its ID.
+// under its name.
 worker.Crash(t)
 require.NoError(t, holder.Rollback(t.Context()))
 deployment.StartCopy(t, workerOptions)
@@ -3631,8 +3666,8 @@ would show nothing.
 
 ### Server tests
 
-A server test checks what a client sees, over HTTP, from amplop's real
-server and worker on a PostgreSQL database of the test's own. It lives
+A server test checks what a client sees, over HTTP, from real copies of
+amplop on a PostgreSQL database of the test's own. It lives
 in `internal/server/apitests`, in a file named for what it tests: the
 handler file whose operations it calls, e.g.
 `connectedaccount_connect_test.go` for `connectedaccount_connect.go`,
@@ -3644,8 +3679,8 @@ the whole exported contract needs no server and sits in
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
-of amplop on it with `deployment.StartCopy`, the server as `serve`
-builds it or a worker, one copy or several, and sends its requests with
+of amplop on it with `deployment.StartCopy`, as `server.Run` builds them,
+in any role, one copy or several, and sends its requests with
 `deployment.Client` or a client signed in as one of the "with users"
 template's accounts, `deployment.Admin(t)` or `deployment.Member(t)`.
 Every answer those clients get is checked against the API spec the
@@ -3672,7 +3707,7 @@ The database schema changes through numbered SQL files, called
 migrations, in `backend/internal/infra/postgres/migrations`. Each
 file has an `Up` part that applies the change and a `Down` part that
 undoes it. `amplop migrate` applies the files the database has not seen
-yet and records them; `serve` never does. `migrate` then creates or
+yet and records them; `amplop start` never does. `migrate` then creates or
 upgrades the workflow tables [DBOS](https://docs.dbos.dev) keeps
 background work in, in the `dbos` schema. Their migrations ship inside the
 DBOS Go SDK, not as files here, and have no Down part. One PostgreSQL lock
@@ -3859,7 +3894,7 @@ every feature of the area once, for `server` to mount.
   from a template, waits for a query blocked on a lock, and holds a lock
   open in a storage callback. It sits under the database kit,
   `infra/postgres`, whose migrations it applies.
-- `servertest` starts amplop for a test: the server, its workers, and
+- `servertest` starts amplop for a test: copies in any role, and
   clients whose answers it checks against the API spec
   ([Server tests](#server-tests)). It sits under `server`, named for the
   package it tests with `test` added. `server/apitests` holds the tests
@@ -3884,7 +3919,7 @@ every feature of the area once, for `server` to mount.
   call features through interfaces each declares, in its `Services`,
   which the area's own package fills in `New`, e.g. with
   `emailverification.Cleanup`. Each `Client` saves workflows inside a
-  storage transaction, from `recover-admin`, `serve`, or a worker's own
+  storage transaction, from `recover-admin`, a request, or a worker's own
   steps: `identityjobs.Client` implements `identitystore.Jobs`, and
   `mailjobs.Client` `mailstore.Jobs`. They meet on pgx's `pgx.Tx`, which
   DBOS's API takes. A jobs package never imports its area's store: the
@@ -3903,16 +3938,17 @@ every feature of the area once, for `server` to mount.
   `mail.New` builds the features that call Gmail only when its Google
   client has credentials. `identity.NewRecovery` builds administrator
   recovery alone, from the pool and the job client, for `recover-admin`.
-- `server` runs amplop's two processes. `Serve` and `RunWorker` each take
-  their settings, clock, logger, and listener as values, open the
-  database and the job client, build the connectors as their role needs
-  them, build both areas, and mount the role's half. What differs by role
-  stays here: the worker applies the search index's settings and checks
-  the content bucket at start, and only `Serve`'s Google client has a
-  redirect address. `Serve` mounts the
-  operations, loads `webapp`'s build for `ServeWebApp`, and serves the
-  API; `RunWorker` mounts the jobs and runs the worker with the kit
-  settings, waits and retries it is given, `DefaultJobs` in production.
+- `server` runs a copy of amplop in a role. `Run` takes its settings,
+  clock, logger, and listener as values, opens the database and the job
+  client, builds the connectors as the role needs them, builds both
+  areas once, and mounts the role's parts. What differs by role stays
+  here: a copy that runs jobs takes its name's lock, applies the search
+  index's settings, and checks the content bucket at start, then mounts
+  the jobs and runs the worker with the kit settings, waits and retries
+  it is given, `DefaultJobs` in production (`jobs.go`). A copy that
+  answers the API mounts the operations, loads `webapp`'s build for
+  `ServeWebApp`, and serves the API; one in the role `worker` serves
+  `httpapi`'s health check alone.
   `Contract` builds both areas with no database and connectors that
   never connect, for `amplop export-openapi` and the server tests' spec.
 - `config` reads the settings from environment variables, or from any
@@ -3921,7 +3957,7 @@ every feature of the area once, for `server` to mount.
   each secret, e.g. the database URL or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `serve` and `worker`; the other commands
+  port, and calls `server` for `amplop start`; the other commands
   live there.
 
 ### Files and sections
@@ -3979,7 +4015,7 @@ Each step can be its own commit.
 
 ## Adding a background job
 
-Background work runs in `amplop worker` on DBOS; read
+Background work runs in the worker, on DBOS; read
 [Background work](#background-work) first. A job is a **workflow** made of
 **steps**: DBOS records each finished step's result and, after a stop,
 resumes at the first step without one. The rules every job follows:

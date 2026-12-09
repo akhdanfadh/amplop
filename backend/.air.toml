@@ -1,4 +1,4 @@
-# Air rebuilds and restarts `amplop serve` when a Go file changes.
+# Air rebuilds and restarts `amplop start` when a Go file changes.
 # Run from the repository root: make dev-backend
 # Settings not listed here use Air's defaults.
 
@@ -6,15 +6,19 @@ tmp_dir = "tmp"
 
 [build]
 cmd = "go build -o ./tmp/amplop ./cmd/amplop"
-entrypoint = ["./tmp/amplop", "serve"]
+entrypoint = ["./tmp/amplop", "start"]
 include_ext = ["go"]
 exclude_dir = ["tmp"]
 exclude_regex = ["_test\\.go$"]
 
-# Stop with SIGINT so serve shuts down gracefully. Force-kill only after
-# serve's 5s shutdown timeout has passed.
+# Stop with SIGINT so the copy lets go of its name's lock before the
+# rebuilt one takes it. Force-kill only after a stop's longest time: a
+# request's deadline (requestTimeout in internal/infra/httpapi), then the
+# lock's release (releaseTimeout in internal/infra/postgres). Air starts
+# the rebuilt copy once the old one exits, so an ordinary stop waits no
+# longer.
 send_interrupt = true
-kill_delay = "6s"
+kill_delay = "12s"
 
 [misc]
 clean_on_exit = true

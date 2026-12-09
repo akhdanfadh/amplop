@@ -78,14 +78,14 @@ type Worker struct {
 // executor with the same id launches. A replaced or restarted worker keeps
 // its id, so it resumes its predecessor's work; two workers running at
 // once need different ids, or each would resume the other's. DBOS does not
-// refuse the second one: the caller must, as server's RunWorker does with a
+// refuse the second one: the caller must, as server's Run does with a
 // lock on id.
 func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
 	for _, name := range overrides {
 		if os.Getenv(name) != "" {
-			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_ID itself", name)
+			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_NAME itself", name)
 		}
 	}
 

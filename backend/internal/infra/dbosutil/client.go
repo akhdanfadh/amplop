@@ -13,40 +13,55 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"amplop/internal/infra/logging"
+	"amplop/internal/infra/postgres"
 )
 
+// clientPoolSize is the size of the DBOS client's pool, unless the URL
+// sets pool_max_conns.
+//
+// DESIGN: the client takes a connection only for a call amplop makes on
+// it, e.g. to save a job or read a run's status ([dbos.Client]), and
+// holds it for that call alone, so a small pool serves.
+const clientPoolSize = 4
+
 // Client saves workflows for a worker to run, e.g. in a caller's
-// transaction from amplop recover-admin, serve, or a worker's own step,
-// whose workflow context DBOS refuses in a caller's transaction. Each
+// transaction from amplop recover-admin, a request, or a worker's own
+// step, whose workflow context DBOS refuses in a caller's transaction. Each
 // area's jobs package wraps it in its own client.
 type Client struct {
 	client dbos.Client
+	// pool is the client's own, which [Client.Close] closes.
+	pool *pgxpool.Pool
 	// url is the database's, for the transactions the client opens itself.
 	url string
 }
 
 // NewClient opens a DBOS client on the database at url, without migrating
-// it, and logs to logger. It returns an error if url is malformed or the
-// workflow tables are missing or older than the SDK needs, which amplop
-// migrate fixes.
-func NewClient(ctx context.Context, url string, logger *slog.Logger) (*Client, error) {
-	// 1. Parse url with pgx. DBOS's error for a malformed URL quotes it,
-	// password included; pgx's hides the password.
-	if _, err := pgxpool.ParseConfig(url); err != nil {
-		return nil, err
-	}
-
-	// 2. Open the DBOS client on the URL pgx accepted.
-	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
-		DatabaseURL: url,
-		AppName:     AppName,
-		// DBOS logs the URL, hiding only a password written before the host.
-		Logger: logging.WithoutAttrs(logger, "database_url"),
-	})
+// it, on a pool of its own whose connections show as name in PostgreSQL's
+// pg_stat_activity, and logs to logger. It returns an error if url is
+// malformed, the database does not answer, or the workflow tables are
+// missing or older than the SDK needs, which amplop migrate fixes.
+func NewClient(ctx context.Context, url, name string, logger *slog.Logger) (*Client, error) {
+	// 1. Open the pool as amplop opens its others. pgx's errors hide the
+	// URL's password.
+	pool, err := postgres.OpenSized(ctx, url, name, clientPoolSize)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{client: client, url: url}, nil
+
+	// 2. Open the DBOS client on it.
+	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
+		SystemDBPool: pool,
+		AppName:      AppName,
+		// DBOS logs the URL it reads back from the pool, hiding only a
+		// password written before the host.
+		Logger: logging.WithoutAttrs(logger, "database_url"),
+	})
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Client{client: client, pool: pool, url: url}, nil
 }
 
 // DBOS returns DBOS's client, e.g. for [dbos.Enqueue].
@@ -159,8 +174,14 @@ func (t callerTx) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	return t.Tx.QueryRow(t.ctx, sql, args...)
 }
 
-// Close stops the client, waiting up to stageTimeout for each stage, and
-// returns DBOS's error.
+// Close stops the client, waiting up to stageTimeout for each stage, then
+// closes its pool, and returns DBOS's error.
 func (c *Client) Close() error {
-	return dbos.Shutdown(c.client, stageTimeout)
+	err := dbos.Shutdown(c.client, stageTimeout)
+	// DBOS closes only a pool it created: "a pool you supplied
+	// (SystemDBPool or SQLiteSystemDB) is yours to close after Shutdown
+	// returns" (docs.dbos.dev, Go reference, Shutdown), since v1.9.0
+	// ("Shutdown no longer closes a connection pool you supplied").
+	c.pool.Close()
+	return err
 }

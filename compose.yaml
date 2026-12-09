@@ -74,7 +74,7 @@ services:
       # Meilisearch sends anonymous usage data unless this is set.
       MEILI_NO_ANALYTICS: "true"
 
-    # Only this machine can connect: serve and the worker run on the host.
+    # Only this machine can connect: amplop start runs on the host.
     ports:
       - 127.0.0.1:${AMPLOP_MEILISEARCH_PORT:-7700}:7700
 

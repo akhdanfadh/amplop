@@ -212,8 +212,7 @@ func TestConnectedAccountDeactivatedDuringConnect(t *testing.T) {
 	// Given a member's connect whose code exchange Google has answered,
 	// the answer held.
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, admin := deployment.Member(t), deployment.Admin(t)
 	_, consent := startConnect(t, api, member, connectedAccountsPath+"/google")
 	back := deployment.Gmail.Consent(t, consent, "alex@example.com")

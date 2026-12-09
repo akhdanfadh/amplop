@@ -24,9 +24,7 @@ const (
 	envHTTPAddr     = "AMPLOP_HTTP_ADDR"
 	defaultHTTPAddr = "127.0.0.1:8080"
 
-	// The worker's default differs from serve's, so both run on one
-	// machine without settings.
-	defaultWorkerHTTPAddr = "127.0.0.1:8081"
+	envRole = "AMPLOP_ROLE"
 
 	envEncryptionKeys = "AMPLOP_ENCRYPTION_KEYS"
 
@@ -47,13 +45,14 @@ const (
 	envS3AccessKeyID     = "AMPLOP_S3_ACCESS_KEY_ID"
 	envS3SecretAccessKey = "AMPLOP_S3_SECRET_ACCESS_KEY"
 
-	envWorkerID     = "AMPLOP_WORKER_ID"
-	defaultWorkerID = "worker"
-	// maxWorkerID and [notWorkerIDRune] are amplop's own limits: DBOS stores
-	// any text as an executor ID.
-	maxWorkerID = 64
+	envWorkerName     = "AMPLOP_WORKER_NAME"
+	defaultWorkerName = "worker"
+	// maxWorkerName and [notWorkerNameRune] are amplop's own limits: DBOS
+	// stores any text as an executor ID.
+	maxWorkerName = 64
 
-	// bucket holds all of amplop's message content; the worker creates it.
+	// bucket holds all of amplop's message content; a copy that runs jobs
+	// creates it.
 	bucket = "amplop"
 
 	// indexPrefix starts the name of each member's search index, which
@@ -96,20 +95,33 @@ var (
 	errOriginShape  = errors.New("not an origin")
 )
 
-// Config holds the settings of amplop serve and amplop worker.
+// Role is the part of amplop a copy of amplop start runs.
+type Role string
+
+// The roles, as AMPLOP_ROLE names them.
+const (
+	// RoleAll answers the API and runs background work.
+	RoleAll Role = "all"
+	// RoleAPI answers the API and saves background work for another copy.
+	RoleAPI Role = "api"
+	// RoleWorker runs background work and answers only health checks.
+	RoleWorker Role = "worker"
+)
+
+// Config holds the settings of amplop start.
 type Config struct {
 	DatabaseURL    sensitive.Text      // PostgreSQL connection URL
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
-	HTTPAddr       string              // host:port serve listens on, e.g. 0.0.0.0:8080
+	HTTPAddr       string              // host:port the copy listens on, e.g. 0.0.0.0:8080
 	PublicURL      *url.URL            // where users open amplop: scheme, host, and port only
-	RequestTimeout time.Duration       // each request's time in serve, which httpapi's Options.RequestTimeout takes; no variable sets it
+	RequestTimeout time.Duration       // each request's time, which httpapi's Options.RequestTimeout takes; no variable sets it
+	Role           Role                // the part of amplop the copy runs
 	S3             S3                  // where message content is kept
 	Search         Search              // where Meilisearch answers
 	SetupToken     sensitive.Text      // empty disables first-admin setup
 	TrustedProxies []string            // CIDRs; empty ignores forwarded client addresses
-	WorkerHTTPAddr string              // host:port the worker answers health checks on
-	WorkerID       string              // the name the worker resumes its unfinished work under
+	WorkerName     string              // the name a copy that runs background work resumes its unfinished work under
 }
 
 // Search names the Meilisearch server members search and the key amplop
@@ -151,17 +163,17 @@ func Load() (Config, error) {
 // returns an error naming the first setting that is missing or unusable,
 // without its value.
 func Parse(getenv func(string) string) (Config, error) {
-	addr, err := httpAddr(getenv, defaultHTTPAddr)
+	addr, err := httpAddr(getenv)
 	if err != nil {
 		return Config{}, err
 	}
-	workerAddr, err := httpAddr(getenv, defaultWorkerHTTPAddr)
+	role, err := parseRole(getenv)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg := Config{
-		HTTPAddr:       addr,
-		WorkerHTTPAddr: workerAddr,
+		HTTPAddr: addr,
+		Role:     role,
 	}
 
 	// Count characters, not bytes, and keep the token out of errors.
@@ -211,7 +223,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
-	cfg.WorkerID, err = workerID(getenv)
+	cfg.WorkerName, err = workerName(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -280,20 +292,20 @@ func encryptionKeys(getenv func(string) string) (*encryption.Keyring, error) {
 	return keys, nil
 }
 
-// HTTPAddr reads the host:port serve listens on from the process's
+// HTTPAddr reads the host:port amplop start listens on from the process's
 // environment, or its default, for a command that needs no other setting.
 // Returns an error naming the setting if the value is not host:port.
 func HTTPAddr() (string, error) {
-	return httpAddr(os.Getenv, defaultHTTPAddr)
+	return httpAddr(os.Getenv)
 }
 
-// httpAddr reads AMPLOP_HTTP_ADDR from getenv, or returns fallback when it
-// is empty. Returns an error naming the setting if the value is not
+// httpAddr reads AMPLOP_HTTP_ADDR from getenv, or returns its default when
+// it is empty. Returns an error naming the setting if the value is not
 // host:port.
-func httpAddr(getenv func(string) string, fallback string) (string, error) {
+func httpAddr(getenv func(string) string) (string, error) {
 	addr := getenv(envHTTPAddr)
 	if addr == "" {
-		addr = fallback
+		addr = defaultHTTPAddr
 	}
 	// Fail with the variable name, not later at listen or dial time.
 	if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -349,25 +361,41 @@ func searchIndex(getenv func(string) string) (Search, error) {
 	return Search{URL: strings.TrimSuffix(address, "/"), Key: sensitive.NewText(key), IndexPrefix: indexPrefix}, nil
 }
 
-// errWorkerID does not include the value.
-var errWorkerID = fmt.Errorf("%s must be 1 to %d letters, digits, dots, hyphens, or underscores", envWorkerID, maxWorkerID)
+// errRole does not include the value.
+var errRole = fmt.Errorf("%s must be %s, %s, or %s", envRole, RoleAll, RoleAPI, RoleWorker)
 
-// workerID reads the name the worker resumes its unfinished work under
-// from getenv, or its default. Returns an error naming the setting if the
-// value is too long or has other characters.
-func workerID(getenv func(string) string) (string, error) {
-	id := getenv(envWorkerID)
-	if id == "" {
-		return defaultWorkerID, nil
+// parseRole reads the role from getenv, or [RoleAll] when it is empty.
+// Returns an error naming the setting if the value is no role.
+func parseRole(getenv func(string) string) (Role, error) {
+	role := Role(getenv(envRole))
+	switch role {
+	case "":
+		return RoleAll, nil
+	case RoleAll, RoleAPI, RoleWorker:
+		return role, nil
 	}
-	if len(id) > maxWorkerID || strings.IndexFunc(id, notWorkerIDRune) >= 0 {
-		return "", errWorkerID
-	}
-	return id, nil
+	return "", errRole
 }
 
-// notWorkerIDRune reports whether r is not allowed in a worker ID.
-func notWorkerIDRune(r rune) bool {
+// errWorkerName does not include the value.
+var errWorkerName = fmt.Errorf("%s must be 1 to %d letters, digits, dots, hyphens, or underscores", envWorkerName, maxWorkerName)
+
+// workerName reads the name a copy that runs background work resumes its
+// unfinished work under from getenv, or its default. Returns an error
+// naming the setting if the value is too long or has other characters.
+func workerName(getenv func(string) string) (string, error) {
+	name := getenv(envWorkerName)
+	if name == "" {
+		return defaultWorkerName, nil
+	}
+	if len(name) > maxWorkerName || strings.IndexFunc(name, notWorkerNameRune) >= 0 {
+		return "", errWorkerName
+	}
+	return name, nil
+}
+
+// notWorkerNameRune reports whether r is not allowed in a worker name.
+func notWorkerNameRune(r rune) bool {
 	switch {
 	case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9':
 		return false

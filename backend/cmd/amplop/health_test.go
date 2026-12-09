@@ -31,7 +31,8 @@ func healthServer(t *testing.T, status int) string {
 	return port
 }
 
-// noSecrets clears every setting serve needs but check-health does not.
+// noSecrets clears every setting amplop start needs but check-health does
+// not.
 func noSecrets(t *testing.T) {
 	t.Helper()
 	t.Setenv("AMPLOP_DATABASE_URL", "")
@@ -119,12 +120,12 @@ func TestHealthBadAddr(t *testing.T) {
 	require.ErrorContains(t, err, "AMPLOP_HTTP_ADDR")
 }
 
-// The worker answers what amplop check-health asks, so the image's health check
-// works for the worker too.
-func TestWorkerHealth(t *testing.T) {
+// A copy answers what amplop check-health asks, so the image's health
+// check works for it.
+func TestStartHealth(t *testing.T) {
 	addr := freeAddr(t)
-	setWorkerEnv(t, addr, postgrestest.Migrated(t), "")
-	startCommand(t, "worker", addr)
+	setStartEnv(t, addr, postgrestest.Migrated(t), "")
+	runStart(t, addr)
 
 	err := run(t.Context(), []string{"check-health"}, discard)
 

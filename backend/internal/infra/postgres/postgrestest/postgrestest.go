@@ -337,13 +337,13 @@ func Blocked(t testing.TB, db Querier, op func() error, msgAndArgs ...any) <-cha
 }
 
 // WaitForLockBy waits until a query of a session whose application_name is
-// application, e.g. "amplop serve" for a request's, waits for a lock in
+// application, e.g. "amplop api" for a request's, waits for a lock in
 // db's database. It fails the test after timeLimit if none does, listing
 // what the database's sessions do. It is for a waiter the test does not
 // run itself, e.g. a job of a worker the test started, whose background
 // jobs may wait too: the name tells the waiter from them. It cannot tell
-// apart sessions that share a name, e.g. those of two copies of serve in
-// one test, which all connect as "amplop serve". A test that runs the
+// apart sessions that share a name, e.g. those of two API copies in one
+// test, which all connect as "amplop api". A test that runs the
 // waiting operation itself uses [Blocked]. db and msgAndArgs are as for
 // [Blocked].
 func WaitForLockBy(t testing.TB, db Querier, application string, msgAndArgs ...any) {

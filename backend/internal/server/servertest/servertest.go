@@ -1,10 +1,9 @@
-// Package servertest runs amplop for tests that talk to it over HTTP: the
-// real server and worker, built as [server.Serve] and [server.RunWorker]
-// build them, on a PostgreSQL database of the test's own, with real
-// Meilisearch and SeaweedFS. A test sets up a deployment (a database, a
-// clock, and Gmail) with [NewDeployment], and starts copies of the server
-// and the worker on it with [Deployment.StartCopy], one or several, each
-// with settings of its own. Every answer its clients
+// Package servertest runs amplop for tests that talk to it over HTTP: real
+// copies, built as [server.Run] builds them, on a PostgreSQL database of
+// the test's own, with real Meilisearch and SeaweedFS. A test sets up a
+// deployment (a database, a clock, and Gmail) with [NewDeployment], and
+// starts copies of amplop on it in any role with [Deployment.StartCopy],
+// one or several, each with settings of its own. Every answer its clients
 // receive is checked against the API spec.
 // Docker must be running; without it the tests fail rather than skip.
 //

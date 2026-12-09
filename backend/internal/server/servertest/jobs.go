@@ -27,9 +27,9 @@ var (
 
 // WaitForJobs waits until no job run on the test's database is unfinished,
 // including the runs that other runs start, and fails the test if one is
-// still unfinished after jobsWait, naming it. A worker copy must be
-// running ([Worker]). It also fails the test if a run ended in error,
-// unless its workflow is one of expectedFailures, e.g.
+// still unfinished after jobsWait, naming it. A copy that runs jobs must
+// be running ([Worker] or [All]). It also fails the test if a run ended in
+// error, unless its workflow is one of expectedFailures, e.g.
 // "amplop.password-reset-link"; a failed run is reported once, here or
 // when the test ends ([NewDeployment]).
 //

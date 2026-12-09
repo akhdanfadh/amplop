@@ -271,7 +271,7 @@ func rebuildWorker(t *testing.T, url string, index searchIndex, rebuild searchRe
 // newRebuildClient opens a client on url.
 func newRebuildClient(t *testing.T, url string) *Client {
 	t.Helper()
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
@@ -287,7 +287,7 @@ type queuedRun struct {
 // queued, sorted by partition.
 func queuedRuns(t *testing.T, url, name string) []queuedRun {
 	t.Helper()
-	kit, err := dbosutil.NewClient(t.Context(), url, discard)
+	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, kit.Close()) }()
 	saved, err := dbos.ListWorkflows(kit.DBOS(), dbos.WithFilterName(name))

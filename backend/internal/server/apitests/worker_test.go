@@ -3,9 +3,12 @@ package apitests
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/mail"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,35 +24,150 @@ import (
 )
 
 // workerSessions counts the sessions of amplop's own pool of the worker
-// with id on the test's database.
-func workerSessions(t *testing.T, deployment *servertest.Deployment, id string) int64 {
+// copy named name on the test's database.
+func workerSessions(t *testing.T, deployment *servertest.Deployment, name string) int64 {
 	t.Helper()
 	var n int64
-	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop worker "+id).Scan(&n)
+	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop worker "+name).Scan(&n)
 	require.NoError(t, err)
 	return n
 }
 
-// A worker under a name another copy holds refuses to start, naming it,
-// before any other step; a worker under another name starts. The name is
-// free again once its holder has stopped.
+// servicesDown returns settings that point a copy's search index and store
+// at an address where nothing answers.
+func servicesDown() map[string]string {
+	return map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1", "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
+}
+
+// A copy that runs jobs, in the role worker or all, under a name another
+// copy holds refuses to start, naming it, before any other step, and
+// serves nothing; a copy under another name starts. The name is free
+// again once its holder has stopped.
 func TestNameHeld(t *testing.T) {
 	t.Parallel()
+	for label, role := range map[string]servertest.Role{"worker": servertest.Worker, "all": servertest.All} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			options := servertest.CopyOptions{Role: role}
+			first := deployment.StartCopy(t, options)
+
+			// A store that does not answer, so opening it before the lock
+			// would fail the copy with another error. Sending the search
+			// settings fails no start, so a stand-in for the search index
+			// counts what reaches it instead.
+			var searchRequests atomic.Int64
+			search := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				searchRequests.Add(1)
+				http.NotFound(w, r)
+			}))
+			t.Cleanup(search.Close)
+			settings := map[string]string{"AMPLOP_MEILISEARCH_URL": search.URL, "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
+			second := deployment.LaunchCopy(t, servertest.CopyOptions{Role: role, Settings: settings})
+			err := second.WaitExit(t)
+			deployment.StartCopy(t, servertest.CopyOptions{Role: role, Settings: map[string]string{"AMPLOP_WORKER_NAME": "other"}})
+			first.Stop(t)
+			deployment.StartCopy(t, options)
+
+			require.ErrorIs(t, err, server.ErrNameHeld)
+			require.ErrorContains(t, err, `a copy named "worker" already runs jobs on this database`)
+			assert.NotContains(t, second.Logs(), `msg="starting HTTP server"`)
+			assert.Zero(t, searchRequests.Load(), "the refused copy asked the search index")
+		})
+	}
+}
+
+// API copies start while the search index and the store are down, send
+// no search settings, and save jobs but run none: two API copies each
+// save a reset link's job, which waits until a worker copy starts, then
+// runs under the worker's name, each link sending one message.
+func TestRolesApart(t *testing.T) {
+	t.Parallel()
+
+	// Given two API copies whose search index and store do not answer,
+	// system email on a mail server of the test's own, and a reset link for
+	// the member asked through each.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	workerOptions := servertest.CopyOptions{Role: servertest.Worker}
-	first := deployment.StartCopy(t, workerOptions)
+	apiOptions := servertest.CopyOptions{Settings: servicesDown()}
+	first := deployment.StartCopy(t, apiOptions)
+	second := deployment.StartCopy(t, apiOptions)
+	mailServer := useMailServer(t, first, deployment.Admin(t))
+	askResetLink(t, deployment, first, servertest.MemberEmail)
+	askResetLink(t, deployment, second, servertest.MemberEmail)
+	statuses := func() []dbos.WorkflowStatusType {
+		runs, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(resetLinkWorkflow))
+		require.NoError(t, err)
+		var statuses []dbos.WorkflowStatusType
+		for _, run := range runs {
+			statuses = append(statuses, run.Status)
+			if run.Status == dbos.WorkflowStatusSuccess {
+				assert.Equal(t, "worker", run.ExecutorID)
+			}
+		}
+		return statuses
+	}
+	waiting := statuses()
 
-	// A search index and a store that do not answer: a step before the
-	// lock would fail on them instead.
-	unreachable := map[string]string{"AMPLOP_MEILISEARCH_URL": "http://127.0.0.1:1", "AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}
-	second := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: unreachable})
-	err := second.WaitExit(t)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker, Settings: map[string]string{"AMPLOP_WORKER_ID": "other"}})
-	first.Stop(t)
-	deployment.StartCopy(t, workerOptions)
+	// When a worker copy starts.
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	deployment.WaitForJobs(t)
 
-	require.ErrorIs(t, err, server.ErrNameHeld)
-	require.ErrorContains(t, err, `a copy named "worker" already runs jobs on this database`)
+	// Then both jobs, which waited, ran under its name, and each link sent
+	// one message.
+	enqueued := []dbos.WorkflowStatusType{dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusEnqueued}
+	assert.Equal(t, enqueued, waiting)
+	assert.Equal(t, []dbos.WorkflowStatusType{dbos.WorkflowStatusSuccess, dbos.WorkflowStatusSuccess}, statuses())
+	var recipients []string
+	for _, message := range mailServer.Messages() {
+		recipients = append(recipients, message.To)
+	}
+	assert.Equal(t, []string{servertest.MemberEmail, servertest.MemberEmail}, recipients)
+	// A sent attempt would fail at once on the unreachable index and log.
+	for _, api := range []*servertest.Copy{first, second} {
+		assert.NotContains(t, api.Logs(), "search settings")
+	}
+}
+
+// A worker copy answers its health check with the kit's answer, and 404 on
+// every other path: the API's, its docs, its OpenAPI documents, and the web
+// app's.
+func TestWorkerAnswers(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
+	worker := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	// A plain client: the spec check of the deployment's would refuse the
+	// docs' 404, which the spec does not list.
+	client := &http.Client{}
+	t.Cleanup(client.CloseIdleConnections)
+	paths := []string{"/api/v0/health", "/", "/api/v0/setup", "/api/v0/docs", "/api/v0/openapi.json", "/api/v0/openapi.yaml",
+		"/api/v0/openapi-3.0.json", "/api/v0/openapi-3.0.yaml", "/api/v0/unknown"}
+
+	statuses := map[string]int{}
+	var health string
+	for _, path := range paths {
+		resp, err := client.Get(worker.URL.JoinPath(path).String())
+		require.NoError(t, err)
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, resp.Body.Close())
+		require.NoError(t, err)
+		statuses[path] = resp.StatusCode
+		if path == "/api/v0/health" {
+			health = string(body)
+		}
+	}
+
+	assert.Equal(t, map[string]int{
+		"/api/v0/health":           http.StatusOK,
+		"/":                        http.StatusNotFound,
+		"/api/v0/setup":            http.StatusNotFound,
+		"/api/v0/docs":             http.StatusNotFound,
+		"/api/v0/openapi.json":     http.StatusNotFound,
+		"/api/v0/openapi.yaml":     http.StatusNotFound,
+		"/api/v0/openapi-3.0.json": http.StatusNotFound,
+		"/api/v0/openapi-3.0.yaml": http.StatusNotFound,
+		"/api/v0/unknown":          http.StatusNotFound,
+	}, statuses)
+	assert.JSONEq(t, `{"data":{"status":"ok"}}`, health)
 }
 
 // A worker whose stop left DBOS work running, here a Gmail send whose
@@ -102,8 +220,8 @@ func TestNameLost(t *testing.T) {
 
 // A worker runs the jobs a request saved, and once stopped, its run having
 // returned nil, amplop's own pool, named "amplop worker worker", holds no
-// connection to the database. DBOS's pools are named "amplop" for serve
-// and the worker alike, so they cannot be told apart.
+// connection to the database. DBOS's pools are named "amplop" in every
+// role alike, so they cannot be told apart.
 func TestWorkerStop(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -119,7 +237,7 @@ func TestWorkerStop(t *testing.T) {
 }
 
 // A crashed worker leaves the job it was running unfinished; a new worker
-// under its ID resumes the job and ends it, dating the link's message
+// under its name resumes the job and ends it, dating the link's message
 // by the deployment's clock.
 func TestWorkerCrashAndResume(t *testing.T) {
 	t.Parallel()
@@ -138,7 +256,7 @@ func TestWorkerCrashAndResume(t *testing.T) {
 
 	// When the worker crashes, the row is let go, the clock moves on, so
 	// the message's date tells it from real time, and a new worker starts
-	// under the ID.
+	// under the name.
 	worker.Crash(t)
 	require.Equal(t, dbos.WorkflowStatusPending, runStatus(t, deployment, resetLinkWorkflow).Status)
 	require.NoError(t, holder.Rollback(t.Context()))
@@ -160,15 +278,14 @@ func TestWorkerCrashAndResume(t *testing.T) {
 	assert.Equal(t, deployment.Clock.Now().Truncate(time.Second), date.UTC())
 }
 
-// The worker counts by the test's clock: the password reset attempts'
+// A copy's jobs count by the test's clock: the password reset attempts'
 // cleanup, fired by the test while its schedule stays paused, deletes a
 // reset request's attempt only once the clock has moved past the time
 // attempts are kept.
 func TestWorkerClock(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	askResetLink(t, deployment, api, "kate@example.org")
 	deployment.WaitForJobs(t)
 	cleanup := func() {
@@ -197,15 +314,14 @@ func attempts(t *testing.T, deployment *servertest.Deployment) int64 {
 	return n
 }
 
-// The worker waits and retries as the kit's jobs say, in milliseconds: a
+// A copy's jobs wait and retry as the kit's jobs say, in milliseconds: a
 // reset link whose mail server does not answer, as the template's does
 // not, is retried until the account's link limit stops it, within the
 // wait for jobs.
 func TestWorkerJobs(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	askResetLink(t, deployment, api, servertest.MemberEmail)
 
 	deployment.WaitForJobs(t)
@@ -240,7 +356,7 @@ func TestSchedulesPaused(t *testing.T) {
 // A worker that crashes while Gmail takes a message, its reply on the way,
 // leaves the message sending: unlike a stop, which lets the send save its
 // answer, nothing reaches the database after the crash. A new worker under
-// its ID finds the message sending, does not send it again, and finds it
+// its name finds the message sending, does not send it again, and finds it
 // in Sent, so Gmail holds one copy.
 func TestWorkerCrashDuringSend(t *testing.T) {
 	t.Parallel()
@@ -258,7 +374,7 @@ func TestWorkerCrashDuringSend(t *testing.T) {
 	held.Accepted(t)
 
 	// When the worker crashes, Gmail's reply arrives while the worker
-	// shuts down, and a new worker starts under its ID.
+	// shuts down, and a new worker starts under its name.
 	crashed := make(chan *failureRecorder, 1)
 	go func() { crashed <- record(t, func(t testing.TB) { worker.Crash(t) }) }()
 	require.Eventually(t, func() bool { return strings.Contains(worker.Logs(), `msg="shutting down HTTP server"`) }, 10*time.Second, 5*time.Millisecond)

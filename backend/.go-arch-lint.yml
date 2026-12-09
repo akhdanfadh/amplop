@@ -182,7 +182,7 @@ deps:
       - identity
       - identityjobs # only Waits and DefaultWaits, for Jobs
       - mail
-      - mailapi # only GoogleCallbackURL, for serve's Google client
+      - mailapi # only GoogleCallbackURL, for the Google client Run builds
       - mailjobs # only Waits and DefaultWaits, for Jobs
       - meilisearch
       - postgres
@@ -278,7 +278,7 @@ deps:
   mail-sqlc:
     canUse: [pgx]
   dbosutil:
-    mayDependOn: [logging]
+    mayDependOn: [logging, postgres]
     canUse: [dbos-sdk, pgx]
   # The HTTP kit imports no feature: identity's access check reaches it as
   # a value of the kit's own Checker interface.

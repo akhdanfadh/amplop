@@ -68,14 +68,13 @@ func TestEmpty(t *testing.T) {
 }
 
 // With Gmail, every copy is set up for the test's Google emulator: a
-// member connects an account through its consent page, and a worker
-// synchronizes the account's mail.
+// member connects an account through its consent page, and the copy's
+// jobs synchronize the account's mail.
 func TestGmail(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member := deployment.Member(t)
-	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.Worker})
 
 	connectGmail(t, deployment, api, member)
 	deployment.WaitForJobs(t)

@@ -36,38 +36,43 @@ func TestMain(m *testing.M) {
 	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
 }
 
-// startCommand runs the command, serve or worker, until the test ends, and
-// fails the test if it stops before it answers health checks at addr, with
-// its error, or does not stop cleanly once the test ends.
-func startCommand(t *testing.T, command, addr string) {
+// runStart runs amplop start until the test ends, and fails the test if
+// it stops before it answers health checks at addr, with its error, or
+// does not stop cleanly once the test ends.
+func runStart(t *testing.T, addr string) {
+	t.Helper()
+	runStartLogging(t, addr, discard)
+}
+
+// runStartLogging runs amplop start as [runStart] does, logging to logger.
+func runStartLogging(t *testing.T, addr string, logger *slog.Logger) {
 	t.Helper()
 	done := make(chan error, 1)
 	// The test's context ends just before its cleanups run.
-	go func() { done <- run(t.Context(), []string{command}, discard) }()
+	go func() { done <- run(t.Context(), []string{"start"}, logger) }()
 	stopped := false
 	t.Cleanup(func() {
 		if stopped {
 			return
 		}
-		// serve gives in-flight requests 5 seconds to finish; the worker
-		// gives DBOS up to 7 more.
+		// Past a stop's longest time (README.md, "Timeouts and shutdown").
 		select {
 		case err := <-done:
-			assert.NoError(t, err, "%s did not stop cleanly", command)
+			assert.NoError(t, err, "start did not stop cleanly")
 		case <-time.After(15 * time.Second):
-			t.Errorf("%s did not stop", command)
+			t.Errorf("start did not stop")
 		}
 	})
 
-	// The worker answers once DBOS has launched, which takes longer than
-	// serve's start. The port is taken before that, so a check connects
-	// and then waits: each gives up after a second.
+	// A copy that runs jobs answers once DBOS has launched. The port is
+	// taken before that, so a check connects and then waits: each gives
+	// up after a second.
 	client := &http.Client{Timeout: time.Second}
 	for deadline := microtime.Now().Add(10 * time.Second); microtime.Now().Before(deadline); {
 		select {
 		case err := <-done:
 			stopped = true
-			require.FailNow(t, command+" stopped before it answered", "%v", err)
+			require.FailNow(t, "start stopped before it answered", "%v", err)
 		default:
 		}
 		response, err := client.Get("http://" + addr + "/api/v0/health")
@@ -77,7 +82,7 @@ func startCommand(t *testing.T, command, addr string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	require.FailNow(t, command+" did not answer")
+	require.FailNow(t, "start did not answer")
 }
 
 // freeAddr returns a loopback address with a port nothing listens on.
@@ -100,8 +105,7 @@ func TestRunUsage(t *testing.T) {
 
 // wantUsage is the usage text, one command per line.
 const wantUsage = `usage:
-  amplop serve
-  amplop worker
+  amplop start
   amplop migrate
   amplop check-health
   amplop export-openapi <path>
