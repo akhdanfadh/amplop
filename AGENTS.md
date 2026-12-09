@@ -137,8 +137,6 @@ The web app reads these from the contract; keep them stable:
 - A signed-in operation answers 401 only when no session is left: the
   web reads every 401 on a signed-in page as an ended session
   (`watchSessionEnd`). A wrong password or code there is a 403 or 422.
-- A 204 response needs transport work first: `web/src/api/transport.ts`
-  requires a response schema.
 - The server links only these web addresses, in emails and redirects:
   `/sign-in`, `/verify-email`, `/reset-password`, `/register/complete`,
   `/security`, and `/connected-accounts`. The web keeps each a page, or a
