@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 )
@@ -286,6 +287,28 @@ func TestMessagePartsUnused(t *testing.T) {
 	unused, err = s.db.UnusedBlobs(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, unused)
+}
+
+// A save of a message's parts during a sync write that deletes the
+// message waits for the write, then finds the message gone, and saves no
+// part.
+func TestMessagePartsSaveDuringSyncWrite(t *testing.T) {
+	s := newMessagePartsTest(t)
+	message := s.save(t, "m1")[0]
+	finish := s.holdDeletion(t, "m1")
+
+	saved := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.SaveMessageParts(t.Context(), s.account, message, storedTree())
+		return err
+	}, "the save waits for the sync write")
+	require.NoError(t, finish())
+
+	savedErr := postgrestest.Receive(t, saved)
+	var parts int
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM message_parts").Scan(&parts))
+
+	require.ErrorIs(t, savedErr, messagecontent.ErrMessageNotFound)
+	assert.Zero(t, parts)
 }
 
 // The table refuses what no part can be.

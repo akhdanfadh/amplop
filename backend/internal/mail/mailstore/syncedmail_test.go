@@ -1,13 +1,13 @@
 package mailstore
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -599,31 +599,45 @@ func TestSyncedMailUpdateError(t *testing.T) {
 	assert.Empty(t, s.messages(t, s.account))
 }
 
-func TestSyncedMailConcurrent(t *testing.T) {
+// A write during another write of the account waits for it, and decides
+// on the state it saved.
+func TestSyncedMailWritesOneAfterAnother(t *testing.T) {
 	s := newSyncedMailTest(t)
-	const updates = 8
-
-	// Each update counts one more generation than the state it was given.
-	var wg sync.WaitGroup
-	errs := make([]error, updates)
-	for i := range updates {
-		wg.Go(func() {
-			_, errs[i] = s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
-				current.Generation++
-				return mailsync.Change{State: current}, nil
-			})
+	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
+		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
+			current.Generation++
+			return mailsync.Change{State: current}, pause()
 		})
-	}
-	wg.Wait()
+		return err
+	})
 
-	for _, err := range errs {
-		require.NoError(t, err)
-	}
-	var generation, otherGeneration int
-	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT sync_generation FROM sync_states WHERE connected_account_id = $1", s.account).Scan(&generation))
-	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT sync_generation FROM sync_states WHERE connected_account_id = $1", s.other).Scan(&otherGeneration))
-	assert.Equal(t, updates, generation, "each update saw the one before")
-	assert.Equal(t, 0, otherGeneration)
+	// Each write counts one more generation than the state it was given.
+	second := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
+			current.Generation++
+			return mailsync.Change{State: current}, nil
+		})
+		return err
+	}, "the second write waits for the first")
+	require.NoError(t, finish())
+
+	require.NoError(t, postgrestest.Receive(t, second))
+	assert.Equal(t, 2, s.generation(t, s.account), "the second write saw the first's")
+	assert.Zero(t, s.generation(t, s.other), "the other account's state is untouched")
+}
+
+// holdDeletion starts a sync write that deletes the account's messages
+// with providerIDs and holds it in its update, the sync state locked and
+// nothing written yet, until the returned finish runs, or the test ends;
+// finish returns the write's error.
+func (s syncedMailTest) holdDeletion(t *testing.T, providerIDs ...string) func() error {
+	t.Helper()
+	return postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
+		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
+			return mailsync.Change{State: current, Deleted: providerIDs}, pause()
+		})
+		return err
+	})
 }
 
 func TestSyncedMailDisconnect(t *testing.T) {
@@ -655,7 +669,7 @@ func TestSyncedMailWriteDisconnect(t *testing.T) {
 		disconnected = postgrestest.Blocked(t, s.db.pool, func() error {
 			_, err := s.db.pool.Exec(ctx, "DELETE FROM connected_accounts WHERE id = $1", s.account)
 			return err
-		})
+		}, "the disconnect waits for the write")
 		// Saving a message checks the sync state it belongs to, which the
 		// write holds. Checking the account's row, which the disconnect
 		// holds, would deadlock.
@@ -663,7 +677,7 @@ func TestSyncedMailWriteDisconnect(t *testing.T) {
 	})
 
 	require.NoError(t, writeErr)
-	require.NoError(t, <-disconnected)
+	require.NoError(t, postgrestest.Receive(t, disconnected))
 	var left int
 	require.NoError(t, s.conn.QueryRow(ctx, `
 		SELECT (SELECT count(*) FROM messages WHERE connected_account_id = $1)
@@ -1098,6 +1112,62 @@ func TestRequestSyncNeedsReconnect(t *testing.T) {
 	state, err := s.db.Reports(t.Context(), []int64{s.account})
 	require.NoError(t, err)
 	assert.Nil(t, state[0].RequestedAt, "a refused request writes nothing")
+	assert.Zero(t, s.syncJobs(t, s.account))
+}
+
+// A request during another request for the account waits for it, and
+// finds the time it recorded.
+func TestRequestSyncDuringRequest(t *testing.T) {
+	s := syncRequestTest(t)
+	first := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
+		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(mailsync.SyncRequest) (time.Time, error) {
+			return first, pause()
+		})
+		return err
+	})
+
+	var found mailsync.SyncRequest
+	second := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(r mailsync.SyncRequest) (time.Time, error) {
+			found = r
+			return first.Add(time.Minute), nil
+		})
+		return err
+	}, "the second request waits for the first")
+	require.NoError(t, finish())
+
+	require.NoError(t, postgrestest.Receive(t, second))
+	assert.Equal(t, mailsync.SyncRequest{RequestedAt: &first}, found)
+}
+
+// A request during a disconnect of the account waits for it, then finds
+// the account gone, before request is called.
+func TestRequestSyncDuringDisconnect(t *testing.T) {
+	// Given a disconnect that has deleted the account and not committed,
+	// imitating DeleteConnectedAccount's delete.
+	s := syncRequestTest(t)
+	disconnect, err := s.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = disconnect.Rollback(context.Background()) })
+	_, err = disconnect.Exec(t.Context(), "DELETE FROM connected_accounts WHERE id = $1", s.account)
+	require.NoError(t, err)
+
+	// When the member asks to sync it meanwhile, and the disconnect
+	// commits.
+	called := false
+	requested := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(mailsync.SyncRequest) (time.Time, error) {
+			called = true
+			return microtime.Now(), nil
+		})
+		return err
+	}, "the request waits for the disconnect")
+	require.NoError(t, disconnect.Commit(t.Context()))
+
+	// Then the request is not found, and records nothing.
+	require.ErrorIs(t, postgrestest.Receive(t, requested), mailsync.ErrNotFound)
+	assert.False(t, called)
 	assert.Zero(t, s.syncJobs(t, s.account))
 }
 

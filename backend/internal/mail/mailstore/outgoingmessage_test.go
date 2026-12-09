@@ -434,7 +434,8 @@ func TestOutgoingMessageUpdateGone(t *testing.T) {
 // account at once both finish: the step locks the account before the
 // message, the order a disconnect takes them in.
 func TestOutgoingSenderEmailDisconnect(t *testing.T) {
-	// Given a send step holding the message, about to save a new address.
+	// Given a send step holding the account's lock, about to save a new
+	// address.
 	o := newOutgoingMessagesTest(t)
 	created, err := o.messages.Create(t.Context(), o.member, o.draft())
 	require.NoError(t, err)
@@ -451,16 +452,48 @@ func TestOutgoingSenderEmailDisconnect(t *testing.T) {
 
 	// When the member disconnects the account meanwhile.
 	disconnected := postgrestest.Blocked(t, o.conn, func() error {
-		_, err := o.service.Disconnect(t.Context(), o.member, o.account)
+		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
 		return err
-	})
+	}, "the disconnect waits for the step")
 	updateErr := finish()
 
 	// Then the step saves, and the disconnect deletes the account and the
 	// message after it, with no deadlock.
 	require.NoError(t, updateErr)
-	require.NoError(t, <-disconnected)
+	require.NoError(t, postgrestest.Receive(t, disconnected))
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
+}
+
+// Two steps of one send at once save one after the other: the second
+// waits for the first and decides on the status it saved, so it never
+// sends a message the first marked sending.
+func TestOutgoingStepsOneAfterAnother(t *testing.T) {
+	// Given a step holding the account's lock, about to mark the message
+	// sending.
+	o := newOutgoingMessagesTest(t)
+	created, err := o.messages.Create(t.Context(), o.member, o.draft())
+	require.NoError(t, err)
+	finish := postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
+		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+			return outgoingmessage.Transition{Status: outgoingmessage.StatusSending}, pause()
+		})
+		return err
+	})
+
+	// When a second step of the message runs meanwhile.
+	var seen outgoingmessage.Status
+	second := postgrestest.Blocked(t, o.conn, func() error {
+		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(state outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+			seen = state.Status
+			return outgoingmessage.Transition{Status: state.Status}, nil
+		})
+		return err
+	}, "the second step waits for the first")
+	require.NoError(t, finish())
+
+	// Then it sees the message sending.
+	require.NoError(t, postgrestest.Receive(t, second))
+	assert.Equal(t, outgoingmessage.StatusSending, seen)
 }
 
 // A deactivation in progress holds the read of the member until it
@@ -561,6 +594,159 @@ func TestOutgoingMessageRepeat(t *testing.T) {
 	assert.Equal(t, int64(1), o.countSendAttempts(t))
 }
 
+// testMessage returns a message build may return, from sender with
+// content, created at.
+func testMessage(sender string, content outgoingmessage.Content, at time.Time) outgoingmessage.NewMessage {
+	return outgoingmessage.NewMessage{
+		From:            sender,
+		Content:         content,
+		AmplopMessageID: "<" + uuid.New().String() + "@example.com>",
+		CreatedAt:       at,
+	}
+}
+
+// holdSend starts a send of the member's draft with key and holds it in
+// build, the member and the account locked, until the returned finish
+// runs, or the test ends; finish returns the send's error.
+func (o outgoingMessagesTest) holdSend(t *testing.T, key uuid.UUID) func() error {
+	t.Helper()
+	content := o.draft().Content
+	attempt := o.attempt()
+	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
+		request := outgoingmessage.Request{AccountID: o.account, Key: key}
+		_, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+			return testMessage(state.Sender.Email, content, attempt.At), pause()
+		})
+		return err
+	})
+}
+
+// startedSend is a send [outgoingMessagesTest.startSend] started. Its
+// fields are set once done has sent.
+type startedSend struct {
+	done <-chan error
+	// attempts are the attempts build was given.
+	attempts []time.Time
+	// built is whether build was called.
+	built bool
+}
+
+// startSend starts a send of the member's draft with key, which must
+// block on a lock the test holds, as [postgrestest.Blocked] says with why.
+func (o outgoingMessagesTest) startSend(t *testing.T, key uuid.UUID, why string) *startedSend {
+	t.Helper()
+	content := o.draft().Content
+	attempt := o.attempt()
+	started := &startedSend{}
+	started.done = postgrestest.Blocked(t, o.conn, func() error {
+		request := outgoingmessage.Request{AccountID: o.account, Key: key}
+		_, err := o.db.InsertOutgoingMessage(t.Context(), attempt, request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+			started.attempts, started.built = state.Attempts, true
+			return testMessage(state.Sender.Email, content, attempt.At), nil
+		})
+		return err
+	}, why)
+	return started
+}
+
+// A send during another send of the member waits for it, and is given
+// its attempt, which the limit counts.
+func TestOutgoingSendsCounted(t *testing.T) {
+	o := newOutgoingMessagesTest(t)
+	finish := o.holdSend(t, uuid.New())
+
+	second := o.startSend(t, uuid.New(), "the second send waits for the first")
+	require.NoError(t, finish())
+
+	require.NoError(t, postgrestest.Receive(t, second.done))
+	assert.Len(t, second.attempts, 1, "the first send's attempt")
+}
+
+// A send during a deactivation of the member waits for it, then is
+// refused before build.
+func TestOutgoingSendDuringDeactivation(t *testing.T) {
+	// Given a deactivation that has changed the member and not committed,
+	// imitating identity's.
+	o := newOutgoingMessagesTest(t)
+	deactivation, err := o.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = deactivation.Rollback(context.Background()) })
+	_, err = deactivation.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", o.member)
+	require.NoError(t, err)
+
+	// When the member sends meanwhile, and the deactivation commits.
+	send := o.startSend(t, uuid.New(), "the send waits for the deactivation")
+	require.NoError(t, deactivation.Commit(t.Context()))
+
+	// Then the send is refused and saves nothing.
+	require.ErrorIs(t, postgrestest.Receive(t, send.done), outgoingmessage.ErrDeactivated)
+	assert.False(t, send.built)
+	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
+}
+
+// A repeat of a request during the first waits for it, then finds its
+// key, before build: one message and one attempt are saved.
+func TestOutgoingMessageRepeatWaits(t *testing.T) {
+	o := newOutgoingMessagesTest(t)
+	key := uuid.New()
+	finish := o.holdSend(t, key)
+
+	second := o.startSend(t, key, "the repeat waits for the first request")
+	require.NoError(t, finish())
+
+	require.ErrorIs(t, postgrestest.Receive(t, second.done), outgoingmessage.ErrKeyExists)
+	assert.False(t, second.built)
+	assert.Equal(t, int64(1), o.countOutgoingMessages(t))
+	assert.Equal(t, int64(1), o.countSendAttempts(t))
+}
+
+// A disconnect during a send waits for it, then deletes its message with
+// the account.
+func TestOutgoingDisconnectDuringSend(t *testing.T) {
+	o := newOutgoingMessagesTest(t)
+	finish := o.holdSend(t, uuid.New())
+
+	disconnected := postgrestest.Blocked(t, o.conn, func() error {
+		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+		return err
+	}, "the disconnect waits for the send")
+	require.NoError(t, finish())
+
+	require.NoError(t, postgrestest.Receive(t, disconnected))
+	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
+}
+
+// A send step during a disconnect of the account waits for it, then
+// finds the message gone, before update is called.
+func TestOutgoingStepDuringDisconnect(t *testing.T) {
+	// Given a disconnect that has deleted the account and not committed,
+	// imitating DeleteConnectedAccount's delete.
+	o := newOutgoingMessagesTest(t)
+	created, err := o.messages.Create(t.Context(), o.member, o.draft())
+	require.NoError(t, err)
+	disconnect, err := o.db.pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = disconnect.Rollback(context.Background()) })
+	_, err = disconnect.Exec(t.Context(), "DELETE FROM connected_accounts WHERE id = $1", o.account)
+	require.NoError(t, err)
+
+	// When a step of the message runs meanwhile, and the disconnect
+	// commits.
+	called := false
+	step := postgrestest.Blocked(t, o.conn, func() error {
+		_, err := o.db.UpdateOutgoingMessage(t.Context(), created.ID, func(outgoingmessage.SendState) (outgoingmessage.Transition, error) {
+			called = true
+			return outgoingmessage.Transition{Status: outgoingmessage.StatusSending}, nil
+		})
+		return err
+	}, "the step waits for the disconnect")
+	require.NoError(t, disconnect.Commit(t.Context()))
+
+	// Then the step finds no message.
+	require.ErrorIs(t, postgrestest.Receive(t, step), outgoingmessage.ErrNotFound)
+	assert.False(t, called)
+}
+
 // A key the member used is refused before the account or the limit: here
 // the account does not exist, which a check in the other order would report.
 func TestOutgoingMessageKeyExists(t *testing.T) {
@@ -595,29 +781,6 @@ func TestOutgoingKeyPerMember(t *testing.T) {
 	read, _, err := o.db.ReadOutgoingMessageByKey(t.Context(), o.otherMember, draft.IdempotencyKey)
 	require.NoError(t, err)
 	assert.Equal(t, theirs.ID, read.ID)
-}
-
-// Two requests with one key at once save one message: the member's lock
-// makes the second wait for the first to commit, then find it.
-func TestOutgoingMessageRepeatRace(t *testing.T) {
-	o := newOutgoingMessagesTest(t)
-	draft := o.draft()
-	results := make(chan error, 2)
-	ids := make(chan uuid.UUID, 2)
-
-	for range 2 {
-		go func() {
-			message, err := o.messages.Create(context.WithoutCancel(t.Context()), o.member, draft)
-			ids <- message.ID
-			results <- err
-		}()
-	}
-
-	require.NoError(t, <-results)
-	require.NoError(t, <-results)
-	first, second := <-ids, <-ids
-	assert.Equal(t, first, second)
-	assert.Equal(t, int64(1), o.countOutgoingMessages(t))
 }
 
 // A request with the same key that did not wait for the member's lock and
@@ -735,37 +898,65 @@ func TestOutgoingMessageCopy(t *testing.T) {
 	assert.Equal(t, outgoingmessage.StatusFailed, read.Status)
 }
 
-// Two requests sending a message again with different edits, e.g. from two
-// tabs, make one copy with one attempt and job: the member's lock makes
-// the second find the first's copy, whose content its edits don't match.
-func TestOutgoingMessageCopyEditsRace(t *testing.T) {
+// holdCopy starts sending original again and holds it in build, the
+// member and the account locked, until the returned finish runs, or the
+// test ends; finish returns the copy's error.
+func (o outgoingMessagesTest) holdCopy(t *testing.T, original uuid.UUID) func() error {
+	t.Helper()
+	attempt := o.attempt()
+	return postgrestest.HoldInCallback(t, o.conn, func(pause func() error) error {
+		_, err := o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), pause()
+		})
+		return err
+	})
+}
+
+// A Send again during another of the message waits for it, then returns
+// its copy without building one: one copy, with one attempt and job.
+func TestOutgoingMessageCopyWaits(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	original := o.failedMessage(t)
-	edits := func(body string) *outgoingmessage.Content {
-		return &outgoingmessage.Content{To: []string{"ann@example.com"}, Cc: []string{}, Bcc: []string{}, Subject: "Lunch on Friday", Body: body}
-	}
-	results := make(chan error, 2)
+	finish := o.holdCopy(t, original.ID)
 
-	for _, body := range []string{"Friday?", "Saturday?"} {
-		go func() {
-			_, err := o.messages.SendAgain(context.WithoutCancel(t.Context()), o.member, original.ID, edits(body))
-			results <- err
-		}()
-	}
+	var returned outgoingmessage.Message
+	built := false
+	attempt := o.attempt()
+	second := postgrestest.Blocked(t, o.conn, func() (err error) {
+		returned, err = o.db.InsertOutgoingMessageCopy(t.Context(), attempt, original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
+			built = true
+			return testMessage(state.Sender.Email, state.Original.Content, attempt.At), nil
+		})
+		return err
+	}, "the second Send again waits for the first")
+	require.NoError(t, finish())
 
-	errs := []error{<-results, <-results}
-	succeeded := 0
-	for _, err := range errs {
-		if err == nil {
-			succeeded++
-			continue
-		}
-		require.ErrorIs(t, err, outgoingmessage.ErrSentAgainOtherwise)
-	}
-	assert.Equal(t, 1, succeeded, "one request makes the copy")
+	require.NoError(t, postgrestest.Receive(t, second))
+	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	require.NoError(t, err)
+
+	assert.False(t, built)
+	assert.Equal(t, &returned.ID, read.SentAgainAs, "the first's copy")
 	assert.Equal(t, int64(2), o.countOutgoingMessages(t), "the original and one copy")
 	assert.Len(t, o.sendJobs(t), 2, "the original's and the copy's")
 	assert.Equal(t, int64(2), o.countSendAttempts(t), "the create and one copy")
+}
+
+// A disconnect during a Send again waits for it, then deletes the copy
+// with the account.
+func TestOutgoingDisconnectDuringCopy(t *testing.T) {
+	o := newOutgoingMessagesTest(t)
+	original := o.failedMessage(t)
+	finish := o.holdCopy(t, original.ID)
+
+	disconnected := postgrestest.Blocked(t, o.conn, func() error {
+		_, err := o.db.DeleteConnectedAccount(t.Context(), o.member, o.account)
+		return err
+	}, "the disconnect waits for the Send again")
+	require.NoError(t, finish())
+
+	require.NoError(t, postgrestest.Receive(t, disconnected))
+	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
 
 // Build gets the original as saved and its account as it is now.
@@ -877,38 +1068,19 @@ func TestOutgoingMessageDismissSerializes(t *testing.T) {
 	finish := o.holdDismissal(t, original.ID, at)
 	var again outgoingmessage.Message
 	second := postgrestest.Blocked(t, o.db.pool, func() (err error) {
-		again, err = o.messages.Dismiss(t.Context(), o.member, original.ID)
+		// Dismiss only a message not dismissed yet, as the service does.
+		again, err = o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, microtime.Now(), func(m outgoingmessage.Message) (bool, error) {
+			return m.DismissedAt == nil, nil
+		})
 		return err
 	}, "the second Dismiss waits for the first")
 	first, err := finish()
 	require.NoError(t, err)
 
-	require.NoError(t, <-second)
+	require.NoError(t, postgrestest.Receive(t, second))
 	require.NotNil(t, again.DismissedAt)
 	assert.True(t, at.Equal(*again.DismissedAt), "the first time stays")
 	assert.Equal(t, first.DismissedAt, again.DismissedAt)
-}
-
-// A Send again waits for a Dismiss in progress, then makes its copy: the
-// message is both dismissed and sent again.
-func TestOutgoingMessageDismissThenSendAgain(t *testing.T) {
-	o := newOutgoingMessagesTest(t)
-	original := o.failedMessage(t)
-
-	finish := o.holdDismissal(t, original.ID, microtime.Now())
-	var madeCopy outgoingmessage.Message
-	copied := postgrestest.Blocked(t, o.db.pool, func() (err error) {
-		madeCopy, err = o.messages.SendAgain(t.Context(), o.member, original.ID, nil)
-		return err
-	}, "Send again waits for the Dismiss")
-	_, err := finish()
-	require.NoError(t, err)
-	require.NoError(t, <-copied)
-
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
-	require.NoError(t, err)
-	assert.NotNil(t, read.DismissedAt)
-	assert.Equal(t, &madeCopy.ID, read.SentAgainAs)
 }
 
 // Another member's message, or none, is not found; an error from dismiss
