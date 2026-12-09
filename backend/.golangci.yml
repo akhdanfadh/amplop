@@ -6,6 +6,7 @@ linters:
     - bodyclose
     - errcheck
     - forbidigo
+    - godox
     - ineffassign
     - nolintlint
     - revive
@@ -94,6 +95,14 @@ linters:
             microtime.Now, or start a clock the test moves at it:
             clockwork.NewFakeClockAt(microtime.Now().UTC()).
 
+    # A banner comment heads a part of a file that only a reader already in
+    # the file sees; a file of its own shows the part to the editor, ls and
+    # git log. Split the file by part instead, as backend/README.md "HTTP
+    # feature files" says. It catches this one spelling only.
+    godox:
+      keywords:
+        - "===="
+
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -153,6 +162,10 @@ linters:
       - path: (internal/(identity|mail)/[^/]+\.go$|_test\.go)
         linters: [forbidigo]
         text: "because \"Mount an area through its own package"
+      # These folders still hold banners. Each leaves the list when its
+      # area's rework removes its last one.
+      - path: internal/(identity/identityapi|mail/mailapi|mail/conversation)/
+        linters: [godox]
 
 issues:
   # A cap would hide findings until the shown ones are fixed.

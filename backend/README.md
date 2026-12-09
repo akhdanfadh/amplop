@@ -3946,29 +3946,23 @@ A package splits into files by concept, named for its noun, as `smtp`
 does with `compose.go`, `signin.go`, and `redaction.go`. Give a part its
 own file when it stands alone and is worth testing on its own, such as
 `s3`'s `contentkey.go` (building and parsing object keys) beside
-`content.go` (the S3 calls). Within a long file, a three-line banner
-comment groups related code for readability, as
-[HTTP feature files](#http-feature-files) do for each operation:
-
-```go
-// ========================
-// First administrator
-// ========================
-```
+`content.go` (the S3 calls).
 
 ### HTTP feature files
 
-Keep shared paths, service interfaces, handler dependencies, and the
-`register<Feature>` entry point at the top. That entry point calls a
-`register<Operation>` function for each operation, which registers it on
-the group of its access level, e.g. `api.Member()`; the group gives it
-its access check and, beyond `Public()`, its `Security`.
+A feature's handlers sit in `<feature>.go`, which holds what its
+operations share, e.g. shared paths, service interfaces, handler
+dependencies, and the `register<Feature>` entry point. When one file
+needs headings to be found in, each part of the feature, a few related
+operations, gets a file of its own, `<feature>_<part>.go`. The entry
+point calls a `register<Operation>` function for each operation, which
+registers it on the group of its access level, e.g. `api.Member()`; the
+group gives it its access check and, beyond `Public()`, its `Security`.
 
-Group each operation under a banner (see
-[Files and sections](#files-and-sections)), and keep its constants,
-request and response types, input resolvers, registration, named handler,
-response helper, and error mapping together under that banner. Helpers
-used by only one operation stay in its section. Handler types and
+Inside a file, each operation's declarations stand together, in the
+order the operations are registered: its types, `register<Operation>`,
+`handle<Operation>`, `<operation>Responses`, and `<operation>Problem`.
+Helpers used by only one operation stay with it. Handler types and
 methods are private; operations without dependencies can use plain functions.
 
 ## Adding a feature
