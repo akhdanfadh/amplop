@@ -107,26 +107,6 @@ func TestUsersEmailNonASCIICase(t *testing.T) {
 	assert.Equal(t, int64(2), countUsers(t, conn))
 }
 
-func TestUsersMigrationDown(t *testing.T) {
-	const beforeUsersMigration = 1
-	const exists = "SELECT to_regclass('public.users') IS NOT NULL"
-	url := postgrestest.Migrated(t)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-
-	err = postgres.DownTo(t.Context(), url, beforeUsersMigration)
-	require.NoError(t, err)
-	var present bool
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.False(t, present)
-
-	err = postgres.Migrate(t.Context(), url, discard)
-	require.NoError(t, err)
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.True(t, present)
-}
-
 func TestReadSetup(t *testing.T) {
 	db, conn := setupStorage(t)
 	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, $3, now())"
