@@ -40,7 +40,9 @@ export const restMs = 500;
  * for a kbd inside, since a shortcut is written in words
  * (DESIGN.md "Wording"). A tooltip holds no words found nowhere else:
  * inside a dialog or drawer it is outside the modal, so assistive
- * technology never reads it.
+ * technology never reads it. React Aria describes the trigger by its open
+ * tooltip (aria-describedby), so an icon button whose tooltip is its name
+ * is announced with its name twice; that is React Aria's, and stays.
  */
 function TooltipTrigger({
   delay = restMs,

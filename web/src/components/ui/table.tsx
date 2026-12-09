@@ -1,6 +1,12 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 
+/**
+ * Table is a plain HTML table in a box that scrolls sideways.
+ *
+ * DESIGN: plain HTML, where shadcn's React Aria registry gives React Aria's
+ * interactive grid, which is wrong for read-only rows.
+ */
 function Table({
   className,
   containerProps,

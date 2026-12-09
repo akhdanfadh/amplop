@@ -20,6 +20,13 @@ function DropdownMenuTrigger({ ...props }: React.ComponentProps<typeof MenuTrigg
   return <MenuTriggerPrimitive data-slot="dropdown-menu-trigger" {...props} />;
 }
 
+/**
+ * DropdownMenu is React Aria's Menu in a Popover. It opens below its
+ * trigger, at its start, unless placement says otherwise.
+ *
+ * DESIGN: ours differs from shadcn's: its items are 44 px tall on a touch
+ * screen (pointer-coarse:min-h-11), as DESIGN.md "Control height" asks.
+ */
 function DropdownMenu({
   "data-slot": dataSlot = "dropdown-menu-content",
   placement = "bottom start",

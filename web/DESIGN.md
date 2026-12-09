@@ -224,7 +224,8 @@ which brings 400 and 600 close. Unread rows also take 650 there.
 Light, dark, and system, chosen in the member menu and stored per browser.
 A script in the root route's head applies the class before the first paint
 (the Content-Security-Policy allows the shell's inline script; see
-`web/README.md`). Every screen is checked in both themes.
+`web/AGENTS.md` "Under the Content-Security-Policy"). Every screen is
+checked in both themes.
 
 ## Components
 

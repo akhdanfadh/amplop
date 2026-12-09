@@ -33,6 +33,13 @@ function AlertDialogTrigger(props: DialogTriggerProps) {
  * AlertDialog is a confirmation over a dimmed page. Control it with isOpen
  * and onOpenChange, or place it in an AlertDialogTrigger. Escape cancels; a
  * press outside does not. On close, focus returns to where it was before.
+ *
+ * DESIGN: ours differs from shadcn's: one AlertDialog holds the overlay
+ * and the dialog, where shadcn's puts an AlertDialogContent inside it;
+ * AlertDialogDescription is React Aria's description slot, so the dialog
+ * is described by it; Cancel takes focus as the dialog opens; and
+ * AlertDialogAction ignores an early press and can leave closing to its
+ * caller (closes).
  */
 function AlertDialog({
   className,

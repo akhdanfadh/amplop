@@ -293,65 +293,14 @@ Styling uses [Tailwind CSS](https://tailwindcss.com): utility classes in `classN
 `pnpm fix` sorts them in Tailwind's recommended order.
 For class autocomplete, install the Tailwind CSS IntelliSense extension (VS Code: `bradlc.vscode-tailwindcss`).
 
-UI components come from [shadcn/ui](https://ui.shadcn.com)'s React Aria flavour (`aria-nova` in `components.json`): each is a styled [React Aria Components](https://react-aria.adobe.com) part.
+UI components come from [shadcn/ui](https://ui.shadcn.com)'s React Aria flavour (`aria-nova` in `components.json`): most are styled [React Aria Components](https://react-aria.adobe.com) parts.
 Its CLI copies each component's source into `src/components/ui`, where it becomes our code to edit; there is no component library to upgrade.
 The theme (tokens, fonts, dark mode) is in `src/styles.css`.
-From `web`, add a component with the pinned CLI, then format it:
+Add a component, then format it, with one command from the repository root:
 
 ```sh
-pnpm exec shadcn add dialog
-pnpm fix
+make web-add-ui NAME=dialog
 ```
-
-Ours differ from the registry here:
-
-- `checkbox`, `radio-group`: built on React Aria's `CheckboxField`/`CheckboxButton` (and the Radio pair), which replace the deprecated `Checkbox` and `Radio`.
-  The label is the component's children.
-  `switch`, built the same way, left with its last caller (Registration's old switch); its first new caller restores it from the file's history (`git log -- web/src/components/ui/switch.tsx`).
-- `alert-dialog`: one `AlertDialog` holds the overlay and the dialog (no `AlertDialogContent`); `AlertDialogDescription` is React Aria's description slot, so the dialog is described by it; Cancel takes focus.
-- `table`, `native-select`, `input-otp`: plain HTML (the registry's `table` is React Aria's interactive grid, wrong for read-only rows).
-- The shell's components, in short:
-  - `sidebar`: one left sidebar that collapses to a rail; the window's layout (`useLayout`), not CSS breakpoints, picks sidebar, rail, or drawer; in the rail layout the rail expands into the drawer, over the content; its owner stores the open state (no cookie).
-    `Sidebar` is a named `nav`, its menus are lists, `SidebarInset` is a `div`.
-    No variants, `SidebarRail`, or `sm`/`lg` sizes.
-    `useSidebar()` gives the app `rail`, `isDrawer`, and `dismiss()`, which closes the drawer.
-    The drawer also closes when the window's layout moves it, and a layout change that takes away the focused part, e.g. the open drawer or the top bar's button, gives focus to the sidebar's button shown now.
-  - `sheet`: DESIGN.md's dialog look and timing; a side sheet's width comes from `--sheet-width`.
-  - `popover`: holds a dialog, so it can mix links, buttons, and a toggle group, which a menu can't.
-    `toggle-group`: a segmented control (the theme choice); every item needs an `id`; its keys are React Aria's toolbar keys (the group is one Tab stop, and arrows move between items without choosing), though a one-of-several group is announced as radios.
-    React Aria's `RadioGroup` has the radio keys but takes no tooltips, which icon-only items need.
-  - `tooltip`: the trigger is a React Aria button or link as is.
-    It shows after the pointer rests 500 ms, then the next ones at once (React Aria's warm-up), and at once on keyboard focus.
-    A tooltip holds no words found nowhere else: inside a dialog or drawer, assistive technology never reads it.
-    Its `aria-describedby` repeats an icon button's name, which is React Aria's doing.
-  - `skeleton` does not pulse.
-    `spinner` is decoration.
-- `dropdown-menu`: React Aria's `Menu` in a `Popover`; its items are 44 px on a touch screen (`pointer-coarse:min-h-11`), and it opens below its trigger, at its start, unless `placement` says otherwise.
-- `grid-list` is ours: the message list, React Aria's `GridList` in its `Virtualizer`, rows of one height, type-to-find off.
-  `GridListItem` takes `current` for the open row (`aria-current`, which React Aria passes on only through its `render` prop), whose open surface stays under the pointer; `GridListEnd` is the line under the last row.
-- `avatar`: as the registry's; the conversation row rings it in the account colour.
-  `empty`: words only.
-- `toast` is ours: the registry offers only `sonner` (see DESIGN.md).
-  It shows failures only; an action's Undo is `features/mail/conversations/undo.tsx`'s `UndoBar`, docked under the mail panes, which `showUndo` fills and `closeUndo` empties: a landmark F6 reaches (React Aria's `useLandmark`, from `react-aria`), whose Undo also runs on Ctrl or Cmd+Z, by `isShortcut` (`src/lib/shortcut.ts`), the check the sidebar's Ctrl+B shares.
-  While toasts show, `--toast-space` holds the height they take, which a scrolling box uses as `scroll-pb-(--toast-space)`, so focus never lands under a toast (the list and the reading pane do); `showError` shows a failure until the member closes it, and not again while it shows; `closeToasts` closes all, e.g. on sign-out.
-- No `drawer`: shadcn's `drawer` is a swipeable panel, usually from the bottom, and the React Aria registry's still builds it on Base UI, a second component library.
-  The sidebar's drawer is shadcn's `sheet`, a side panel on React Aria's `ModalOverlay`.
-  React Aria's own `Sheet` (1.22) adds swiping, but is new.
-- Enter and exit animations use DESIGN.md's easing; with reduced motion, `src/styles.css` keeps their fades and drops their movement.
-
-A form's `SubmitButton` gets `isPending` while its form sends, and disables the form's other submit buttons; `ReadError`'s Try again uses `isDisabled` while it reads again.
-
-`AlertDialogAction`, the confirming button of a dialog that asks first, ignores a mouse or touch press that starts within 500 ms of the dialog opening: a dialog can open with that button under the pointer, and the second click of a double-click would confirm what the member never read.
-Enter and Space still confirm at once.
-With `closes="by-caller"` it leaves closing to the page: `ConfirmDialog` (`src/components/confirm-dialog.tsx`) keeps the dialog open while its request runs, with Cancel and Escape waiting, closes it on success, and shows a failure inside it, where pressing again retries.
-When the change removed the button that opened the dialog, `fallbackFocus` says where focus goes.
-Its children follow the description, e.g. a delete's list of what else it takes.
-
-The theme is light, dark, or the system's, kept per browser in `localStorage` by `src/lib/theme.ts`; `useTheme` from `src/hooks` reads and changes it, as the member menu does.
-`applyTheme` sets every duration to zero while it switches the colours and makes the browser restyle the page at once, so nothing fades from one theme to the other; zero, not `none`, because React Aria removes a closing tooltip only when its exit animation finishes.
-A script in the root route's head marks the page dark before the first paint; the shell's Content-Security-Policy allows it by hash.
-
-Data tables use [TanStack Table](https://tanstack.com/table), which supplies the rows and columns while shadcn's `Table` components render them.
 
 Imports starting with `@/` point into `src`, e.g. `@/components/ui/button` is `src/components/ui/button.tsx`.
 
