@@ -61,7 +61,7 @@ export function VerifyEmailPage({ secret }: { secret: string }): ReactElement {
       return (
         <SignedOutPage title={title} step="checking">
           {/* Shown after 300 ms, so a quick check shows nothing
-            (DESIGN.md "States"). */}
+            (pending-delay). */}
           <output className="flex pending-delay items-center gap-2 text-muted-foreground">
             <Spinner />
             Checking your session...

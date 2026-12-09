@@ -34,9 +34,9 @@ export const Route = createFileRoute("/_app/_mail/mail/$place/$conversationId")(
   // collection, which must load only with mail's pages.
   codeSplitGroupings: [["loader"], ["component"]],
   // A conversation the list holds draws from its row at once while its
-  // messages load (DESIGN.md "States"); one it doesn't, e.g. from a link,
-  // waits for its read, and one that does not exist is Page not found. An
-  // ended session opens sign-in.
+  // messages load; one it doesn't, e.g. from a link, waits for its read,
+  // and one that does not exist is Page not found. An ended session opens
+  // sign-in.
   // Read once per conversation opened: a navigation that keeps it, e.g.
   // picking's history entry and the Back that takes it, needs no read,
   // as the reading pane keeps its own fresh. TanStack still runs the

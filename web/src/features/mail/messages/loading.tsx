@@ -4,7 +4,7 @@ import { loadingMessage } from "./text";
 
 /**
  * MessageLoading says a message's content is loading, with a spinner,
- * after 300 ms (DESIGN.md "States").
+ * after 300 ms (pending-delay).
  */
 export function MessageLoading(): ReactElement {
   return (

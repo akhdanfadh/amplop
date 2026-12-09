@@ -12,9 +12,9 @@ import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
 
 /**
- * DESIGN.md "States": a quick load shows nothing; a slow one shows the
- * pending view after pendingAfterMs and keeps it at least 500 ms, so it
- * never flashes. The first load's delay is RoutePending's own.
+ * A quick load shows nothing; a slow one shows the pending view after
+ * pendingAfterMs and keeps it at least 500 ms, so it never flashes. The
+ * first load's delay is RoutePending's own.
  */
 const pendingAtLeastMs = 500;
 

@@ -444,7 +444,7 @@ export function ConversationList({
 /**
  * Placeholder stands for a list whose first page is loading: rows shaped
  * like real ones, shown only after 300 ms so a quick load shows nothing
- * (DESIGN.md "States"); loading is what a screen reader hears meanwhile.
+ * (pending-delay); loading is what a screen reader hears meanwhile.
  */
 export function Placeholder({ loading = listLoading }: { loading?: string }): ReactElement {
   return (

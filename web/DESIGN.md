@@ -193,20 +193,12 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 ### States
 
-- **Loading:** routes load data in `loader` through `cachedRead`: a cached read serves until the member's own change marks it out of date, and a visit back then waits for that reread instead of drawing the page as it was (`cachedRead`); a page visited offline draws what it has under the offline banner.
-  The page's own read then refreshes older data in place.
-  A load that takes over 300 ms shows a pending view: a list its own placeholder rows, shaped like real ones; any other page the router's default, a spinner with "Loading...", which then stays at least 500 ms, except on the first load, so it never flashes.
-  A quicker load shows nothing.
+- **Loading:** a slow load shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`), and a list its own placeholder rows.
   Background re-reads show nothing.
-  Hovering or focusing a row preloads its conversation, and the reading pane starts from the list row's data.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
-- **A label gone:** a label's address that names none of the member's labels, an old link or one deleted in amplop or in Gmail, says "This label doesn't exist", "It may have been deleted, in amplop or in Gmail, or its account disconnected.", and Open Inbox; an open label that a sync finds gone turns to it.
-  An address that is no place stays Page not found.
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
-  A failed refresh keeps the list and adds a banner ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
+  A failed refresh keeps what the page shows and says why, e.g. a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
-  A real "Page not found" and a crash screen with Reload live in the shell, and so does "You're signed out" ("This page can't load until you sign in again.", with Sign in), for a page that can't load once the session ended while another part of the app keeps work to copy; Try again would only fail again.
-  On such a kept page, background reads say nothing more than the signed-out banner, and a write the member pressed says why it failed, as any failure does.
 
 ### Status badges
 
