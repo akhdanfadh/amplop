@@ -3,7 +3,6 @@ package server
 import (
 	"log/slog"
 	"net/url"
-	"time"
 
 	"amplop/internal/identity"
 	"amplop/internal/identity/systememail/smtp"
@@ -12,6 +11,7 @@ import (
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
@@ -32,9 +32,9 @@ func newAPI(logger *slog.Logger, identityArea *identity.Area, mailArea *mail.Are
 // export-openapi needs no running service, and runs the same building code as
 // serve.
 func Contract(logger *slog.Logger) ([]byte, error) {
-	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", time.Now), time.Now, logger)
+	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
 	// s3.New reads its endpoint, so it gets an empty one in place of nil.
-	mailArea := mail.New(nil, nil, nil, google.New(google.Settings{}, time.Now),
-		s3.New(s3.Settings{Endpoint: &url.URL{}}), meilisearch.New("", "", ""), time.Now, logger)
+	mailArea := mail.New(nil, nil, nil, google.New(google.Settings{}, microtime.Now),
+		s3.New(s3.Settings{Endpoint: &url.URL{}}), meilisearch.New("", "", ""), microtime.Now, logger)
 	return newAPI(logger, identityArea, mailArea, httpapi.Options{}).OpenAPI()
 }

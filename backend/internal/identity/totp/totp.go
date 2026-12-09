@@ -33,7 +33,8 @@ type Verifier struct {
 	now func() time.Time
 }
 
-// NewVerifier uses now for the code window. Production supplies [time.Now].
+// NewVerifier uses now for the code window. Production supplies amplop's
+// clock, microtime.Now.
 func NewVerifier(now func() time.Time) *Verifier {
 	return &Verifier{now: now}
 }

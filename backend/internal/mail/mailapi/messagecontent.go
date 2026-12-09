@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -377,7 +378,7 @@ func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *mes
 		// A large part to a slow client outlasts the server's write limit.
 		// A server without write deadlines, e.g. in tests, has nothing to
 		// extend.
-		httpapi.SetWriteDeadline(ctx, time.Now().Add(partSendTime))
+		httpapi.SetWriteDeadline(ctx, microtime.Now().Add(partSendTime))
 		ctx.SetStatus(http.StatusOK)
 		// The answer has begun, so its status can no longer change: cutting
 		// it off is how a browser learns the file is incomplete, rather than

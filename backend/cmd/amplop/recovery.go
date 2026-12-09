@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"golang.org/x/term"
@@ -21,6 +20,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/microtime"
 )
 
 type adminRecovery interface {
@@ -155,7 +155,7 @@ func recoverAdmin(ctx context.Context, email string) error {
 	// a signal interrupts it.
 	done := make(chan error, 1)
 	go func() {
-		done <- runRecovery(ctx, email, identity.NewRecovery(pool, client, time.Now), console)
+		done <- runRecovery(ctx, email, identity.NewRecovery(pool, client, microtime.Now), console)
 	}()
 	select {
 	case err := <-done:

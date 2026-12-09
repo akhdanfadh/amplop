@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 const (
@@ -571,7 +572,7 @@ func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration
 	runs, err := dbos.ListWorkflows(scoped,
 		dbos.WithFilterScheduleName(syncSchedule),
 		dbos.WithFilterStatus(dbos.WorkflowStatusSuccess),
-		dbos.WithFilterCreatedAfter(time.Now().Add(-within)),
+		dbos.WithFilterCreatedAfter(microtime.Now().Add(-within)),
 		dbos.WithFilterLimit(1),
 		dbos.WithFilterLoadInput(false),
 		dbos.WithFilterLoadOutput(false),

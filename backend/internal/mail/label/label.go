@@ -22,6 +22,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 // MaxNameLength is how many characters a label's own name holds at most,
@@ -368,7 +369,7 @@ func (s *Service) save(ctx context.Context, accountID int64, token connectedacco
 // budgetOf returns ctx ending after [providerBudget], or earlier to keep
 // [providerReserve] of ctx's own deadline.
 func budgetOf(ctx context.Context) (context.Context, context.CancelFunc) {
-	end := time.Now().Add(providerBudget)
+	end := microtime.Now().Add(providerBudget)
 	if deadline, ok := ctx.Deadline(); ok && deadline.Add(-providerReserve).Before(end) {
 		end = deadline.Add(-providerReserve)
 	}

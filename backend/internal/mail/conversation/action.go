@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/microtime"
 )
 
 // ========================
@@ -329,7 +330,7 @@ func (a *ActionService) run(ctx context.Context, userID int64, ids []uuid.UUID, 
 // keep [actionReserve] of ctx's own deadline; already ended when that has
 // passed.
 func providerBudget(ctx context.Context) (context.Context, context.CancelFunc) {
-	end := time.Now().Add(actionBudget)
+	end := microtime.Now().Add(actionBudget)
 	if deadline, ok := ctx.Deadline(); ok && deadline.Add(-actionReserve).Before(end) {
 		end = deadline.Add(-actionReserve)
 	}

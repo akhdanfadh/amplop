@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/microtime"
 )
 
 // Each of identity's operations lists one of these tags, which the API
@@ -47,7 +48,7 @@ type Services struct {
 	FirstAdminSignIn        firstAdminSignIn
 	Throttle                setupThrottle
 	// Now is the clock identity counts cookie lifetimes by; pass the one
-	// the services count by. Nil is [time.Now].
+	// the services count by. Nil is [microtime.Now].
 	Now func() time.Time
 }
 
@@ -62,7 +63,7 @@ func (s Services) Checker() httpapi.Checker {
 func Register(api *httpapi.API, services Services) {
 	now := services.Now
 	if now == nil {
-		now = time.Now
+		now = microtime.Now
 	}
 
 	addTags(api)
