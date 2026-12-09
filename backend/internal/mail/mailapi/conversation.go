@@ -176,6 +176,18 @@ type conversationListInput struct {
 	Limit    int       `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"How many conversations to return, at most."`
 }
 
+// Resolve refuses a before that equals Go's zero time.
+func (in *conversationListInput) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	// No conversation is dated before it, and the handler reads a zero
+	// before as one left out, so it would answer with the first page. A
+	// before left out reads as zero too, and is that first page.
+	if u.Query().Get("before") == "" || !in.Before.IsZero() {
+		return nil
+	}
+	return []error{&huma.ErrorDetail{Location: "query.before", Message: zeroInstantMessage}}
+}
+
 type conversationPage struct {
 	Conversations []conversationRow `json:"conversations" nullable:"false" doc:"Newest first, then by id descending. Fewer than limit means the place has no more."`
 }
