@@ -85,7 +85,7 @@ func clientOptions(settings Settings) s3api.Options {
 		// SeaweedFS serves buckets as paths, e.g. /amplop/<key>, not as host names.
 		UsePathStyle: true,
 		Credentials:  credentials.NewStaticCredentialsProvider(settings.AccessKeyID, settings.SecretAccessKey, ""),
-		// NOTE: The SDK sets no read timeout for S3: its default (v1.47.7) is
+		// NOTE: The SDK sets no read timeout for S3: its default (v1.49.0) is
 		// off, and S3 is exempt from it, since a timeout can fire while the
 		// caller's own upload is still being sent. amplop's uploads are small,
 		// on a private network, so amplop sets one itself.

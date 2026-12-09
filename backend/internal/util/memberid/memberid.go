@@ -21,7 +21,7 @@ var errEncode = errors.New("memberid: an ID is not encoded; pass what Int64 retu
 // would then take an ID where a string is meant. A format verb takes what
 // [ID.Int64] returns.
 //
-// NOTE: ID never implements encoding.TextUnmarshaler. Huma v2.39.1
+// NOTE: ID never implements encoding.TextUnmarshaler. Huma v2.41.0
 // describes such a type as a string in the contract, which its docs do not
 // say, so a body field of this type would change its schema.
 type ID struct{ value int64 }

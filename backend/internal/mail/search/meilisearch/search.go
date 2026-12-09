@@ -81,7 +81,7 @@ func (i *Index) Search(ctx context.Context, owner int64, query search.Query) (se
 		request.HighlightPreTag = markStart
 		request.HighlightPostTag = markEnd
 	}
-	response, err := i.client.Index(i.uid(owner)).SearchWithContext(ctx, query.Text, request)
+	response, err := i.client.Index(i.uid(owner)).Search(ctx, query.Text, request)
 	if err != nil {
 		err = describe(ctx, "search", err)
 		if errors.Is(err, errIndexMissing) {

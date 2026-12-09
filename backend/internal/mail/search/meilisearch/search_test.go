@@ -77,7 +77,7 @@ func TestOwnerFilter(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, index.DeleteAccount(t.Context(), owner, account))
 	var kept map[string]any
-	keptErr := member(index, owner).GetDocumentWithContext(t.Context(), stray["id"].(string), nil, &kept)
+	keptErr := member(index, owner).GetDocument(t.Context(), stray["id"].(string), nil, &kept)
 
 	// Then the search finds only the owner's message, and the stray one is
 	// still there.
@@ -307,7 +307,8 @@ func marked(text string, span search.Span) string {
 // [search.ErrUnavailable]; one it refuses is not.
 func TestSearchUnavailable(t *testing.T) {
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		// Not 503, which the client sends again: TestRetries.
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(failing.Close)
 	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))

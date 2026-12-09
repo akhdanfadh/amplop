@@ -45,7 +45,7 @@ func (a *API) stamp(op *huma.Operation, level access.Level) {
 		panic("httpapi: " + op.OperationID + " registered after the API was served or exported")
 	}
 
-	// NOTE: Huma v2.39.1 runs a group's modifiers twice per registration,
+	// NOTE: Huma v2.41.0 runs a group's modifiers twice per registration,
 	// for the document and for the router; its docs give no count. So
 	// this only assigns, and the result is the same either way.
 	if op.Metadata == nil {

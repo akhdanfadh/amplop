@@ -50,7 +50,7 @@ func (i *Index) DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, erro
 	for offset := int64(0); ; offset += i.documentPage {
 		var page meili.DocumentsResult
 		query := &meili.DocumentsQuery{Offset: offset, Limit: i.documentPage, Fields: []string{fieldID}}
-		if err := i.client.Index(i.uid(owner)).GetDocumentsWithContext(ctx, query, &page); err != nil {
+		if err := i.client.Index(i.uid(owner)).GetDocuments(ctx, query, &page); err != nil {
 			// An owner with no index has no documents.
 			return nil, ignoreMissing(describe(ctx, "list search documents", err))
 		}
@@ -79,6 +79,6 @@ func (i *Index) DeleteOwner(ctx context.Context, owner int64) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
-	task, err := i.client.DeleteIndexWithContext(ctx, i.uid(owner))
+	task, err := i.client.DeleteIndex(ctx, i.uid(owner))
 	return ignoreMissing(i.wait(ctx, "delete a search index", task, err))
 }

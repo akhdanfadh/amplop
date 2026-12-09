@@ -3331,7 +3331,9 @@ text did not match shows the provider's preview, with nothing marked.
 The handler turns byte positions into UTF-16 code units, which is what
 a JavaScript string counts. A Meilisearch that does not answer, or
 answers that it failed, is a 503 `search-unavailable` with
-`Retry-After: 15`.
+`Retry-After: 15`. One that answers a status its client sends again
+(`clientOptions`) is asked a few times first, so a 503 comes seconds
+later, and the search holds its running place meanwhile.
 
 Filters narrow a search, each a structured parameter the web builds,
 never syntax parsed out of `q`: `from`, repeated for up to 10 email

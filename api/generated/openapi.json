@@ -751,6 +751,7 @@
           "labelIds": {
             "description": "The account's labels it is in, in a stable order, by name.",
             "items": {
+              "format": "uuid",
               "type": "string"
             },
             "type": "array"
@@ -857,6 +858,7 @@
           "labelIds": {
             "description": "The account's labels it is in, in a stable order, by name.",
             "items": {
+              "format": "uuid",
               "type": "string"
             },
             "type": "array"

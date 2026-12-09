@@ -19,7 +19,7 @@ export const ConversationMessage = zod.object({
   "name": zod.string().describe('The display name, perhaps empty.')
 })),
   "id": zod.uuid(),
-  "labelIds": zod.array(zod.string()).describe('The account\'s labels it is in, in a stable order, by name.'),
+  "labelIds": zod.array(zod.uuid()).describe('The account\'s labels it is in, in a stable order, by name.'),
   "preview": zod.string().describe('A plain-text excerpt, as the provider made it.'),
   "replyTo": zod.array(zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),

@@ -16,7 +16,7 @@ export const ConversationPage = zod.object({
   "date": zod.iso.datetime({"offset":true}).describe('When the provider received its newest shown message: one in neither Spam nor Trash, or when it has none, in Spam or Trash; drafts are never shown. Lists sort by it, newest first, then by id descending.'),
   "id": zod.uuid(),
   "inbox": zod.boolean().describe('Whether it is in the inbox.'),
-  "labelIds": zod.array(zod.string()).describe('The account\'s labels it is in, in a stable order, by name.'),
+  "labelIds": zod.array(zod.uuid()).describe('The account\'s labels it is in, in a stable order, by name.'),
   "latestFrom": zod.array(zod.object({
   "address": zod.string().describe('The address; empty for an entry that is none, e.g. a group\'s name, which is then the name.'),
   "name": zod.string().describe('The display name, perhaps empty.')

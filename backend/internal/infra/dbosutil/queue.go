@@ -41,7 +41,7 @@ func (w *Worker) AddQueue(name string, onConflict dbos.QueueConflictResolution, 
 // runs use, so a worker takes runs only from the queues whose workflows it
 // runs. It returns an error once the worker has launched.
 //
-// NOTE: DBOS v1.8.0 claims a run before finding its workflow unregistered,
+// NOTE: DBOS v1.10.0 claims a run before finding its workflow unregistered,
 // and the run then waits for this executor, so a worker that registers
 // the workflow could not take it. DBOS documents neither, and no test
 // checks it on an upgrade.

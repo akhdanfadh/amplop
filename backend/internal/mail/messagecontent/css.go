@@ -251,7 +251,7 @@ type progress struct {
 // read on: the error is in the CSS, not the end of the input, and the
 // parser has moved on since the last one.
 //
-// DESIGN: v2.8.20 ends every input with an error that is not a parse
+// DESIGN: v2.25.0 ends every input with an error that is not a parse
 // error, so the offset check never decides today; it keeps a parser that
 // reported the same parse error forever from hanging a request.
 func (p *progress) recover(parser *css.Parser) bool {

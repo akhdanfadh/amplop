@@ -75,7 +75,7 @@ func InTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
 // must not outlive a request.
 func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context, context.CancelFunc, error) {
 	// NOTE: dbos.Client has no way to derive a context; the client
-	// dbos.NewClient returns is a dbos.Context, which has (v1.8.0).
+	// dbos.NewClient returns is a dbos.Context, which has (v1.10.0).
 	// TestClientScoped checks it on each upgrade.
 	scoped, ok := c.client.(dbos.Context)
 	if !ok {
@@ -139,7 +139,7 @@ var errNotScoped = errors.New("DBOS client cannot take a deadline")
 // commits, so a cancelled statement just fails the enqueue and the
 // transaction rolls back. DBOS documents neither the uncancellable context
 // nor a way around it: this relies on its adapter running every statement
-// through Exec, Query, or QueryRow (v1.8.0), which
+// through Exec, Query, or QueryRow (v1.10.0), which
 // TestClientRecoveryCancelled and TestClientRebuildCancelled check on each
 // upgrade.
 type callerTx struct {

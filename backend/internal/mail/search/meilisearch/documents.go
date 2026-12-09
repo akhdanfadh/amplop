@@ -126,7 +126,7 @@ func (i *Index) upsert(ctx context.Context, uid string, rows []document) error {
 	// three. AddDocuments replaces a document; UpdateDocuments would merge
 	// into it and keep a mailbox the message left.
 	key := fieldID
-	task, err = i.client.Index(uid).AddDocumentsWithContext(ctx, rows, &meili.DocumentOptions{PrimaryKey: &key})
+	task, err = i.client.Index(uid).AddDocuments(ctx, rows, &meili.DocumentOptions{PrimaryKey: &key})
 	return i.wait(ctx, "upsert search documents", task, err)
 }
 
@@ -144,7 +144,7 @@ func (i *Index) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error 
 	for n, id := range ids {
 		keys[n] = id.String()
 	}
-	task, err := i.client.Index(i.uid(owner)).DeleteDocumentsWithContext(ctx, keys, nil)
+	task, err := i.client.Index(i.uid(owner)).DeleteDocuments(ctx, keys, nil)
 	return ignoreMissing(i.wait(ctx, "delete search documents", task, err))
 }
 
@@ -161,6 +161,6 @@ func (i *Index) DeleteAccount(ctx context.Context, owner, accountID int64) error
 		fieldOwner + " = " + quote(decimal(owner)),
 		fieldAccount + " = " + quote(decimal(accountID)),
 	}
-	task, err := i.client.Index(i.uid(owner)).DeleteDocumentsByFilterWithContext(ctx, filter, nil)
+	task, err := i.client.Index(i.uid(owner)).DeleteDocumentsByFilter(ctx, filter, nil)
 	return ignoreMissing(i.wait(ctx, "delete an account's search documents", task, err))
 }

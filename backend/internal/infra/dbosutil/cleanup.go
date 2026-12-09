@@ -72,7 +72,7 @@ type cleanupStep struct {
 // step whose name differs from the one it recorded.
 //
 // NOTE: DBOS documents no end for a run whose workflow the worker that
-// takes it does not register; v1.8.0 leaves it pending for good. So a
+// takes it does not register; v1.10.0 leaves it pending for good. So a
 // workflow name stays registered once released.
 func (w *Worker) AddCleanup(name string, batch Batch, every Interval) error {
 	if w.launched {

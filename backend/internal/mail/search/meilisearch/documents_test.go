@@ -41,7 +41,7 @@ func TestUpsertFields(t *testing.T) {
 
 	require.NoError(t, index.Upsert(t.Context(), []search.Document{d}))
 	var stored map[string]any
-	require.NoError(t, member(index, owner).GetDocumentWithContext(t.Context(), d.ID.String(), nil, &stored))
+	require.NoError(t, member(index, owner).GetDocument(t.Context(), d.ID.String(), nil, &stored))
 
 	assert.Equal(t, map[string]any{
 		"id":                   d.ID.String(),
@@ -75,7 +75,7 @@ func TestUpsertReplaces(t *testing.T) {
 	// When the message is upserted.
 	require.NoError(t, index.Upsert(t.Context(), []search.Document{d}))
 	var stored map[string]any
-	require.NoError(t, member(index, owner).GetDocumentWithContext(t.Context(), d.ID.String(), nil, &stored))
+	require.NoError(t, member(index, owner).GetDocument(t.Context(), d.ID.String(), nil, &stored))
 
 	// Then the old field is gone.
 	assert.NotContains(t, stored, "stale")

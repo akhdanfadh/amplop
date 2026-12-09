@@ -3,6 +3,7 @@
 package meilisearch
 
 import (
+	"net/http"
 	"strconv"
 
 	meili "github.com/meilisearch/meilisearch-go"
@@ -15,6 +16,10 @@ const (
 	// documentPage is how many document IDs [Index.DocumentIDs] asks for at
 	// a time: IDs alone, so a page stays small.
 	documentPage = 1000
+
+	// maxRetries is how many more times the client sends a request answered
+	// 502, 503 or 504.
+	maxRetries = 3
 )
 
 // The index's fields.
@@ -67,17 +72,28 @@ type Index struct {
 // is named prefix followed by the member's user ID, e.g. messages_42. It
 // connects on the first call.
 func New(url, key, prefix string) *Index {
-	// NOTE: retries are off because of two bugs in meilisearch-go v0.36.3,
-	// both fixed on its main branch but in no release yet. A retry resends
-	// the request without its body, which the first attempt used up
-	// (https://github.com/meilisearch/meilisearch-go/pull/798), and a
-	// success on the last retry is reported as MaxRetriesExceeded
-	// (https://github.com/meilisearch/meilisearch-go/issues/816, fixed by
-	// https://github.com/meilisearch/meilisearch-go/pull/817). Turn retries
-	// back on with a release that has both. Until then, every method is
-	// safe to repeat, so a caller that wants a retry calls it again.
-	client := meili.New(url, meili.WithAPIKey(key), meili.DisableRetries())
+	client := meili.New(url, clientOptions(key)...)
 	return &Index{client: client, prefix: prefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
+}
+
+// clientOptions returns the client's options: it signs requests with key,
+// and sends a request answered 502, 503 or 504 again, up to [maxRetries]
+// times.
+func clientOptions(key string) []meili.Option {
+	// Sending again is safe: every method may be repeated with the same
+	// input, and a member's documents have one writer at a time (the search
+	// queue's partition), so none of theirs lands between a send and its
+	// resend. Prepare, the one write outside it, sends the same settings
+	// every time.
+	//
+	// The README names the default statuses but not the default count, so
+	// both are set.
+	//
+	// NOTE: the client documents neither how long it waits between tries
+	// nor that a wait ends with the call's context. amplop relies only on
+	// the wait ending: TestRetries checks it on each upgrade.
+	retriedStatuses := []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
+	return []meili.Option{meili.WithAPIKey(key), meili.WithCustomRetries(retriedStatuses, maxRetries)}
 }
 
 // uid returns the name of owner's index.
