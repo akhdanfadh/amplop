@@ -2,7 +2,9 @@ package passwordhash
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -38,6 +40,22 @@ func TestNew(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, match)
 	assert.Regexp(t, `^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`, encoded.Reveal())
+}
+
+// A hash prints and logs as a Text's placeholder, alone or inside a value,
+// and JSON refuses it.
+func TestHashHidden(t *testing.T) {
+	hash := hashPassword(t, "a long password with spaces")
+	placeholder := fmt.Sprint(sensitive.NewText("any text"))
+	type row struct{ Owner Hash }
+
+	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
+		assert.Equal(t, placeholder, fmt.Sprintf(format, hash), format)
+	}
+	assert.Equal(t, "{Owner:"+placeholder+"}", fmt.Sprintf("%+v", row{hash}))
+	assert.Equal(t, placeholder, slog.AnyValue(hash).Resolve().String())
+	_, err := json.Marshal(row{hash})
+	require.Error(t, err)
 }
 
 func TestNewSalt(t *testing.T) {
