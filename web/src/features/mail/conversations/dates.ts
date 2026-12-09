@@ -1,6 +1,6 @@
-// How a list row shows its date (DESIGN.md "Message list"): today the
-// time, on the browser's 12 or 24 hour clock; "Yesterday"; the weekday
-// within a week; "2 Nov" this year; "2 Nov 2025" before.
+// How a list row shows its date: today the time, on the browser's 12 or
+// 24 hour clock; "Yesterday"; the weekday within a week; "2 Nov" this
+// year; "2 Nov 2025" before.
 import { useEffect, useState } from "react";
 import { clockTime, dayAndTime, dayDate, hourCycle } from "@/lib/datetime";
 import { yesterday } from "./text";

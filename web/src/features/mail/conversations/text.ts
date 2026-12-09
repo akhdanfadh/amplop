@@ -232,8 +232,7 @@ export const pickedBarName = "Picked conversations";
 export const stopPicking = "Stop picking";
 
 // pickedNumber returns how many conversations are picked, "All 60" once
-// every one of the place is (DESIGN.md "Message list"); the picking bar
-// says pickedWord after it.
+// every one of the place is; the picking bar says pickedWord after it.
 
 export function pickedNumber(count: number, all: boolean): string {
   return all ? `All ${formatCount(count)}` : formatCount(count);

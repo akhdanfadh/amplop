@@ -1,4 +1,4 @@
-// Who mail names (DESIGN.md "Message list", "Reading pane"): a list row's
+// Who mail names (DESIGN.md "Reading pane"): a list row's
 // senders by first name, a header's in full, "me" for the account itself,
 // and a sender's initials.
 

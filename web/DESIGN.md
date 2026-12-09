@@ -138,50 +138,6 @@ The list has a fluid width and no divider to drag.
 
 The URL holds where the member is, never passing state (picked rows, unsent text, the compose window).
 
-### Message list
-
-- **Rows are conversations** (one per provider thread), newest first by their newest message.
-  A search result is a conversation too, shown through its best-matching message: that message's sender, date, subject, and the text around the match.
-  A conversation is in a view when one of its messages is.
-  Its row, the same in every view, is made from its messages outside Spam and Trash, or from its Spam and Trash ones when it has no other; Gmail drafts are not shown.
-  So a reply moves its conversation up in every view it is in, as in Gmail's conversation view.
-- **Row, three lines:** who (first names, "me", count) and date / subject / snippet, ended by the row's marks: an "Inbox" chip (the `secondary` badge, 16 px) outside the Inbox while the conversation is in it, so All mail, Starred, Sent, and labels tell it from an archived one, as Gmail's list does; then its labels, in the sidebar's order, the list's own left out, two chips in all, then "+N" (`RowMarks`): a label by its own name, then its parent's path when another of the account's has the same own name ("Acme · Clients"), so a cut keeps the own name; each chip cut at 6rem, as a row is one line (the pane's chips and the pickers wrap); the preview gives way first, the chips taking up to 60% of the line, shorter to fit down to 3.5rem, never a stub.
-  A line too narrow for two at that floor (under 16.25rem) shows one chip and "+N", and one too narrow for one (under 10rem, e.g. a phone at 200% text) none, by a container query on the line, in rem so it follows the text size.
-  Search results show one chip at most, then "+N": a result's snippet shows why it matched, so it keeps the room.
-  The full paths show on hover, screen readers hear every label in the row's name, last ("…, Labels Clients/Acme and Hiring"), and the reading pane shows them whole; then the star button, on every row as in Gmail's list and app, outlined until starred (← reaches it from the row); pressing it stars or unstars at once.
-  On an account that takes no actions it is a plain mark in the same place, filled while starred.
-  A 36 px initials avatar ringed in the account colour leads (initials of the newest message's sender), its top on the first line's, 16 px from the list's edge (the heading's inset) and 12 px from the text, closer than the edge so it reads with its text; filtered to one account, the ring is dropped.
-  Unread rows are 600 weight (650 in dark) with a 3 px `primary` bar at their leading edge, the text colour in forced colours; read rows' sender and subject are `read-foreground`, a step quieter, so weight, brightness, and the bar all tell them apart.
-  The bar is not the sidebar's 2 px `foreground` bar for the current item: a list row's current state is its `selection` fill.
-  Markers: an attachment clip, a star filled in the text colour, the Inbox chip; a screen reader hears "In Inbox" and "Starred" in the row's name.
-- **Actions on a hovered row:** the reading pane toolbar's slots but the star, which the row has, and More (Report spam stays there): the state's move (Archive, Move to Inbox, or Not spam), Delete (none in Trash), and Mark read or unread, as `actionsFor` offers them in the list's place, a search's results in each result's own ("all" across places), laid out by the toolbar's and the picking bar's slots (`features/mail/conversations/slots.ts`).
-  They take the date's place on the first line, as in Gmail's list: the list header's 32 px buttons, 4 px apart, their icons `muted-foreground`, lit to `foreground` on hover as the star is, with no fill of their own, named by tooltips, on the row's own fill (`accent` hovered, `selection` open) with a 16 px fade where they start, so they cover the date and about 104 px of the line.
-  They show only while the row is hovered or one of them has keyboard focus, never while the list is picking or on an account that takes no actions, and only in a row at least 16rem wide, so a narrow list at a large text size keeps its first line and checkbox (a container query, in rem); a touch screen never shows them (long press and the picking bar act there).
-  Where a row has room for them, they are always in its arrow-key path, so → from a row reaches the first, then the star, and ← the star; focus moving from row to row leaves the dates in place.
-  An action runs as the toolbar's (see Feedback): on the open row it is the toolbar's, going back to the list when the conversation leaves it or is marked unread; on another row, a row it takes out of the list gives focus to the row that took its place.
-  The next row slides under a still pointer and shows its buttons, so pressing on at a steady pace acts row after row; for 500 ms after an action (a double click's time) the list takes no press, by pointer, Enter, or Space, so a double press acts once.
-- **Dates:** today the time (the browser's 12 or 24 hour clock), "Yesterday", the weekday within 7 days, "2 Nov" this year, "2 Nov 2025" in another year, a later day too; the full date and time on hover.
-- **Missing data:** no sender reads "Unknown sender" with a person icon in the avatar; no subject "(no subject)"; counts take a comma ("1,284").
-- **States:** open (`selection`, and `aria-current` for screen readers), hover (`accent`), keyboard focus (the ring) look different.
-- **Picking:** the avatar becomes a checkbox while its row is hovered, focused by the keyboard, or picked, and on every row while any is; a picked row's only mark is its ticked box, so the fills stay the open row's and hover's; the box keeps the avatar's 36 px, 44 to touch, and, in a list of several accounts, its account ring, so the rows still say whose they are while picking.
-  The box, Space, Shift ranges (Shift on a press or an arrow), Ctrl or Cmd+A, and a long press on touch pick; while picking, a tap picks too, and a mouse press on a row's text, or Enter, still opens it, the picks staying.
-  Escape (from the list or the bar), Back, and unticking the last row stop picking, focus going back to the list's row, where coming back to the list while picking puts it too, the heading being the bar's hidden one then.
-  Starting adds a history entry, which Back takes, at every width.
-  Picks follow the rows: a row the list no longer shows is unpicked, except one an action took out until it answers, so a refused row comes back picked; Undo brings rows back unpicked.
-  A place's list and a search's results pick alike (see Search).
-- **Picking bar:** it takes the list header's place (the top bar's on a phone, see Phones): a tri-state checkbox over the rows' boxes, mixed while some loaded rows are picked, which picks every loaded row ("Pick all 25 loaded conversations"), and unpicks all once all are; how many are picked ("25 picked"), "All 60 picked" only once the list has reached its end; with touch-size buttons the number alone ("3", "All 60"), as phone mail apps show it, and elsewhere the word dropped where it does not fit; then the toolbar's slots, move, Delete, mark, star, and More, the list header's 32 px buttons; where they do not fit beside the count, e.g. at large text, they wrap onto a row of their own.
-  Each slot shows its usual action while any picked row needs it (Archive while any is in the Inbox, Mark read while any is unread, Star while any is unstarred, as `actionsFor` over the rows offers them); the pair's other action goes into More when the rows are mixed, with Move to… and Labels… (see Reading pane, Labels) and Report spam; the star is a plain Star or Remove star.
-  An action goes only to the picked rows it changes, of accounts that take actions, the others keeping their pick, every guess showing at once, and always gets an Undo (see Feedback).
-  Picking all picks the loaded rows, as fixed IDs; acting on a whole place is Not now.
-  When an action leaves no picked row, focus goes to the row that took the first one's place.
-- **Loading more:** pages of 50 as the member nears the end.
-  New mail while scrolled waits behind a "N new conversations" button floating over the list's top, centred: a small primary button with an up arrow and the popover shadow, which shows them on top and moves focus to the newest.
-  Rows changing above the screen, e.g. a reply moving one to the top, leave the rows on screen where they are.
-  The end says "That's everything amplop has copied. Older mail stays in Gmail.", 12 px under the last row; the loading spinner before it is centred in a row's height.
-- **Check for new mail:** an icon button at the end of the list's header (the phone's top bar), named by a tooltip, that asks each account in the filter that amplop can use to check for mail now; its icon turns while the requests run, whole turns, and dims instead with reduced motion.
-  Lists, counts, and account status are then read every 2 s for 30 s, so new mail shows within seconds.
-  A check started moments ago counts as started; an account refused, none to check, or the browser offline is said in an error toast, one sentence per reason naming every account it holds ("3 accounts are no longer connected: A, B, and C.").
-
 ### Reading pane
 
 - A pinned conversation toolbar of icon buttons, each named by its tooltip: where one pane shows at a time, an arrow Back first, named "Back to list"; then the conversation's state's first action, Delete, Mark read or unread, Star (a toggle), and More with Move to… and Labels… (see Labels below), Report spam, and Open in Gmail, which opens Gmail's own page for the conversation in a new tab, an address Google does not document.

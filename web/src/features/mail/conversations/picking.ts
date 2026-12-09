@@ -45,8 +45,7 @@ let entries = 0;
  * usePicking returns the picked conversations of the list key, none when
  * the list changes. Starting to pick adds a history entry, so Back, the
  * phone's or the browser's, stops picking before it leaves the page;
- * stopping another way takes that entry back while it is the current one
- * (DESIGN.md "Message list").
+ * stopping another way takes that entry back while it is the current one.
  *
  * DESIGN: an entry, not a URL: the address holds where the member is,
  * never picked rows (DESIGN.md "Layout"). An entry still under a
@@ -224,13 +223,12 @@ export type PickingGrid = {
 
 /**
  * usePickingGrid returns the PickingGrid of a list whose rows, its loaded
- * ones, picking holds (DESIGN.md "Message list"): a mouse press on a row's
- * text, without Shift, Ctrl, or Cmd, and Enter open the row even while
- * rows are picked, at hrefOf's address, replacing the open conversation's
- * entry while replaces says one is open; a press on the row's box, Space,
- * Shift ranges, and a touch tap while picking pick; Ctrl or Cmd+A picks
- * every row loaded. guard drops the list's presses just after a row's
- * action, before any of this hears them.
+ * ones, picking holds: a mouse press on a row's text, without Shift, Ctrl,
+ * or Cmd, and Enter open the row even while rows are picked, at hrefOf's
+ * address, replacing the open conversation's entry while replaces says one
+ * is open; a press on the row's box, Space, Shift ranges, and a touch tap
+ * while picking pick; Ctrl or Cmd+A picks every row loaded. guard drops the
+ * list's presses just after a row's action, before any of this hears them.
  *
  * DESIGN: React Aria picks on any press once a row is picked, so the box
  * notes where each press began, and a press it took as picking opens the
