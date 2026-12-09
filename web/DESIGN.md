@@ -142,38 +142,24 @@ The URL holds where the member is, never passing state (picked rows, unsent text
 
 ### Forms
 
-- Build fields with the shared `createFormHook` components (`useAppForm` in `src/components/form/`: a field kind per control, e.g. email and password, plus the form and its submit button; a new kind joins with its first form).
-  They own the label, description, error, `aria-describedby`, and the lock while the form sends; the form owns focus after a submit.
-- Schemas extend the generated Zod schemas.
-  An email field takes what the server takes, an @ with text on both sides (`emailAddress`); a refused address reads "Enter an email address, like name@example.com.", from the web and the server alike.
 - "(optional)" marks optional fields (`optional` on the field); required ones are unmarked.
-- A one-time code is one box per character in two halves; it takes a paste and the browser's one-time-code fill.
-- A number that names something, e.g. a port, is a text box with a number keyboard (`inputMode="numeric"`), short; `type="number"` is for amounts, since its arrow keys and wheel change the value.
-- A value that is not the member's own, e.g. a mail server's username and password, asks password managers to stay out (`autoComplete="off"`), so they neither fill in the member's amplop sign-in nor save these as one.
-  Not every manager does: Bitwarden by default, and browsers' own managers, may still offer to fill or save them.
-- Errors appear after the first submit, then update live.
-  Focus moves to the first invalid field.
-  A server refusal stays while its field holds the refused value, returns if the member types that value again, and keeps that value from being sent.
-  A rule that spans fields is also in the form's schema, which refuses it first.
-- The submit button names what it does while working ("Saving...") and ignores repeats.
-  A second submit, e.g. "Save only" beside "Save and send test", is outlined and comes after the main one, which Enter in a field presses; while one sends, the other waits.
+- A one-time code is a `CodeField`.
+- A number that names something, e.g. a port, is a `TextField` with a number keyboard; `type="number"` is for amounts, since its arrow keys and wheel change the value.
+- A value that is not the member's own, e.g. a mail server's username and password, asks password managers to stay out (`ignoredByManagers`), which not every manager obeys.
+  Reopened if a manager fills the member's amplop sign-in into those fields.
+- The form kit shows errors and holds a server's refusal (`useAppForm`, `useFormRequest`).
+- A second submit (`SubmitButton`), e.g. "Save only" beside "Save and send test", comes after the main one.
   A request failure shows under the button through `RequestError` (a reference only for faults).
   Success shows as what the save leads to: the settings view again, with its badge and a note under it naming any next step ("Settings saved. Send a test message to check them."), or an outcome screen; no form stays open to say "Saved".
-- A 429 says when to try again, as a clock time rounded up to the minute ("Too many attempts. Try again after 2:32 pm."), with the weekday when it is another day, and "later" past six days; it stays while the member retypes.
-  A time stays true while it is on screen, which "in 4 minutes" would not.
-  Accepted: a wait under a minute reads as the next minute (only scripts reach the per-browser limit), and the text never turns into "You can try again now" (people meet only limits of 15 minutes or more).
-  Times are English with the browser's 12 or 24 hour clock.
-  A limit under a minute, e.g. Check now's 15 s, says it in words instead ("Work was checked moments ago. Check again in a few seconds."), in a grey notice: a clock time rounded up would overstate the wait.
-- A page warns before leaving (`LeaveWarning`) only when leaving loses what can't be redone in moments: a long text (a reply), settings being edited (System email), backup codes that won't show again.
+- A 429 says when to try again as a clock time (`retryAdvice`), and a limit under a minute in words (`syncNotice`).
+  Accepted: a wait under a minute reads as the next minute (only machine-speed bursts reach the flood guard, counted per client address), and the text never turns into "You can try again now" (the limits people meet, under-a-minute ones aside, run 10 minutes or more).
+  Reopened if a limit people meet gets a window under a few minutes.
+- A page warns before leaving (`LeaveWarning`) only when leaving loses what can't be redone in moments.
   The compose window comes along between pages, so it asks only as it closes, as the page unloads, as it leaves for sign-in, and on a phone as its history entry is left.
-  When the session ends, a reply, System email's edits, and the compose window's message keep the page, signed out, to copy; backup codes don't, since they work only once a signed-in Finish makes them active: sign-in returns to the setup, which shows them again, and a replacement left unfinished keeps the old codes working.
-  Sign-in, the code forms, setup, and the pages emailed links open don't: what they hold is quick to type again, and an emailed link still works from the email.
-  In app the warning is a dialog; closing the tab gets the browser's question.
-  Typing back what the form opened with counts as no change.
+  Sign-in, the code forms, setup, and the pages emailed links open don't warn: what they hold is quick to type again, and an emailed link still works from the email.
   Cancel on a form opened in place discards without asking: its name says so, and what it drops is settings, quick to enter again.
   Discard on a reply asks first when it would drop typed text, as leaving would: a reply is a long text.
-- A lost answer to a save that replaces settings asks to save again ("Save again to make sure."): saving the same values twice is safe, so the form stays open and editable.
-- One independent choice (theme, a switch) applies at once; related fields save together with Save.
+- One independent choice, e.g. the theme, applies at once; related fields save together with Save.
 
 ### Outcome screens
 
