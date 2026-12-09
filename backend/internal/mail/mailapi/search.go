@@ -136,7 +136,7 @@ func (in *conversationSearchInput) Resolve(ctx huma.Context) []error {
 	}{{"since", in.Since}, {"before", in.Before}}
 	for _, bound := range bounds {
 		if query.Get(bound.name) != "" && bound.at.IsZero() {
-			errs = append(errs, &huma.ErrorDetail{Location: "query." + bound.name, Message: "expected an instant other than Go's zero time"})
+			errs = append(errs, &huma.ErrorDetail{Location: "query." + bound.name, Message: zeroInstantMessage})
 		}
 	}
 	return errs
