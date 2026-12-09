@@ -156,7 +156,7 @@ A test checks what a member sees or what the server got, so it still passes afte
 - A comment about several declarations stays `//`, with a blank line between it and the first, so no hover shows it for that one alone.
 - A comment names the declaration it means, not the file it is in; a path is fine where what is meant is no declaration of this code, e.g. a doc, a stylesheet, a config, a test or setup file, a folder, a script, or backend code.
 - A doc gives a declaration by its name.
-  It adds the file's path where the name alone does not find it: what is meant is a file and no declaration, e.g. a config, a stylesheet, a test file or a folder.
+  It adds the file's path where the name alone does not find it: what is meant is a file and no declaration, e.g. a config, a stylesheet, a test file or a folder, or the name is a step of a walk, which gives the file a reader opens next.
   A path is written whole from the doc's own folder, never as a bare file name, and never with a line number.
 - A Markdown file under `web/` is written one sentence per line, so a changed sentence is one changed line.
 - A lint exception gives its reason on the same line, after `--`:

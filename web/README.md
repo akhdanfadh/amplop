@@ -96,6 +96,43 @@ What this layout costs:
 - What puts the two areas together lives outside them, in a route or `src/app`: the mail frame is written in its route, and the settings sidebar, which names pages of both areas, in `src/app`.
 - A route and its page are two files, so a change to what a page takes from its route edits both.
 
+## Following a feature
+
+Two walks through the code, by file and name.
+
+### A settings form: saving System email
+
+1. **The address.** `/settings/system-email` is `src/routes/_app/settings/_admin/system-email.tsx`.
+   Two layout routes guard it first: `src/routes/_app.tsx` reads the session with `readSession`, and `src/routes/_app/settings/_admin.tsx` throws `notFound()` for a member.
+2. **The data.** In the route file, `systemEmailLoader` is `cachedLoader` over `getGetSystemEmailQueryOptions`, so the page draws with the settings read.
+   The route hands the answer to the page as `loaded`.
+3. **The page.** `SystemEmailPage`, in `src/features/identity/system-email/page.tsx`, reads the same query with `useGetSystemEmail`, so a later save shows in place.
+4. **The form.** `SettingsForm`, in `src/features/identity/system-email/settings-form.tsx`, is built with `useAppForm`.
+   `settingsSchema`, in `src/features/identity/system-email/settings-schema.ts`, adds the rules between fields, and `request.check` runs it.
+5. **The write.** `useSaveSystemEmail` is the generated mutation hook.
+   `useFormRequest`, in `src/components/form/request.ts`, wraps it, and `request.send` awaits it and returns the outcome.
+   The options `SettingsForm` gives the hook store the answer as the settings read (`setQueryData`), so the page shows the save at once, and mark Registration's status out of date with `invalidateQueries`, so Registration reads it again before it next draws.
+6. **The API operation.** The hook calls `saveSystemEmail` in `src/api/generated/amplop.ts`, which sends `PUT /api/v0/system-email` (Save System Email Settings) through `transport`, in `src/api/transport.ts`.
+7. **The test.** `src/features/identity/system-email/page.browser.test.tsx` opens the page with `appRouter` on a `fakeServer`.
+   Its test "saves only, closes the form, and gives focus back to Edit settings" follows this path.
+
+### A mail action: Archive from a row
+
+Mail's actions take another path (`AGENTS.md` "Reading and writing data" has the rule).
+
+1. **The address.** `/mail/inbox` is `src/routes/_app/_mail/mail/$place.tsx`, whose `params.parse` refuses a name that is no place.
+   For the Inbox, with no account in its address, its loader reads nothing; a label's page reads the member's places with `cachedRead`.
+2. **The page.** `PlacePage`, in `src/features/mail/conversations/place-page.tsx`, draws `ConversationList` beside the reading pane.
+3. **The data.** `ConversationList`, in `src/features/mail/conversations/list.tsx`, reads its rows with a live query over the conversations of `mailData`, in `src/features/mail/conversations/mail-data.ts`.
+4. **The press.** `RowActions`, in `src/features/mail/conversations/row.tsx`, offers what `actionsFor`, in `src/features/mail/conversations/rules.ts`, gives.
+   Archive calls the list's `rowAction`, which runs `act` from `useAct`, in `src/features/mail/conversations/act.ts`.
+5. **The action.** `useAct` calls `perform`, in `src/features/mail/conversations/perform.ts`, which shows the Undo and says why a refused action failed.
+6. **The write.** `perform` calls `runAction`, in `src/features/mail/conversations/actions.ts`.
+   It changes the rows and the unread counts at once, by `guess` and `countChanges` in `src/features/mail/conversations/rules.ts`, then sends the request and keeps the rows the server answers with.
+7. **The API operation.** `send`, in the same file, calls `applyConversationAction` in `src/api/generated/amplop.ts`, which sends `POST /api/v0/conversations/actions` (Apply Conversation Action) through `transport`.
+8. **The test.** `src/features/mail/conversations/list.browser.test.tsx` opens the Inbox with `appRouter` on `mailApi`.
+   Its test "archive a row with an Undo, focus going to the row that took its place" follows this path.
+
 ## Routes
 
 Each file in `src/routes` is one route.
