@@ -5,7 +5,8 @@
 // microseconds, so a time read from Go's clock differs from its own
 // stored copy by up to 999 ns, and on macOS, whose clock has no such
 // digits, nothing shows it. amplop reads its clock here, so a time and
-// its stored copy are equal on every machine.
+// its stored copy are equal on every machine. backend/.golangci.yml
+// refuses [time.Now] everywhere else.
 package microtime
 
 import "time"
@@ -14,7 +15,7 @@ import "time"
 // it is in the local zone and carries Go's monotonic reading; its UTC()
 // drops both.
 func Now() time.Time {
-	return cut(time.Now())
+	return cut(time.Now()) //nolint:forbidigo // This is amplop's clock.
 }
 
 // cut returns t without its digits below the microsecond.
