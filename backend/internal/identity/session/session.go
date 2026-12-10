@@ -15,11 +15,11 @@ const (
 	maxLifetime   = 30 * 24 * time.Hour
 	touchInterval = time.Hour
 
-	// enrollmentSessionLifetime is the fixed lifetime of a session with
+	// EnrollmentSessionLifetime is the fixed lifetime of a session with
 	// enrollment access. Product policy: enough to set up two-factor
 	// authentication, matching the enrollment's own limit; a forgotten one
 	// ends soon.
-	enrollmentSessionLifetime = 15 * time.Minute
+	EnrollmentSessionLifetime = 15 * time.Minute
 )
 
 var errExpired = errors.New("session is expired")

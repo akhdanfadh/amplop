@@ -7,80 +7,30 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/recovery"
-	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-type recoveryService struct {
-	email, password     string
-	findErr, recoverErr error
-	blocker             recovery.NoticeOutcome
-	blockerErr          error
-}
-
-func (f *recoveryService) NoticeBlocker(context.Context) (recovery.NoticeOutcome, error) {
-	return f.blocker, f.blockerErr
-}
-
-func (f *recoveryService) Administrator(_ context.Context, email string) (account.User, error) {
-	f.email = email
-	return account.User{Email: "admin@example.com", Role: account.RoleAdmin}, f.findErr
-}
-func (f *recoveryService) Recover(_ context.Context, email string, password sensitive.Text) error {
-	f.email, f.password = email, password.Reveal()
-	return f.recoverErr
-}
-
-func TestRecoveryStdin(t *testing.T) {
-	service := &recoveryService{}
+// Piped input is one line, read as it is, never echoed or confirmed.
+func TestRecoverAdminInputPiped(t *testing.T) {
 	var output bytes.Buffer
 	console := Console{Input: strings.NewReader("  a recovery password  \nignored line\n"), Output: &output}
 
-	err := runRecovery(t.Context(), "admin@example.com", service, console)
+	password, err := console.recoveryInput(t.Context(), "admin@example.com")
 
 	require.NoError(t, err)
-	assert.Equal(t, "  a recovery password  ", service.password)
-	assert.Contains(t, output.String(), "Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n")
-	assert.Contains(t, output.String(), "set up TOTP")
-	assert.NotContains(t, output.String(), service.password)
-	assert.NotContains(t, output.String(), "Continue?")
-	assert.Contains(t, output.String(), "Every active administrator will be emailed about this recovery")
+	assert.Equal(t, "  a recovery password  ", password.Reveal())
+	assert.Empty(t, output.String())
 }
 
-// After a recovery the operator learns whether the administrators will be
-// emailed, and why not; recovery stands either way.
-func TestRecoveryNoticeLine(t *testing.T) {
-	cases := map[string]struct {
-		blocker recovery.NoticeOutcome
-		err     error
-		want    string
-	}{
-		"not configured": {blocker: recovery.NoticeNotConfigured, want: "System email is not configured; the administrators will be emailed only if it is set up and tested before the worker tries."},
-		"not tested":     {blocker: recovery.NoticeNotTested, want: "System email has not passed a test message; the administrators will be emailed only if one passes before the worker tries."},
-		"unknown":        {err: errors.New("connection lost"), want: "Could not check whether the administrators will be emailed."},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			service := &recoveryService{blocker: c.blocker, blockerErr: c.err}
-			var output bytes.Buffer
-			console := Console{Input: strings.NewReader("a recovery password\n"), Output: &output}
-
-			err := runRecovery(t.Context(), "admin@example.com", service, console)
-			require.NoError(t, err)
-
-			assert.Contains(t, output.String(), c.want)
-			assert.NotContains(t, output.String(), "connection lost")
-		})
-	}
-}
-
-func TestRecoveryTerminal(t *testing.T) {
+// A terminal reads the password twice without echo, then recovers only on
+// yes to a question naming the administrator.
+func TestRecoverAdminInputTerminal(t *testing.T) {
 	for _, c := range []struct {
 		name, repeat, confirmation string
 		confirmed                  bool
@@ -93,7 +43,6 @@ func TestRecoveryTerminal(t *testing.T) {
 		{"mismatch", "another password", "y\n", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &recoveryService{}
 			var output bytes.Buffer
 			passwords := []string{"a recovery password", c.repeat}
 			console := Console{Input: strings.NewReader(c.confirmation), Output: &output, ReadPassword: func() (sensitive.Text, error) {
@@ -102,78 +51,43 @@ func TestRecoveryTerminal(t *testing.T) {
 				return sensitive.NewText(password), nil
 			}}
 
-			err := runRecovery(t.Context(), "admin@example.com", service, console)
+			password, err := console.recoveryInput(t.Context(), "admin@example.com")
 
 			if c.confirmed {
 				require.NoError(t, err)
-				assert.Equal(t, "a recovery password", service.password)
+				assert.Equal(t, "a recovery password", password.Reveal())
 			} else {
 				require.Error(t, err)
-				assert.Empty(t, service.password)
+				assert.True(t, password.IsZero())
 			}
+			assert.Contains(t, output.String(), "New password: \nRepeat password: \n")
 			assert.NotContains(t, output.String(), "a recovery password")
 			assert.NotContains(t, output.String(), "another password")
 			if c.repeat == "a recovery password" {
+				assert.Contains(t, output.String(), `Recover administrator "admin@example.com".`)
 				assert.Contains(t, output.String(), "Continue? [y/N]")
 			}
 		})
 	}
 }
 
-func TestRecoveryFailures(t *testing.T) {
-	const secret = "private-password-and-hash"
-	for _, c := range []struct {
-		name, input         string
-		findErr, recoverErr error
-	}{
-		{name: "missing", input: secret, findErr: account.ErrUserNotFound},
-		{name: "member", input: secret, findErr: recovery.ErrForbidden},
-		{name: "lookup failure", input: secret, findErr: errors.New(secret)},
-		{name: "write failure", input: secret, recoverErr: errors.New(secret)},
-		{name: "invalid password", input: secret, recoverErr: account.ErrPasswordInvalid},
-		{name: "empty stdin"},
-		{name: "too much input", input: strings.Repeat(secret, 100)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			service := &recoveryService{findErr: c.findErr, recoverErr: c.recoverErr}
-			var output, logs bytes.Buffer
-			console := Console{Input: strings.NewReader(c.input), Output: &output}
-
-			err := runRecovery(t.Context(), "admin@example.com", service, console)
-
-			require.Error(t, err)
-			slog.New(slog.NewTextHandler(&logs, nil)).ErrorContext(t.Context(), "amplop failed", "err", err)
-			assert.NotContains(t, err.Error(), secret)
-			assert.NotContains(t, output.String(), secret)
-			assert.NotContains(t, logs.String(), secret)
-			assert.NotContains(t, output.String(), "Password replaced")
-			if c.findErr != nil {
-				assert.Empty(t, service.password)
-			}
-		})
-	}
-}
-
-// An invalid address is reported as such, not as an unconfirmed failure.
-func TestRecoveryInvalidEmail(t *testing.T) {
-	service := &recoveryService{findErr: emailaddress.ErrInvalid}
-	console := Console{Input: strings.NewReader("a new recovery password"), Output: &bytes.Buffer{}}
-
-	err := runRecovery(t.Context(), "admin", service, console)
-
-	require.ErrorIs(t, err, emailaddress.ErrInvalid)
-	assert.Empty(t, service.password)
-}
-
-func TestRecoveryLineEndings(t *testing.T) {
+// Piped input is cut at its line ending and bounded in length.
+func TestRecoverAdminInputLine(t *testing.T) {
 	for _, ending := range []string{"", "\n", "\r\n"} {
-		service := &recoveryService{}
-		var output bytes.Buffer
+		console := Console{Input: strings.NewReader(" a recovery password " + ending), Output: &bytes.Buffer{}}
 
-		err := runRecovery(t.Context(), "admin@example.com", service, Console{Input: strings.NewReader(" a recovery password " + ending), Output: &output})
+		password, err := console.recoveryInput(t.Context(), "admin@example.com")
 
 		require.NoError(t, err)
-		assert.Equal(t, " a recovery password ", service.password)
+		assert.Equal(t, " a recovery password ", password.Reveal())
+	}
+
+	for name, input := range map[string]string{"empty": "", "too long": strings.Repeat("a", account.PasswordMaxLength*utf8.UTFMax+3)} {
+		console := Console{Input: strings.NewReader(input), Output: &bytes.Buffer{}}
+
+		_, err := console.recoveryInput(t.Context(), "admin@example.com")
+
+		assert.EqualError(t, err, "could not read recovery input; supply one line of at most 128 characters", name)
 	}
 }
 
@@ -185,57 +99,100 @@ func (r recoveryReadError) Read(p []byte) (int, error) {
 	return copy(p, r.input), errors.New("private-read-error")
 }
 
-func TestRecoveryReadErrors(t *testing.T) {
-	for _, readPassword := range []func() (sensitive.Text, error){nil, func() (sensitive.Text, error) { return sensitive.Text{}, errors.New("private-read-error") }} {
-		service := &recoveryService{}
-		var output bytes.Buffer
-		console := Console{Input: recoveryReadError{}, Output: &output, ReadPassword: readPassword}
-
-		err := runRecovery(t.Context(), "admin@example.com", service, console)
-
-		require.Error(t, err)
-		assert.Empty(t, service.password)
-		assert.NotContains(t, err.Error(), "private-read-error")
-		assert.NotContains(t, output.String(), "private-read-error")
-	}
-}
-
-func TestRecoveryInterrupted(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	service := &recoveryService{}
-	var output bytes.Buffer
-	console := Console{Input: strings.NewReader("y\n"), Output: &output, ReadPassword: func() (sensitive.Text, error) { cancel(); return sensitive.NewText("a recovery password"), nil }}
-
-	err := runRecovery(ctx, "admin@example.com", service, console)
-
-	require.Error(t, err)
-	assert.Empty(t, service.password)
-}
-
-func TestRecoveryPartialRead(t *testing.T) {
+// A failed read, even one that returned part of a line, ends the recovery
+// with fixed text that quotes neither the input nor the cause.
+func TestRecoverAdminInputReadErrors(t *testing.T) {
 	const password = "private password prefix"
+	readFails := func() (sensitive.Text, error) { return sensitive.Text{}, errors.New("private-read-error") }
+	readsPassword := func() (sensitive.Text, error) { return sensitive.NewText(password), nil }
 	for _, c := range []struct {
 		name, input  string
 		readPassword func() (sensitive.Text, error)
 	}{
-		{name: "password", input: password},
-		{name: "confirmation", input: "y", readPassword: func() (sensitive.Text, error) { return sensitive.NewText(password), nil }},
+		{name: "piped"},
+		{name: "terminal", readPassword: readFails},
+		{name: "part of the password", input: password},
+		{name: "part of the confirmation", input: "y", readPassword: readsPassword},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &recoveryService{}
 			var output, logs bytes.Buffer
 			console := Console{Input: recoveryReadError{input: c.input}, Output: &output, ReadPassword: c.readPassword}
 
-			err := runRecovery(t.Context(), "admin@example.com", service, console)
+			got, err := console.recoveryInput(t.Context(), "admin@example.com")
 
 			require.Error(t, err)
-			assert.Empty(t, service.password, "an input failure must not reach recovery")
+			assert.True(t, got.IsZero())
 			slog.New(slog.NewTextHandler(&logs, nil)).ErrorContext(t.Context(), "amplop failed", "err", err)
 			for _, text := range []string{err.Error(), output.String(), logs.String()} {
 				assert.NotContains(t, text, password)
 				assert.NotContains(t, text, "private-read-error")
 			}
-			assert.NotContains(t, output.String(), "Password replaced")
 		})
 	}
+}
+
+// A context ended during the reads stops the recovery before it is sent.
+func TestRecoverAdminInputCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	console := Console{Input: strings.NewReader("y\n"), Output: &bytes.Buffer{}, ReadPassword: func() (sensitive.Text, error) {
+		cancel()
+		return sensitive.NewText("a recovery password"), nil
+	}}
+
+	password, err := console.recoveryInput(ctx, "admin@example.com")
+
+	require.EqualError(t, err, "recovery interrupted before submission")
+	assert.True(t, password.IsZero())
+}
+
+// A summary that cannot be written says the recovery completed.
+func TestRecoverAdminSummary(t *testing.T) {
+	err := writeSummary(&failingWrite{at: 1}, "", nil)
+
+	require.EqualError(t, err, "recovery completed, but could not write the summary")
+}
+
+// A prompt, its line end, or the confirmation that cannot be written ends
+// the recovery before anything changes, and a prompt that did not show
+// reads no password.
+func TestRecoverAdminInputWriteErrors(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// at is the write that fails: the two password prompts each write the
+		// prompt, then its line end, before the confirmation.
+		at   int
+		want string
+	}{
+		{"password prompt", 1, "could not write password prompt"},
+		{"line end after the password", 2, "could not write password prompt"},
+		{"confirmation", 5, "could not write recovery confirmation"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reads := 0
+			console := Console{Input: strings.NewReader("y\n"), Output: &failingWrite{at: c.at}, ReadPassword: func() (sensitive.Text, error) {
+				reads++
+				return sensitive.NewText("a recovery password"), nil
+			}}
+
+			password, err := console.recoveryInput(t.Context(), "admin@example.com")
+
+			require.EqualError(t, err, c.want)
+			assert.True(t, password.IsZero())
+			if c.at == 1 {
+				assert.Zero(t, reads, "the password was read after a prompt that did not show")
+			}
+		})
+	}
+}
+
+// failingWrite fails its write number at, counting from 1, and accepts
+// every other.
+type failingWrite struct{ at, writes int }
+
+func (f *failingWrite) Write(p []byte) (int, error) {
+	f.writes++
+	if f.writes == f.at {
+		return 0, errors.New("private-write-error")
+	}
+	return len(p), nil
 }

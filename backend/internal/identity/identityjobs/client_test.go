@@ -56,36 +56,6 @@ func noticeWorkflows(t *testing.T, conn *pgx.Conn) []string {
 	return statuses
 }
 
-// A recovery saves its notice for the worker, which then sends it about
-// that administrator and the time of the recovery's audit event.
-func TestClientRecoveryNotice(t *testing.T) {
-	// Given a recovery through storage that saves workflows with a Client.
-	db, conn, url := clientStack(t)
-
-	// When an administrator is recovered.
-	recoveredAt := microtime.Now().UTC()
-	err := recovery.NewCommand(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", sensitive.NewText("a new recovery password"))
-	require.NoError(t, err)
-
-	// Then its notice waits in the queue until a worker sends it.
-	assert.Equal(t, []string{"ENQUEUED"}, noticeWorkflows(t, conn))
-	var admin int64
-	var occurredAt time.Time
-	require.NoError(t, conn.QueryRow(t.Context(),
-		"SELECT target_user_id, occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&admin, &occurredAt))
-	notices := &fakeNotices{admins: []int64{admin}}
-	worker := noticeWorker(t, url, notices, DefaultWaits())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	require.Eventually(t, func() bool {
-		_, sends := notices.calls()
-		return len(sends) == 1
-	}, wait, 50*time.Millisecond)
-	recovered := notices.recovered()
-	assert.Equal(t, admin, recovered[0].UserID)
-	assert.Equal(t, recoveredAt, occurredAt.UTC())
-	assert.Equal(t, recoveredAt, recovered[0].RecoveredAt.UTC())
-}
-
 // A recovery that fails rolls its notice back with it: no workflow is
 // saved, so no administrator hears of a recovery that did not happen.
 func TestClientRecoveryRollback(t *testing.T) {

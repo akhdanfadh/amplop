@@ -238,60 +238,9 @@ when it deleted any, and records the count as its output.
 
 ### Recovery notice
 
-The workflow `amplop.recovery-notice`, run from the queue `amplop.email`,
-tells every administrator by email that host recovery replaced an
-administrator's password; see [Administrator recovery](#administrator-recovery).
-Someone with the server can run recovery, so the other administrators
-learn of it even if the recovered one's mailbox is no longer theirs.
-`recover-admin` saves it in the recovery's own transaction, through a
-jobs client (`identityjobs.Client`) that runs no workflows, so a worker
-that is down sends it once it starts. Its input is the recovered
-administrator's ID and the time of the recovery, which the emails state.
-Its steps:
-
-1. `list administrators` lists the IDs of the active administrators.
-   DBOS records the list, so a resumed run sends to the same people. A
-   failure is retried 10 more times over about 5 minutes, waiting 1
-   second, doubling up to 1 minute; after that the run fails and sends
-   nothing.
-2. `send notice`, once per administrator, the recovered one first. In
-   one query it reads the recipient's current address and whether they
-   are still active, since a retry or a resumed run can come long after
-   the list, and the recovered account's email. It sends with the system
-   email settings: the recovered administrator gets the steps to
-   finish recovery, the others an alert naming the recovered account. It
-   ends without sending when the recipient is now missing or deactivated,
-   or the settings are missing or have not passed a test, and gives up at
-   once when the saved password no longer decrypts, the address is
-   invalid, or the mail server refuses the recipient with a
-   [permanent](internal/identity/systememail/sender.go) 5xx reply, so
-   one dead address does not hold up the next administrators. Any other
-   failure is retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes.
-   DBOS varies each wait by up to 5% and counts retries in memory, so a
-   worker restarted meanwhile starts the count again.
-
-A send that runs out of retries does not stop the others; the run fails
-after the last one, with their errors. The sends run one after another,
-so a mail server that stays down delays each by about half an hour.
-
-The notice catches recovery run by someone careless, not by a careful
-attacker: whoever can run recovery can also write to the database, and
-so delete the queued run, stop the worker, or clear the system email's
-tested time, which ends the sends still waiting.
-
-An [unconfirmed](internal/identity/systememail/sender.go) send is
-retried too, so an administrator may get the email twice: a second copy
-costs less than none. So does a send that succeeded just before its
-worker stopped. The worker waits up to 5 minutes for a mail server, not
-the 8 seconds a request allows, which makes unconfirmed sends rarer.
-Each send logs `recovery notice` with the `recovered_id`, the
-recipient's `user_id`, and its outcome, a warning unless it was sent, or
-`recovery notice failed` with the error. That error, which DBOS also
-keeps with the run, names only the failed step, e.g. `failed at auth,
-unconfirmed`, never the server's reply: a reply can quote what amplop
-sent, the SMTP password included. System email's own warning has the
-reply, except a sign-in's, of which it keeps only the code. DBOS's
-tables keep only IDs and outcomes with the run, no address.
+The workflow `amplop.recovery-notice` tells every administrator about a
+host recovery; see
+[`internal/identity/recovery/README.md`](internal/identity/recovery/README.md).
 
 ### Password reset link
 
@@ -343,9 +292,9 @@ under a share lock, so it waits for a deactivation in progress.
 
 A send that retrying cannot fix ends the run with its outcome, as for the
 [reset link](#password-reset-link). Any other failure, unconfirmed sends
-included, is retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes,
-like the [recovery notice](#recovery-notice): no one waits for it, and a
-late notice still tells. So a user may get the notice twice. The run logs `password changed notice` with the
+included, is retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes:
+no one waits for it, and a late notice still tells. So a user may get the
+notice twice. The run logs `password changed notice` with the
 `user_id` and its outcome, a warning unless it was sent or skipped for a
 user gone or deactivated, or `password changed notice failed` with an
 error that names only where the send failed.
@@ -1228,11 +1177,13 @@ survive losing the database host. A database restore needs every key its
 rows use. If a key is lost, authenticator codes for its users fail with
 HTTP 500. Their unused backup codes still sign in, and members can use one to
 turn TOTP off and enroll again. Administrators cannot remove the factor
-themselves; use host-operator recovery below. A lost key also makes the
-system email password unreadable: test messages fail with HTTP 500 and the
-settings lose their tested time until an administrator enters the password
-again and saves. The web app shows that 500 as a lost test result. A lost
-key also makes the Gmail refresh tokens it sealed unreadable: Gmail work
+themselves; use [administrator
+recovery](../deploy/README.md#administrator-recovery). A lost key also
+makes the system email password unreadable: test messages fail with HTTP
+500 and the settings lose their tested time until an administrator
+enters the password again and saves. The web app shows that 500 as a
+lost test result. A lost key also makes the Gmail refresh tokens it
+sealed unreadable: Gmail work
 for those accounts fails with `connectedaccount.ErrTokenUnreadable` until
 each member reconnects the account, which seals a new token with the first
 key. Listing accounts opens each token to tell (`token-unreadable`), so
@@ -1640,42 +1591,6 @@ as meaningful is not supported for amplop's own addresses. Connected Gmail
 accounts are lowercased too, since Gmail ignores an address's case;
 recipients are not.
 
-## First administrator setup
-
-After applying migrations, create the first administrator through the web app:
-
-1. Generate a random token with `openssl rand -base64 32`.
-2. Set `AMPLOP_SETUP_TOKEN` in `.env` to that output, then start or restart
-   the backend. The Make commands load `.env`; direct Go commands need the
-   shell-loading step shown in Run the server.
-3. Open `http://localhost:5173/setup` with the web app running. Enter the
-   token, an email address, and a password of 15 to 128 Unicode code points.
-   Confirm the password in the form.
-4. After setup succeeds, remove the token from `.env` and restart the backend.
-
-An unset or empty token leaves setup unavailable while no administrator
-exists. A nonempty token shorter than 32 Unicode code points stops `amplop start`
-before it connects to PostgreSQL or opens the HTTP port. Token comparison
-preserves the configured contents, including whitespace. The server never
-logs the token or returns it in an error.
-
-`GET /api/v0/setup` reports `unconfigured`, `open`, or `done`. An existing
-administrator always means `done`, even after the token is removed.
-`POST /api/v0/setup` creates one administrator atomically; concurrent claims
-cannot create a second one. Setup creates no workspace or membership. It
-signs the new administrator in with a 15-minute session that can only set
-up two-factor authentication (`session.Service.SignInFirstAdmin`), the same
-session sign-in gives an administrator without it. That sign-in runs after
-the administrator is saved: if it fails, the request answers 500 and the
-administrator signs in as usual. If the token remains configured after
-setup, a copy that answers the API logs a startup warning asking the operator to remove it.
-
-The web app opens two-factor setup after completion and shows the
-token-removal instructions there. Before setup is complete, every web page
-leads to setup. After completion, `/setup` returns to the normal entry
-page. The API's database claim enforces setup completion
-independently of these browser redirects.
-
 ## Sign-in and browser sessions
 
 `POST /api/v0/sessions` accepts email and password. Without confirmed TOTP, it
@@ -1765,8 +1680,8 @@ the password from signing in again; there is no password change yet.
 
 An administrator can deactivate a member, which ends all of that member's
 sessions; see [Member management](#member-management). Member recovery is
-not implemented yet. Host-operator administrator recovery is described
-below.
+not implemented yet. For administrators, see [Administrator
+recovery](../deploy/README.md#administrator-recovery).
 
 The cookie is `__Host-amplop-session`, with `Secure`, `HttpOnly`,
 `SameSite=Lax`, `Path=/`, and no `Domain`. `Max-Age` is the remaining maximum
@@ -1782,7 +1697,7 @@ Session rules are constants, not environment settings:
 - Idle expiry is 7 days since the stored last-use time; maximum lifetime is
   30 days from sign-in and is never extended. A session with enrollment
   access, an administrator's without confirmed TOTP, lives 15 minutes from
-  sign-in instead (`enrollmentSessionLifetime`).
+  sign-in instead (`session.EnrollmentSessionLifetime`).
 - Each authenticated request loads the session and current user from
   PostgreSQL. It updates last-use time only when at least an hour has passed
   since the stored value. This reduces writes, not reads.
@@ -1840,94 +1755,6 @@ fresh authenticator code or an unused backup code in `code`. Success returns
 HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
 and every backup code are removed together; existing sessions stay signed
 in. Administrators receive HTTP 403 and must keep TOTP enabled.
-
-## Administrator recovery
-
-Only a trusted host operator should run this command for an administrator
-who lost their password, authenticator, and backup codes. Before recovering
-another administrator, verify their identity through your deployment's
-operator process. The command trusts database write access; it does not ask
-for an amplop session, old password, TOTP code, or setup token, and it does not
-check which machine runs it. Members cannot be recovered this way.
-
-An administrator who only forgot their password can use
-[Password reset](#password-reset) instead, once their email is verified.
-Setup does not verify the first administrator's email, so one who forgets
-their password before verifying it needs this command.
-
-Apply migrations first, including the workflow tables `migrate` creates:
-the command saves the administrator's notice there. The server may keep
-running. From the repository root:
-
-```sh
-set -a; . ./.env; set +a
-go -C backend run ./cmd/amplop recover-admin admin@example.com
-```
-
-Only the database settings are read: `AMPLOP_DATABASE_URL`, and
-`AMPLOP_DATABASE_PASSWORD` unless pgx finds the password itself.
-Terminal input prompts twice for a
-password of 15 to 128 Unicode code points without echo, then asks
-`Continue? [y/N]`. Only `y` or `yes` proceeds. With piped input, the command
-reads the first line and skips confirmation. Password spaces are preserved.
-Use a password manager or another trusted program to supply that line; never
-put the password in arguments, environment variables, or shell history.
-
-In a container from the image, the binary is on the `PATH`. The
-container must have the database settings set, as one running `amplop start` does.
-Replace the container name with yours:
-
-```sh
-docker exec -it amplop amplop recover-admin admin@example.com
-```
-
-For piped input, use `docker exec -i` without `-t` so it uses the one-line
-input mode. This repository's development Compose file starts PostgreSQL,
-Mailpit, and the Google emulator; it does not run amplop itself.
-
-Recovery checks that the account is an administrator, then replaces the
-password, removes TOTP and every backup code, ends all sessions and sign-in
-challenges, clears that account's code and sign-in attempt rows, deletes its
-password reset links, records an `admin-recovered` event in `audit_events`,
-and saves the [recovery notice](#recovery-notice) for the worker, with that
-event's time. These writes commit together: a recovery that fails saves no
-notice, and one that succeeds always has one. A fixed summary of what
-changed is printed, followed by whether the administrators will be
-emailed:
-
-```text
-Every active administrator will be emailed about this recovery once the worker runs.
-```
-
-or, when system email is not configured or has not passed a test
-message, that the administrators will be emailed only if it is fixed
-before the worker tries: the notice is saved either way, and the worker
-reads the settings when it sends. Recovery itself sends nothing and needs
-no encryption keys.
-
-The administrator signs in with the new password and gets a 15-minute
-session with enrollment access, which can only set up two-factor
-authentication; the web app opens that setup at once. Finishing the
-enrollment restores administrator access. A sign-in that verified the old
-password before recovery cannot create a session afterward, even if
-recovery sets the same password again.
-
-Recovery leaves `users.deactivated_at` as it is. The web app cannot
-deactivate an administrator, but one deactivated directly in the database
-stays unable to sign in after recovery; clear the column in SQL as well. A
-deactivation done in SQL also leaves the account's sessions and sign-in
-challenges in place, refused only while the column is set, and records no
-audit event; delete them too.
-
-If the command reports unconfirmed success after interruption or a database
-error, inspect the audit table before retrying. It contains no credentials:
-
-```sql
-SELECT id, occurred_at, action, target_user_id
-FROM audit_events
-WHERE action = 'admin-recovered'
-ORDER BY id DESC;
-```
 
 ## Email verification
 
@@ -3498,21 +3325,19 @@ every feature of the area, for `server` to mount.
 - `identityjobs` and `mailjobs` are each area's technology package for
   [Background work](#background-work): `Register` registers the area's
   workflows, queues and cleanups on the job kit's worker. Their steps
-  call features through interfaces each declares, in its `Services`,
-  which the area's own package fills in `New`, e.g. with
-  `emailverification.Cleanup`. Each `Client` saves workflows inside a
-  storage transaction, from `recover-admin`, a request, or a worker's own
-  steps: `identityjobs.Client` implements `identitystore.Jobs`, and
+  call features through their `Services`, which the area's own package
+  fills in `New`, each with a feature's `*Service`, e.g.
+  `*recovery.Service`, or an interface the jobs package declares, e.g.
+  for `emailverification.Cleanup`.
+  Each `Client` saves workflows inside a storage transaction, from
+  `recover-admin`, a request, or a worker's own steps:
+  `identityjobs.Client` implements `identitystore.Jobs`, and
   `mailjobs.Client` `mailstore.Jobs`. They meet on pgx's `pgx.Tx`, which
   DBOS's API takes. A jobs package never imports its area's store: the
   store declares the interface, and the area's own package hands it the
   client.
 - `identitycli` runs identity's command-line flows, `recover-admin`'s
-  prompts, confirmation and summary, on a `Console` of standard types
-  (a reader, a writer, and a password reader on a terminal). `cmd/amplop`
-  and `servertest` hand it one through `server`, so neither names an
-  identity type, identity's text and errors stay in the area, and a
-  server test runs the command as an operator does.
+  prompts, confirmation and summary, on a `Console` of standard types.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
   `Service` once, whatever the role (system email's twice, below), fills
@@ -3678,8 +3503,10 @@ For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,
 `internal/identity/identityjobs/recovery_notice.go`):
 
-1. The feature: a type whose methods are the steps, each returning a
-   value DBOS can save as JSON, e.g. the IDs a later step works through.
+1. The feature: a type whose methods are the steps, e.g. one that lists
+   the IDs a later step works through. The jobs package turns what a
+   step returns into a value DBOS can save as JSON, e.g. member IDs into
+   plain numbers.
    Return an error only for a failure worth retrying; end the job with an
    outcome value for one that is not.
 2. The area's jobs package: an input struct holding IDs and no personal

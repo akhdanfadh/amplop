@@ -34,24 +34,6 @@ func (q *Queries) ListActiveAdministrators(ctx context.Context) ([]int64, error)
 	return items, nil
 }
 
-const lockRecoveryUser = `-- name: LockRecoveryUser :one
-SELECT id, email, role FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockRecoveryUserRow struct {
-	ID    int64
-	Email string
-	Role  string
-}
-
-// The owner lock is shared with enrollment and sign-in writes.
-func (q *Queries) LockRecoveryUser(ctx context.Context, userID int64) (LockRecoveryUserRow, error) {
-	row := q.db.QueryRow(ctx, lockRecoveryUser, userID)
-	var i LockRecoveryUserRow
-	err := row.Scan(&i.ID, &i.Email, &i.Role)
-	return i, err
-}
-
 const readRecoveryNotice = `-- name: ReadRecoveryNotice :one
 SELECT recipient.email AS recipient_email,
        (recipient.deactivated_at IS NULL)::boolean AS recipient_active,

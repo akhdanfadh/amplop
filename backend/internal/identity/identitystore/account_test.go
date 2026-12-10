@@ -4,13 +4,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 )
 
 // Storage matches emails exactly; sign-in normalizes them first.
@@ -90,4 +94,32 @@ func TestUsersEmailNonASCIICase(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), countUsers(t, conn))
+}
+
+// A member's lock holds until its transaction ends: a second lock on the
+// same member waits for it. A missing member is reported as such.
+func TestLockUser(t *testing.T) {
+	db, conn := setupStorage(t)
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
+	})
+	require.NoError(t, err)
+	holder, err := conn.Begin(t.Context())
+	require.NoError(t, err)
+	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+	held, err := lockUser(t.Context(), sqlc.New(holder), user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, lockedUser{User: user}, held)
+
+	second := postgrestest.Blocked(t, db.pool, func() error {
+		return pgx.BeginTxFunc(t.Context(), db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			_, err := lockUser(t.Context(), sqlc.New(tx), user.ID)
+			return err
+		})
+	}, "the second lock did not wait for the first")
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, second))
+
+	_, err = lockUser(t.Context(), sqlc.New(conn), memberid.From(user.ID.Int64()+1))
+	require.ErrorIs(t, err, account.ErrUserNotFound)
 }

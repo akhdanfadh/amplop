@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"amplop/internal/identity/session"
+	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/microtime"
@@ -43,10 +45,8 @@ type Services struct {
 	CodeSignIn              codeSignInService
 	Enrollment              enrollmentService
 	TOTP                    totpService
-	Setup                   setupService
+	Setup                   *setup.Service
 	Session                 sessionService
-	FirstAdminSignIn        firstAdminSignIn
-	Throttle                setupThrottle
 	// Now is the clock identity counts cookie lifetimes by; pass the one
 	// the services count by. Nil is [microtime.Now].
 	Now func() time.Time
@@ -68,10 +68,10 @@ func Register(api *httpapi.API, services Services) {
 
 	addTags(api)
 	addAccessRefusals(api)
-	api.DescribeAccess(accessOverview)
+	api.DescribeAccess(accessOverview())
 	api.DescribeInputExample(inputExample())
 
-	registerSetup(api, services.Setup, services.Throttle, services.FirstAdminSignIn, now)
+	registerSetup(api, services.Setup, now)
 	registerSession(api, services.Session, services.CodeSignIn, now)
 	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
 	registerSystemEmail(api, services.SystemEmail)
@@ -94,13 +94,15 @@ func addTags(api *httpapi.API) {
 	api.AddTag(tagSystemEmail, "The instance's own sender of links and notices. Administrators only.")
 }
 
-// accessOverview is the API overview's paragraph on who may call what.
-const accessOverview = `An administrator without two-factor authentication gets a 15-minute session
-that can only set it up: Get Current Session, Sign Out, Get Two-Factor
-Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment Code, Show
-Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel Two-Factor
-Enrollment. Every other operation that needs a session answers 403 with type
-totp-required.`
+// accessOverview returns the API overview's paragraph on who may call what.
+func accessOverview() string {
+	return `An administrator without two-factor authentication gets a session that lasts
+` + httpapi.Span(session.EnrollmentSessionLifetime) + ` and can only set it up: Get Current Session, Sign Out, Get
+Two-Factor Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment
+Code, Show Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel
+Two-Factor Enrollment. Every other operation that needs a session answers 403
+with type totp-required.`
+}
 
 // inputExample returns the API overview's example of input errors: setup's
 // answer to a short password, built from the problem it answers with.

@@ -20,61 +20,55 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, member memberid.ID, update func(account.User) (recovery.Change, error)) error {
-	userID := member.Int64()
+func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update func(account.User) (recovery.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user, as TOTP writes do.
-		row, err := queries.LockRecoveryUser(ctx, userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return account.ErrUserNotFound
-		}
+		// 1. Lock the user, as a sign-in and every two-factor write do. A sign-in
+		// saves its session under this lock too, so one that verified the
+		// old password either ends before this recovery, which deletes its
+		// session, or waits and reads the new hash, which a new salt makes
+		// differ even when the password is the same.
+		user, err := lockUser(ctx, queries, userID)
 		if err != nil {
-			return fmt.Errorf("lock recovery owner: %w", err)
+			return err
 		}
 
 		// 2. Let update check the account and return the new hash.
-		change, err := update(account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)})
+		change, err := update(user.User)
 		if err != nil {
 			return err
 		}
 
 		// 3. Replace the password and clear every other way in.
-		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
+		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID.Int64(), PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
 		// Removing the factor cascades to backup codes, without decrypting secrets.
-		if _, err := queries.DeleteRecoveryUserTOTP(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
-		if _, err := queries.DeleteRecoverySessions(ctx, userID); err != nil {
-			return fmt.Errorf("end recovery sessions: %w", err)
-		}
-		if _, err := queries.DeleteUserSignInChallenges(ctx, userID); err != nil {
-			return fmt.Errorf("remove recovery challenges: %w", err)
-		}
-		if _, err := queries.DeleteRecoveryTOTPAttempts(ctx, userID); err != nil {
+		if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
 		}
-		// Saved emails and throttle keys share emailaddress.Parse's form.
-		if _, err := queries.DeleteRecoverySignInAttempts(ctx, &row.Email); err != nil {
-			return fmt.Errorf("clear recovery sign-in attempts: %w", err)
+		if err := endSignIns(ctx, queries, userID, user.Email); err != nil {
+			return fmt.Errorf("end recovery sign-ins: %w", err)
 		}
 		// A link sent before recovery could otherwise set a password the
 		// operator did not choose, before the administrator enrolls TOTP.
-		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID); err != nil {
+		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete recovery reset links: %w", err)
 		}
 
 		// 4. Record the event; the notice reports its time.
-		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &userID); err != nil {
+		id := userID.Int64()
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &id); err != nil {
 			return fmt.Errorf("record administrator recovery: %w", err)
 		}
 
 		// 5. Save the notice in this transaction, so it commits or rolls back with
 		// the recovery.
-		if err := db.jobs.EnqueueRecoveryNotice(ctx, tx, member, change.At); err != nil {
+		if err := db.jobs.EnqueueRecoveryNotice(ctx, tx, userID, change.At); err != nil {
 			return fmt.Errorf("save recovery notice: %w", err)
 		}
 		return nil

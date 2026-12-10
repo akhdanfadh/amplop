@@ -28,13 +28,6 @@ type RecoveryNoticeInput struct {
 	RecoveredAt time.Time
 }
 
-// recoveryNotices lists and sends recovery notices, e.g.
-// [recovery.Service].
-type recoveryNotices interface {
-	Administrators(ctx context.Context) ([]memberid.ID, error)
-	Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (recovery.NoticeOutcome, error)
-}
-
 // recipientOutcome is how the notice to one administrator ended, as the
 // workflow's output records it.
 type recipientOutcome struct {
@@ -51,7 +44,7 @@ type recipientOutcome struct {
 // send is not repeat-safe: one that succeeded just before a crash runs
 // again, as does an unconfirmed one, which is retried on purpose; a second
 // copy of this notice costs less than none.
-func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, waits Waits, logger *slog.Logger) error {
+func registerRecoveryNotice(w *dbosutil.Worker, notices *recovery.Service, waits Waits, logger *slog.Logger) error {
 	if notices == nil {
 		return nil
 	}
@@ -68,7 +61,7 @@ func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, waits W
 // adding no address itself, and returns them. A send that runs out of
 // retries does not stop the others; it returns their errors joined, or the
 // list's error.
-func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
+func runRecoveryNotice(ctx dbos.Context, notices *recovery.Service, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
 	// 1. List the administrators. DBOS records the list, so a resumed run
 	// gets this one back instead of listing again.
 	admins, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
@@ -122,7 +115,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 
 // listAdministrators returns the IDs of the administrators notices lists,
 // as int64 values, or its error.
-func listAdministrators(ctx context.Context, notices recoveryNotices) ([]int64, error) {
+func listAdministrators(ctx context.Context, notices *recovery.Service) ([]int64, error) {
 	admins, err := notices.Administrators(ctx)
 	if err != nil {
 		return nil, err

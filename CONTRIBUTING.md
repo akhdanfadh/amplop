@@ -33,10 +33,21 @@ and the Google emulator. Open `http://localhost:5173`. Ctrl+C stops the
 servers; `make services-stop` stops the Docker services and keeps their
 data.
 
-To create the first administrator, follow
-[First administrator setup](backend/README.md#first-administrator-setup),
-then open `http://localhost:5173/setup`. After setup, sign in at
-`http://localhost:5173/sign-in`.
+To create the first administrator:
+
+1. Generate a token with `openssl rand -base64 32`.
+2. Set `AMPLOP_SETUP_TOKEN` in `.env` to it, then restart `make dev`.
+3. Open `http://localhost:5173/setup`, and enter the token, an email
+   address, and a password.
+4. Remove the token from `.env` and restart `make dev`.
+
+After setup, sign in at `http://localhost:5173/sign-in`. To recover an
+administrator in the local database, run this from the repository root;
+the parentheses keep `.env`'s secrets out of your shell:
+
+```sh
+(set -a; . ./.env; set +a; go -C backend run ./cmd/amplop recover-admin admin@example.com)
+```
 
 ## How work is tracked
 

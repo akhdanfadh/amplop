@@ -29,9 +29,10 @@
 //     and attempts sit here too, after the registration-attempt lock or
 //     the table lock on users. Sign-in attempts are the exception: a
 //     sign-in deletes every client's old attempts under its own client's
-//     advisory lock, so two such deletes, or one and a recovery's, lock
-//     the same rows in each statement's own order. That is a deadlock in
-//     theory only.
+//     advisory lock, so two such deletes, or one and a delete of a
+//     member's attempts by email (identitystore's endSignIns, or password
+//     reset's own), lock the same rows in each statement's own order. That
+//     is a deadlock in theory only.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes

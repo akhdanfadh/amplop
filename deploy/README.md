@@ -452,24 +452,57 @@ SeaweedFS is back.
 
 ## Administrator recovery
 
-For an administrator who lost their password, authenticator, and backup
-codes:
+`amplop recover-admin` restores an administrator who lost their
+password, authenticator, and backup codes. Only a trusted host operator
+should run it. Before recovering another administrator, verify who they
+are through your own process. The command trusts whoever can write to
+the database: it asks for no amplop session, old password, two-factor
+code, or setup token. Members cannot be recovered this way.
+
+An administrator who only forgot their password can use password reset
+instead, once their email address is verified. Setup does not verify
+the first administrator's address, so one who forgets their password
+before verifying it needs this command.
+
+With amplop running:
 
 ```sh
 docker compose exec amplop amplop recover-admin admin@example.com
 ```
 
 It asks for the new password twice without echoing it, shows what it
-will change, and asks to continue. To supply the password from a password
-manager instead, pipe one line in and add `-T`, which skips the
-confirmation:
-`docker compose exec -T amplop amplop recover-admin admin@example.com`. The
-administrator then signs in and sets up two-factor authentication again.
-The command also saves emails telling every active administrator of the
-recovery, which amplop sends; its last line says whether they will go
-out.
-[Administrator recovery](../backend/README.md#administrator-recovery)
-explains what the command changes.
+will change, and asks to continue; only `y` or `yes` goes ahead. To
+supply the password from a password manager instead, pipe one line in
+and add `-T`, which skips the confirmation:
+`docker compose exec -T amplop amplop recover-admin admin@example.com`.
+The line is used as it is, spaces included. Never put the password in
+arguments, environment variables, or shell history. Outside Compose, run
+the same command in amplop's container with `docker exec -it`, or
+`docker exec -i` for piped input.
+
+The command replaces the password, removes two-factor authentication
+and every backup code, ends every session, unfinished sign-in, and
+password reset link, and clears the account's failed attempts. It
+records an `admin-recovered` event in the audit log and saves an email
+notice, which amplop sends to every administrator who is active by
+then. All of this commits together, or none of it does. The
+administrator then signs in with the new password and sets up
+two-factor authentication again.
+
+Recovery leaves a deactivation in place. amplop cannot deactivate an
+administrator, but one deactivated directly in the database stays unable
+to sign in: clear `users.deactivated_at` as well.
+
+The command's last line says whether the administrators will be
+emailed. If system email is not set up, or has not passed a test
+message, set it up and send a test before amplop tries, or no email
+goes out. To see whether each one went out, look for `recovery notice`
+in `docker compose logs amplop`: each line has the recipient's
+`user_id` and its `outcome`, or, for a send that failed, its error.
+
+If the command says success is unconfirmed, after an interrupt or a
+database error, check the [audit log](#audit-log) for its
+`admin-recovered` event before running it again.
 
 ## Audit log
 

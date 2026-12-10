@@ -44,30 +44,6 @@ func (q *Queries) DeleteOldTOTPAttempts(ctx context.Context, arg DeleteOldTOTPAt
 	return err
 }
 
-const deleteRecoveryTOTPAttempts = `-- name: DeleteRecoveryTOTPAttempts :execrows
-DELETE FROM totp_attempts WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoveryTOTPAttempts(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoveryTOTPAttempts, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRecoveryUserTOTP = `-- name: DeleteRecoveryUserTOTP :execrows
-DELETE FROM user_totp WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoveryUserTOTP(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoveryUserTOTP, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteTOTPAttempt = `-- name: DeleteTOTPAttempt :exec
 DELETE FROM totp_attempts WHERE id = $1
 `
@@ -116,6 +92,15 @@ type DeleteUserTOTPAttemptParams struct {
 // Confirmation removes only its owner's successful reservation.
 func (q *Queries) DeleteUserTOTPAttempt(ctx context.Context, arg DeleteUserTOTPAttemptParams) error {
 	_, err := q.db.Exec(ctx, deleteUserTOTPAttempt, arg.UserID, arg.ID)
+	return err
+}
+
+const deleteUserTOTPAttempts = `-- name: DeleteUserTOTPAttempts :exec
+DELETE FROM totp_attempts WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserTOTPAttempts(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteUserTOTPAttempts, userID)
 	return err
 }
 

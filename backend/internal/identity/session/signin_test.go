@@ -212,8 +212,8 @@ func TestPasswordRequiresTOTP(t *testing.T) {
 		{"member pending", account.RoleMember, &totp.Factor{}, SignInStepComplete, maxLifetime},
 		{"member confirmed", account.RoleMember, &totp.Factor{ConfirmedAt: &clock.now}, SignInStepTOTP, 0},
 		// An administrator without two-factor gets a short enrollment session.
-		{"admin missing", account.RoleAdmin, nil, SignInStepComplete, enrollmentSessionLifetime},
-		{"admin pending", account.RoleAdmin, &totp.Factor{}, SignInStepComplete, enrollmentSessionLifetime},
+		{"admin missing", account.RoleAdmin, nil, SignInStepComplete, EnrollmentSessionLifetime},
+		{"admin pending", account.RoleAdmin, &totp.Factor{}, SignInStepComplete, EnrollmentSessionLifetime},
 		{"admin confirmed", account.RoleAdmin, &totp.Factor{ConfirmedAt: &clock.now}, SignInStepTOTP, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -327,7 +327,7 @@ func TestSignInFirstAdmin(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SignInStepComplete, result.Step)
 	require.Len(t, store.states, 1)
-	assert.Equal(t, clock.Now().Add(enrollmentSessionLifetime), store.states[0].ExpiresAt, "enrollment access only")
+	assert.Equal(t, clock.Now().Add(EnrollmentSessionLifetime), store.states[0].ExpiresAt, "enrollment access only")
 	assert.Equal(t, store.states[0].ExpiresAt, result.ExpiresAt)
 	assert.Equal(t, device, store.states[0].Device)
 	hash, err := randomsecret.Hash(sensitive.NewText(result.Secret))

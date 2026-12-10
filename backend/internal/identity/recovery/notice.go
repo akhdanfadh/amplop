@@ -29,6 +29,11 @@ const (
 	NoticeRefused       NoticeOutcome = "failed: the mail server refused the address for good"
 )
 
+// noticeRequiresTested is the settings check a notice asks for: untested
+// settings have not shown they work, and a failing send would only be
+// retried until it gives up.
+const noticeRequiresTested = true
+
 // ErrNoticeNotSent means a recovery notice's send failed in a way worth
 // retrying. Its message names the failed step and whether the send is
 // unconfirmed, never the server's reply.
@@ -42,42 +47,30 @@ type NoticeState struct {
 	RecoveredEmail  string // empty when that account no longer exists
 }
 
-// recoveryNoticeStorage reads what a recovery notice needs.
-type recoveryNoticeStorage interface {
-	// ReadRecoveryNotice returns the [NoticeState] of the notice to the
-	// user with recipientID about the one with recoveredID, who may be the
-	// same. A missing recipient returns [account.ErrUserNotFound].
-	ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID memberid.ID) (NoticeState, error)
-
-	// ListActiveAdministrators returns the IDs of the administrators that
-	// are not deactivated, oldest first.
-	ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error)
-}
-
-type noticeSender interface {
-	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
-}
-
 // Service tells every administrator that host recovery replaced an
-// administrator's password, so someone else running it does not go
-// unnoticed: the recovered one gets a notice, the others an alert.
+// administrator's password: the recovered one gets a notice, the others
+// an alert.
+//
+// DESIGN: every administrator is told, not only the recovered one, so
+// someone else running recovery does not go unnoticed even when the
+// recovered administrator's mailbox is no longer theirs.
 type Service struct {
-	storage   recoveryNoticeStorage
-	mailer    noticeSender
+	storage   Storage
+	mailer    *systememail.Service
 	publicURL *url.URL
 }
 
 // New returns [Service] given storage, the [systememail.Service]
 // that sends, and the public URL links start with.
-func New(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *Service {
+func New(storage Storage, mailer *systememail.Service, publicURL *url.URL) *Service {
 	return &Service{storage: storage, mailer: mailer, publicURL: publicURL}
 }
 
 // Administrators returns the IDs of the administrators a recovery is
 // reported to: every active one, the recovered one included. It returns
 // storage's error.
-func (n *Service) Administrators(ctx context.Context) ([]memberid.ID, error) {
-	return n.storage.ListActiveAdministrators(ctx)
+func (s *Service) Administrators(ctx context.Context) ([]memberid.ID, error) {
+	return s.storage.ListActiveAdministrators(ctx)
 }
 
 // Send tells the administrator with recipientID about the recovery of the
@@ -90,11 +83,37 @@ func (n *Service) Administrators(ctx context.Context) ([]memberid.ID, error) {
 // with no outcome, only for a failure worth retrying: storage's,
 // [ErrNoticeNotSent] for a failed send, an unconfirmed one included, or
 // ctx's error.
-func (n *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (NoticeOutcome, error) {
+func (s *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (NoticeOutcome, error) {
 	// 1. Read the recipient now, not when the list was made: a retry or a
 	// resumed run can come long after, and workers check that an account
 	// is active before acting for it.
-	state, err := n.storage.ReadRecoveryNotice(ctx, recoveredID, recipientID)
+	state, err := s.storage.ReadRecoveryNotice(ctx, recoveredID, recipientID)
+	if outcome, err := checkRecipient(state, err); outcome != "" || err != nil {
+		return outcome, err
+	}
+
+	// 2. Write the recovered administrator's notice, or another's alert.
+	outgoing := systememail.Outgoing{To: state.RecipientEmail, RequireTested: noticeRequiresTested}
+	if recoveredID == recipientID {
+		outgoing.Purpose = "recovery notice"
+		outgoing.Subject = "Your amplop administrator account was recovered"
+		outgoing.Body = sensitive.NewText(s.ownBody(state.RecoveredEmail, recoveredAt))
+	} else {
+		outgoing.Purpose = "recovery alert"
+		outgoing.Subject = "An amplop administrator account was recovered"
+		outgoing.Body = sensitive.NewText(s.alertBody(state.RecoveredEmail, recoveredAt))
+	}
+
+	// 3. Send it, and turn a failure retrying cannot fix into an outcome.
+	_, err = s.mailer.Send(ctx, outgoing)
+	return sendOutcome(err)
+}
+
+// checkRecipient returns how a notice ends for the recipient storage read
+// as state, or failed to read with err: [NoticeNoRecipient] for one
+// missing or deactivated, storage's other error, or neither when the
+// notice can go.
+func checkRecipient(state NoticeState, err error) (NoticeOutcome, error) {
 	if errors.Is(err, account.ErrUserNotFound) {
 		return NoticeNoRecipient, nil
 	}
@@ -104,34 +123,35 @@ func (n *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt
 	if !state.RecipientActive {
 		return NoticeNoRecipient, nil
 	}
+	return "", nil
+}
 
-	// 2. Write the recovered administrator's notice, or another's alert.
-	outgoing := systememail.Outgoing{
-		To: state.RecipientEmail,
-		// Untested settings have not shown they work; a failing send would
-		// only be retried until it gives up.
-		RequireTested: true,
-	}
-	if recoveredID == recipientID {
-		outgoing.Purpose = "recovery notice"
-		outgoing.Subject = "Your amplop administrator account was recovered"
-		outgoing.Body = sensitive.NewText(n.ownBody(state.RecoveredEmail, recoveredAt))
-	} else {
-		outgoing.Purpose = "recovery alert"
-		outgoing.Subject = "An amplop administrator account was recovered"
-		outgoing.Body = sensitive.NewText(n.alertBody(state.RecoveredEmail, recoveredAt))
-	}
-
-	// 3. Send it, and turn a failure retrying cannot fix into an outcome.
-	_, err = n.mailer.Send(ctx, outgoing)
+// settingsOutcome returns the outcome that ends a notice when err is a
+// settings check's error: [NoticeNotConfigured], [NoticeNotTested], or ""
+// for any other err.
+func settingsOutcome(err error) NoticeOutcome {
 	switch {
-	case err == nil:
-		return NoticeSent, nil
 	case errors.Is(err, systememail.ErrNotConfigured):
-		return NoticeNotConfigured, nil
+		return NoticeNotConfigured
 	case errors.Is(err, systememail.ErrNotTested):
-		return NoticeNotTested, nil
-	case errors.Is(err, systememail.ErrPasswordUnreadable), errors.Is(err, emailaddress.ErrInvalid):
+		return NoticeNotTested
+	}
+	return ""
+}
+
+// sendOutcome returns how a notice ends after a send that returned err:
+// [NoticeSent] for none, the outcome of a failure no retry can fix (settings
+// missing or untested, an address or saved password that cannot work, a
+// recipient the mail server refused with a 5xx reply), or an error to
+// retry, which names the failed step and never quotes the server's reply.
+func sendOutcome(err error) (NoticeOutcome, error) {
+	if err == nil {
+		return NoticeSent, nil
+	}
+	if outcome := settingsOutcome(err); outcome != "" {
+		return outcome, nil
+	}
+	if errors.Is(err, systememail.ErrPasswordUnreadable) || errors.Is(err, emailaddress.ErrInvalid) {
 		return NoticeUnsendable, nil
 	}
 
@@ -143,9 +163,8 @@ func (n *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt
 		return NoticeRefused, nil
 	}
 
-	// 4. Return any other failure, to be retried: it may pass, an
-	// unconfirmed send included, and a second copy of this notice costs
-	// less than none.
+	// Any other failure is retried: it may pass, an unconfirmed send
+	// included, and a second copy of this notice costs less than none.
 	if isSendError {
 		// The server's reply can quote what amplop sent it, the SMTP password
 		// included, and DBOS keeps this error with the run; system email has
@@ -166,16 +185,16 @@ func on(at time.Time) string {
 
 // ownBody returns the plain-text notice to the recovered administrator,
 // whose address is email, recovered at recoveredAt.
-func (n *Service) ownBody(email string, recoveredAt time.Time) string {
-	signIn := *n.publicURL
+func (s *Service) ownBody(email string, recoveredAt time.Time) string {
+	signIn := *s.publicURL
 	signIn.Path = "/sign-in"
-	security := *n.publicURL
+	security := *s.publicURL
 	security.Path = "/security"
 
 	var b strings.Builder
 	b.WriteString(on(recoveredAt))
 	b.WriteString(", someone with access to the server that runs amplop at ")
-	b.WriteString(n.publicURL.String())
+	b.WriteString(s.publicURL.String())
 	b.WriteString(" used host recovery on your administrator account, ")
 	b.WriteString(email)
 	b.WriteString(". It:\n\n")
@@ -197,7 +216,7 @@ func (n *Service) ownBody(email string, recoveredAt time.Time) string {
 // alertBody returns the plain-text alert to another administrator about
 // the recovery at recoveredAt of the account with email, empty when that
 // account no longer exists.
-func (n *Service) alertBody(email string, recoveredAt time.Time) string {
+func (s *Service) alertBody(email string, recoveredAt time.Time) string {
 	recovered := "an administrator account"
 	if email != "" {
 		recovered = "the administrator account " + email
@@ -206,7 +225,7 @@ func (n *Service) alertBody(email string, recoveredAt time.Time) string {
 	var b strings.Builder
 	b.WriteString(on(recoveredAt))
 	b.WriteString(", someone with access to the server that runs amplop at ")
-	b.WriteString(n.publicURL.String())
+	b.WriteString(s.publicURL.String())
 	b.WriteString(" used host recovery on ")
 	b.WriteString(recovered)
 	b.WriteString(". It replaced that account's password with one they chose, ")

@@ -72,7 +72,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	sessions := session.NewService(db, account.New(db), throttle, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
-	setups := setup.New(db, setupToken.Reveal(), now)
+	setups := setup.New(db, sessions, throttle, setupToken, now)
 
 	return &Area{
 		api: identityapi.Services{
@@ -91,8 +91,6 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			TOTP:                    totp.NewService(db, keys, sessions, totp.NewVerifier(now), codeThrottle, now),
 			Setup:                   setups,
 			Session:                 sessions,
-			FirstAdminSignIn:        sessions,
-			Throttle:                throttle,
 			Now:                     now,
 		},
 		jobs: identityjobs.Services{

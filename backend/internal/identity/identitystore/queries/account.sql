@@ -19,6 +19,11 @@ RETURNING id, email, role;
 SELECT id, email, role, password_hash FROM users
 WHERE email = @email;
 
+-- name: LockUser :one
+-- Locks one member's row for a write that must see the account as it is
+-- now and keep it so until commit, e.g. a role checked before a recovery.
+SELECT id, email, role, deactivated_at FROM users WHERE id = @user_id FOR UPDATE;
+
 -- name: LockSignInUser :one
 -- Compare password proof with the current hash while recovery shares this lock,
 -- and see a deactivation that committed while the password was checked.

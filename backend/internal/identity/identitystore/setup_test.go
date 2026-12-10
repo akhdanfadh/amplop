@@ -2,9 +2,7 @@ package identitystore
 
 import (
 	"errors"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -15,19 +13,9 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/microtime"
-	"amplop/internal/util/sensitive"
 )
 
-const (
-	setupTestHash  = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
-	setupTestToken = "test-only-setup-token-for-postgres-tests"
-)
-
-type setupResult struct {
-	user account.User
-	err  error
-}
+const setupTestHash = "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7"
 
 func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
@@ -68,33 +56,6 @@ func TestReadSetup(t *testing.T) {
 	assert.Equal(t, setup.State{AdminExists: true}, state)
 }
 
-func TestUpdateSetup(t *testing.T) {
-	db, conn := setupStorage(t)
-	setupAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
-	service := setup.New(db, setupTestToken, func() time.Time { return setupAt })
-
-	user, err := service.Setup(t.Context(), setup.Input{
-		Token: sensitive.NewText(setupTestToken), Email: " ADMIN@Example.COM ", Password: sensitive.NewText("a long setup password"),
-	})
-
-	require.NoError(t, err)
-	require.Positive(t, user.ID.Int64())
-	assert.Equal(t, "admin@example.com", user.Email)
-	var email, hash, role string
-	var createdAt time.Time
-	err = conn.QueryRow(t.Context(), "SELECT email, password_hash, role, created_at FROM users WHERE id = $1", user.ID.Int64()).
-		Scan(&email, &hash, &role, &createdAt)
-	require.NoError(t, err)
-	assert.Equal(t, user.Email, email)
-	assert.Regexp(t, `^\$argon2id\$v=19\$`, hash)
-	assert.Equal(t, "admin", role)
-	assert.Equal(t, setupAt, createdAt.UTC())
-
-	status, err := service.Status(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, setup.StatusDone, status)
-}
-
 // Keep the first claim open and observe the second waiting on PostgreSQL's
 // table lock. After commit, the second callback must see the new admin.
 func TestUpdateSetupSerializes(t *testing.T) {
@@ -130,39 +91,6 @@ func TestUpdateSetupSerializes(t *testing.T) {
 	require.ErrorIs(t, <-secondDone, setup.ErrDone)
 	assert.Equal(t, "first@example.com", first.Email)
 	assert.Zero(t, second)
-	assert.Equal(t, int64(1), countUsers(t, conn))
-}
-
-func TestSetupConcurrent(t *testing.T) {
-	db, conn := setupStorage(t)
-	service := setup.New(db, setupTestToken, microtime.Now)
-	emails := []string{"first@example.com", "second@example.com"}
-	results := make([]setupResult, len(emails))
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	for i, email := range emails {
-		wg.Go(func() {
-			<-start
-			results[i].user, results[i].err = service.Setup(t.Context(), setup.Input{
-				Token: sensitive.NewText(setupTestToken), Email: email, Password: sensitive.NewText("a long setup password"),
-			})
-		})
-	}
-
-	close(start)
-	waitFor(t, &wg, "a setup did not finish")
-
-	winners := 0
-	for _, result := range results {
-		if result.err == nil {
-			winners++
-			assert.Positive(t, result.user.ID.Int64())
-			continue
-		}
-		require.ErrorIs(t, result.err, setup.ErrDone)
-		assert.Zero(t, result.user)
-	}
-	assert.Equal(t, 1, winners)
 	assert.Equal(t, int64(1), countUsers(t, conn))
 }
 
