@@ -20,9 +20,8 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (recovery.Change, error)) (recovery.Result, error) {
-	var result recovery.Result
-	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (recovery.Change, error)) error {
+	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the user, as TOTP writes do.
@@ -39,41 +38,31 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		if err != nil {
 			return err
 		}
-		result.BackupCodes, err = queries.CountUserBackupCodes(ctx, userID)
-		if err != nil {
-			return fmt.Errorf("count recovery backup codes: %w", err)
-		}
 
 		// 3. Replace the password and clear every other way in.
 		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
 		// Removing the factor cascades to backup codes, without decrypting secrets.
-		result.Factors, err = queries.DeleteRecoveryUserTOTP(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteRecoveryUserTOTP(ctx, userID); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
-		result.Sessions, err = queries.DeleteRecoverySessions(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteRecoverySessions(ctx, userID); err != nil {
 			return fmt.Errorf("end recovery sessions: %w", err)
 		}
-		result.Challenges, err = queries.DeleteUserSignInChallenges(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteUserSignInChallenges(ctx, userID); err != nil {
 			return fmt.Errorf("remove recovery challenges: %w", err)
 		}
-		result.TOTPAttempts, err = queries.DeleteRecoveryTOTPAttempts(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteRecoveryTOTPAttempts(ctx, userID); err != nil {
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
 		}
 		// Saved emails and throttle keys share emailaddress.Parse's form.
-		result.SignInAttempts, err = queries.DeleteRecoverySignInAttempts(ctx, &row.Email)
-		if err != nil {
+		if _, err := queries.DeleteRecoverySignInAttempts(ctx, &row.Email); err != nil {
 			return fmt.Errorf("clear recovery sign-in attempts: %w", err)
 		}
 		// A link sent before recovery could otherwise set a password the
 		// operator did not choose, before the administrator enrolls TOTP.
-		result.ResetLinks, err = queries.DeleteUserPasswordResetLinks(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID); err != nil {
 			return fmt.Errorf("delete recovery reset links: %w", err)
 		}
 
@@ -89,10 +78,6 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 		return nil
 	})
-	if err != nil {
-		return recovery.Result{}, err
-	}
-	return result, nil
 }
 
 // ReadRecoveryNotice implements the recovery notice's storage: the current

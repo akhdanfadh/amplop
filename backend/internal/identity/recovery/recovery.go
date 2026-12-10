@@ -19,17 +19,6 @@ import (
 // ErrForbidden means the account to recover is not an administrator.
 var ErrForbidden = errors.New("recovery requires an administrator")
 
-// Result contains only counts of removed authentication data.
-type Result struct {
-	Factors        int64
-	BackupCodes    int64
-	Sessions       int64
-	Challenges     int64
-	TOTPAttempts   int64
-	SignInAttempts int64
-	ResetLinks     int64 // password reset links, deleted so none can undo the recovery
-}
-
 // Change is what [Service.Recover] saves: the new password's hash and
 // when the recovery happens, which its audit event records and its notice
 // reports.
@@ -45,7 +34,7 @@ type recoveryStore interface {
 	// returned hash, clears authentication data, records an audit event at
 	// the returned time, and saves the recovery notice for the worker,
 	// atomically.
-	UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (Change, error)) (Result, error)
+	UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (Change, error)) error
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.
@@ -66,22 +55,22 @@ func NewService(storage recoveryStore, now func() time.Time) *Service {
 
 // Recover replaces an administrator's password and removes old authentication data.
 // Administrator access requires fresh TOTP enrollment through the web app.
-func (s *Service) Recover(ctx context.Context, email, password string) (Result, error) {
+func (s *Service) Recover(ctx context.Context, email, password string) error {
 	// 1. Refuse a target that is not an administrator.
 	user, err := s.Administrator(ctx, email)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 
 	// 2. Refuse a password that breaks the rule.
 	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
-		return Result{}, err
+		return err
 	}
 
 	// 3. Finish Argon2id before acquiring the user lock.
 	hash, err := passwordhash.New(ctx, sensitive.NewText(password))
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 
 	// 4. Under the user's lock, check the role again and replace the

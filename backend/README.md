@@ -1891,8 +1891,9 @@ challenges, clears that account's code and sign-in attempt rows, deletes its
 password reset links, records an `admin-recovered` event in `audit_events`,
 and saves the [recovery notice](#recovery-notice) for the worker, with that
 event's time. These writes commit together: a recovery that fails saves no
-notice, and one that succeeds always has one. Counts are printed without
-secrets, followed by whether the administrators will be emailed:
+notice, and one that succeeds always has one. A fixed summary of what
+changed is printed, followed by whether the administrators will be
+emailed:
 
 ```text
 Every active administrator will be emailed about this recovery once the worker runs.

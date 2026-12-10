@@ -32,9 +32,9 @@ func (f *recoveryService) Administrator(_ context.Context, email string) (accoun
 	f.email = email
 	return account.User{Email: "admin@example.com", Role: account.RoleAdmin}, f.findErr
 }
-func (f *recoveryService) Recover(_ context.Context, email, password string) (recovery.Result, error) {
+func (f *recoveryService) Recover(_ context.Context, email, password string) error {
 	f.email, f.password = email, password
-	return recovery.Result{Factors: 1, BackupCodes: 4, Sessions: 2, Challenges: 3, TOTPAttempts: 20, SignInAttempts: 5, ResetLinks: 6}, f.recoverErr
+	return f.recoverErr
 }
 
 func TestRecoveryStdin(t *testing.T) {
@@ -46,9 +46,7 @@ func TestRecoveryStdin(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "  a recovery password  ", service.password)
-	assert.Contains(t, output.String(), "4 backup codes removed")
-	assert.Contains(t, output.String(), "2 sessions ended")
-	assert.Contains(t, output.String(), "6 password reset links cleared")
+	assert.Contains(t, output.String(), "Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n")
 	assert.Contains(t, output.String(), "set up TOTP")
 	assert.NotContains(t, output.String(), service.password)
 	assert.NotContains(t, output.String(), "Continue?")

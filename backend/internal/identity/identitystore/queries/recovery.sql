@@ -2,9 +2,6 @@
 -- The owner lock is shared with enrollment and sign-in writes.
 SELECT id, email, role FROM users WHERE id = @user_id FOR UPDATE;
 
--- name: CountUserBackupCodes :one
-SELECT count(*) FROM totp_backup_codes WHERE user_id = @user_id;
-
 -- name: ReadRecoveryNotice :one
 -- One recovery notice: the recipient's current email and whether they are
 -- active, and the recovered account's email, NULL when it is gone. The two

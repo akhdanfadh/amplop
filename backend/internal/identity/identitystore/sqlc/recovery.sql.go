@@ -9,17 +9,6 @@ import (
 	"context"
 )
 
-const countUserBackupCodes = `-- name: CountUserBackupCodes :one
-SELECT count(*) FROM totp_backup_codes WHERE user_id = $1
-`
-
-func (q *Queries) CountUserBackupCodes(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserBackupCodes, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const listActiveAdministrators = `-- name: ListActiveAdministrators :many
 SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id
 `

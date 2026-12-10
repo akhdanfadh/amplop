@@ -45,31 +45,30 @@ func (f *recoveryStorage) ReadCredentials(_ context.Context, email string) (acco
 	return account.Credentials{User: f.user}, f.readErr
 }
 
-func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(account.User) (Change, error)) (Result, error) {
+func (f *recoveryStorage) UpdateRecovery(_ context.Context, _ int64, update func(account.User) (Change, error)) error {
 	user := f.user
 	if f.locked != nil {
 		user = *f.locked
 	}
 	change, err := update(user)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	if f.writeErr != nil {
-		return Result{}, f.writeErr
+		return f.writeErr
 	}
 	f.hash, f.at = change.PasswordHash, change.At
-	return Result{Sessions: 2}, nil
+	return nil
 }
 
 func TestRecovery(t *testing.T) {
 	storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}}
 	password := "a new recovery password"
 
-	result, err := NewService(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
+	err := NewService(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
 
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", storage.email)
-	assert.Equal(t, int64(2), result.Sessions)
 	match, err := passwordhash.From(storage.hash).Verify(t.Context(), sensitive.NewText(password))
 	require.NoError(t, err)
 	assert.True(t, match)
@@ -101,10 +100,9 @@ func TestRecoveryRejected(t *testing.T) {
 
 			password := cmp.Or(c.password, "a new recovery password")
 
-			result, err := NewService(storage, recoveryClock).Recover(t.Context(), email, password)
+			err := NewService(storage, recoveryClock).Recover(t.Context(), email, password)
 
 			require.ErrorIs(t, err, c.want)
-			assert.Zero(t, result)
 			assert.Empty(t, storage.hash)
 		})
 	}

@@ -23,7 +23,7 @@ import (
 
 type adminRecovery interface {
 	Administrator(context.Context, string) (account.User, error)
-	Recover(context.Context, string, string) (recovery.Result, error)
+	Recover(context.Context, string, string) error
 	NoticeBlocker(context.Context) (recovery.NoticeOutcome, error)
 }
 
@@ -89,18 +89,14 @@ func runRecovery(ctx context.Context, email string, service adminRecovery, conso
 	}
 
 	// 3. Recover, saving the notice in the same transaction.
-	result, err := service.Recover(ctx, email, password)
-	if err != nil {
+	if err := service.Recover(ctx, email, password); err != nil {
 		return recoveryError(err)
 	}
 
 	// 4. Report what changed, then whether the administrators will be emailed.
-	if _, err = fmt.Fprintf(console.Output,
-		"Password replaced. %d TOTP factors and %d backup codes removed. %d sessions ended.\n"+
-			"%d sign-in challenges, %d TOTP attempts, %d sign-in attempts, and %d password reset links cleared.\n"+
-			"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n",
-		result.Factors, result.BackupCodes, result.Sessions,
-		result.Challenges, result.TOTPAttempts, result.SignInAttempts, result.ResetLinks); err != nil {
+	if _, err := fmt.Fprint(console.Output,
+		"Password replaced. Two-factor authentication and its backup codes are removed. Every session, unfinished sign-in and password reset link is ended.\n"+
+			"Sign in, then set up TOTP, which amplop asks for at once, to restore administrator access.\n"); err != nil {
 		return errors.New("recovery completed, but could not write the summary")
 	}
 	if _, err := fmt.Fprintln(console.Output, noticeLine(ctx, service)); err != nil {
