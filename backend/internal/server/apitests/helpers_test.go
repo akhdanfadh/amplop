@@ -232,6 +232,127 @@ func conversationSubjects(t *testing.T, api *servertest.Copy, member *http.Clien
 	return subjects
 }
 
+// listedConversation is what a test reads of one conversation in a list,
+// or in an action's or a change's answer.
+type listedConversation struct {
+	ID           uuid.UUID
+	Date         time.Time
+	Subject      string
+	MessageCount int `json:"messageCount"`
+	Participants []struct{ Name, Address string }
+	Unread       bool
+	Starred      bool
+	Inbox        bool
+	Sent         bool
+	AllMail      bool        `json:"allMail"`
+	LabelIDs     []uuid.UUID `json:"labelIds"`
+}
+
+// listConversations returns member's conversations as api lists them for
+// query, e.g. "place=inbox", in their order.
+func listConversations(t testing.TB, api *servertest.Copy, member *http.Client, query string) []listedConversation {
+	t.Helper()
+	var list struct {
+		Data struct{ Conversations []listedConversation }
+	}
+	getJSON(t, member, api.URL.JoinPath("/api/v0/conversations").String()+"?"+query, http.StatusOK, &list)
+	return list.Data.Conversations
+}
+
+// conversationsIn returns member's conversations in place, e.g. inbox, as
+// api lists them, by subject.
+func conversationsIn(t testing.TB, api *servertest.Copy, member *http.Client, place string) map[string]listedConversation {
+	t.Helper()
+	bySubject := map[string]listedConversation{}
+	for _, c := range listConversations(t, api, member, "place="+place) {
+		bySubject[c.Subject] = c
+	}
+	return bySubject
+}
+
+// sendJSON sends body as JSON to target with method and client, and returns
+// the answer's status and body.
+func sendJSON(t testing.TB, client *http.Client, method, target, body string) (int, []byte) {
+	t.Helper()
+	return sendRequest(t, client, jsonRequest(t, method, target, body))
+}
+
+// jsonRequest returns a request of method to target with body, sent as
+// JSON unless empty.
+func jsonRequest(t testing.TB, method, target, body string) *http.Request {
+	t.Helper()
+	request, err := http.NewRequest(method, target, strings.NewReader(body))
+	require.NoError(t, err)
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	return request
+}
+
+// awayAnswer is what a request sent on a goroutine of its own got back.
+type awayAnswer struct {
+	status int
+	body   []byte
+	err    error
+}
+
+// sendAway sends request with client on a goroutine of its own, e.g. one
+// that waits for a held Gmail reply, and returns where its answer
+// arrives. The goroutine may not fail the test, so an error arrives in
+// the answer for the test to check.
+func sendAway(client *http.Client, request *http.Request) <-chan awayAnswer {
+	answered := make(chan awayAnswer, 1)
+	go func() {
+		resp, err := client.Do(request)
+		if err != nil {
+			answered <- awayAnswer{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		answered <- awayAnswer{status: resp.StatusCode, body: body, err: err}
+	}()
+	return answered
+}
+
+// problemOf returns the type of the problem raw holds, and the location of
+// its first input error, empty for none.
+func problemOf(t testing.TB, raw []byte) (string, string) {
+	t.Helper()
+	var problem struct {
+		Type   string
+		Errors []struct{ Location string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &problem), string(raw))
+	if len(problem.Errors) == 0 {
+		return problem.Type, ""
+	}
+	return problem.Type, problem.Errors[0].Location
+}
+
+// inputMessageOf returns the message of the first input error of the
+// problem raw holds, empty for none.
+func inputMessageOf(t testing.TB, raw []byte) string {
+	t.Helper()
+	var problem struct {
+		Errors []struct{ Message string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &problem), string(raw))
+	if len(problem.Errors) == 0 {
+		return ""
+	}
+	return problem.Errors[0].Message
+}
+
+// gmailLabels returns the labels of the message id at Gmail, read with
+// mail.
+func gmailLabels(t testing.TB, mail *gmail.Service, id string) []string {
+	t.Helper()
+	message, err := mail.Users.Messages.Get("me", id).Format("minimal").Do()
+	require.NoError(t, err)
+	return message.LabelIds
+}
+
 // messageStatus returns the status of member's outgoing message id, as api
 // gives it.
 func messageStatus(t *testing.T, api *servertest.Copy, member *http.Client, id uuid.UUID) string {

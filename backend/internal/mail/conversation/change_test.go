@@ -288,3 +288,43 @@ func TestApplyChangesInvalid(t *testing.T) {
 	}
 	assert.Empty(t, provider.calls)
 }
+
+// A change names its places by the provider IDs of the conversation's own
+// account, and keeps its marks; a place that account lacks is a label not
+// found.
+func TestModificationOf(t *testing.T) {
+	const account, other = int64(1), int64(2)
+	labelHome := Place{Mailbox: uuid.MustParse("00000000-0000-4000-8000-0000000000f2")}
+	mailboxes := []PlaceMailbox{
+		{AccountID: account, Place: inInbox, ProviderID: "INBOX"},
+		{AccountID: account, Place: labelWork, ProviderID: "Label_1"},
+		{AccountID: other, Place: inInbox, ProviderID: "INBOX-2"},
+		{AccountID: other, Place: labelHome, ProviderID: "Label_2"},
+	}
+	for name, c := range map[string]struct {
+		change Change
+		want   Modification
+		err    error
+	}{
+		"places and marks": {
+			Change{Add: []Place{labelWork}, Remove: []Place{inInbox}, Starred: MarkSet, Unread: MarkCleared},
+			Modification{AddMailboxes: []string{"Label_1"}, RemoveMailboxes: []string{"INBOX"}, Starred: MarkSet, Unread: MarkCleared},
+			nil,
+		},
+		"marks alone": {
+			Change{Starred: MarkCleared},
+			Modification{AddMailboxes: []string{}, RemoveMailboxes: []string{}, Starred: MarkCleared},
+			nil,
+		},
+		"another account's label to add":    {Change{Add: []Place{labelHome}}, Modification{}, ErrLabelNotFound},
+		"another account's label to remove": {Change{Remove: []Place{labelHome}}, Modification{}, ErrLabelNotFound},
+		"a view the account lacks":          {Change{Add: []Place{inSpam}}, Modification{}, ErrLabelNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			modification, err := modificationOf(c.change, account, mailboxes)
+
+			require.ErrorIs(t, err, c.err)
+			assert.Equal(t, c.want, modification)
+		})
+	}
+}

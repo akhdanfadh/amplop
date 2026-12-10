@@ -480,3 +480,32 @@ func TestApplyInvalid(t *testing.T) {
 		})
 	}
 }
+
+// Taking a token failed: an account gone refuses its threads as not
+// found, one whose grant ended as needing a reconnect, and a refresh that
+// failed or ran out of time as failed; any other error fails the action.
+func TestTokenReason(t *testing.T) {
+	for name, c := range map[string]struct {
+		err     error
+		want    Reason
+		refused bool
+	}{
+		"none":                {nil, "", false},
+		"account gone":        {connectedaccount.ErrNotFound, ReasonNotFound, true},
+		"account deactivated": {connectedaccount.ErrDeactivated, ReasonNotFound, true},
+		"grant ended":         {connectedaccount.ErrNeedsReconnect, ReasonNeedsReconnect, true},
+		"token unreadable":    {connectedaccount.ErrTokenUnreadable, ReasonNeedsReconnect, true},
+		"refresh failed":      {connectedaccount.ErrRefreshFailed, ReasonFailed, true},
+		"credential changed":  {connectedaccount.ErrCredentialChanged, ReasonFailed, true},
+		"out of time":         {context.DeadlineExceeded, ReasonFailed, true},
+		"wrapped":             {fmt.Errorf("token: %w", connectedaccount.ErrNeedsReconnect), ReasonNeedsReconnect, true},
+		"another error":       {errors.New("database down"), "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reason, refused := tokenReason(c.err)
+
+			assert.Equal(t, c.want, reason)
+			assert.Equal(t, c.refused, refused)
+		})
+	}
+}
