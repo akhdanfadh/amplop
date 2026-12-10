@@ -14,6 +14,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/util/providerbudget"
 )
 
 // The member's account 1 has Work, Work/Projects, and Home; account 2 is
@@ -220,13 +221,13 @@ func TestWriteTokenRefused(t *testing.T) {
 // A provider slower than the budget is busy; the mailboxes are still
 // listed and saved after, with the caller's time.
 func TestWriteBudget(t *testing.T) {
-	budget := providerBudget
-	providerBudget = 10 * time.Millisecond
-	t.Cleanup(func() { providerBudget = budget })
+	// A caller whose deadline leaves the budget 10 ms past the reserve.
+	ctx, cancel := context.WithTimeout(t.Context(), providerbudget.Reserve+10*time.Millisecond)
+	defer cancel()
 	storage, provider := newWorld()
 	provider.slow = true
 
-	_, err := newTestService(storage, provider).Edit(t.Context(), member, idHome, "House", uuid.Nil())
+	_, err := newTestService(storage, provider).Edit(ctx, member, idHome, "House", uuid.Nil())
 
 	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
 	assert.Equal(t, 1, storage.saves)

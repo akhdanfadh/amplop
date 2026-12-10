@@ -16,13 +16,12 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/microtime"
+	"amplop/internal/mail/util/providerbudget"
 )
 
 // MaxNameLength is how many characters a label's own name holds at most,
@@ -140,16 +139,6 @@ type Provider interface {
 	// leaving every mailbox above it.
 	DeleteMailbox(ctx context.Context, token connectedaccount.AccessToken, id string) error
 }
-
-// providerBudget is how long a label change waits on its provider at
-// most, amplop's choice, as conversation actions wait.
-var providerBudget = 7 * time.Second
-
-// providerReserve is how much of the caller's deadline a change keeps for
-// listing the mailboxes after, saving them, and answering, amplop's choice:
-// with a request's 10 seconds, [providerBudget] fits whole when the request
-// started on time.
-var providerReserve = 3 * time.Second
 
 // Service changes a member's labels at their provider, then saves the
 // account's mailboxes as the provider lists them after.
@@ -313,10 +302,10 @@ func (s *Service) readLabel(ctx context.Context, userID int64, id uuid.UUID) (La
 }
 
 // write takes a token for accountID and calls change with it within
-// [providerBudget], then lists the account's mailboxes at the provider and
-// saves them, whether or not change succeeded. It returns userID's labels
-// of the account after, and change's error when it failed, else the
-// error of listing or saving.
+// [providerbudget.Budget], then lists the account's mailboxes at the
+// provider and saves them, whether or not change succeeded. It returns
+// userID's labels of the account after, and change's error when it
+// failed, else the error of listing or saving.
 //
 // DESIGN: the list after is saved even after a failure, so amplop shows
 // whatever part of the change the provider kept, e.g. the labels a delete
@@ -325,7 +314,7 @@ func (s *Service) readLabel(ctx context.Context, userID int64, id uuid.UUID) (La
 // this change and saves after it shows the old ones until the next sync,
 // which is accepted.
 func (s *Service) write(ctx context.Context, userID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
-	budget, cancel := budgetOf(ctx)
+	budget, cancel := providerbudget.Within(ctx)
 	defer cancel()
 
 	// 1. Take a token; an account its provider can't be reached for stops
@@ -364,16 +353,6 @@ func (s *Service) save(ctx context.Context, accountID int64, token connectedacco
 		return fmt.Errorf("list mailboxes after label change: %w", err)
 	}
 	return s.storage.SaveMailboxes(ctx, accountID, mailboxes)
-}
-
-// budgetOf returns ctx ending after [providerBudget], or earlier to keep
-// [providerReserve] of ctx's own deadline.
-func budgetOf(ctx context.Context) (context.Context, context.CancelFunc) {
-	end := microtime.Now().Add(providerBudget)
-	if deadline, ok := ctx.Deadline(); ok && deadline.Add(-providerReserve).Before(end) {
-		end = deadline.Add(-providerReserve)
-	}
-	return context.WithDeadline(ctx, end)
 }
 
 // busy returns err, from a call made within budget, as wrapping

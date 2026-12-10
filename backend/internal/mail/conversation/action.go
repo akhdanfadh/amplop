@@ -5,14 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"time"
 	"uuid"
 
 	"golang.org/x/sync/errgroup"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/microtime"
+	"amplop/internal/mail/util/providerbudget"
 )
 
 // ========================
@@ -59,13 +58,13 @@ func (a Action) OnNewest() bool {
 }
 
 // MaxActionIDs is how many conversations one action or change reaches at
-// most, amplop's choice: half of what actionBudget fits at the slowest rate
-// measured, so Gmail at twice as slow still fits. Against a Gmail account at
-// actionConcurrency (2026-11-16), Gmail changed about 9 threads a second, 7
-// at its slowest (50 in 6.9 s); 100 in one action left 42 unchanged at the
-// budget. Each costs a provider call, e.g. a Gmail call of 5, 10, or 20 of
-// the member's 6,000 quota units a minute (Gmail's usage limits). A client
-// acts on more in requests of this many.
+// most, amplop's choice: half of what [providerbudget.Budget] fits at the
+// slowest rate measured, so Gmail at twice as slow still fits. Against a
+// Gmail account at actionConcurrency (2026-11-16), Gmail changed about 9
+// threads a second, 7 at its slowest (50 in 6.9 s); 100 in one action
+// left 42 unchanged at the budget. Each costs a provider call, e.g. a
+// Gmail call of 5, 10, or 20 of the member's 6,000 quota units a minute
+// (Gmail's usage limits). A client acts on more in requests of this many.
 const MaxActionIDs = 25
 
 // Errors of [ActionService.Apply] a caller shows the member.
@@ -193,16 +192,6 @@ type threadCall func(ctx context.Context, token connectedaccount.AccessToken, th
 // Applying an action
 // ========================
 
-// actionBudget is how long an action waits on its provider at most,
-// amplop's choice: a thread not changed by then is refused as failed.
-var actionBudget = 7 * time.Second
-
-// actionReserve is how much of the caller's deadline an action keeps for
-// its writes and answer after the provider, amplop's choice: with a
-// request's 10 seconds, [actionBudget] fits whole when the request started
-// on time.
-var actionReserve = 3 * time.Second
-
 // actionConcurrency bounds one account's provider calls in flight, amplop's
 // choice, as package google bounds its fetches: providers limit a user's
 // concurrent requests, Gmail at a number it does not publish.
@@ -291,7 +280,7 @@ func (a *ActionService) run(ctx context.Context, userID int64, ids []uuid.UUID, 
 		outcomes = append(outcomes, accountOutcome{accountID: accountID, threads: accountThreads})
 	}
 	group, groupCtx := errgroup.WithContext(ctx)
-	budget, cancel := providerBudget(groupCtx)
+	budget, cancel := providerbudget.Within(groupCtx)
 	defer cancel()
 	for i := range outcomes {
 		group.Go(func() error {
@@ -324,17 +313,6 @@ func (a *ActionService) run(ctx context.Context, userID int64, ids []uuid.UUID, 
 		}
 	}
 	return applied, nil
-}
-
-// providerBudget returns ctx ending after [actionBudget], or earlier to
-// keep [actionReserve] of ctx's own deadline; already ended when that has
-// passed.
-func providerBudget(ctx context.Context) (context.Context, context.CancelFunc) {
-	end := microtime.Now().Add(actionBudget)
-	if deadline, ok := ctx.Deadline(); ok && deadline.Add(-actionReserve).Before(end) {
-		end = deadline.Add(-actionReserve)
-	}
-	return context.WithDeadline(ctx, end)
 }
 
 // accountOutcome is one account's part of an action: its threads, and
@@ -401,25 +379,19 @@ func (a *ActionService) applyAccount(ctx, budget context.Context, call threadCal
 	for i, thread := range outcome.threads {
 		group.Go(func() error {
 			changed, err := call(budget, token, thread)
-			switch {
-			case ctx.Err() != nil:
+			if ctx.Err() != nil {
 				return ctx.Err()
-			case err != nil && len(changed) > 0:
-				// The provider kept part of the change: written, the row
-				// shows where the thread stands, and the undo puts back
-				// only that part.
+			}
+			result := resultOf(changed, err)
+			switch result {
+			case resultPartly:
 				a.logger.WarnContext(ctx, "conversation change partly applied at provider",
 					"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
-				updates[i] = changed
-			case errors.Is(err, ErrNotFound):
-				reasons[i] = ReasonNotFound
-			case err != nil:
+			case resultFailed:
 				a.logger.WarnContext(ctx, "conversation action failed at provider",
 					"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
-				reasons[i] = ReasonFailed
-			default:
-				updates[i] = changed
 			}
+			updates[i], reasons[i] = result.written(changed)
 			return nil
 		})
 	}
@@ -436,12 +408,7 @@ func (a *ActionService) applyAccount(ctx, budget context.Context, call threadCal
 			continue
 		}
 		outcome.changed = append(outcome.changed, thread.ID)
-		for _, update := range updates[i] {
-			if update.Version == 0 {
-				update.Version = version
-			}
-			written = append(written, update)
-		}
+		written = append(written, versioned(updates[i], version)...)
 	}
 	if len(outcome.changed) == 0 {
 		return nil
@@ -456,6 +423,63 @@ func (a *ActionService) applyAccount(ctx, budget context.Context, call threadCal
 		return nil
 	}
 	return err
+}
+
+// threadResult is what one provider call did to its thread.
+type threadResult uint8
+
+const (
+	// resultChanged means the provider made the change.
+	resultChanged threadResult = iota
+	// resultPartly means the provider kept part of the change before it
+	// failed: written, so the row shows where the thread stands, and the
+	// undo puts back only that part.
+	resultPartly
+	// resultNotFound means the provider no longer has the thread.
+	resultNotFound
+	// resultFailed means the provider failed, refused, or took too long.
+	resultFailed
+)
+
+// resultOf returns what a provider call that answered changed and err did
+// to its thread.
+func resultOf(changed []mailsync.MessageUpdate, err error) threadResult {
+	switch {
+	case err != nil && len(changed) > 0:
+		return resultPartly
+	case errors.Is(err, ErrNotFound):
+		return resultNotFound
+	case err != nil:
+		return resultFailed
+	default:
+		return resultChanged
+	}
+}
+
+// written returns the updates of changed a thread with result r writes,
+// and why it is refused, empty when it is not.
+func (r threadResult) written(changed []mailsync.MessageUpdate) ([]mailsync.MessageUpdate, Reason) {
+	switch r {
+	case resultNotFound:
+		return nil, ReasonNotFound
+	case resultFailed:
+		return nil, ReasonFailed
+	default:
+		return changed, ""
+	}
+}
+
+// versioned returns updates with each version the provider left out, zero,
+// set to version.
+func versioned(updates []mailsync.MessageUpdate, version uint64) []mailsync.MessageUpdate {
+	out := make([]mailsync.MessageUpdate, len(updates))
+	for i, update := range updates {
+		if update.Version == 0 {
+			update.Version = version
+		}
+		out[i] = update
+	}
+	return out
 }
 
 // ========================
