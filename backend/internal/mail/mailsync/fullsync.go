@@ -3,7 +3,6 @@ package mailsync
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"amplop/internal/mail/connectedaccount"
@@ -25,9 +24,6 @@ const (
 // already ended.
 var ErrSuperseded = errors.New("the account's sync is no longer this one")
 
-// errProvider marks an error from a [Provider] call.
-var errProvider = errors.New("provider failed")
-
 // accountAccess hands out access tokens for connected accounts and says
 // whether their provider work may still run, e.g. [connectedaccount.Service].
 // A token the provider refused is dropped by the provider's client
@@ -38,76 +34,40 @@ type accountAccess interface {
 	Check(ctx context.Context, accountID int64) error
 }
 
-// providerFailed returns err, from the provider call what, marked as the
-// provider's.
-func providerFailed(what string, err error) error {
-	return fmt.Errorf("%w: %s: %w", errProvider, what, err)
-}
-
 // Run is one full sync of an account, as each of its steps shares it.
 type Run struct {
 	// Generation is the full sync's [SyncState.Generation]; 0 before
-	// [FullSync.Start] gave it one.
+	// [FullSync.StartFullSync] gave it one.
 	Generation int
 	// Since is where the window starts: the full sync copies the messages
 	// the provider received after it.
 	Since time.Time
-	// Position is the [SyncState.Position] [FullSync.Start] saved, which the
+	// Position is the [SyncState.Position] [FullSync.StartFullSync] saved, which the
 	// run's first poll during the copy reads changes since.
 	Position string
 }
 
-// Ending is how an error from a step of a [FullSync] or a [Poll] ends the
-// sync.
-type Ending int
-
-const (
-	// EndingRetry means trying the step again may succeed: the provider or
-	// amplop failed. Past its retries, the sync fails with [FailureOf].
-	EndingRetry Ending = iota + 1
-	// EndingWait means the sync waits for the member: the account needs
-	// reconnecting, or its member is deactivated. [FullSync.Wait] records it
-	// for a full sync; a poll records nothing.
-	EndingWait
-	// EndingGone means nothing is left to record: the account was
-	// disconnected, or the sync was superseded.
-	EndingGone
-	// EndingFail means trying again cannot help, so the sync fails now with
-	// [FailureOf], e.g. on a refresh token no key opens.
-	EndingFail
-	// EndingResync means the provider no longer keeps the changes a poll
-	// asked for, so only a full sync brings the copy current.
-	EndingResync
-)
-
-// EndingOf returns how err, from a step of a [FullSync] or a [Poll], ends
-// the sync.
-func EndingOf(err error) Ending {
-	switch {
-	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrDeactivated):
-		return EndingWait
-	case errors.Is(err, connectedaccount.ErrNotFound), errors.Is(err, ErrNotFound), errors.Is(err, ErrSuperseded):
-		return EndingGone
-	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
-		return EndingFail
-	case errors.Is(err, ErrPositionExpired):
-		return EndingResync
-	default:
-		return EndingRetry
-	}
+// ListQuery asks for one page of an account's messages.
+type ListQuery struct {
+	// Since leaves out messages the provider received at or before it, by
+	// the provider's own timestamp. A provider may compare at a coarser
+	// time than it stamps, e.g. Gmail's whole seconds, so a page may hold
+	// messages just before it.
+	Since time.Time
+	// IncludeJunkAndTrash lists the messages in the mailboxes with
+	// [RoleJunk] and [RoleTrash] too; false leaves them out.
+	IncludeJunkAndTrash bool
+	// PageToken is the [MessagePage.NextPageToken] of the page before;
+	// empty for the first page.
+	PageToken string
 }
 
-// FailureOf returns the [Failure] err, from a step of a [FullSync] or a
-// [Poll], records.
-func FailureOf(err error) Failure {
-	switch {
-	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
-		return FailureTokenUnreadable
-	case errors.Is(err, errProvider), errors.Is(err, ErrProviderBusy), errors.Is(err, connectedaccount.ErrRefreshFailed):
-		return FailureProvider
-	default:
-		return FailureInternal
-	}
+// MessagePage is one page of a listing, newest first.
+type MessagePage struct {
+	// ProviderIDs are the listed messages' [Message.ProviderID]s.
+	ProviderIDs []string
+	// NextPageToken asks for the next page; empty on the last.
+	NextPageToken string
 }
 
 // MetadataOnlyRoles returns the roles of the mailboxes whose messages
@@ -118,12 +78,12 @@ func MetadataOnlyRoles() []Role {
 }
 
 // FullSync copies the last 90 days of an account's mail from its provider,
-// newest first, in steps a workflow runs in order: [FullSync.Start], then
+// newest first, in steps a workflow runs in order: [FullSync.StartFullSync], then
 // [FullSync.CopyPage] until the listing ends, then [FullSync.DeleteEarlier]
-// until none are left, then [FullSync.Finish]. The window reaches back to the
+// until none are left, then [FullSync.FinishFullSync]. The window reaches back to the
 // oldest message the copy holds, if that is older, so a full sync run again
 // after the provider lost the changes brings every stored message current. A
-// step that fails ends the full sync with [FullSync.Wait] or [FullSync.Fail],
+// step that fails ends the full sync with [FullSync.WaitFullSync] or [FullSync.FailFullSync],
 // as [EndingOf] says. Every step is safe to repeat, and each first checks
 // that the account's provider work may still run: a step that calls the
 // provider takes its own access token, so no step's output holds one.
@@ -144,12 +104,12 @@ func NewFullSync(storage Storage, provider Provider, access accountAccess, now f
 	return &FullSync{storage: storage, provider: provider, access: access, now: now}
 }
 
-// Start begins account accountID's full sync: it saves the account's
+// StartFullSync begins account accountID's full sync: it saves the account's
 // mailboxes and current position, and a new generation, running. Its
 // progress counts the messages saved with that generation. It returns the
 // run its other steps share, whose window starts window before now, or
 // just before the oldest message the copy holds if that is earlier.
-func (s *FullSync) Start(ctx context.Context, accountID int64) (Run, error) {
+func (s *FullSync) StartFullSync(ctx context.Context, accountID int64) (Run, error) {
 	// 1. Take an access token, which stops a stopped account before any
 	// provider call.
 	token, err := s.access.Token(ctx, accountID)
@@ -249,7 +209,7 @@ func (s *FullSync) CopyPage(ctx context.Context, accountID int64, run Run, pageT
 	}
 	err = write(nil, saved)
 	if errors.Is(err, ErrUnknownMailbox) {
-		// A message names a mailbox made since Start listed them, or one
+		// A message names a mailbox made since StartFullSync listed them, or one
 		// deleted since it was fetched: listing them again mends the
 		// first, and leaving out what is still unknown the second.
 		mailboxes, listErr := s.provider.Mailboxes(ctx, token)
@@ -293,11 +253,11 @@ func (s *FullSync) DeleteEarlier(ctx context.Context, accountID int64, run Run) 
 	return written.EarlierDeleted == deleteBatch, nil
 }
 
-// Finish records account accountID's full sync run as complete, and the
+// FinishFullSync records account accountID's full sync run as complete, and the
 // last sync as finished now, without a failure. It returns [ErrSuperseded]
 // when run is no longer the account's full sync, or a stop error of
 // [connectedaccount.Service.Check] when its provider work stopped.
-func (s *FullSync) Finish(ctx context.Context, accountID int64, run Run) error {
+func (s *FullSync) FinishFullSync(ctx context.Context, accountID int64, run Run) error {
 	// 1. Stop for a stopped account before recording the sync complete, so
 	// it ends waiting whichever step it reached.
 	if err := s.access.Check(ctx, accountID); err != nil {
@@ -320,19 +280,19 @@ func (s *FullSync) Finish(ctx context.Context, accountID int64, run Run) error {
 	return err
 }
 
-// Wait records that account accountID's full sync run waits for the member,
+// WaitFullSync records that account accountID's full sync run waits for the member,
 // as [EndingWait] says: its status goes back to waiting. A run superseded,
 // or an account gone, records nothing.
-func (s *FullSync) Wait(ctx context.Context, accountID int64, run Run) error {
+func (s *FullSync) WaitFullSync(ctx context.Context, accountID int64, run Run) error {
 	return s.end(ctx, accountID, run, func(state SyncState) SyncState {
 		state.Status = StatusWaiting
 		return state
 	})
 }
 
-// Fail records that account accountID's full sync run failed with failure,
+// FailFullSync records that account accountID's full sync run failed with failure,
 // now. A run superseded, or an account gone, records nothing.
-func (s *FullSync) Fail(ctx context.Context, accountID int64, run Run, failure Failure) error {
+func (s *FullSync) FailFullSync(ctx context.Context, accountID int64, run Run, failure Failure) error {
 	return s.end(ctx, accountID, run, func(state SyncState) SyncState {
 		now := s.now().UTC()
 		state.Status = StatusFailed
@@ -346,7 +306,7 @@ func (s *FullSync) Fail(ctx context.Context, accountID int64, run Run, failure F
 // run, unless run was superseded or the account is gone.
 func (s *FullSync) end(ctx context.Context, accountID int64, run Run, ended func(SyncState) SyncState) error {
 	_, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
-		// A run that ended before Start gave it a generation ends the
+		// A run that ended before StartFullSync gave it a generation ends the
 		// account's state as it is: one full sync runs at a time.
 		if run.Generation != 0 && !isRunning(current, run) {
 			return Change{}, ErrSuperseded

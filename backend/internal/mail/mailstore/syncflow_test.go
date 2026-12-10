@@ -84,7 +84,7 @@ func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (c
 func runFullSync(t *testing.T, s *mailsync.FullSync, accountID int64) {
 	t.Helper()
 	ctx := t.Context()
-	run, err := s.Start(ctx, accountID)
+	run, err := s.StartFullSync(ctx, accountID)
 	require.NoError(t, err)
 	token := ""
 	for {
@@ -98,7 +98,7 @@ func runFullSync(t *testing.T, s *mailsync.FullSync, accountID int64) {
 		more, err = s.DeleteEarlier(ctx, accountID, run)
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.Finish(ctx, accountID, run))
+	require.NoError(t, s.FinishFullSync(ctx, accountID, run))
 }
 
 // runPoll plans accountID's sync, which must be a poll, and runs every page
@@ -262,7 +262,7 @@ func TestSyncFlowPollDuringCopy(t *testing.T) {
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
 	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
-	run, err := syncs.Start(t.Context(), account.ID)
+	run, err := syncs.StartFullSync(t.Context(), account.ID)
 	require.NoError(t, err)
 	_, err = syncs.CopyPage(t.Context(), account.ID, run, "")
 	require.NoError(t, err)
@@ -285,7 +285,7 @@ func TestSyncFlowPollDuringCopy(t *testing.T) {
 		more, err = syncs.DeleteEarlier(t.Context(), account.ID, run)
 		require.NoError(t, err)
 	}
-	require.NoError(t, syncs.Finish(t.Context(), account.ID, run))
+	require.NoError(t, syncs.FinishFullSync(t.Context(), account.ID, run))
 
 	// Then the message is archived, and the state complete at the
 	// position the poll moved to.

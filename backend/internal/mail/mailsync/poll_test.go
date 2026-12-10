@@ -395,7 +395,7 @@ func TestPollFail(t *testing.T) {
 	storage.state.Failure = ""
 	storage.state.FailedAt = nil
 
-	require.NoError(t, p.Fail(t.Context(), syncAccount, "100", FailureProvider))
+	require.NoError(t, p.FailPoll(t.Context(), syncAccount, "100", FailureProvider))
 
 	state := storage.current()
 	assert.Equal(t, StatusComplete, state.Status)
@@ -410,11 +410,11 @@ func TestPollFailEnded(t *testing.T) {
 	storage.state.Failure = ""
 	storage.state.FailedAt = nil
 
-	require.NoError(t, p.Fail(t.Context(), syncAccount, "50", FailureProvider))
+	require.NoError(t, p.FailPoll(t.Context(), syncAccount, "50", FailureProvider))
 	assert.Empty(t, storage.current().Failure)
 
 	storage.gone = true
-	require.NoError(t, p.Fail(t.Context(), syncAccount, "100", FailureProvider))
+	require.NoError(t, p.FailPoll(t.Context(), syncAccount, "100", FailureProvider))
 }
 
 // A poll inside a running full sync writes while the account runs at the
@@ -539,7 +539,7 @@ func TestFullSyncPollDeletes(t *testing.T) {
 		more, err = s.DeleteEarlier(t.Context(), syncAccount, run)
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.Finish(t.Context(), syncAccount, run))
+	require.NoError(t, s.FinishFullSync(t.Context(), syncAccount, run))
 
 	// Then both are gone and the rest kept.
 	assert.Equal(t, []string{"kept"}, storage.saved())

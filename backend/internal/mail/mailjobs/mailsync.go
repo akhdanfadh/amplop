@@ -55,12 +55,12 @@ type SyncOutput struct {
 
 // fullSyncs runs the steps of full syncs, e.g. [mailsync.FullSync].
 type fullSyncs interface {
-	Start(ctx context.Context, accountID int64) (mailsync.Run, error)
+	StartFullSync(ctx context.Context, accountID int64) (mailsync.Run, error)
 	CopyPage(ctx context.Context, accountID int64, run mailsync.Run, pageToken string) (string, error)
 	DeleteEarlier(ctx context.Context, accountID int64, run mailsync.Run) (bool, error)
-	Finish(ctx context.Context, accountID int64, run mailsync.Run) error
-	Wait(ctx context.Context, accountID int64, run mailsync.Run) error
-	Fail(ctx context.Context, accountID int64, run mailsync.Run, failure mailsync.Failure) error
+	FinishFullSync(ctx context.Context, accountID int64, run mailsync.Run) error
+	WaitFullSync(ctx context.Context, accountID int64, run mailsync.Run) error
+	FailFullSync(ctx context.Context, accountID int64, run mailsync.Run, failure mailsync.Failure) error
 }
 
 // polls chooses a sync run's kind and runs the steps of polls, e.g.
@@ -70,7 +70,7 @@ type polls interface {
 	ReadChanges(ctx context.Context, accountID int64, position, pageToken string) (mailsync.ChangePage, error)
 	ApplyChanges(ctx context.Context, accountID int64, from mailsync.PollFrom, pageToken string, page mailsync.ChangePage, part int) (bool, error)
 	Recheck(ctx context.Context, accountID int64, seen *time.Time) (mailsync.Recheck, error)
-	Fail(ctx context.Context, accountID int64, position string, failure mailsync.Failure) error
+	FailPoll(ctx context.Context, accountID int64, position string, failure mailsync.Failure) error
 }
 
 // dueSyncs picks the accounts whose sync run should start now, e.g.
@@ -394,7 +394,7 @@ func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, fa
 	// 2. Record the failure.
 	logger.WarnContext(ctx, "poll failed", "failure", failure)
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-		return struct{}{}, polls.Fail(stepCtx, accountID, position, failure)
+		return struct{}{}, polls.FailPoll(stepCtx, accountID, position, failure)
 	}, append(retries.Options(), dbos.WithStepName("poll fail"))...)
 	return errors.Join(fmt.Errorf("%w: poll: %s", errSyncFailed, failure), err)
 }
@@ -408,7 +408,7 @@ func endPoll(ctx dbos.Context, polls polls, accountID int64, position string, fa
 func runFullSync(ctx dbos.Context, syncs fullSyncs, polls polls, accountID int64, retries dbosutil.Retries, logger *slog.Logger) (mailsync.Status, error) {
 	// 1. Start a generation, with the position read before listing.
 	started, err := syncStep(ctx, retries, logger, "start", func(stepCtx context.Context) (mailsync.Run, error) {
-		return syncs.Start(stepCtx, accountID)
+		return syncs.StartFullSync(stepCtx, accountID)
 	})
 	if err != nil {
 		return "", err
@@ -477,7 +477,7 @@ func runFullSync(ctx dbos.Context, syncs fullSyncs, polls polls, accountID int64
 
 	// 4. Record the full sync as complete.
 	finished, err := syncStep(ctx, retries, logger, "finish", func(stepCtx context.Context) (struct{}, error) {
-		return struct{}{}, syncs.Finish(stepCtx, accountID, run)
+		return struct{}{}, syncs.FinishFullSync(stepCtx, accountID, run)
 	})
 	if err != nil {
 		return "", err
@@ -508,13 +508,13 @@ func endFullSync(ctx dbos.Context, syncs fullSyncs, accountID int64, run mailsyn
 	case mailsync.EndingWait:
 		logger.InfoContext(ctx, "full sync ended", "outcome", mailsync.StatusWaiting)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-			return struct{}{}, syncs.Wait(stepCtx, accountID, run)
+			return struct{}{}, syncs.WaitFullSync(stepCtx, accountID, run)
 		}, append(retries.Options(), dbos.WithStepName("wait"))...)
 		return mailsync.StatusWaiting, err
 	default:
 		logger.WarnContext(ctx, "full sync failed", "failure", failure)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-			return struct{}{}, syncs.Fail(stepCtx, accountID, run, failure)
+			return struct{}{}, syncs.FailFullSync(stepCtx, accountID, run, failure)
 		}, append(retries.Options(), dbos.WithStepName("fail"))...)
 		return mailsync.StatusFailed, errors.Join(fmt.Errorf("%w: full: %s", errSyncFailed, failure), err)
 	}

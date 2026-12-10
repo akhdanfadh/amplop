@@ -223,19 +223,17 @@ func TestSyncNow(t *testing.T) {
 	// A request inside the window after the last is refused with the wait
 	// left; one after it is accepted.
 	t.Run("throttled", func(t *testing.T) {
-		// mailsync's requestWindow.
-		window := 15 * time.Second
-		early := window / 3
+		early := mailsync.RequestWindow / 3
 		deployment.Clock.Advance(early)
 
 		refused := requestSync(t, api, member, account)
-		deployment.Clock.Advance(window - early)
+		deployment.Clock.Advance(mailsync.RequestWindow - early)
 		accepted := requestSync(t, api, member, account)
 		deployment.WaitForJobs(t)
 
 		assert.Equal(t, http.StatusTooManyRequests, refused.StatusCode)
 		assert.Equal(t, "/api/v0/problems/sync-throttled", refused.Problem)
-		assert.Equal(t, strconv.Itoa(int((window - early).Seconds())), refused.RetryAfter)
+		assert.Equal(t, strconv.Itoa(int((mailsync.RequestWindow - early).Seconds())), refused.RetryAfter)
 		assert.Equal(t, http.StatusAccepted, accepted.StatusCode)
 	})
 
@@ -583,8 +581,7 @@ func TestSyncGivesUp(t *testing.T) {
 	})
 
 	t.Run("again an hour later", func(t *testing.T) {
-		// mailsync's failedRetryAfter, less a minute.
-		deployment.Clock.Advance(time.Hour - time.Minute)
+		deployment.Clock.Advance(mailsync.FailedRetryAfter - time.Minute)
 		syncNow(t, deployment)
 		before := listAccounts(t, api, member)[0]
 		deployment.Clock.Advance(time.Minute)

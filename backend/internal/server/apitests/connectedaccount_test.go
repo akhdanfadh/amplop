@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -208,8 +209,8 @@ func TestConnectedAccountCreatedAt(t *testing.T) {
 }
 
 // Syncing has not stopped while a run of the sync schedule succeeded
-// within the last five minutes of real time, the clock DBOS dates its
-// runs by: moving the deployment's clock on does not stop it.
+// within [mailsync.StoppedAfter] of real time, the clock DBOS dates its
+// runs by: moving the deployment's clock past it does not stop it.
 func TestSyncNotStoppedAfterRun(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
@@ -218,7 +219,7 @@ func TestSyncNotStoppedAfterRun(t *testing.T) {
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 
-	deployment.Clock.Advance(30 * time.Minute)
+	deployment.Clock.Advance(2 * mailsync.StoppedAfter)
 
 	var accounts struct{ Data struct{ SyncStopped bool } }
 	getJSON(t, deployment.Member(t), api.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)

@@ -98,8 +98,7 @@ func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *conn
 	}
 
 	// 2. Save the request and start the sync.
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
-	report, err := h.syncs.Request(ctx, memberID, in.ID)
+	report, err := h.syncs.Request(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID)
 	if err != nil {
 		return nil, accountSyncProblem(err)
 	}

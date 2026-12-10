@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 // fakeSyncs answers with reports by account, stopped, and requestErr, and
@@ -23,9 +24,10 @@ type fakeSyncs struct {
 	stopped    bool
 	requestErr error
 
-	read              []int64
-	userID, accountID int64
-	requests          int
+	read      []int64
+	userID    memberid.ID
+	accountID int64
+	requests  int
 }
 
 func (f *fakeSyncs) Reports(_ context.Context, accountIDs []int64) ([]mailsync.Report, error) {
@@ -43,7 +45,7 @@ func (f *fakeSyncs) Stopped(context.Context) (bool, error) {
 	return f.stopped, nil
 }
 
-func (f *fakeSyncs) Request(_ context.Context, userID, accountID int64) (mailsync.Report, error) {
+func (f *fakeSyncs) Request(_ context.Context, userID memberid.ID, accountID int64) (mailsync.Report, error) {
 	f.requests++
 	f.userID, f.accountID = userID, accountID
 	if f.requestErr != nil {
@@ -72,7 +74,7 @@ func TestSyncAccount(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"status":"complete","messagesSoFar":null,"lastSyncedAt":"2026-11-05T09:00:00Z",`+
 		`"failure":null,"failedAt":null}}`, response.Body.String())
-	assert.Equal(t, int64(42), syncs.userID)
+	assert.Equal(t, memberid.From(42), syncs.userID)
 	assert.Equal(t, int64(3), syncs.accountID)
 }
 

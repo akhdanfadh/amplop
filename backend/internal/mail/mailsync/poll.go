@@ -10,6 +10,11 @@ import (
 	"amplop/internal/mail/connectedaccount"
 )
 
+// ErrPositionExpired means the provider no longer keeps changes since
+// the position asked for, or the position is not one it can read, so
+// only a full sync brings the copy current.
+var ErrPositionExpired = errors.New("provider no longer has changes since this position")
+
 // Kind is which sync a run for an account does.
 type Kind string
 
@@ -78,6 +83,30 @@ type Recheck struct {
 	RequestedAt *time.Time
 }
 
+// ChangePage is one page of what changed in an account's mail since a
+// position, each message in at most one of its lists.
+type ChangePage struct {
+	// Fetch are the ProviderIDs of messages whose metadata is fetched
+	// whole, e.g. those added.
+	Fetch []string
+	// Update are the mailboxes and flags of messages the provider had before the
+	// page, as they stand after it. The copy may not hold every one.
+	Update []MessageUpdate
+	// Reread are the ProviderIDs of messages the provider had before the
+	// page whose state the page does not give: each is fetched to learn
+	// it, and applied as an update. The copy may not hold every one.
+	Reread []string
+	// Deleted are the ProviderIDs of messages the provider deleted,
+	// whatever else happened to them in the page.
+	Deleted []string
+	// Position is where the account stands now: once the last page is
+	// written, the next poll asks for changes since it, as
+	// [SyncState.Position].
+	Position string
+	// NextPageToken asks for the next page; empty on the last.
+	NextPageToken string
+}
+
 const (
 	// applyFetches is the most messages one [Poll.ApplyChanges] part
 	// fetches, as one full sync page does, so a step stays short however
@@ -95,7 +124,7 @@ const (
 // may start the same steps again from the new position. A running full sync runs the
 // same steps with [PollDuringCopy] between its pages. A step that fails ends the
 // poll as [EndingOf] says: [EndingResync] with a full sync in its place,
-// [EndingFail] with [Poll.Fail], and any other with nothing recorded, since
+// [EndingFail] with [Poll.FailPoll], and any other with nothing recorded, since
 // a poll leaves the account complete. Every step is safe to repeat.
 //
 // DESIGN: The workflow records each page of changes, IDs only, so a page
@@ -203,7 +232,7 @@ func (p *Poll) ReadChanges(ctx context.Context, accountID int64, position, pageT
 // the first page also lists the mailboxes, whose creation, renaming, and
 // deletion the changes do not name. The last part of the last page records
 // the position after it; for [PollComplete], also the sync as finished now
-// without a failure, which a full sync's [FullSync.Finish] records for
+// without a failure, which a full sync's [FullSync.FinishFullSync] records for
 // [PollDuringCopy]. A message saved takes the account's generation, so the
 // sweep of a running full sync keeps it. It reports whether more parts
 // follow, and returns [ErrSuperseded] when the account is no longer as from
@@ -315,10 +344,10 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 	return part+1 < len(parts), nil
 }
 
-// Fail records that account accountID's poll from position failed with
+// FailPoll records that account accountID's poll from position failed with
 // failure, now, keeping the account complete. A poll superseded, or an
 // account gone, records nothing.
-func (p *Poll) Fail(ctx context.Context, accountID int64, position string, failure Failure) error {
+func (p *Poll) FailPoll(ctx context.Context, accountID int64, position string, failure Failure) error {
 	_, err := p.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
 		if current.Status != StatusComplete || current.Position != position {
 			return Change{}, ErrSuperseded

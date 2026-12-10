@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	// failedRetryAfter is how long after a failed full sync the schedule
+	// FailedRetryAfter is how long after a failed full sync the schedule
 	// starts another.
-	failedRetryAfter = time.Hour
+	FailedRetryAfter = time.Hour
 	// checkConcurrency bounds the position checks in flight at once, amplop's
 	// choice: enough to check an installation's accounts in seconds, few
 	// enough to stay a small share of the provider's requests.
@@ -52,7 +52,7 @@ func NewSchedule(storage Storage, provider Provider, access accountAccess, now f
 
 // Due returns, in ID order, the accounts whose provider work may run and
 // whose sync run should start: those waiting for a full sync, those running
-// one, those whose full sync failed failedRetryAfter ago or longer, and
+// one, those whose full sync failed [FailedRetryAfter] ago or longer, and
 // those complete whose position at the provider moved, or that have a
 // failure recorded, which a poll clears. A complete account whose position
 // could not be read starts one too, unless a failure is already recorded
@@ -68,7 +68,7 @@ func NewSchedule(storage Storage, provider Provider, access accountAccess, now f
 // still lives gives that run back (one sync per account).
 func (s *Schedule) Due(ctx context.Context) ([]int64, error) {
 	now := s.now()
-	due, err := s.storage.DueSyncs(ctx, now.Add(-failedRetryAfter))
+	due, err := s.storage.DueSyncs(ctx, now.Add(-FailedRetryAfter))
 	if err != nil {
 		return nil, err
 	}

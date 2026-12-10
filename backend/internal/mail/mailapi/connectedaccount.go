@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -42,7 +43,7 @@ func GoogleCallbackURL(publicURL *url.URL) string {
 type syncService interface {
 	Reports(ctx context.Context, accountIDs []int64) ([]mailsync.Report, error)
 	Stopped(ctx context.Context) (bool, error)
-	Request(ctx context.Context, userID, accountID int64) (mailsync.Report, error)
+	Request(ctx context.Context, userID memberid.ID, accountID int64) (mailsync.Report, error)
 }
 
 type connectedAccountHandler struct {

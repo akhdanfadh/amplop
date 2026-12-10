@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 // syncMember owns syncAccount in the service's tests.
@@ -37,7 +38,7 @@ func newServiceTest(state SyncState) (*Service, *fakeStorage) {
 func TestServiceRequest(t *testing.T) {
 	s, storage := newServiceTest(SyncState{Status: StatusComplete, Position: "100", LastSyncedAt: new(syncNow.Add(-time.Minute))})
 
-	report, err := s.Request(t.Context(), syncMember, syncAccount)
+	report, err := s.Request(t.Context(), memberid.From(syncMember), syncAccount)
 
 	require.NoError(t, err)
 	assert.Equal(t, Report{
@@ -47,23 +48,23 @@ func TestServiceRequest(t *testing.T) {
 	assert.Equal(t, 1, storage.enqueued)
 }
 
-// One request per account fits every requestWindow; the refusal says how
+// One request per account fits every [RequestWindow]; the refusal says how
 // long to wait, and writes nothing.
 func TestServiceRequestThrottled(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ago  time.Duration
 		wait time.Duration
 	}{
-		"just now":          {ago: time.Second, wait: requestWindow - time.Second},
-		"at the window":     {ago: requestWindow},
-		"before the window": {ago: requestWindow + time.Second},
+		"just now":          {ago: time.Second, wait: RequestWindow - time.Second},
+		"at the window":     {ago: RequestWindow},
+		"before the window": {ago: RequestWindow + time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, storage := newServiceTest(SyncState{Status: StatusComplete})
 			earlier := syncNow.Add(-tc.ago)
 			storage.requestedAt = &earlier
 
-			_, err := s.Request(t.Context(), syncMember, syncAccount)
+			_, err := s.Request(t.Context(), memberid.From(syncMember), syncAccount)
 
 			if tc.wait == 0 {
 				require.NoError(t, err)
@@ -85,8 +86,8 @@ func TestServiceRequestRefused(t *testing.T) {
 	s, storage := newServiceTest(SyncState{Status: StatusComplete})
 	storage.needsReconnect = true
 
-	_, reconnectErr := s.Request(t.Context(), syncMember, syncAccount)
-	_, otherErr := s.Request(t.Context(), syncMember+1, syncAccount)
+	_, reconnectErr := s.Request(t.Context(), memberid.From(syncMember), syncAccount)
+	_, otherErr := s.Request(t.Context(), memberid.From(syncMember+1), syncAccount)
 
 	require.ErrorIs(t, reconnectErr, connectedaccount.ErrNeedsReconnect)
 	require.ErrorIs(t, otherErr, ErrNotFound)
@@ -110,7 +111,7 @@ func TestServiceStopped(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.stopped, stopped)
-			assert.Equal(t, stoppedAfter, runs.within)
+			assert.Equal(t, StoppedAfter, runs.within)
 		})
 	}
 }

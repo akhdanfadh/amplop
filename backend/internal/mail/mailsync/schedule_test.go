@@ -35,7 +35,7 @@ func TestScheduleDue(t *testing.T) {
 	// move is recorded as synced when the provider answered.
 	require.NoError(t, err)
 	assert.Equal(t, []int64{1, 2, 3, 5}, due)
-	assert.Equal(t, syncNow.Add(-failedRetryAfter), storage.failedBefore)
+	assert.Equal(t, syncNow.Add(-FailedRetryAfter), storage.failedBefore)
 	assert.Equal(t, []Confirmed{{AccountID: 4, Position: "200", At: syncNow}}, storage.confirmed)
 }
 

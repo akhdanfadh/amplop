@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/memberid"
 )
 
 // syncNow is the fake clock's time.
@@ -182,10 +183,10 @@ func (f *fakeStorage) report() Report {
 
 // RequestSync answers for syncAccount of f.owner, recording the time
 // request returns and counting a run.
-func (f *fakeStorage) RequestSync(_ context.Context, userID, accountID int64, request func(SyncRequest) (time.Time, error)) (Report, error) {
+func (f *fakeStorage) RequestSync(_ context.Context, userID memberid.ID, accountID int64, request func(SyncRequest) (time.Time, error)) (Report, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.gone || userID != f.owner || accountID != syncAccount {
+	if f.gone || userID.Int64() != f.owner || accountID != syncAccount {
 		return Report{}, ErrNotFound
 	}
 	at, err := request(SyncRequest{NeedsReconnect: f.needsReconnect, RequestedAt: f.requestedAt})
@@ -394,7 +395,7 @@ const syncAccount = 7
 func runFullSync(t *testing.T, s *FullSync) Run {
 	t.Helper()
 	ctx := t.Context()
-	run, err := s.Start(ctx, syncAccount)
+	run, err := s.StartFullSync(ctx, syncAccount)
 	require.NoError(t, err)
 	token := ""
 	for {
@@ -408,7 +409,7 @@ func runFullSync(t *testing.T, s *FullSync) Run {
 		more, err = s.DeleteEarlier(ctx, syncAccount, run)
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.Finish(ctx, syncAccount, run))
+	require.NoError(t, s.FinishFullSync(ctx, syncAccount, run))
 	return run
 }
 
@@ -463,15 +464,15 @@ func TestFullSyncSuperseded(t *testing.T) {
 		messages:  map[string]Message{"m1": inboxMessage("m1", syncNow)},
 	}
 	s := NewFullSync(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-	older, err := s.Start(t.Context(), syncAccount)
+	older, err := s.StartFullSync(t.Context(), syncAccount)
 	require.NoError(t, err)
-	_, err = s.Start(t.Context(), syncAccount)
+	_, err = s.StartFullSync(t.Context(), syncAccount)
 	require.NoError(t, err)
 
 	_, copyErr := s.CopyPage(t.Context(), syncAccount, older, "")
 	_, deleteErr := s.DeleteEarlier(t.Context(), syncAccount, older)
-	finishErr := s.Finish(t.Context(), syncAccount, older)
-	failErr := s.Fail(t.Context(), syncAccount, older, FailureInternal)
+	finishErr := s.FinishFullSync(t.Context(), syncAccount, older)
+	failErr := s.FailFullSync(t.Context(), syncAccount, older, FailureInternal)
 
 	require.ErrorIs(t, copyErr, ErrSuperseded)
 	require.ErrorIs(t, deleteErr, ErrSuperseded)
@@ -496,7 +497,7 @@ func TestFullSyncNewMailbox(t *testing.T) {
 		messages:  map[string]Message{"m1": labelled},
 	}
 	s := NewFullSync(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-	run, err := s.Start(t.Context(), syncAccount)
+	run, err := s.StartFullSync(t.Context(), syncAccount)
 	require.NoError(t, err)
 	label := Mailbox{ProviderID: "Label_9", Name: "Receipts"}
 	provider.mailboxes = append(slices.Clone(syncMailboxes), label)
@@ -535,7 +536,7 @@ func TestFullSyncWait(t *testing.T) {
 	storage := newFakeStorage(SyncState{Status: StatusRunning, Generation: 2, Position: "4096"})
 	s := NewFullSync(storage, &fakeProvider{}, fakeAccess{}, func() time.Time { return syncNow })
 
-	require.NoError(t, s.Wait(t.Context(), syncAccount, Run{Generation: 2}))
+	require.NoError(t, s.WaitFullSync(t.Context(), syncAccount, Run{Generation: 2}))
 
 	assert.Equal(t, SyncState{AccountID: syncAccount, Status: StatusWaiting, Generation: 2, Position: "4096"}, storage.current())
 }
@@ -544,7 +545,7 @@ func TestFullSyncFail(t *testing.T) {
 	storage := newFakeStorage(SyncState{Status: StatusRunning, Generation: 2})
 	s := NewFullSync(storage, &fakeProvider{}, fakeAccess{}, func() time.Time { return syncNow })
 
-	require.NoError(t, s.Fail(t.Context(), syncAccount, Run{Generation: 2}, FailureProvider))
+	require.NoError(t, s.FailFullSync(t.Context(), syncAccount, Run{Generation: 2}, FailureProvider))
 
 	assert.Equal(t, SyncState{AccountID: syncAccount, Status: StatusFailed, Generation: 2, Failure: FailureProvider, FailedAt: &syncNow}, storage.current())
 }
@@ -555,7 +556,7 @@ func TestFullSyncEndBeforeStart(t *testing.T) {
 	storage := newFakeStorage(SyncState{Status: StatusComplete, Generation: 1, Position: "4096"})
 	s := NewFullSync(storage, &fakeProvider{}, fakeAccess{}, func() time.Time { return syncNow })
 
-	require.NoError(t, s.Wait(t.Context(), syncAccount, Run{}))
+	require.NoError(t, s.WaitFullSync(t.Context(), syncAccount, Run{}))
 
 	assert.Equal(t, StatusWaiting, storage.current().Status)
 }
@@ -567,8 +568,8 @@ func TestFullSyncEndGone(t *testing.T) {
 	storage.gone = true
 	s := NewFullSync(storage, &fakeProvider{}, fakeAccess{}, func() time.Time { return syncNow })
 
-	assert.NoError(t, s.Fail(t.Context(), syncAccount, Run{Generation: 1}, FailureInternal))
-	assert.NoError(t, s.Wait(t.Context(), syncAccount, Run{Generation: 1}))
+	assert.NoError(t, s.FailFullSync(t.Context(), syncAccount, Run{Generation: 1}, FailureInternal))
+	assert.NoError(t, s.WaitFullSync(t.Context(), syncAccount, Run{Generation: 1}))
 }
 
 // Each step's error says how the full sync ends and what it records.
@@ -599,7 +600,7 @@ func TestFullSyncErrors(t *testing.T) {
 			provider := &fakeProvider{mailboxes: syncMailboxes, position: "4096", err: tc.provider}
 			s := NewFullSync(storage, provider, fakeAccess{tokenErr: tc.tokens}, func() time.Time { return syncNow })
 
-			_, err := s.Start(t.Context(), syncAccount)
+			_, err := s.StartFullSync(t.Context(), syncAccount)
 
 			require.Error(t, err)
 			assert.Equal(t, tc.ending, EndingOf(err))
@@ -638,9 +639,9 @@ func TestFullSyncEnded(t *testing.T) {
 		messages:  map[string]Message{"m1": inboxMessage("m1", syncNow)},
 	}
 	s := NewFullSync(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-	run, err := s.Start(t.Context(), syncAccount)
+	run, err := s.StartFullSync(t.Context(), syncAccount)
 	require.NoError(t, err)
-	require.NoError(t, s.Wait(t.Context(), syncAccount, run))
+	require.NoError(t, s.WaitFullSync(t.Context(), syncAccount, run))
 
 	_, err = s.CopyPage(t.Context(), syncAccount, run, "")
 
@@ -664,7 +665,7 @@ func TestFullSyncStoppedLate(t *testing.T) {
 			run := Run{Generation: 2}
 
 			_, deleteErr := s.DeleteEarlier(t.Context(), syncAccount, run)
-			finishErr := s.Finish(t.Context(), syncAccount, run)
+			finishErr := s.FinishFullSync(t.Context(), syncAccount, run)
 
 			require.ErrorIs(t, deleteErr, stop)
 			require.ErrorIs(t, finishErr, stop)
@@ -708,7 +709,7 @@ func TestFullSyncWindow(t *testing.T) {
 	storage.messages["recent"] = storedMessage{message: inboxMessage("recent", syncNow.Add(-time.Hour)), generation: 1}
 	s := NewFullSync(storage, &fakeProvider{mailboxes: syncMailboxes}, fakeAccess{}, func() time.Time { return syncNow })
 
-	run, err := s.Start(t.Context(), syncAccount)
+	run, err := s.StartFullSync(t.Context(), syncAccount)
 
 	require.NoError(t, err)
 	assert.Equal(t, syncNow.Add(-Window), run.Since)

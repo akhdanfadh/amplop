@@ -56,7 +56,7 @@ func (f *fakeSyncs) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakeSyncs) Start(context.Context, int64) (mailsync.Run, error) {
+func (f *fakeSyncs) StartFullSync(context.Context, int64) (mailsync.Run, error) {
 	f.record("start")
 	if f.startErr != nil {
 		return mailsync.Run{}, f.startErr
@@ -97,12 +97,12 @@ func (f *fakeSyncs) DeleteEarlier(context.Context, int64, mailsync.Run) (bool, e
 	return f.deletes < f.deleteBatches, nil
 }
 
-func (f *fakeSyncs) Finish(context.Context, int64, mailsync.Run) error {
+func (f *fakeSyncs) FinishFullSync(context.Context, int64, mailsync.Run) error {
 	f.record("finish")
 	return nil
 }
 
-func (f *fakeSyncs) Wait(_ context.Context, _ int64, run mailsync.Run) error {
+func (f *fakeSyncs) WaitFullSync(_ context.Context, _ int64, run mailsync.Run) error {
 	f.record("wait")
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -110,7 +110,7 @@ func (f *fakeSyncs) Wait(_ context.Context, _ int64, run mailsync.Run) error {
 	return nil
 }
 
-func (f *fakeSyncs) Fail(ctx context.Context, _ int64, run mailsync.Run, failure mailsync.Failure) error {
+func (f *fakeSyncs) FailFullSync(ctx context.Context, _ int64, run mailsync.Run, failure mailsync.Failure) error {
 	f.record("fail " + string(failure))
 	if f.failBlocked != nil {
 		f.failBlocked <- struct{}{}
@@ -209,7 +209,7 @@ func (f *fakePolls) Recheck(_ context.Context, _ int64, seen *time.Time) (mailsy
 // syncNow is the request time fakePolls counts from when none was seen.
 var syncNow = time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
 
-func (f *fakePolls) Fail(_ context.Context, _ int64, position string, failure mailsync.Failure) error {
+func (f *fakePolls) FailPoll(_ context.Context, _ int64, position string, failure mailsync.Failure) error {
 	f.record(fmt.Sprintf("poll fail %s %s", position, failure))
 	return nil
 }

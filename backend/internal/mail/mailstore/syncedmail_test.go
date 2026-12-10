@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -1082,9 +1083,9 @@ func TestRequestSync(t *testing.T) {
 			return at, nil
 		}
 	}
-	firstReport, err := s.db.RequestSync(t.Context(), s.member, s.account, request(first))
+	firstReport, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, request(first))
 	require.NoError(t, err)
-	secondReport, err := s.db.RequestSync(t.Context(), s.member, s.account, request(second))
+	secondReport, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, request(second))
 	require.NoError(t, err)
 
 	assert.Equal(t, []mailsync.SyncRequest{{}, {RequestedAt: &first}}, found)
@@ -1102,7 +1103,7 @@ func TestRequestSyncNeedsReconnect(t *testing.T) {
 
 	var found mailsync.SyncRequest
 	refused := errors.New("refused")
-	_, err = s.db.RequestSync(t.Context(), s.member, s.account, func(r mailsync.SyncRequest) (time.Time, error) {
+	_, err = s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, func(r mailsync.SyncRequest) (time.Time, error) {
 		found = r
 		return time.Time{}, refused
 	})
@@ -1121,7 +1122,7 @@ func TestRequestSyncDuringRequest(t *testing.T) {
 	s := syncRequestTest(t)
 	first := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
-		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(mailsync.SyncRequest) (time.Time, error) {
+		_, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, func(mailsync.SyncRequest) (time.Time, error) {
 			return first, pause()
 		})
 		return err
@@ -1129,7 +1130,7 @@ func TestRequestSyncDuringRequest(t *testing.T) {
 
 	var found mailsync.SyncRequest
 	second := postgrestest.Blocked(t, s.conn, func() error {
-		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(r mailsync.SyncRequest) (time.Time, error) {
+		_, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, func(r mailsync.SyncRequest) (time.Time, error) {
 			found = r
 			return first.Add(time.Minute), nil
 		})
@@ -1157,7 +1158,7 @@ func TestRequestSyncDuringDisconnect(t *testing.T) {
 	// commits.
 	called := false
 	requested := postgrestest.Blocked(t, s.conn, func() error {
-		_, err := s.db.RequestSync(t.Context(), s.member, s.account, func(mailsync.SyncRequest) (time.Time, error) {
+		_, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, func(mailsync.SyncRequest) (time.Time, error) {
 			called = true
 			return microtime.Now(), nil
 		})
@@ -1182,8 +1183,8 @@ func TestRequestSyncNotFound(t *testing.T) {
 		called = true
 		return microtime.Now(), nil
 	}
-	_, strangerErr := s.db.RequestSync(t.Context(), stranger, s.account, request)
-	_, goneErr := s.db.RequestSync(t.Context(), s.member, s.other+100, request)
+	_, strangerErr := s.db.RequestSync(t.Context(), memberid.From(stranger), s.account, request)
+	_, goneErr := s.db.RequestSync(t.Context(), memberid.From(s.member), s.other+100, request)
 
 	require.ErrorIs(t, strangerErr, mailsync.ErrNotFound)
 	require.ErrorIs(t, goneErr, mailsync.ErrNotFound)
