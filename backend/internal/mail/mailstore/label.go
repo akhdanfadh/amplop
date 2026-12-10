@@ -11,7 +11,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailstore/sqlc"
-	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/memberid"
 )
 
@@ -59,22 +58,4 @@ func (db *DB) ListLabels(ctx context.Context, userID memberid.ID, accountID int6
 		return nil, err
 	}
 	return labels, nil
-}
-
-// SaveMailboxes makes mailboxes accountID's mailboxes as
-// [DB.UpdateSyncedMail] writes [mailsync.Change.Mailboxes], under the sync
-// state's lock, keeping the state. It returns
-// [connectedaccount.ErrNotFound] when the account is gone.
-func (db *DB) SaveMailboxes(ctx context.Context, accountID int64, mailboxes []mailsync.Mailbox) error {
-	// A nil list would leave the mailboxes as they are.
-	if mailboxes == nil {
-		mailboxes = []mailsync.Mailbox{}
-	}
-	_, err := db.UpdateSyncedMail(ctx, accountID, func(current mailsync.SyncState) (mailsync.Change, error) {
-		return mailsync.Change{State: current, Mailboxes: mailboxes}, nil
-	})
-	if errors.Is(err, mailsync.ErrNotFound) {
-		return connectedaccount.ErrNotFound
-	}
-	return err
 }

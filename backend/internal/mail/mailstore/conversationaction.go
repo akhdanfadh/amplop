@@ -3,12 +3,10 @@ package mailstore
 import (
 	"context"
 	"fmt"
-	"slices"
 	"uuid"
 
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailstore/sqlc"
-	"amplop/internal/mail/mailsync"
 	"amplop/internal/util/memberid"
 )
 
@@ -29,34 +27,6 @@ func (db *DB) ListThreads(ctx context.Context, userID memberid.ID, ids []uuid.UU
 		})
 	}
 	return threads, nil
-}
-
-// UpdateMessages writes updates to accountID's messages and their
-// conversations through [DB.UpdateSyncedMail], keeping the sync state,
-// leaving out a mailbox the account does not have yet. It returns
-// [mailsync.ErrNotFound] when the account has no sync state.
-//
-// DESIGN: the mailboxes are read under the sync state's lock, in the
-// transaction that writes, so an update left without a label is never
-// written over a poll that already added that label at the same version;
-// a poll after it, at the same version, adds the label back.
-func (db *DB) UpdateMessages(ctx context.Context, accountID int64, updates []mailsync.MessageUpdate) error {
-	_, err := db.updateSyncedMail(ctx, accountID, func(queries *sqlc.Queries, current mailsync.SyncState) (mailsync.Change, error) {
-		// A label made at the provider since the last sync listed the
-		// mailboxes: the next poll lists it and adds the message to it.
-		known, err := queries.ListMailboxProviderIDs(ctx, accountID)
-		if err != nil {
-			return mailsync.Change{}, fmt.Errorf("list mailboxes: %w", err)
-		}
-		kept := slices.Clone(updates)
-		for i := range kept {
-			kept[i].MailboxProviderIDs = slices.DeleteFunc(slices.Clone(kept[i].MailboxProviderIDs), func(id string) bool {
-				return !slices.Contains(known, id)
-			})
-		}
-		return mailsync.Change{State: current, Updated: kept}, nil
-	})
-	return err
 }
 
 // ReadConversations returns userID's conversations of ids, in the order of

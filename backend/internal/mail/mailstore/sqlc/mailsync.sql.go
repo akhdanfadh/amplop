@@ -188,51 +188,6 @@ func (q *Queries) InsertSyncState(ctx context.Context, connectedAccountID int64)
 	return err
 }
 
-const listAccountLabels = `-- name: ListAccountLabels :many
-SELECT mb.id, mb.provider_mailbox_id, mb.name, parent.id AS parent_id
-FROM mailboxes mb
-LEFT JOIN mailboxes parent ON parent.connected_account_id = mb.connected_account_id
-    AND parent.provider_mailbox_id = mb.provider_parent_id
-    AND parent.role IS NULL AND parent.made_by = 'member'
-WHERE mb.connected_account_id = $1 AND mb.role IS NULL AND mb.made_by = 'member'
-ORDER BY mb.name, mb.id
-`
-
-type ListAccountLabelsRow struct {
-	ID                uuid.UUID
-	ProviderMailboxID string
-	Name              string
-	ParentID          *uuid.UUID
-}
-
-// The account's own labels, those with no role that the member made, by
-// name, each with the label it nests under: one of the same account's own
-// labels, else none.
-func (q *Queries) ListAccountLabels(ctx context.Context, connectedAccountID int64) ([]ListAccountLabelsRow, error) {
-	rows, err := q.db.Query(ctx, listAccountLabels, connectedAccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAccountLabelsRow
-	for rows.Next() {
-		var i ListAccountLabelsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProviderMailboxID,
-			&i.Name,
-			&i.ParentID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDueSyncs = `-- name: ListDueSyncs :many
 SELECT s.connected_account_id, s.status, coalesce(s.position, '')::text AS position, s.failure
 FROM sync_states s
@@ -271,78 +226,6 @@ func (q *Queries) ListDueSyncs(ctx context.Context, failedBefore *time.Time) ([]
 			&i.Status,
 			&i.Position,
 			&i.Failure,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMailboxProviderIDs = `-- name: ListMailboxProviderIDs :many
-SELECT provider_mailbox_id FROM mailboxes WHERE connected_account_id = $1
-`
-
-func (q *Queries) ListMailboxProviderIDs(ctx context.Context, connectedAccountID int64) ([]string, error) {
-	rows, err := q.db.Query(ctx, listMailboxProviderIDs, connectedAccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var provider_mailbox_id string
-		if err := rows.Scan(&provider_mailbox_id); err != nil {
-			return nil, err
-		}
-		items = append(items, provider_mailbox_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPlaceMailboxes = `-- name: ListPlaceMailboxes :many
-SELECT mb.connected_account_id, mb.id, mb.role, mb.provider_mailbox_id
-FROM mailboxes mb
-JOIN connected_accounts ca ON ca.id = mb.connected_account_id
-WHERE ca.user_id = $1
-    AND (mb.role = ANY ($2::text[]) OR (mb.role IS NULL AND mb.made_by = 'member'))
-ORDER BY mb.connected_account_id, mb.id
-`
-
-type ListPlaceMailboxesParams struct {
-	UserID int64
-	Roles  []string
-}
-
-type ListPlaceMailboxesRow struct {
-	ConnectedAccountID int64
-	ID                 uuid.UUID
-	Role               *string
-	ProviderMailboxID  string
-}
-
-// The member's accounts' mailboxes a conversation change can add to or
-// take out of: those of roles, and the member's own labels.
-func (q *Queries) ListPlaceMailboxes(ctx context.Context, arg ListPlaceMailboxesParams) ([]ListPlaceMailboxesRow, error) {
-	rows, err := q.db.Query(ctx, listPlaceMailboxes, arg.UserID, arg.Roles)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPlaceMailboxesRow
-	for rows.Next() {
-		var i ListPlaceMailboxesRow
-		if err := rows.Scan(
-			&i.ConnectedAccountID,
-			&i.ID,
-			&i.Role,
-			&i.ProviderMailboxID,
 		); err != nil {
 			return nil, err
 		}
@@ -495,24 +378,6 @@ func (q *Queries) OldestMessage(ctx context.Context, connectedAccountID int64) (
 	var i OldestMessageRow
 	err := row.Scan(&i.Found, &i.Oldest)
 	return i, err
-}
-
-const readMemberAccountExists = `-- name: ReadMemberAccountExists :one
-SELECT EXISTS (
-    SELECT 1 FROM connected_accounts WHERE id = $1 AND user_id = $2
-)
-`
-
-type ReadMemberAccountExistsParams struct {
-	ConnectedAccountID int64
-	UserID             int64
-}
-
-func (q *Queries) ReadMemberAccountExists(ctx context.Context, arg ReadMemberAccountExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, readMemberAccountExists, arg.ConnectedAccountID, arg.UserID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const readRequestAccount = `-- name: ReadRequestAccount :one

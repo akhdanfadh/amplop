@@ -1,7 +1,6 @@
 package mailapi
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/memberid"
 )
 
 const (
@@ -24,30 +22,13 @@ const (
 	labelNotFoundType = httpapi.ProblemPrefix + "label-not-found"
 )
 
-// conversationService reads the member's conversations.
-type conversationService interface {
-	List(ctx context.Context, userID memberid.ID, query conversation.Query) ([]conversation.Conversation, error)
-	CountAfter(ctx context.Context, userID memberid.ID, place conversation.Place, account int64, after time.Time) (int, error)
-	Places(ctx context.Context, userID memberid.ID) ([]conversation.PlaceCount, error)
-	Get(ctx context.Context, userID memberid.ID, id uuid.UUID) (conversation.Detail, error)
-}
-
-// conversationActionService applies the member's actions and changes to
-// their conversations.
-type conversationActionService interface {
-	Apply(ctx context.Context, userID memberid.ID, action conversation.Action, ids []uuid.UUID) (conversation.Applied, error)
-	ApplyChanges(ctx context.Context, userID memberid.ID, changes []conversation.Change) (conversation.Applied, error)
-}
-
 type conversationHandler struct {
-	conversations conversationService
-	// actions is nil when no Google client is configured.
-	actions conversationActionService
-	logger  *slog.Logger
+	conversations *conversation.Service
+	logger        *slog.Logger
 }
 
-func registerConversations(api *httpapi.API, logger *slog.Logger, conversations conversationService, actions conversationActionService) {
-	handler := conversationHandler{conversations: conversations, actions: actions, logger: logger}
+func registerConversations(api *httpapi.API, logger *slog.Logger, conversations *conversation.Service) {
+	handler := conversationHandler{conversations: conversations, logger: logger}
 
 	registerConversationList(api, handler)
 	registerNewConversationCount(api, handler)

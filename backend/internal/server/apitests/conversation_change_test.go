@@ -104,7 +104,7 @@ func syncReports(t testing.TB, api *servertest.Copy, member *http.Client) map[in
 	return reports
 }
 
-// changeSeed is two Google accounts, alex's with a label and seven
+// changeSeed is two Google accounts, alex's with a label and ten
 // conversations, blair's with a label and one; each conversation is a
 // thread of the same number.
 func changeSeed() googleemulator.Seed {
@@ -129,6 +129,9 @@ func changeSeed() googleemulator.Seed {
 			{ID: "m8", ThreadID: "t7", Mailbox: blair, From: alex, Subject: "Blair's", LabelIDs: unread, Received: now.Add(-time.Hour)},
 			{ID: "m9", ThreadID: "t8", Mailbox: alex, From: blair, Subject: "Trashed", LabelIDs: []string{"INBOX"}, Received: now.Add(-9 * time.Hour)},
 			{ID: "m10", ThreadID: "t8", Mailbox: alex, From: blair, Subject: "Re: Trashed", LabelIDs: []string{"TRASH", "UNREAD"}, Received: now.Add(-8 * time.Hour)},
+			{ID: "m11", ThreadID: "t9", Mailbox: alex, From: blair, Subject: "Fresh", LabelIDs: unread, Received: now.Add(-10 * time.Hour)},
+			{ID: "m12", ThreadID: "t10", Mailbox: alex, From: blair, Subject: "Unlisted", LabelIDs: unread, Received: now.Add(-11 * time.Hour)},
+			{ID: "m13", ThreadID: "t11", Mailbox: alex, From: blair, Subject: "Vanished", LabelIDs: unread, Received: now.Add(-12 * time.Hour)},
 		},
 	}
 }
@@ -277,6 +280,59 @@ func TestConversationChange(t *testing.T) {
 				assert.Equal(t, c.location, location)
 			})
 		}
+	})
+
+	// A message Gmail answers with a label made since the last sync, e.g.
+	// in the member's own mail app, brings the label: amplop lists the
+	// labels once more and saves it, with the conversation in it. The
+	// count of label lists shows no sync listed it first.
+	t.Run("a new label", func(t *testing.T) {
+		fresh := inbox["Fresh"].ID
+		made, err := alexMail.Users.Labels.Create("me", &gmail.Label{Name: "Late"}).Do()
+		require.NoError(t, err)
+		_, err = alexMail.Users.Messages.Modify("me", "m11", &gmail.ModifyMessageRequest{AddLabelIds: []string{made.Id}}).Do()
+		require.NoError(t, err)
+		listed := deployment.Gmail.Requests(http.MethodGet, labelsPath)
+
+		read := applyAction(t, api, member, "read", fresh)
+
+		assert.Equal(t, listed+1, deployment.Gmail.Requests(http.MethodGet, labelsPath), "the labels listed once more")
+		require.Empty(t, read.Refused)
+		require.Len(t, read.Conversations, 1)
+		late := uuid.MustParse(labelPlace(t, api, member, "Late"))
+		assert.Equal(t, []uuid.UUID{late}, read.Conversations[0].LabelIDs)
+		assert.Contains(t, conversationsIn(t, api, member, late.String()), "Fresh")
+	})
+
+	// When listing the labels again fails, nothing is written: the
+	// conversation the action changed is refused as failed and shows as
+	// before, one Gmail no longer has keeps its own refusal, and the label
+	// is not saved.
+	t.Run("a new label not listed", func(t *testing.T) {
+		unlisted, vanished := inbox["Unlisted"].ID, inbox["Vanished"].ID
+		made, err := alexMail.Users.Labels.Create("me", &gmail.Label{Name: "Unlisted"}).Do()
+		require.NoError(t, err)
+		_, err = alexMail.Users.Messages.Modify("me", "m12", &gmail.ModifyMessageRequest{AddLabelIds: []string{made.Id}}).Do()
+		require.NoError(t, err)
+		require.NoError(t, alexMail.Users.Threads.Delete("me", "t11").Do())
+		held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+
+		answered := appliedAway(t, api, member, "read", unlisted, vanished)
+		held.Answer(t, http.StatusBadRequest)
+		refused := appliedOf(t, <-answered)
+
+		assert.Empty(t, refused.Conversations)
+		var reasons []string
+		for _, r := range refused.Refused {
+			reasons = append(reasons, r.ID.String()+" "+r.Reason)
+		}
+		assert.Equal(t, []string{unlisted.String() + " failed", vanished.String() + " not-found"}, reasons)
+		assert.True(t, conversationsIn(t, api, member, "inbox")["Unlisted"].Unread)
+		var names []string
+		for _, saved := range placeNames(t, api, member) {
+			names = append(names, saved.Name)
+		}
+		assert.NotContains(t, names, "Unlisted")
 	})
 
 	// Undoing Trash on a thread with a reply already in Trash brings the

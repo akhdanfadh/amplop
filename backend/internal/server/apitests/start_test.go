@@ -18,7 +18,8 @@ import (
 // A copy started without a Google client leaves Gmail out: its API offers
 // members no provider, refuses every operation that needs Gmail with 409
 // gmail-not-configured before it reads or saves anything, a reconnect of
-// an account that does not exist included, still answers a list of
+// an account that does not exist included, refuses a change of
+// conversations wrong in itself with 422 first, still answers a list of
 // conversations, and lands Google's redirect on a failure; its jobs save
 // none of Gmail's two schedules, so no run asks a Gmail that is not set
 // up. [TestGmail] holds the start with a client.
@@ -77,6 +78,17 @@ func TestStartWithoutGmail(t *testing.T) {
 		require.NoError(t, json.Unmarshal(answer, &problem))
 		refused[path] = problem.Type
 	}
+	// A change the schema refuses, then one only its own checks refuse,
+	// answer 422 before the missing client: they are wrong wherever sent.
+	invalid := map[string]string{}
+	for location, body := range map[string]string{
+		"body.changes[0].ids": `{"changes":[{"ids":[],"add":["inbox"]}]}`,
+		"body.changes[0]":     `{"changes":[{"ids":["` + message + `"],"add":["inbox"],"remove":["inbox"]}]}`,
+	} {
+		status, raw := sendJSON(t, member, http.MethodPost, api.URL.JoinPath("/api/v0/conversations/changes").String(), body)
+		require.Equal(t, http.StatusUnprocessableEntity, status, string(raw))
+		_, invalid[location] = problemOf(t, raw)
+	}
 	var inbox struct {
 		Data struct{ Conversations []struct{ ID string } }
 	}
@@ -98,6 +110,9 @@ func TestStartWithoutGmail(t *testing.T) {
 	}
 	assert.Len(t, refused, 11)
 	assert.Empty(t, inbox.Data.Conversations)
+	for location, got := range invalid {
+		assert.Equal(t, location, got)
+	}
 	assert.Equal(t, "failed", landed)
 	assert.Equal(t, "failed", landedAnonymous, "asked before the session is looked up")
 	assert.NotContains(t, deployment.Logs(), "gmail connect failed", "a missing client is no failure to log")

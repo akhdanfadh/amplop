@@ -14,14 +14,12 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// gmailFields names the services that call Gmail, which [New] builds only
-// with a Google client that has credentials. Each struct has its own: both
-// have an OutgoingMessages, and only the jobs' one calls Gmail.
+// gmailFields names the fields [New] leaves nil without a Google client
+// that has credentials. Each struct has its own: both have an
+// OutgoingMessages, and only the jobs' one is left nil.
 var gmailFields = map[string]bool{
-	"mailapi.Services.ConversationActions": true,
-	"mailapi.Services.Labels":              true,
-	"mailjobs.Services.OutgoingMessages":   true,
-	"mailjobs.Services.MessageBodies":      true,
+	"mailjobs.Services.OutgoingMessages": true,
+	"mailjobs.Services.MessageBodies":    true,
 }
 
 // [New] sets every field of the services each role mounts, so no

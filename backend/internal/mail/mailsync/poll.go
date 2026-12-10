@@ -258,26 +258,15 @@ func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFr
 		return err
 	}
 	change.Mailboxes = mailboxes
-	err = write(change)
-	if errors.Is(err, ErrUnknownMailbox) {
-		// A message names a mailbox made since they were listed, or one
-		// deleted since the change was recorded: listing them again mends
-		// the first, and leaving out what is still unknown the second.
-		if token.IsZero() {
-			token, err = s.accounts.Token(ctx, accountID)
-			if err != nil {
-				return false, err
-			}
+	// A part that only writes took no token: one is taken only to list
+	// the mailboxes again.
+	held := func() (connectedaccount.AccessToken, error) {
+		if !token.IsZero() {
+			return token, nil
 		}
-		mailboxes, err = s.mailboxes(ctx, token)
-		if err != nil {
-			return false, err
-		}
-		change.Mailboxes = mailboxes
-		change.Saved, change.Updated = withKnownMailboxes(mailboxes, change.Saved, change.Updated)
-		err = write(change)
+		return s.accounts.Token(ctx, accountID)
 	}
-	if err != nil {
+	if err := s.writeListed(ctx, held, change, write); err != nil {
 		return false, err
 	}
 	return part+1 < len(parts), nil

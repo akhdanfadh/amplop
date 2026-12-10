@@ -1,15 +1,14 @@
 package conversation
 
 import (
-	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/memberid"
 )
 
 // Errors a caller shows the member.
@@ -163,13 +162,6 @@ type Detail struct {
 	ProviderURL string
 }
 
-// Linker finds conversations in their providers' own web apps.
-type Linker interface {
-	// ConversationURL returns where the web app of source's provider shows
-	// c, or empty for a provider it knows no web app of.
-	ConversationURL(source Source, c Conversation) string
-}
-
 // Cursor is the row a page continues from: its date and ID. The zero ID
 // continues below every row of its date, so the page holds only older
 // dates.
@@ -203,105 +195,19 @@ type PlaceCount struct {
 	Unread int
 }
 
-// Storage reads conversations, each derived from synchronized mail.
-type Storage interface {
-	// ListConversations returns up to query.Limit of userID's
-	// conversations in query.Place, newest first, then by ID descending,
-	// each older than query.Before. It returns [ErrAccountNotFound] when
-	// userID has no account query.Account, and [ErrLabelNotFound] when
-	// userID has no label query.Place.Mailbox. A label of an account other
-	// than query.Account lists nothing.
-	ListConversations(ctx context.Context, userID memberid.ID, query Query) ([]Conversation, error)
-
-	// CountConversationsAfter returns how many of userID's conversations in
-	// place, of account or [EveryAccount], are dated after after, with the
-	// errors of [Storage.ListConversations].
-	CountConversationsAfter(ctx context.Context, userID memberid.ID, place Place, account int64, after time.Time) (int, error)
-
-	// ListPlaceCounts returns how many conversations of each place of
-	// userID's accounts are unread, in a stable order: the accounts in the
-	// order they were connected, each with every view in [Views] order, then
-	// its own labels by name, each with the label it nests under.
-	ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]PlaceCount, error)
-
-	// ReadConversation returns userID's conversation id with its source
-	// and every message of its thread, drafts too, oldest first, each with
-	// its mailboxes by name, or [ErrNotFound]; [Detail.ProviderURL] is
-	// left empty. It checks the conversation is userID's first, then reads
-	// its messages from the same snapshot, so they are the thread's as that
-	// check saw it.
-	ReadConversation(ctx context.Context, userID memberid.ID, id uuid.UUID) (Detail, error)
-}
-
-// Service answers a member's reads of their conversations.
+// Service answers a member's reads of their conversations, and applies
+// their actions and changes at the provider, then writes what it answers.
 type Service struct {
-	storage Storage
-	linker  Linker
+	storage  Storage
+	accounts *connectedaccount.Service
+	syncs    *mailsync.Service
+	provider Provider
+	logger   *slog.Logger
 }
 
-// New returns a [Service] that reads with storage and finds
-// conversations in their providers' web apps with linker.
-func New(storage Storage, linker Linker) *Service {
-	return &Service{storage: storage, linker: linker}
-}
-
-// List returns one page of userID's conversations as query asks, with
-// the errors of [Storage.ListConversations] and [ErrInvalidLimit].
-func (s *Service) List(ctx context.Context, userID memberid.ID, query Query) ([]Conversation, error) {
-	if query.Limit < 1 || query.Limit > MaxLimit {
-		return nil, ErrInvalidLimit
-	}
-	return s.storage.ListConversations(ctx, userID, query)
-}
-
-// CountAfter returns how many of userID's conversations in place, of
-// account or [EveryAccount], are newer than after, e.g. the newest one a
-// list shows, with the errors of [Storage.ListConversations].
-func (s *Service) CountAfter(ctx context.Context, userID memberid.ID, place Place, account int64, after time.Time) (int, error) {
-	return s.storage.CountConversationsAfter(ctx, userID, place, account, after)
-}
-
-// Places returns the unread count of every place of userID's accounts,
-// each label with its parent, in [Storage.ListPlaceCounts] order.
-func (s *Service) Places(ctx context.Context, userID memberid.ID) ([]PlaceCount, error) {
-	return s.storage.ListPlaceCounts(ctx, userID)
-}
-
-// Get returns userID's conversation id with its messages but drafts,
-// oldest first, each linked to the message it answers ([Message.Answers]),
-// and where its provider's web app shows it, or [ErrNotFound].
-func (s *Service) Get(ctx context.Context, userID memberid.ID, id uuid.UUID) (Detail, error) {
-	detail, err := s.storage.ReadConversation(ctx, userID, id)
-	if err != nil {
-		return Detail{}, err
-	}
-	// A draft shows nowhere: amplop cannot open one.
-	detail.Messages = slices.DeleteFunc(detail.Messages, Message.draft)
-	linkAnswers(detail.Messages)
-	detail.ProviderURL = s.linker.ConversationURL(detail.Source, detail.Conversation)
-	return detail, nil
-}
-
-// linkAnswers sets each of messages' [Message.Answers]: the message among
-// messages whose Message-ID is the last of its In-Reply-To. In-Reply-To
-// lists the parents a message answers (RFC 5322 section 3.6.4); taking
-// the last as the one answered is amplop's choice, as a reply names one
-// parent and a mailer adding more puts the newest last. Of two copies
-// with one Message-ID, e.g. a message the account sent itself, it
-// answers the first in messages' order.
-func linkAnswers(messages []Message) {
-	byMessageID := make(map[string]uuid.UUID, len(messages))
-	for _, m := range messages {
-		if _, seen := byMessageID[m.MessageID]; m.MessageID != "" && !seen {
-			byMessageID[m.MessageID] = m.ID
-		}
-	}
-	for i, m := range messages {
-		if len(m.InReplyTo) == 0 {
-			continue
-		}
-		if answered, ok := byMessageID[m.InReplyTo[len(m.InReplyTo)-1]]; ok && answered != m.ID {
-			messages[i].Answers = answered
-		}
-	}
+// New returns a [Service] that reads with storage, takes access tokens
+// from accounts, writes the provider's answers through syncs, calls
+// provider, and logs to logger.
+func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, provider Provider, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, syncs: syncs, provider: provider, logger: logger}
 }

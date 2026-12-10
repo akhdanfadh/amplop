@@ -14,24 +14,15 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/memberid"
 )
 
 const labelsPath = "/labels"
 
-// labelService changes the member's labels at their provider.
-type labelService interface {
-	Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (label.Label, error)
-	Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error)
-	Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error)
-}
-
 type labelHandler struct {
-	// labels is nil when no Google client is configured.
-	labels labelService
+	labels *label.Service
 }
 
-func registerLabels(api *httpapi.API, labels labelService) {
+func registerLabels(api *httpapi.API, labels *label.Service) {
 	handler := labelHandler{labels: labels}
 	registerLabelCreate(api, handler)
 	registerLabelEdit(api, handler)
@@ -80,7 +71,7 @@ func labelProblem(err error) error {
 		return labelNotFoundProblem()
 	case errors.Is(err, connectedaccount.ErrNotFound), errors.Is(err, connectedaccount.ErrDeactivated):
 		return connectedAccountProblem(err)
-	case errors.Is(err, errGmailNotConfigured):
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
@@ -135,7 +126,7 @@ func labelResponses(api *httpapi.API, notFound string, notFoundExample error, in
 		"Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: labelProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: labelProblem(errGmailNotConfigured)},
+		"gmailNotConfigured": {Value: labelProblem(connectedaccount.ErrNotConfigured)},
 	}
 
 	busy := responses[strconv.Itoa(http.StatusServiceUnavailable)]
@@ -186,9 +177,6 @@ func registerLabelCreate(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInput) (*httpapi.Output[labelResource], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	created, err := h.labels.Create(ctx, memberID, in.Body.AccountID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
@@ -227,9 +215,6 @@ func registerLabelEdit(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (*httpapi.Output[labelResource], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	edited, err := h.labels.Edit(ctx, memberID, in.ID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
@@ -257,9 +242,6 @@ func registerLabelDelete(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*httpapi.Output[deletedLabels], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	deleted, err := h.labels.Delete(ctx, memberID, in.ID)
 	if err != nil {

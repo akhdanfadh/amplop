@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/util/memberid"
 )
@@ -56,7 +57,7 @@ type conversationActionResult struct {
 
 // conversationActionProblem maps the errors of applying an action.
 func conversationActionProblem(err error) error {
-	if errors.Is(err, errGmailNotConfigured) {
+	if errors.Is(err, connectedaccount.ErrNotConfigured) {
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Conversations can't be changed until an administrator sets up a Google client.")
 	}
 	return err
@@ -66,7 +67,7 @@ func registerConversationAction(api *httpapi.API, handler conversationHandler) {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(errGmailNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(connectedaccount.ErrNotConfigured)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "applyConversationAction",
@@ -82,11 +83,8 @@ func registerConversationAction(api *httpapi.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleApplyConversationAction(ctx context.Context, in *conversationActionInput) (*httpapi.Output[conversationActionResult], error) {
-	if h.actions == nil {
-		return nil, conversationActionProblem(errGmailNotConfigured)
-	}
 	memberID := httpapi.CallerFrom(ctx).MemberID
-	applied, err := h.actions.Apply(ctx, memberID, in.Body.Action, in.Body.IDs)
+	applied, err := h.conversations.Apply(ctx, memberID, in.Body.Action, in.Body.IDs)
 	if err != nil {
 		return nil, conversationActionProblem(err)
 	}
@@ -278,7 +276,7 @@ func registerConversationChanges(api *httpapi.API, handler conversationHandler) 
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(errGmailNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(connectedaccount.ErrNotConfigured)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "A label is not one of the member's in a conversation's account, e.g. deleted since."
 	notFound.Content[httpapi.ProblemContentType].Example = placeProblem(conversation.ErrLabelNotFound)
@@ -297,15 +295,12 @@ func registerConversationChanges(api *httpapi.API, handler conversationHandler) 
 }
 
 func (h conversationHandler) handleChangeConversations(ctx context.Context, in *conversationChangesInput) (*httpapi.Output[conversationActionResult], error) {
-	if h.actions == nil {
-		return nil, conversationActionProblem(errGmailNotConfigured)
-	}
 	changes, err := parseChanges(in.Body)
 	if err != nil {
 		return nil, err
 	}
 	memberID := httpapi.CallerFrom(ctx).MemberID
-	applied, err := h.actions.ApplyChanges(ctx, memberID, changes)
+	applied, err := h.conversations.ApplyChanges(ctx, memberID, changes)
 	if err != nil {
 		return nil, conversationChangesProblem(err)
 	}
