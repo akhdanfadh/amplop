@@ -493,130 +493,50 @@ its return-existing policy inside a caller's transaction, and its
 duplicate would abort the whole transaction, so a sync already queued or
 running rolls back only the savepoint and keeps its place.
 
-Its first step, `plan`, reads the account's sync state and records which
-sync to run, so a resumed run makes the same choice: a `complete` account
-polls, and any other runs a full sync, which polls between its pages too. A poll that Gmail answers 404, for
-history it no longer keeps, goes on into a full sync in the same run. The
-run's output names the kind it ran, `poll` or `full`, and the status it
-left. Each step that calls Gmail takes its own access token
-([Calling Gmail](#calling-gmail)), so none is ever saved, and one that
-writes only amplop's data asks `connectedaccount.Service.Check`, which
-reads the same state without calling Google.
+A run polls a `complete` account, applying what changed in Gmail since
+the stored position, and runs a full sync of any other, copying the
+account's mail of the window (`mailsync.Window`) again. A poll that Gmail
+answers 404, for history it no longer keeps, goes on into a full sync in
+the same run. The run's output names the kind it ran, `poll` or `full`,
+and the status it left. How the steps work, and why, is in
+[`internal/mail/mailsync/README.md`](internal/mail/mailsync/README.md).
 
-**The schedule.** The workflow `amplop.sync-schedule` runs at the start of
-every minute, in UTC (the schedule `amplop.sync.minutely`), and does not
-make up for minutes the worker was down. `mailsync.Schedule.Due` picks the
-accounts whose member is active and which need no reconnect, then:
-
-- a `waiting` account, and one `failed` an hour ago or longer, starts a
-  sync, so a reconnect, a reactivation, or a passing outage needs no code
-  of its own;
-- a `running` account starts one too: DBOS gives back the run that still
-  lives, and one that ended without recording how, e.g. when the database
-  stayed down past the last step's retries, gets a new full sync rather
-  than staying `running` for good;
-- a `complete` account starts one when Gmail's current history ID
-  (`users.getProfile`, 1 unit) differs from its stored position, or when
-  a failure is recorded, which the poll then clears. The checks run ten
-  at a time, 20 seconds at most each and 40 seconds in all, so runs never
-  overlap; each minute starts at another account, and those not reached
-  wait for the next minute. A check that fails starts a sync anyway, whose
-  retries decide the failure, unless a failure is already recorded; one a
-  stopped account refuses starts nothing. A check that finds the position
-  unchanged on an account with no failure records `last_synced_at` as the
-  time Gmail answered, in one statement after the checks
-  (`ConfirmSynced`), only where the account is still `complete` at that
-  position and only forward, so a poll that finished meanwhile keeps its
-  own. `last_synced_at` so means when amplop last confirmed its copy, and a
-  time minutes old on a `complete` account means syncing stopped.
-
-The run enqueues `amplop.sync` for each, keeping a sync already queued or
-running. An idle account then costs one run a minute in all, the
+**The schedule.** The workflow `amplop.sync-schedule` runs at the start
+of every minute, in UTC (the schedule `amplop.sync.minutely`), and does
+not make up for minutes the worker was down. It starts a sync of each
+account whose member is active and which needs no reconnect, and that is
+`waiting`, `running`, `failed` `mailsync.FailedRetryAfter` ago or
+longer, or `complete` with a failure recorded or a position at Gmail
+(`users.getProfile`, 1 unit) that moved; reading that position is the
+account's probe. So a reconnect, a reactivation, or a passing outage
+needs no code of its own, and a `running` account whose run ended
+without recording how gets a new full sync, while DBOS gives back one
+that still lives. A `complete` account with nothing new is confirmed
+instead: its `last_synced_at` moves to when Gmail answered, so
+`last_synced_at` means when amplop last confirmed its copy, and a time
+minutes old on a `complete` account means syncing stopped. A
+confirmation that fails is logged as `sync confirmation skipped` with
+the `account_id`, and the next minute's probe confirms the account
+again. An idle account then costs one run a minute in all, the
 schedule's, and 1 unit of its Gmail quota;
 [message bodies](#message-bodies) have a minute's schedule of their own.
 
 **Sync now.** `POST /api/v0/connected-accounts/{id}/sync`
-(`mailsync.Service.Request`) enqueues `amplop.sync` for one of the member's
-accounts at once, skipping the minute's wait, the check, and the hour
-after a failure; the plan still chooses poll or full sync. One transaction
-locks the sync state, refuses another member's account and one that needs
-reconnecting, allows one request per account every 15 seconds, records
-`sync_requested_at`, and enqueues as above. The limit is there because
-a poll that finds nothing ends in about a second, so a script could
-otherwise leave a run in DBOS's tables every second. `plan` records the
-`sync_requested_at` it read, and a poll that succeeds reads it again (the
-step `recheck`): when it changed, a request came since the poll's reads
-began, so it polls again from the new position. The stored values are
-compared, not times, since the server writes the request and the worker's
-clock may differ. A request so starts a read of Gmail after it, and its
-mail shows within seconds. A request that lands after that last look,
-while the run ends, finds the run and starts none; the next minute's check
-then starts its poll, as without the request, unless the account has a
-failure recorded and its checks keep failing, when it waits for a check
-that succeeds or, after a failed full sync, the hour's retry (amplop accepts
-this: Gmail is failing then anyway). The page does not track when
-a request is answered: that would take exact bookkeeping across the two
-processes' clocks.
-
-**A poll** reads each page of `history.list` since the stored position
-once, as the step `read changes` (`mailsync.Poll.ReadChanges`), which
-records the page's IDs and label IDs, no mail. Then `apply changes`
-(`Poll.ApplyChanges`) applies the page in parts: the deletes, then where
-each updated message stands, its whole label set as its mailboxes and
-flags, 1,000 at a time; then the messages added, fetched and saved 100 at
-a time; then those whose record named no labels, fetched 100 at a time to
-learn their state. A page naming thousands of messages, e.g. a bulk
-import, is so applied in short steps, and a stopped worker resumes at the
-part it reached. An update to a message the copy does not hold is
-skipped: only mail older than the account's first window is not held.
-The first part of the first page also lists the labels, whose creation,
-renaming, or deletion history does not report; a recorded label the
-listing no longer has was deleted since, and is left out. Only the last
-part of the last page moves the position, records the time, and clears a
-failure, so a poll stopped for good starts over from the stored position,
-and each part writes only while the account is still `complete` at that
-position. A poll never changes the status the member
-sees: a stopped account or a newer sync ends it with nothing recorded,
-and a failure records `failure` and `failed_at` beside `complete`.
-
-**A full sync** copies the last 90 days of the account's mail metadata and
-mailboxes, by Gmail's own received time, or back to the oldest message the
-copy holds if that is older: a full sync run again after a 404 then
-brings every stored message current, whatever its age. Mail that aged out
-of the window stays until Gmail deletes it. Its steps are
-`mailsync.FullSync`'s methods, in order:
-
-1. `start` lists the mailboxes and reads the account's position
-   (`users.getProfile`) before listing any message, so the first poll
-   replays what changed while the full sync ran. It saves both with a new
-   sync generation, `running`.
-2. `copy page`, once per page of 100 messages, newest first: it lists the
-   page, Spam and Trash included, fetches the messages' metadata, and
-   saves the ones received inside the window. Gmail's `after:` counts
-   whole seconds, so the step checks each message's own time at the
-   window's edge. A message gone before its fetch is deleted. A message in
-   a label made since `start` lists the labels again, and one in a label
-   deleted since is saved without it. Every 4 pages the run polls, with the
-   poll's steps scoped to the running full sync, so mail that arrives
-   during a long copy appears within about two minutes. Such a poll writes
-   while the account runs at the run's generation, its saves are kept by
-   the sweep, and its last part moves only the position; a failure fails
-   the full sync, and a 404 stops these polls.
-3. `delete earlier` deletes, up to 1,000 at a time, the account's messages
-   this generation did not save: the ones Gmail no longer has.
-4. `finish` records `complete`, the time, and no failure.
+(`mailsync.Service.Request`) enqueues `amplop.sync` for one of the
+member's accounts at once, skipping the minute's wait, the probe, and
+the wait after a failure; the plan still chooses poll or full sync. One
+transaction locks the sync state, refuses another member's account and
+one that needs reconnecting, allows one request per account per
+`mailsync.RequestWindow`, records `sync_requested_at`, and enqueues as
+above. The limit is there because a poll that finds nothing ends in
+about a second, so a script could otherwise leave a run in DBOS's tables
+every second. A request that lands while a poll runs makes that poll
+read Gmail once more before it ends.
 
 A running full sync's progress is not stored: the list counts the
 account's messages stamped with its generation, through the account's
 message index, which a repeated page or a poll during the copy counts
-once each.
-
-Every full sync step writes only while the account's sync state still has
-the step's generation and is `running`, so a full sync another one took
-over stops at its next step. A deactivation or a refused token that lands
-while a page's metadata is fetched does not stop that page's save: the
-page was read while the account could sync, and the next step stops. How
-a step's error ends the sync is `mailsync.EndingOf`:
+once each. How a step's error ends the sync is `mailsync.EndingOf`:
 
 | Error | Retried | Then, for a full sync | Then, for a poll |
 |---|---|---|---|
@@ -638,10 +558,7 @@ it 30 days. The run logs `sync step failed` with the step and an error
 holding only Gmail's status when a step runs out of retries, then
 `full sync failed` or `poll failed` with the failure, or `full sync
 ended`, `poll ended`, or `sync ended` with how it ended otherwise; each
-line carries the `account_id`. A step retries within itself and returns
-how it ended as a value, which DBOS records whole: DBOS records a step's
-error only as text, so a worker resumed after it would no longer know a
-Gmail failure from amplop's.
+line carries the `account_id`.
 
 A sync stopped with its worker resumes at the step it stopped in (see
 [Which worker resumes what](#which-worker-resumes-what)): updating the
@@ -2702,38 +2619,16 @@ such as a folder's UID validity and a message's UID in each folder.
 Every write goes through one method, `UpdateSyncedMail`: it locks the
 account's sync state, passes it to a function that returns a
 `mailsync.Change`, and writes the change in one transaction: the
-mailboxes, deleted messages, saved messages with their mailboxes,
-updated messages' mailboxes and flags, the sweep of earlier generations,
-the conversations of every thread these touched, the
+mailboxes, the messages and their mailboxes, the sweep of earlier
+generations, the conversations of every thread these touched, the
 [content deletion](#content-deletion) of what the deleted messages had
-stored, and the new state. An update for a message the account does not
-have is skipped. A change that saves one message twice keeps the last,
-and one that deletes and saves a message only saves it, so the message
-keeps its `id` however often a step repeats. A saved or updated message
-naming a
-mailbox the account does not have, e.g. a Gmail label made since the
-labels were listed, writes nothing and returns
-`mailsync.ErrUnknownMailbox`; so does any other error, e.g. a generation
-or count past the `integer` columns. A feature that must act on the same
-writes adds its job to that transaction, as the deletion of deleted
-messages' content and the [search index](#search-index)'s job do.
-Each full sync starts a sync generation, and each message records the
-generation that last saved it, so a full sync that finishes can delete
-the messages it did not see, a batch per change, without comparing
-clocks. Storage keeps one account's writes in order; checking that a
-step's generation is still the current one is the full sync's job.
-
-Writes can still land out of the order Gmail made them: an action's
-answer may be written after a poll has brought in a newer change to the
-same message. So each message keeps `provider_version`, the provider's
-change number its state was read at, which grows with every change:
-Gmail's `historyId` of a fetched message or an action's answer, or the
-ID of the history record a poll's update comes from. An update read at
-an older version than the stored one is skipped, its mailboxes and
-conversation too, so a late write never undoes a newer one. A save is
-written whatever its version: a full sync's stale save is followed by a
-poll from before it, which brings the newer state back. A message or
-update without a version, or past a `bigint`, writes nothing.
+stored, the [search index](#search-index)'s job, and the new state. A
+feature that must act on the same writes adds its job to that
+transaction. Each message records the sync generation that last saved it
+and the provider's version its state was read at, so a full sync deletes
+what it did not see without comparing clocks, and a late write never
+undoes a newer one; [`mailsync`'s README](internal/mail/mailsync/README.md)
+says how, and `mailsync.Change` what one write holds.
 
 `mailsync.Provider` is what synchronization reads from the provider, and
 the `google` client implements it for Gmail. Every method only reads and
@@ -3851,9 +3746,10 @@ every feature of the area, for `server` to mount.
   email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
-  `mail.New` builds the features that call Gmail only when its Google
-  client has credentials. `identity.NewRecovery` builds administrator
-  recovery alone, from the pool and the job client, for `recover-admin`.
+  `mail.New` builds sync whatever the settings, and the other features
+  that call Gmail only when its Google client has credentials.
+  `identity.NewRecovery` builds administrator recovery alone, from the
+  pool and the job client, for `recover-admin`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, opens the database and the job
   client, builds the connectors as the role needs them, builds both
@@ -3943,9 +3839,10 @@ resumes at the first step without one. The rules every job follows:
   whether a repeat is acceptable, as the recovery notice accepts a second
   copy, and record why in a comment on the step.
 - Steps call plain feature methods. The area's jobs package, e.g.
-  `internal/mail/mailjobs`, declares a small interface for what it calls
-  and a field for it in its `Services`, which the area's own package
-  fills in `New`, e.g. `internal/mail/mail.go`, beside `mailapi.Services`.
+  `internal/mail/mailjobs`, holds in a field of its `Services` the
+  feature's `*Service`, e.g. `Syncs`, or a small interface it declares
+  for what it calls; the area's own package fills the field in `New`,
+  e.g. `internal/mail/mail.go`, beside `mailapi.Services`.
   Its `Register` registers the area's workflows and schedules, as
   `mailapi.Register` registers the area's operations.
 - Bulk work runs in bounded batches, one step each, so a run makes durable
@@ -3989,9 +3886,10 @@ For a new scheduled job, follow the sync schedule in
 `internal/mail/mailjobs/mailsync.go`: register the workflow under a fixed
 name, called from `Register`, define its `ScheduleSpec` beside its name
 and cron, and pass it to `Worker.AddSchedule`, which pauses it in server
-tests so it fires only when a test fires it by name. Without its service
-the job removes its schedule with `Worker.RemoveSchedule`, as the sync
-does without Google settings.
+tests so it fires only when a test fires it by name. Where its job cannot
+run, `Register` removes the schedule with `Worker.RemoveSchedule`, as it
+does the sync's while `connectedaccount.Service.Offers` says Gmail is not
+offered.
 
 For a job that runs once per request, follow the recovery notice
 (`internal/identity/recovery/notice.go`,
@@ -4077,12 +3975,16 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   that must not act for an account gone since, e.g. one sending mail,
   checks again where it acts.
 
-Build the job's service in `addGmail` (`internal/mail/mail.go`) with the
-area's one `connectedaccount.Service` where it needs a token: `addGmail`
-runs only when the Google client has credentials, so the job's field in
-`mailjobs.Services` stays nil otherwise. The worker listens to
-`amplop.google` only while `Service.Offers` is true for Gmail, so a job
-on that queue needs no listen of its own.
+A job's service takes the area's one `connectedaccount.Service` where it
+needs a token. Sync's is built whatever the settings: its sync now
+refuses with `connectedaccount.ErrNotConfigured` while Gmail is not
+offered, and `mailjobs.Register` registers its jobs only while
+`Service.Offers` is true for Gmail. A job whose service is built only
+with Gmail sets its field in `addGmail` (`internal/mail/mail.go`), which
+runs only when the Google client has credentials, so the field stays nil
+otherwise. The worker listens to `amplop.google` only while
+`Service.Offers` is true for Gmail, so a job on that queue needs no
+listen of its own.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return

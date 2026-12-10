@@ -1,6 +1,7 @@
 package mailstore
 
 import (
+	"log/slog"
 	"net/http"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func (f connectFlowTest) consent(t *testing.T, accountID int64, email string) (c
 
 // runFullSync runs every step of accountID's full sync in order, as the
 // workflow does.
-func runFullSync(t *testing.T, s *mailsync.FullSync, accountID int64) {
+func runFullSync(t *testing.T, s *mailsync.Service, accountID int64) {
 	t.Helper()
 	ctx := t.Context()
 	run, err := s.StartFullSync(ctx, accountID)
@@ -103,7 +104,7 @@ func runFullSync(t *testing.T, s *mailsync.FullSync, accountID int64) {
 
 // runPoll plans accountID's sync, which must be a poll, and runs every page
 // of it, each read once and applied part by part, as the workflow does.
-func runPoll(t *testing.T, p *mailsync.Poll, accountID int64) {
+func runPoll(t *testing.T, p *mailsync.Service, accountID int64) {
 	t.Helper()
 	plan, err := p.Plan(t.Context(), accountID)
 	require.NoError(t, err)
@@ -158,7 +159,7 @@ func TestSyncFlow(t *testing.T) {
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{account.ID}, f.syncJobs(t), "connecting saves the sync")
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
+	syncs := mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler))
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 
 	// When its full sync runs, and runs again.
@@ -193,11 +194,11 @@ func TestSyncFlow(t *testing.T) {
 
 	// Then the schedule finds the account due, and a poll applies both
 	// changes and moves the position.
-	due, err := mailsync.NewSchedule(f.db, f.google, f.access, microtime.Now).Due(t.Context())
+	due, err := mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)).Due(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []int64{account.ID}, due)
 	before := stored.state(t).Position
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
+	runPoll(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	polled := stored.messages(t, account.ID)
 	assert.Empty(t, polled["inbox"].MailboxProviderIDs)
 	assert.True(t, polled["receipt"].Flagged)
@@ -208,7 +209,7 @@ func TestSyncFlow(t *testing.T) {
 	assert.Equal(t, mailsync.StatusComplete, after.Status)
 
 	// And the schedule finds nothing more to do.
-	due, err = mailsync.NewSchedule(f.db, f.google, f.access, microtime.Now).Due(t.Context())
+	due, err = mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)).Due(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, due)
 }
@@ -227,7 +228,7 @@ func TestSyncFlowOlder(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
+	syncs := mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler))
 	runFullSync(t, syncs, account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	stale := func(providerID string) mailsync.Message {
@@ -261,7 +262,7 @@ func TestSyncFlowPollDuringCopy(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	syncs := mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now)
+	syncs := mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler))
 	run, err := syncs.StartFullSync(t.Context(), account.ID)
 	require.NoError(t, err)
 	_, err = syncs.CopyPage(t.Context(), account.ID, run, "")
@@ -273,7 +274,7 @@ func TestSyncFlowPollDuringCopy(t *testing.T) {
 	// mailsync's TestFullSyncPollDeletes.)
 	_, err = f.gmailAt(t, account.ID).Users.Messages.Modify("me", "inbox", &gmail.ModifyMessageRequest{RemoveLabelIds: []string{"INBOX"}}).Do()
 	require.NoError(t, err)
-	polls := mailsync.NewPoll(f.db, f.google, f.access, microtime.Now)
+	polls := mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler))
 	from := mailsync.PollFrom{Scope: mailsync.PollDuringCopy, Position: run.Position, Generation: run.Generation}
 	page, err := polls.ReadChanges(t.Context(), account.ID, from.Position, "")
 	require.NoError(t, err)

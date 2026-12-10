@@ -12,42 +12,44 @@ const (
 	// FailedRetryAfter is how long after a failed full sync the schedule
 	// starts another.
 	FailedRetryAfter = time.Hour
-	// checkConcurrency bounds the position checks in flight at once, amplop's
-	// choice: enough to check an installation's accounts in seconds, few
-	// enough to stay a small share of the provider's requests.
-	checkConcurrency = 10
-	// checkTimeout bounds one account's check, amplop's choice, so one slow
-	// account cannot hold the schedule; a check that times out starts a
-	// sync, whose own retries take over.
-	checkTimeout = 20 * time.Second
-	// checkBudget bounds all of one run's checks, amplop's choice: under the
-	// minute between runs, so runs do not overlap and checkConcurrency
-	// holds. Accounts not checked in time wait for the next run, which
-	// starts at another account.
-	checkBudget = 40 * time.Second
+	// probeConcurrency bounds the position probes in flight at once,
+	// amplop's choice: enough to probe an installation's accounts in
+	// seconds, few enough to stay a small share of the provider's requests.
+	probeConcurrency = 10
+	// probeTimeout bounds one account's read of its position, amplop's
+	// choice, so one slow account cannot hold the schedule; a probe that
+	// times out starts a sync, whose own retries take over.
+	probeTimeout = 20 * time.Second
+	// probeBudget bounds all of one run's probes and confirmations,
+	// amplop's choice: under the minute between runs, so runs do not
+	// overlap and probeConcurrency holds. Accounts not probed in time wait
+	// for the next run, which starts at another account.
+	probeBudget = 40 * time.Second
 )
 
 // errStopped means an account's provider work stopped while it was
-// checked.
+// probed.
 var errStopped = errors.New("account's provider work stopped")
 
-// Schedule picks the accounts whose sync run should start now, for a
-// workflow that runs it every minute.
-type Schedule struct {
-	storage  Storage
-	provider Provider
-	access   accountAccess
-	now      func() time.Time
-	// budget and timeout are checkBudget and checkTimeout, which tests
-	// shorten.
-	budget  time.Duration
-	timeout time.Duration
+// DueSync is an account whose synchronization the schedule may start,
+// with where its sync state stands.
+type DueSync struct {
+	AccountID int64
+	Status    Status
+	// Position is [SyncState.Position].
+	Position string
+	// Failure is [SyncState.Failure].
+	Failure Failure
 }
 
-// NewSchedule returns a [Schedule] given storage, the provider it asks,
-// access to its accounts' tokens, and a clock.
-func NewSchedule(storage Storage, provider Provider, access accountAccess, now func() time.Time) *Schedule {
-	return &Schedule{storage: storage, provider: provider, access: access, now: now, budget: checkBudget, timeout: checkTimeout}
+// Confirmed is a complete account whose position at the provider was found
+// unchanged, so its copy matched the provider at a time.
+type Confirmed struct {
+	AccountID int64
+	// Position is the stored [SyncState.Position] the provider's matched.
+	Position string
+	// At is when the provider answered.
+	At time.Time
 }
 
 // Due returns, in ID order, the accounts whose provider work may run and
@@ -56,85 +58,106 @@ func NewSchedule(storage Storage, provider Provider, access accountAccess, now f
 // those complete whose position at the provider moved, or that have a
 // failure recorded, which a poll clears. A complete account whose position
 // could not be read starts one too, unless a failure is already recorded
-// for it, so the poll's retries decide what to record, once. A check that a
-// stopped account refuses starts nothing, and complete accounts not checked
-// within checkBudget wait for the next run. A complete account with no
-// failure whose position did not move is recorded as synced when the
-// provider answered, after every check.
-//
-// DESIGN: a running account is started again because a run can end without
-// recording how, e.g. when storage stayed down past the last step's
-// retries, which would leave it running with no run. Starting one whose run
-// still lives gives that run back (one sync per account).
-func (s *Schedule) Due(ctx context.Context) ([]int64, error) {
+// for it. A complete account with no failure whose position did not move
+// is confirmed as synced when the provider answered instead. Complete
+// accounts not probed within probeBudget wait for the next run.
+func (s *Service) Due(ctx context.Context) ([]int64, error) {
 	now := s.now()
 	due, err := s.storage.DueSyncs(ctx, now.Add(-FailedRetryAfter))
 	if err != nil {
 		return nil, err
 	}
 
-	var (
-		mu        sync.Mutex
-		started   []int64
-		confirmed []Confirmed
-		complete  []DueSync
-		wg        sync.WaitGroup
-	)
-	start := func(accountID int64) {
-		mu.Lock()
-		defer mu.Unlock()
-		started = append(started, accountID)
-	}
-	confirm := func(c Confirmed) {
-		mu.Lock()
-		defer mu.Unlock()
-		confirmed = append(confirmed, c)
-	}
-	for _, account := range due {
-		if account.Status == StatusComplete {
-			complete = append(complete, account)
-			continue
-		}
-		start(account.AccountID)
-	}
-
-	complete = rotated(complete, now)
-	budget, cancel := context.WithTimeout(ctx, s.budget)
+	started, complete := splitDue(due)
+	budget, cancel := context.WithTimeout(ctx, probeBudget)
 	defer cancel()
-	slots := make(chan struct{}, checkConcurrency)
-	for _, account := range complete {
-		select {
-		case slots <- struct{}{}:
-		case <-budget.Done():
-		}
-		if budget.Err() != nil {
-			break
-		}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			switch checked := s.check(budget, account); checked.outcome {
-			case checkMoved:
-				start(account.AccountID)
-			case checkQuiet:
-				confirm(Confirmed{AccountID: account.AccountID, Position: account.Position, At: checked.at})
-			}
-		})
-	}
-	wg.Wait()
+	started = append(started, probeAll(budget, rotated(complete, now), probeConcurrency, s.probeAccount)...)
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if len(confirmed) > 0 {
-		if err := s.storage.ConfirmSynced(ctx, confirmed); err != nil {
-			return nil, err
-		}
 	}
 	slices.Sort(started)
 	return started, nil
 }
 
+// splitDue returns the IDs of those of due that start a sync now, and the
+// complete ones, whose position is probed first.
+func splitDue(due []DueSync) ([]int64, []DueSync) {
+	var started []int64
+	var complete []DueSync
+	for _, account := range due {
+		if account.Status == StatusComplete {
+			complete = append(complete, account)
+			continue
+		}
+		// A running account starts one too: a run can end without recording
+		// how, e.g. when storage stayed down past the last step's retries,
+		// which would leave it running with no run, and starting one whose
+		// run still lives gives that run back (one sync per account).
+		started = append(started, account.AccountID)
+	}
+	return started, complete
+}
+
+// probeAll calls probe for each of accounts, at most concurrency at once,
+// until ctx ends, and returns the IDs of the accounts whose probe reported
+// true. An account whose probe has not begun when ctx ends is not probed.
+func probeAll(ctx context.Context, accounts []DueSync, concurrency int, probe func(context.Context, DueSync) bool) []int64 {
+	var (
+		mu      sync.Mutex
+		started []int64
+		wg      sync.WaitGroup
+	)
+	slots := make(chan struct{}, concurrency)
+	for _, account := range accounts {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if !probe(ctx, account) {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			started = append(started, account.AccountID)
+		})
+	}
+	wg.Wait()
+	return started
+}
+
+// probeAccount reads where complete account stands at the provider, within
+// probeTimeout, and reports whether its sync should start, as outcomeOf
+// says. ctx carries the run's budget. An account found quiet is confirmed
+// as synced when the provider answered, under ctx; a confirmation that
+// fails or that ctx cuts short is logged and skipped.
+func (s *Service) probeAccount(ctx context.Context, account DueSync) bool {
+	read, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	position, err := s.position(read, account.AccountID)
+
+	outcome := outcomeOf(account, position, err, ctx.Err())
+	if outcome != probeQuiet {
+		return outcome == probeMoved
+	}
+
+	// The time is read after the provider answered: the copy matched it
+	// then, not when the run began.
+	confirmed := Confirmed{AccountID: account.AccountID, Position: account.Position, At: s.now().UTC()}
+	// A confirmation skipped holds back no other account's sync, and the
+	// next run confirms the account again (package README).
+	if err := s.storage.ConfirmSynced(ctx, confirmed); err != nil {
+		s.logger.WarnContext(ctx, "sync confirmation skipped", "account_id", account.AccountID, "err", err)
+	}
+	return false
+}
+
 // rotated returns accounts starting at the one the minute of now picks,
-// so each run starts its checks at another account and the ones a short
+// so each run starts its probes at another account and the ones a short
 // budget leaves out differ from run to run.
 func rotated(accounts []DueSync, now time.Time) []DueSync {
 	if len(accounts) == 0 {
@@ -144,57 +167,49 @@ func rotated(accounts []DueSync, now time.Time) []DueSync {
 	return append(slices.Clone(accounts[offset:]), accounts[:offset]...)
 }
 
-// checkOutcome is what one complete account's check found.
-type checkOutcome int
+// probeOutcome is what one complete account's probe found.
+type probeOutcome int
 
 const (
-	// checkUnknown means the check says nothing of the account: it
-	// stopped, or the run's budget cut the check short.
-	checkUnknown checkOutcome = iota + 1
-	// checkMoved means the account's sync should start.
-	checkMoved
-	// checkQuiet means the account is synced: its position did not move
+	// probeUnknown means the probe says nothing of the account: it
+	// stopped, or the run's budget cut the probe short.
+	probeUnknown probeOutcome = iota + 1
+	// probeMoved means the account's sync should start.
+	probeMoved
+	// probeQuiet means the account is synced: its position did not move
 	// and no failure is recorded.
-	checkQuiet
+	probeQuiet
 )
 
-// checked is a check's outcome, and for checkQuiet when the provider
-// answered.
-type checked struct {
-	outcome checkOutcome
-	at      time.Time
-}
-
-// check returns what complete account's check finds, within checkTimeout:
-// checkMoved when its position at the provider differs from the stored one
-// or a failure is recorded, or when the position could not be read while no
-// failure is recorded, and checkQuiet when the position did not move and no
-// failure is recorded. ctx carries the run's budget.
-func (s *Schedule) check(ctx context.Context, account DueSync) checked {
-	budget := ctx
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
-	position, err := s.position(ctx, account.AccountID)
+// outcomeOf returns what complete account's probe found, given the
+// position read at the provider or err reading it, and budget, the error
+// of the run's budget, nil while it lasts: probeMoved when the position
+// differs from the stored one or a failure is recorded, or when the
+// position could not be read while no failure is recorded; probeQuiet when
+// the position did not move and no failure is recorded; and probeUnknown
+// when the account stopped, the budget cut the probe short, or the read
+// failed for an account with a failure recorded.
+func outcomeOf(account DueSync, position string, err, budget error) probeOutcome {
 	switch {
 	case err == nil && (position != account.Position || account.Failure != ""):
-		return checked{outcome: checkMoved}
+		return probeMoved
 	case err == nil:
-		return checked{outcome: checkQuiet, at: s.now().UTC()}
-	case errors.Is(err, errStopped), budget.Err() != nil:
-		// A check the run's budget cut short says nothing of the account.
-		return checked{outcome: checkUnknown}
+		return probeQuiet
+	case errors.Is(err, errStopped), budget != nil:
+		// A probe the run's budget cut short says nothing of the account.
+		return probeUnknown
 	case account.Failure == "":
-		return checked{outcome: checkMoved}
+		// The sync's own retries decide what to record, once.
+		return probeMoved
 	default:
-		return checked{outcome: checkUnknown}
+		return probeUnknown
 	}
 }
 
 // position returns where account accountID stands at the provider now, or
 // an error wrapping errStopped when its provider work stopped.
-func (s *Schedule) position(ctx context.Context, accountID int64) (string, error) {
-	token, err := s.access.Token(ctx, accountID)
+func (s *Service) position(ctx context.Context, accountID int64) (string, error) {
+	token, err := s.accounts.Token(ctx, accountID)
 	if err != nil {
 		if ending := EndingOf(err); ending == EndingWait || ending == EndingGone {
 			return "", errors.Join(errStopped, err)

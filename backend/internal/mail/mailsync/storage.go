@@ -30,11 +30,12 @@ type Storage interface {
 	// member is active and which need no reconnect, and that are complete,
 	// waiting, running, or failed at or before failedBefore.
 	DueSyncs(ctx context.Context, failedBefore time.Time) ([]DueSync, error)
-	// ConfirmSynced records each of confirmed as its account's
-	// [SyncState.LastSyncedAt], where the account is still complete at its
+	// ConfirmSynced records confirmed's time as its account's
+	// [SyncState.LastSyncedAt], where the account is still complete at
 	// [Confirmed.Position] with no failure and the time moves forward, so a
-	// sync that finished meanwhile keeps its own.
-	ConfirmSynced(ctx context.Context, confirmed []Confirmed) error
+	// sync that finished meanwhile keeps its own. It locks that one row
+	// alone.
+	ConfirmSynced(ctx context.Context, confirmed Confirmed) error
 	// Reports returns the reports of those of accountIDs that have a sync
 	// state, in account ID order.
 	Reports(ctx context.Context, accountIDs []int64) ([]Report, error)

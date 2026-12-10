@@ -14,7 +14,6 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
-	"amplop/internal/util/memberid"
 )
 
 const (
@@ -38,25 +37,17 @@ func GoogleCallbackURL(publicURL *url.URL) string {
 	return publicURL.JoinPath(httpapi.Prefix, googleCallbackPath).String()
 }
 
-// syncService reports where accounts' synchronization stands and starts an
-// account's sync when its member asks.
-type syncService interface {
-	Reports(ctx context.Context, accountIDs []int64) ([]mailsync.Report, error)
-	Stopped(ctx context.Context) (bool, error)
-	Request(ctx context.Context, userID memberid.ID, accountID int64) (mailsync.Report, error)
-}
-
 type connectedAccountHandler struct {
 	accounts  *connectedaccount.Service
 	providers offeredProviders
-	syncs     syncService
+	syncs     *mailsync.Service
 	// lookup is the kit's [httpapi.API.Lookup], for the callback, which
 	// checks its session itself.
 	lookup func(ctx context.Context, secret string) (httpapi.Caller, bool, error)
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, providers offeredProviders, syncs syncService) {
+func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, providers offeredProviders, syncs *mailsync.Service) {
 	handler := connectedAccountHandler{accounts: accounts, providers: providers, syncs: syncs, lookup: api.Lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)

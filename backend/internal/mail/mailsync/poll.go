@@ -22,7 +22,7 @@ const (
 	// KindPoll applies what changed at the provider since the stored
 	// position.
 	KindPoll Kind = "poll"
-	// KindFull copies the window again, as [FullSync] does.
+	// KindFull copies the window again, as a full sync does.
 	KindFull Kind = "full"
 )
 
@@ -69,7 +69,7 @@ type Plan struct {
 	Position string
 	// RequestedAt is the account's [Report.RequestedAt] as the plan read
 	// it, before a poll's first read: a request that changes it is
-	// followed by another poll (see [Poll.Recheck]).
+	// followed by another poll (see [Service.Recheck]).
 	RequestedAt *time.Time
 }
 
@@ -108,59 +108,29 @@ type ChangePage struct {
 }
 
 const (
-	// applyFetches is the most messages one [Poll.ApplyChanges] part
+	// applyFetches is the most messages one [Service.ApplyChanges] part
 	// fetches, as one full sync page does, so a step stays short however
 	// many messages one history page names.
 	applyFetches = 100
 	// applyWrites is the most messages one part deletes or updates, as one
-	// [FullSync.DeleteEarlier] deletes.
+	// [Service.DeleteEarlier] deletes.
 	applyWrites = deleteBatch
 )
 
-// Poll applies what changed in an account's mail at its provider since the
-// stored position, in steps a workflow runs in order: [Poll.Plan], then,
-// for [KindPoll], for each page of changes [Poll.ReadChanges] once and
-// [Poll.ApplyChanges] for each of its parts, then [Poll.Recheck], which
-// may start the same steps again from the new position. A running full sync runs the
-// same steps with [PollDuringCopy] between its pages. A step that fails ends the
-// poll as [EndingOf] says: [EndingResync] with a full sync in its place,
-// [EndingFail] with [Poll.FailPoll], and any other with nothing recorded, since
-// a poll leaves the account complete. Every step is safe to repeat.
-//
-// DESIGN: The workflow records each page of changes, IDs only, so a page
-// naming thousands of messages is applied in short steps of at most
-// applyFetches fetches, and a worker stopped midway resumes at its part.
-// The stored position moves only with the last part of the last page, so
-// a poll stopped for good starts over from it, and every part writes only
-// while the account is still complete at that position: a full sync
-// started since, or a poll that already finished, makes the next part stop.
-type Poll struct {
-	storage  Storage
-	provider Provider
-	access   accountAccess
-	now      func() time.Time
-}
-
-// NewPoll returns a [Poll] given storage, the provider it reads, access to
-// its accounts' tokens, and a clock.
-func NewPoll(storage Storage, provider Provider, access accountAccess, now func() time.Time) *Poll {
-	return &Poll{storage: storage, provider: provider, access: access, now: now}
-}
-
 // Plan returns what account accountID's sync run does: a poll from its
 // position once its full sync is complete, and otherwise a full sync, with
-// the request time it saw, which [Poll.Recheck] compares. The
-// first step of either stops for a stopped account. It returns
-// [ErrNotFound] when the account has no sync state.
+// the request time it saw, which [Service.Recheck] compares. The first
+// step of either stops for a stopped account. It returns [ErrNotFound]
+// when the account has no sync state.
 //
 // DESIGN: One sync runs for an account at a time, so the status read here
 // holds until this run changes it.
-func (p *Poll) Plan(ctx context.Context, accountID int64) (Plan, error) {
-	requestedAt, err := p.requestedAt(ctx, accountID)
+func (s *Service) Plan(ctx context.Context, accountID int64) (Plan, error) {
+	requestedAt, err := s.requestedAt(ctx, accountID)
 	if err != nil {
 		return Plan{}, err
 	}
-	state, err := p.storage.SyncState(ctx, accountID)
+	state, err := s.storage.SyncState(ctx, accountID)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -173,26 +143,20 @@ func (p *Poll) Plan(ctx context.Context, accountID int64) (Plan, error) {
 // Recheck reports whether account accountID's poll, which finished, polls
 // once more: its member asked to sync since the poll read seen, its
 // [Report.RequestedAt] before its first read, so the poll may have missed
-// mail sent before the request. It returns [ErrNotFound] when the account has
-// no sync state.
-//
-// DESIGN: The stored value is compared, not the clocks: the request's time
-// comes from the server, and the worker's clock may differ. Every request
-// writes a new time, and the request limit keeps two apart, so a changed
-// value means a newer request.
-func (p *Poll) Recheck(ctx context.Context, accountID int64, seen *time.Time) (Recheck, error) {
-	requestedAt, err := p.requestedAt(ctx, accountID)
+// mail sent before the request. It returns [ErrNotFound] when the account
+// has no sync state.
+func (s *Service) Recheck(ctx context.Context, accountID int64, seen *time.Time) (Recheck, error) {
+	requestedAt, err := s.requestedAt(ctx, accountID)
 	if err != nil {
 		return Recheck{}, err
 	}
-	changed := requestedAt != nil && (seen == nil || !requestedAt.Equal(*seen))
-	return Recheck{Again: changed, RequestedAt: requestedAt}, nil
+	return Recheck{Again: requestedSince(seen, requestedAt), RequestedAt: requestedAt}, nil
 }
 
 // requestedAt returns account accountID's [Report.RequestedAt], or
 // [ErrNotFound] when it has no sync state.
-func (p *Poll) requestedAt(ctx context.Context, accountID int64) (*time.Time, error) {
-	reports, err := p.storage.Reports(ctx, []int64{accountID})
+func (s *Service) requestedAt(ctx context.Context, accountID int64) (*time.Time, error) {
+	reports, err := s.storage.Reports(ctx, []int64{accountID})
 	if err != nil {
 		return nil, err
 	}
@@ -206,16 +170,16 @@ func (p *Poll) requestedAt(ctx context.Context, accountID int64) (*time.Time, er
 // position, asking with pageToken, empty for the first. It returns an error
 // wrapping [ErrPositionExpired] when the provider no longer keeps changes
 // since position.
-func (p *Poll) ReadChanges(ctx context.Context, accountID int64, position, pageToken string) (ChangePage, error) {
+func (s *Service) ReadChanges(ctx context.Context, accountID int64, position, pageToken string) (ChangePage, error) {
 	// 1. Take an access token, which stops a stopped account before any
 	// provider call.
-	token, err := p.access.Token(ctx, accountID)
+	token, err := s.accounts.Token(ctx, accountID)
 	if err != nil {
 		return ChangePage{}, err
 	}
 
 	// 2. Read the page.
-	page, err := p.provider.Changes(ctx, token, position, pageToken)
+	page, err := s.provider.Changes(ctx, token, position, pageToken)
 	if err != nil {
 		return ChangePage{}, providerFailed("read changes", err)
 	}
@@ -223,21 +187,20 @@ func (p *Poll) ReadChanges(ctx context.Context, accountID int64, position, pageT
 }
 
 // ApplyChanges applies part part, counted from 0, of page, the page of
-// account accountID's changes since from's position that [Poll.ReadChanges]
-// read with pageToken. A part deletes up to applyWrites messages, writes
-// where up to applyWrites updated messages stand, or fetches up to
-// applyFetches messages: those added are saved, and those reread are applied
-// as updates. An update to a message the copy does not hold is skipped: only
-// mail older than the account's first window is not held. The first part of
-// the first page also lists the mailboxes, whose creation, renaming, and
-// deletion the changes do not name. The last part of the last page records
-// the position after it; for [PollComplete], also the sync as finished now
-// without a failure, which a full sync's [FullSync.FinishFullSync] records for
-// [PollDuringCopy]. A message saved takes the account's generation, so the
-// sweep of a running full sync keeps it. It reports whether more parts
-// follow, and returns [ErrSuperseded] when the account is no longer as from
-// expects.
-func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom, pageToken string, page ChangePage, part int) (bool, error) {
+// account accountID's changes since from's position that
+// [Service.ReadChanges] read with pageToken. A part deletes up to
+// applyWrites messages, writes where up to applyWrites updated messages
+// stand, or fetches up to applyFetches messages: those added are saved,
+// and those reread are applied as updates. An update to a message the copy
+// does not hold is skipped: only mail older than the account's first
+// window is not held. The first part of the first page also lists the
+// mailboxes, whose creation, renaming, and deletion the changes do not
+// name. The last part of the last page records the position after it,
+// and for [PollComplete] the sync as finished now without a failure. A
+// message saved takes the account's generation, so the sweep of a running
+// full sync keeps it. It reports whether more parts follow, and returns
+// [ErrSuperseded] when the account is no longer as from expects.
+func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFrom, pageToken string, page ChangePage, part int) (bool, error) {
 	parts := pageParts(page)
 	if part < 0 || part >= len(parts) {
 		return false, fmt.Errorf("part %d of a page of %d", part, len(parts))
@@ -250,9 +213,9 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 	var token connectedaccount.AccessToken
 	var err error
 	if listMailboxes || len(work.fetch) > 0 {
-		token, err = p.access.Token(ctx, accountID)
+		token, err = s.accounts.Token(ctx, accountID)
 	} else {
-		err = p.access.Check(ctx, accountID)
+		err = s.accounts.Check(ctx, accountID)
 	}
 	if err != nil {
 		return false, err
@@ -261,7 +224,7 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 	// 2. List the mailboxes on the first part of the first page.
 	var mailboxes []Mailbox
 	if listMailboxes {
-		mailboxes, err = p.mailboxes(ctx, token, accountID)
+		mailboxes, err = s.mailboxes(ctx, token)
 		if err != nil {
 			return false, err
 		}
@@ -272,49 +235,25 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 	// is applied as an update, so one the copy does not hold stays out.
 	change := Change{Deleted: work.deleted, Updated: work.updated}
 	if len(work.fetch) > 0 {
-		fetched, err := p.provider.Messages(ctx, token, accountID, work.fetch)
+		fetched, err := s.provider.Messages(ctx, token, accountID, work.fetch)
 		if err != nil {
 			return false, providerFailed("fetch messages", err)
 		}
-		for _, message := range fetched.Messages {
-			if !work.reread[message.ProviderID] {
-				change.Saved = append(change.Saved, message)
-				continue
-			}
-			change.Updated = append(change.Updated, MessageUpdate{
-				ProviderID:         message.ProviderID,
-				MailboxProviderIDs: message.MailboxProviderIDs,
-				Seen:               message.Seen,
-				Flagged:            message.Flagged,
-				Version:            message.Version,
-			})
-		}
+		saved, updated := splitFetched(fetched.Messages, work.reread)
+		change.Saved = saved
+		change.Updated = append(change.Updated, updated...)
 		change.Deleted = append(change.Deleted, fetched.Gone...)
 	}
 
-	// 4. Write the part, while the account is still as from expects. The
-	// last part may find its own position already written: it committed
-	// before its step was recorded, and runs again on a resumed run, which
-	// would otherwise leave a running full sync stranded.
-	last := page.NextPageToken == "" && part == len(parts)-1
-	done := from
-	done.Position = page.Position
+	// 4. Write the part, while the account is still as from expects.
+	var after *string
+	if page.NextPageToken == "" && part == len(parts)-1 {
+		after = &page.Position
+	}
 	write := func(change Change) error {
-		_, err := p.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
-			if !from.holds(current) && !(last && done.holds(current)) {
-				return Change{}, ErrSuperseded
-			}
-			change.State = current
-			if last {
-				change.State.Position = page.Position
-			}
-			if last && from.Scope == PollComplete {
-				now := p.now().UTC()
-				change.State.LastSyncedAt = &now
-				change.State.Failure = ""
-				change.State.FailedAt = nil
-			}
-			return change, nil
+		_, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
+			// Read once the state is locked (package README, "One lock").
+			return changesApplied(current, from, after, change, s.now().UTC())
 		})
 		return err
 	}
@@ -325,12 +264,12 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 		// deleted since the change was recorded: listing them again mends
 		// the first, and leaving out what is still unknown the second.
 		if token.IsZero() {
-			token, err = p.access.Token(ctx, accountID)
+			token, err = s.accounts.Token(ctx, accountID)
 			if err != nil {
 				return false, err
 			}
 		}
-		mailboxes, err = p.mailboxes(ctx, token, accountID)
+		mailboxes, err = s.mailboxes(ctx, token)
 		if err != nil {
 			return false, err
 		}
@@ -344,30 +283,22 @@ func (p *Poll) ApplyChanges(ctx context.Context, accountID int64, from PollFrom,
 	return part+1 < len(parts), nil
 }
 
-// FailPoll records that account accountID's poll from position failed with
-// failure, now, keeping the account complete. A poll superseded, or an
-// account gone, records nothing.
-func (p *Poll) FailPoll(ctx context.Context, accountID int64, position string, failure Failure) error {
-	_, err := p.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
-		if current.Status != StatusComplete || current.Position != position {
-			return Change{}, ErrSuperseded
-		}
-		now := p.now().UTC()
-		state := current
-		state.Failure = failure
-		state.FailedAt = &now
-		return Change{State: state}, nil
+// FailPoll records that account accountID's poll from position failed
+// with failure, now, keeping the account complete. A poll superseded, or
+// an account gone, records nothing.
+func (s *Service) FailPoll(ctx context.Context, accountID int64, position string, failure Failure) error {
+	_, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
+		// Read once the state is locked (package README, "One lock").
+		state, err := pollFailed(current, position, failure, s.now().UTC())
+		return Change{State: state}, err
 	})
-	if errors.Is(err, ErrSuperseded) || errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	return err
+	return endedQuietly(err)
 }
 
-// mailboxes returns account accountID's mailboxes, listed with token; an
-// empty list for none, which deletes the saved ones.
-func (p *Poll) mailboxes(ctx context.Context, token connectedaccount.AccessToken, accountID int64) ([]Mailbox, error) {
-	mailboxes, err := p.provider.Mailboxes(ctx, token)
+// mailboxes returns the account's mailboxes, listed with token; an empty
+// list for none, which deletes the saved ones.
+func (s *Service) mailboxes(ctx context.Context, token connectedaccount.AccessToken) ([]Mailbox, error) {
+	mailboxes, err := s.provider.Mailboxes(ctx, token)
 	if err != nil {
 		return nil, providerFailed("list mailboxes", err)
 	}
@@ -377,7 +308,85 @@ func (p *Poll) mailboxes(ctx context.Context, token connectedaccount.AccessToken
 	return mailboxes, nil
 }
 
-// pagePart is one part of a page of changes, as [Poll.ApplyChanges]
+// splitFetched returns messages, a part's fetch, as the part writes them:
+// those in reread as updates, so one the copy does not hold stays out, and
+// the others, those added, as saves.
+func splitFetched(messages []Message, reread map[string]bool) ([]Message, []MessageUpdate) {
+	var saved []Message
+	var updated []MessageUpdate
+	for _, message := range messages {
+		if !reread[message.ProviderID] {
+			saved = append(saved, message)
+			continue
+		}
+		updated = append(updated, MessageUpdate{
+			ProviderID:         message.ProviderID,
+			MailboxProviderIDs: message.MailboxProviderIDs,
+			Seen:               message.Seen,
+			Flagged:            message.Flagged,
+			Version:            message.Version,
+		})
+	}
+	return saved, updated
+}
+
+// requestedSince reports whether a member asked to sync since seen, the
+// request time a poll read before its first read, given requestedAt, the
+// one stored now.
+//
+// DESIGN: The stored values are compared, not the clocks: the request's
+// time comes from the server, and the worker's clock may differ. Every
+// request writes a new time, and the request limit keeps two apart, so a
+// changed value means a newer request.
+func requestedSince(seen, requestedAt *time.Time) bool {
+	return requestedAt != nil && (seen == nil || !requestedAt.Equal(*seen))
+}
+
+// changesApplied returns change, one part of a poll from from, to write
+// over current, the account's locked state. An earlier part keeps current
+// as it is. The last part of the last page, whose position after is given,
+// records after as the position and, for [PollComplete], the sync as
+// finished at now without a failure, which a full sync's
+// [Service.FinishFullSync] records for [PollDuringCopy]. It returns
+// [ErrSuperseded] when current is no longer as from expects.
+func changesApplied(current SyncState, from PollFrom, after *string, change Change, now time.Time) (Change, error) {
+	// The last part may find its own position already written: it committed
+	// before its step was recorded, and runs again on a resumed run, which
+	// would otherwise leave a running full sync stranded.
+	done := from
+	if after != nil {
+		done.Position = *after
+	}
+	if !from.holds(current) && !(after != nil && done.holds(current)) {
+		return Change{}, ErrSuperseded
+	}
+
+	change.State = current
+	if after == nil {
+		return change, nil
+	}
+	change.State.Position = *after
+	if from.Scope == PollComplete {
+		change.State.LastSyncedAt = &now
+		change.State.Failure = ""
+		change.State.FailedAt = nil
+	}
+	return change, nil
+}
+
+// pollFailed returns current as a poll from position, failed with failure
+// at now, leaves it: complete, with the failure recorded. It returns
+// [ErrSuperseded] when current is no longer complete at position.
+func pollFailed(current SyncState, position string, failure Failure, now time.Time) (SyncState, error) {
+	if current.Status != StatusComplete || current.Position != position {
+		return SyncState{}, ErrSuperseded
+	}
+	current.Failure = failure
+	current.FailedAt = &now
+	return current, nil
+}
+
+// pagePart is one part of a page of changes, as [Service.ApplyChanges]
 // applies it: messages to delete, updates to write, or messages to fetch,
 // those in reread to apply as updates.
 type pagePart struct {

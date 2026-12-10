@@ -39,3 +39,21 @@ func TestEndingOf(t *testing.T) {
 		})
 	}
 }
+
+// Recording how a sync ended is quiet when a newer sync took over or the
+// account went, and fails on any other error.
+func TestEndedQuietly(t *testing.T) {
+	databaseDown := errors.New("database unavailable")
+	for name, tc := range map[string]struct {
+		err, want error
+	}{
+		"recorded":   {},
+		"superseded": {err: fmt.Errorf("end: %w", ErrSuperseded)},
+		"gone":       {err: ErrNotFound},
+		"failed":     {err: databaseDown, want: databaseDown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, endedQuietly(tc.err))
+		})
+	}
+}

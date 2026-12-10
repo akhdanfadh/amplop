@@ -79,12 +79,14 @@ func (f *fakeBodies) recorded() (checks int, fetches []int64) {
 	return f.checks, append([]int64(nil), f.fetches...)
 }
 
-// bodiesWorker launches a worker on url fetching bodies with bodies, its
-// sync schedule picking syncs with due; both schedules are paused, so only
-// the test triggers them.
-func bodiesWorker(t *testing.T, url string, bodies bodyFetches, due dueSyncs) *dbosutil.Worker {
+// bodiesWorker launches a worker on url fetching bodies with bodies, beside
+// sync on url's empty database; both schedules are paused, so only the
+// test triggers them.
+func bodiesWorker(t *testing.T, url string, bodies bodyFetches) *dbosutil.Worker {
 	t.Helper()
-	worker, err := newWorker(url, "worker", Services{Accounts: gmailAccounts(), FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: due, MessageBodies: bodies}, DefaultWaits(), discard)
+	services, _ := syncServices(t, url)
+	services.MessageBodies = bodies
+	worker, err := newWorker(url, "worker", services, DefaultWaits(), discard)
 	require.NoError(t, err)
 	// A run firing on the minute during a test would race with the trigger.
 	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))
@@ -107,7 +109,7 @@ func TestMessageBodies(t *testing.T) {
 	bodies := &fakeBodies{err: errors.New("asked once too often"), batches: []messagecontent.Batch{
 		{Saved: 18, Failed: 2, More: true}, {Saved: 5},
 	}}
-	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 
 	output, err := runBodies(t, worker)
 
@@ -123,7 +125,7 @@ func TestMessageBodiesStopped(t *testing.T) {
 	for _, stop := range []error{connectedaccount.ErrNeedsReconnect, connectedaccount.ErrNotFound, connectedaccount.ErrTokenUnreadable} {
 		t.Run(stop.Error(), func(t *testing.T) {
 			bodies := &fakeBodies{err: stop}
-			worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+			worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 
 			output, err := runBodies(t, worker)
 
@@ -139,7 +141,7 @@ func TestMessageBodiesStopped(t *testing.T) {
 // to start again.
 func TestMessageBodiesFails(t *testing.T) {
 	bodies := &fakeBodies{err: errors.New("provider down"), batches: []messagecontent.Batch{{Saved: 20, More: true}}}
-	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 
 	_, err := runBodies(t, worker)
 
@@ -151,7 +153,7 @@ func TestMessageBodiesFails(t *testing.T) {
 // A run ends after its batch limit, however many are due.
 func TestMessageBodiesLimit(t *testing.T) {
 	bodies := &fakeBodies{more: true}
-	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 
 	output, err := runBodies(t, worker)
 
@@ -207,7 +209,7 @@ func TestMessageBodiesSchedule(t *testing.T) {
 // ended at its limit or failed is started again the next minute.
 func TestMessageBodiesScheduleStarts(t *testing.T) {
 	bodies := &fakeBodies{accounts: []int64{syncedAccount}, err: errors.New("provider down"), batches: []messagecontent.Batch{{Saved: 20, More: true}}}
-	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 
 	// The first run takes a batch, then fails on the next.
 	assert.Equal(t, 1, triggerBodies(t, worker))
@@ -232,7 +234,7 @@ func TestMessageBodiesScheduleStarts(t *testing.T) {
 // starts no second one.
 func TestMessageBodiesScheduleOnce(t *testing.T) {
 	bodies := &fakeBodies{accounts: []int64{syncedAccount, syncedAccount + 1}, hold: make(chan struct{})}
-	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies, fakeDue{})
+	worker := bodiesWorker(t, postgrestest.Migrated(t), bodies)
 	// Registered after the worker's shutdown, so it runs first.
 	t.Cleanup(func() { close(bodies.hold) })
 
@@ -249,7 +251,7 @@ func TestMessageBodiesScheduleOnce(t *testing.T) {
 func TestMessageBodiesScheduleApart(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	bodies := &fakeBodies{accounts: []int64{syncedAccount}, pickHold: make(chan struct{})}
-	worker := bodiesWorker(t, url, bodies, fakeDue{})
+	worker := bodiesWorker(t, url, bodies)
 	t.Cleanup(func() { close(bodies.pickHold) })
 	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)

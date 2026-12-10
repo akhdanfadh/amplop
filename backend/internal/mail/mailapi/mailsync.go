@@ -3,6 +3,7 @@ package mailapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,10 +16,6 @@ import (
 	"amplop/internal/mail/mailsync"
 )
 
-// ========================
-// Account sync
-// ========================
-
 const (
 	accountNeedsReconnectType = httpapi.ProblemPrefix + "account-needs-reconnect"
 	syncThrottledType         = httpapi.ProblemPrefix + "sync-throttled"
@@ -27,7 +24,7 @@ const (
 // accountSync is where a connected account's sync stands, as raw fields the
 // web words.
 type accountSync struct {
-	Status        mailsync.Status `json:"status" enum:"waiting,running,complete,failed" doc:"waiting: the first full sync, or the next after a reconnect, has not started. running: a full sync copies the last 90 days; new mail still arrives. complete: the copy is current, and kept so every minute. failed: the last full sync failed; amplop tries again an hour later."`
+	Status        mailsync.Status `json:"status" enum:"waiting,running,complete,failed"`
 	MessagesSoFar *int            `json:"messagesSoFar" nullable:"true" doc:"How many messages the running full sync has copied; null unless status is running. Gmail gives no total."`
 	LastSyncedAt  *time.Time      `json:"lastSyncedAt" nullable:"true" doc:"When amplop last confirmed its copy matched Gmail: a sync finished, or the every-minute check found nothing new; null before the first."`
 	Failure       *string         `json:"failure" nullable:"true" enum:"provider,token-unreadable,internal" doc:"Why the last sync, full or poll, failed; null once one succeeds. provider: Gmail kept failing, and amplop tries again. token-unreadable: the saved permission can no longer be read. internal: amplop failed. A complete account keeps a failed poll's."`
@@ -35,11 +32,15 @@ type accountSync struct {
 }
 
 // TransformSchema adds null to failure's values: Huma lists only the enum
-// tag's, so a validator would refuse a healthy account's null.
+// tag's, so a validator would refuse a healthy account's null. It
+// describes status with [mailsync.Window] and [mailsync.FailedRetryAfter].
 func (accountSync) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	if failure := s.Properties["failure"]; failure != nil && !slices.Contains(failure.Enum, nil) {
 		failure.Enum = append(failure.Enum, nil)
 	}
+	s.Properties["status"].Description = fmt.Sprintf(
+		"waiting: the first full sync, or the next after a reconnect, has not started. running: a full sync copies the last %s; new mail still arrives. complete: the copy is current, and kept so every minute. failed: the last full sync failed; amplop tries again %s later.",
+		httpapi.Span(mailsync.Window), httpapi.Span(mailsync.FailedRetryAfter))
 	return s
 }
 
@@ -68,11 +69,11 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 	conflict.Description = "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: accountSyncProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: accountSyncProblem(errGmailNotConfigured)},
+		"gmailNotConfigured": {Value: accountSyncProblem(connectedaccount.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
-	throttled.Description = "The account's sync was requested in the last 15 seconds."
+	throttled.Description = fmt.Sprintf("The account's sync was requested in the last %s.", httpapi.Span(mailsync.RequestWindow))
 	throttled.Content[httpapi.ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
 
 	huma.Register(api.Member(), huma.Operation{
@@ -83,21 +84,14 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. " +
 			"A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. " +
-			"One request per account every 15 seconds. The account's allowedActions in the list says whether it can sync now.",
+			fmt.Sprintf("One request per account every %s. ", httpapi.Span(mailsync.RequestWindow)) +
+			"The account's allowedActions in the list says whether it can sync now.",
 		DefaultStatus: http.StatusAccepted,
 		Responses:     responses,
 	}, handler.handleSyncAccount)
 }
 
 func (h connectedAccountHandler) handleSyncAccount(ctx context.Context, in *connectedAccountInput) (*httpapi.Output[accountSync], error) {
-	// 1. Refuse before the request is saved: without the client no worker
-	// syncs Gmail, so an accepted request would wait forever. Gmail is the
-	// only provider, so the account is Gmail's.
-	if !h.providers.offered(connectedaccount.ProviderGmail) {
-		return nil, accountSyncProblem(errGmailNotConfigured)
-	}
-
-	// 2. Save the request and start the sync.
 	report, err := h.syncs.Request(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID)
 	if err != nil {
 		return nil, accountSyncProblem(err)
@@ -109,7 +103,7 @@ func accountSyncProblem(err error) error {
 	switch {
 	case errors.Is(err, mailsync.ErrNotFound):
 		return connectedAccountProblem(connectedaccount.ErrNotFound)
-	case errors.Is(err, errGmailNotConfigured):
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")

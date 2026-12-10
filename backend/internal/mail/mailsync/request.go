@@ -66,20 +66,6 @@ type scheduleRuns interface {
 	SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error)
 }
 
-// Service reports where members' accounts' synchronization stands, and
-// starts an account's sync when its member asks.
-type Service struct {
-	storage Storage
-	runs    scheduleRuns
-	now     func() time.Time
-}
-
-// NewService returns a [Service] given storage, the schedule's runs, and a
-// clock.
-func NewService(storage Storage, runs scheduleRuns, now func() time.Time) *Service {
-	return &Service{storage: storage, runs: runs, now: now}
-}
-
 // Reports returns the reports of those of accountIDs that have a sync
 // state, in account ID order. The caller checks that the accounts are the
 // member's.
@@ -100,19 +86,20 @@ func (s *Service) Stopped(ctx context.Context) (bool, error) {
 
 // Request starts the sync of userID's account accountID now, unless one is
 // already queued or running, which keeps its place, and returns the
-// account's report. It returns [ErrNotFound] when userID has no account
+// account's report. It returns [connectedaccount.ErrNotConfigured] when
+// Gmail is not offered, [ErrNotFound] when userID has no account
 // accountID, [connectedaccount.ErrNeedsReconnect] when it needs
 // reconnecting, and an [*attemptlimit.Error] wrapping
-// [ErrRequestThrottled] when its sync was requested within [RequestWindow].
-//
-// DESIGN: A poll that finishes polls once more when a request came since its
-// first read (see [Poll.Recheck]), so a read of the provider starts after the
-// request, and its mail shows within seconds. The page does not track when a
-// request is answered, which would take exact bookkeeping across the server's
-// and the worker's clocks. A request that comes after a run's last look,
-// while the run still ends, finds the run and starts none: the next minute's
-// check then starts its poll, as without the request.
+// [ErrRequestThrottled] when its sync was requested within
+// [RequestWindow].
 func (s *Service) Request(ctx context.Context, userID memberid.ID, accountID int64) (Report, error) {
+	// Refuse before the request is saved: without a Google client no
+	// worker syncs Gmail, so an accepted request would wait forever.
+	// Gmail is the only provider, so the account is Gmail's.
+	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
+		return Report{}, connectedaccount.ErrNotConfigured
+	}
+
 	return s.storage.RequestSync(ctx, userID, accountID, func(request SyncRequest) (time.Time, error) {
 		if request.NeedsReconnect {
 			return time.Time{}, connectedaccount.ErrNeedsReconnect

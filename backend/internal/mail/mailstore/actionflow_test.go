@@ -34,7 +34,7 @@ func TestActionFlow(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
+	runFullSync(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	thread := stored.conversations(t, account.ID)["t1"].ID
 	actions := conversation.NewActionService(f.db, f.access, f.google, slog.New(slog.DiscardHandler))
@@ -81,7 +81,7 @@ func TestActionFlow(t *testing.T) {
 	// And the poll that follows applies Gmail's record of the action:
 	// the labels amplop already holds, now at the record's own version,
 	// past the one the action wrote them at.
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
+	runPoll(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	polled := stored.messages(t, account.ID)
 	for id, message := range messages {
 		after := polled[id]
@@ -179,7 +179,7 @@ func TestActionFlowPartlyTrashed(t *testing.T) {
 	)
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
+	runFullSync(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	thread := stored.conversations(t, account.ID)["t1"].ID
 	rows, err := f.db.ReadConversations(t.Context(), f.member, []uuid.UUID{thread})
@@ -224,7 +224,7 @@ func TestActionFlowLate(t *testing.T) {
 			Received: recent, LabelIDs: []string{"INBOX", "UNREAD"}})
 	account, err := f.consent(t, 0, mailbox)
 	require.NoError(t, err)
-	runFullSync(t, mailsync.NewFullSync(f.db, f.google, f.access, microtime.Now), account.ID)
+	runFullSync(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	token, err := f.access.Token(t.Context(), account.ID)
 	require.NoError(t, err)
@@ -242,7 +242,7 @@ func TestActionFlowLate(t *testing.T) {
 	}
 	_, err = f.gmailAt(t, account.ID).Users.Messages.Modify("me", "m1", &gmail.ModifyMessageRequest{AddLabelIds: []string{"STARRED"}}).Do()
 	require.NoError(t, err)
-	runPoll(t, mailsync.NewPoll(f.db, f.google, f.access, microtime.Now), account.ID)
+	runPoll(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	require.NoError(t, f.db.UpdateMessages(t.Context(), account.ID, answer))
 
 	// Then amplop keeps the newer state: read and starred, as Gmail has it.

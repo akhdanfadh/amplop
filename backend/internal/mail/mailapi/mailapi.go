@@ -7,6 +7,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
 )
 
 // Each of mail's operations lists one of these tags, or the kit's
@@ -28,7 +29,7 @@ type Services struct {
 	// operations of connected accounts, sync-now and the sends ask.
 	ConnectedAccounts *connectedaccount.Service
 	OutgoingMessages  outgoingMessageService
-	Syncs             syncService
+	Syncs             *mailsync.Service
 	MessageContent    messageContentService
 	Conversations     conversationService
 	// ConversationActions is nil when no Google client is configured, and

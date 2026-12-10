@@ -410,20 +410,12 @@ func (db *DB) DueSyncs(ctx context.Context, failedBefore time.Time) ([]mailsync.
 	return due, nil
 }
 
-// ConfirmSynced records each of confirmed as its account's last sync time,
+// ConfirmSynced records confirmed's time as its account's last sync time,
 // where the account is still complete at the position confirmed with no
-// failure, and the time moves forward.
-func (db *DB) ConfirmSynced(ctx context.Context, confirmed []mailsync.Confirmed) error {
-	params := sqlc.ConfirmSyncedParams{
-		ConnectedAccountIds: make([]int64, len(confirmed)),
-		Positions:           make([]string, len(confirmed)),
-		CheckedAts:          make([]time.Time, len(confirmed)),
-	}
-	for i, c := range confirmed {
-		params.ConnectedAccountIds[i] = c.AccountID
-		params.Positions[i] = c.Position
-		params.CheckedAts[i] = c.At
-	}
+// failure, and the time moves forward. Its one statement locks that
+// account's sync state alone.
+func (db *DB) ConfirmSynced(ctx context.Context, confirmed mailsync.Confirmed) error {
+	params := sqlc.ConfirmSyncedParams{ConnectedAccountID: confirmed.AccountID, Position: confirmed.Position, ProbedAt: confirmed.At}
 	if err := sqlc.New(db.pool).ConfirmSynced(ctx, params); err != nil {
 		return fmt.Errorf("confirm synced: %w", err)
 	}

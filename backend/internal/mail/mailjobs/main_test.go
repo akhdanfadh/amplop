@@ -62,6 +62,9 @@ func gmailClient() *google.Client {
 	return google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
 }
 
+// syncedAccount is the account the tests' jobs work on.
+const syncedAccount = 7
+
 // wait bounds every wait for a workflow in these tests.
 const wait = 10 * time.Second
 

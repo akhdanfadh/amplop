@@ -45,23 +45,18 @@ WHERE ca.needs_reconnect_since IS NULL
 ORDER BY s.connected_account_id;
 
 -- name: ConfirmSynced :exec
--- Records each account's check time as when its copy last matched the
--- provider, where it is still complete at the position checked with no
+-- Records an account's probe time as when its copy last matched the
+-- provider, where it is still complete at the position probed with no
 -- failure, and only forward, so a sync that finished since keeps its own.
-UPDATE sync_states s
-SET last_synced_at = c.checked_at
-FROM (
-    SELECT unnest(@connected_account_ids::bigint[]) AS connected_account_id,
-        unnest(@positions::text[]) AS position,
-        unnest(@checked_ats::timestamptz[]) AS checked_at
-) c
-WHERE s.connected_account_id = c.connected_account_id
-    AND s.position = c.position
-    AND s.status = 'complete'
-    AND s.failure IS NULL
+UPDATE sync_states
+SET last_synced_at = @probed_at::timestamptz
+WHERE connected_account_id = @connected_account_id
+    AND position = @position::text
+    AND status = 'complete'
+    AND failure IS NULL
     -- Checked here, not with greatest(), so a time that would not move
     -- writes no new row version.
-    AND (s.last_synced_at IS NULL OR s.last_synced_at < c.checked_at);
+    AND (last_synced_at IS NULL OR last_synced_at < @probed_at::timestamptz);
 
 -- name: ReadRequestAccount :one
 -- Whether a member's account needs reconnecting.

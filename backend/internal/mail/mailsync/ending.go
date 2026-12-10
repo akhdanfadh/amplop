@@ -16,7 +16,7 @@ func providerFailed(what string, err error) error {
 	return fmt.Errorf("%w: %s: %w", errProvider, what, err)
 }
 
-// Ending is how an error from a step of a [FullSync] or a [Poll] ends the
+// Ending is how an error from a step of a full sync or a poll ends the
 // sync.
 type Ending int
 
@@ -25,8 +25,8 @@ const (
 	// amplop failed. Past its retries, the sync fails with [FailureOf].
 	EndingRetry Ending = iota + 1
 	// EndingWait means the sync waits for the member: the account needs
-	// reconnecting, or its member is deactivated. [FullSync.WaitFullSync] records it
-	// for a full sync; a poll records nothing.
+	// reconnecting, or its member is deactivated. [Service.WaitFullSync]
+	// records it for a full sync; a poll records nothing.
 	EndingWait
 	// EndingGone means nothing is left to record: the account was
 	// disconnected, or the sync was superseded.
@@ -39,8 +39,8 @@ const (
 	EndingResync
 )
 
-// EndingOf returns how err, from a step of a [FullSync] or a [Poll], ends
-// the sync.
+// EndingOf returns how err, from a step of a full sync or a poll, ends the
+// sync.
 func EndingOf(err error) Ending {
 	switch {
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrDeactivated):
@@ -56,8 +56,8 @@ func EndingOf(err error) Ending {
 	}
 }
 
-// FailureOf returns the [Failure] err, from a step of a [FullSync] or a
-// [Poll], records.
+// FailureOf returns the [Failure] err, from a step of a full sync or a
+// poll, records.
 func FailureOf(err error) Failure {
 	switch {
 	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
@@ -67,4 +67,14 @@ func FailureOf(err error) Failure {
 	default:
 		return FailureInternal
 	}
+}
+
+// endedQuietly returns err, from recording how a sync ended, unless it
+// says nothing is left to record: [ErrSuperseded], as a newer sync took
+// over, or [ErrNotFound], as the account went.
+func endedQuietly(err error) error {
+	if errors.Is(err, ErrSuperseded) || errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
 }

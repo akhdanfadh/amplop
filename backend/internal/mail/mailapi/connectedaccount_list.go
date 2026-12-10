@@ -2,6 +2,7 @@ package mailapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -15,7 +16,15 @@ import (
 type connectedAccounts struct {
 	Accounts []listedAccount `json:"accounts" nullable:"false" doc:"Oldest first."`
 	// SyncStopped is the whole amplop's, not an account's.
-	SyncStopped bool `json:"syncStopped" doc:"Whether syncing has stopped on this amplop: no run of the every-minute sync schedule succeeded in the last 5 minutes, e.g. as no worker runs. Only an administrator can fix it."`
+	SyncStopped bool `json:"syncStopped"`
+}
+
+// TransformSchema describes syncStopped with [mailsync.StoppedAfter].
+func (connectedAccounts) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["syncStopped"].Description = fmt.Sprintf(
+		"Whether syncing has stopped on this amplop: no run of the every-minute sync schedule succeeded in the last %s, e.g. as no worker runs. Only an administrator can fix it.",
+		httpapi.Span(mailsync.StoppedAfter))
+	return s
 }
 
 // listedAccount is a [connectedAccount] with where its sync stands.

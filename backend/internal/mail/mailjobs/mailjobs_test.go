@@ -39,8 +39,9 @@ func TestListenedQueues(t *testing.T) {
 
 	// Only the kit's own queue, which keeps the listen set from being empty.
 	assert.Len(t, listened(Services{}), 1)
-	assert.Equal(t, []string{googleQueue, googleSendQueue},
-		listened(Services{Accounts: gmailAccounts(), OutgoingMessages: newFakeSends()}))
+	gmail, _ := syncServices(t, url)
+	gmail.OutgoingMessages = newFakeSends()
+	assert.Equal(t, []string{googleQueue, googleSendQueue}, listened(gmail))
 	assert.Equal(t, []string{contentQueue}, listened(Services{MessageContent: &fakeContent{}}))
 	noGmail := connectedaccount.New(nil, nil, google.New(google.Settings{}, microtime.Now), microtime.Now)
 	assert.NotContains(t, listened(Services{MessageBodies: &fakeBodies{}}), googleQueue)

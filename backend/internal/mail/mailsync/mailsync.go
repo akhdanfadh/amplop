@@ -1,21 +1,14 @@
-// Package mailsync copies each connected account's recent mail metadata and
-// mailboxes from the provider into amplop, and keeps the copy current. The
-// provider stays authoritative: a message gone there is deleted here. It
-// holds the types later features read, a [Mailbox], a [Message], and a
-// [SyncState], the [Storage] that every synchronized write goes through, and
-// the [Provider] it reads mail from.
-//
-// DESIGN: The types follow JMAP Mail (RFC 8621), which fits both folders and
-// Gmail labels: a mailbox is a named set of messages with an optional [Role], a
-// message is in a set of mailboxes, and read and starred are flags on the
-// message. Provider rules, e.g. that Gmail's UNREAD label means not seen, stay
-// in the code that reads the provider, so features that read mail never see them.
+// Package mailsync keeps amplop's copy of each connected account's mail
+// metadata and mailboxes equal to its provider's.
 package mailsync
 
 import (
 	"errors"
+	"log/slog"
 	"time"
 	"uuid"
+
+	"amplop/internal/mail/connectedaccount"
 )
 
 var (
@@ -30,6 +23,10 @@ var (
 	// or kept failing, past the retries, or asked to wait longer than a
 	// retry waits. Trying later may succeed.
 	ErrProviderBusy = errors.New("provider is rate limiting or unavailable")
+	// ErrSuperseded means the account's sync state no longer belongs to
+	// the sync that asked: a newer full sync started, or this sync, full or
+	// poll, already ended.
+	ErrSuperseded = errors.New("the account's sync is no longer this one")
 )
 
 // Role is the purpose of a special mailbox, whatever its name: an attribute of
@@ -194,7 +191,7 @@ type SyncState struct {
 	// empty.
 	FailedAt *time.Time
 	// LastSyncedAt is when amplop last confirmed its copy matched the
-	// provider: when a sync, full or poll, last finished, or a check found
+	// provider: when a sync, full or poll, last finished, or a probe found
 	// the position unchanged; nil before the first.
 	LastSyncedAt *time.Time
 }
@@ -249,31 +246,31 @@ type MessageUpdate struct {
 	Version uint64
 }
 
-// DueSync is an account whose synchronization the schedule may start,
-// with where its sync state stands.
-type DueSync struct {
-	AccountID int64
-	Status    Status
-	// Position is [SyncState.Position].
-	Position string
-	// Failure is [SyncState.Failure].
-	Failure Failure
-}
-
-// Confirmed is a complete account whose position at the provider was found
-// unchanged, so its copy matched the provider at a time.
-type Confirmed struct {
-	AccountID int64
-	// Position is the stored [SyncState.Position] the provider's matched.
-	Position string
-	// At is when the provider answered.
-	At time.Time
-}
-
 // Written is what [Storage.UpdateSyncedMail] wrote.
 type Written struct {
 	// State is the saved sync state.
 	State SyncState
 	// EarlierDeleted counts the messages [Change.DeleteEarlier] deleted.
 	EarlierDeleted int
+}
+
+// Service keeps connected accounts' copies in step with their provider:
+// it answers a member's request to sync now and reports where each
+// account's sync stands, picks the accounts the minute's schedule syncs,
+// and runs the steps of full syncs and polls, which the jobs package runs
+// in order.
+type Service struct {
+	storage  Storage
+	accounts *connectedaccount.Service
+	runs     scheduleRuns
+	provider Provider
+	now      func() time.Time
+	logger   *slog.Logger
+}
+
+// New returns sync's service given its storage, connected accounts for
+// access tokens, the job client it asks about the schedule's runs, the
+// mail provider, a clock, and a logger.
+func New(storage Storage, accounts *connectedaccount.Service, runs scheduleRuns, provider Provider, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, runs: runs, provider: provider, now: now, logger: logger}
 }

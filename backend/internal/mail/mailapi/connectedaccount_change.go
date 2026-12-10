@@ -14,9 +14,28 @@ import (
 
 type accountRenameInput struct {
 	ID   int64 `path:"id" minimum:"1" doc:"Connected account ID from the list."`
-	Body struct {
-		Name string `json:"name" maxLength:"64" doc:"The account's new name, at most 64 characters as sent. The white space around it is dropped; empty, or only white space, clears it."`
-	}
+	Body accountRenameInputBody
+}
+
+// accountRenameInputBody is the rename's body.
+//
+// DESIGN: Its name keeps the schema's, AccountRenameInputBody, which Huma
+// gives an unnamed body after its field
+// (https://pkg.go.dev/github.com/danielgtaylor/huma/v2#DefaultSchemaNamer).
+type accountRenameInputBody struct {
+	Name string `json:"name"`
+}
+
+// TransformSchema limits and describes name with
+// [connectedaccount.MaxNameLength].
+func (accountRenameInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	name := s.Properties["name"]
+	maxLength := connectedaccount.MaxNameLength
+	name.MaxLength = &maxLength
+	name.Description = fmt.Sprintf(
+		"The account's new name, at most %d characters as sent. The white space around it is dropped; empty, or only white space, clears it.",
+		connectedaccount.MaxNameLength)
+	return s
 }
 
 type renamedAccount struct {
