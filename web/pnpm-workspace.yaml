@@ -6,7 +6,7 @@
 # make lint checks them and prints the upgrade steps.
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
-  vite-plus: 1.6.0
+  vite-plus: 1.9.0
   vitest: 5.1.0
   "@vitest/browser-playwright": 5.1.0
   # The web tests' browser provider and the built-app check (e2e/) drive
