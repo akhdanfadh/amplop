@@ -144,9 +144,18 @@ a workflow to a worker with another name. Therefore:
   session mode: in transaction mode it hands the lock's PostgreSQL
   session to other clients.
 - A worker removed for good leaves its started workflows pending. Start a
-  copy in the role `worker` once with its name, e.g. `AMPLOP_WORKER_NAME=worker-2`, to finish
-  them; DBOS's `ResumeWorkflow` also queues one for any worker, but only
-  once the old copy is surely gone.
+  copy in the role `worker` with its name, e.g.
+  `AMPLOP_WORKER_NAME=worker-2`, to finish them. That copy also takes
+  new work under the name, and its stop leaves whatever it was running
+  pending again, so stop it, count what is pending under the name with
+  this query in `psql`, and start it again until a stop leaves none.
+  DBOS's `ResumeWorkflow` also queues one for any worker, but only once
+  the old copy is surely gone.
+
+  ```sql
+  SELECT count(*) FROM dbos.workflow_status
+  WHERE executor_id = 'worker-2' AND status = 'PENDING';
+  ```
 
 ### Scaling
 
@@ -945,11 +954,17 @@ the two, not both. It then closes its DBOS client and its pool, and last
 lets go of its [name's lock](#which-worker-resumes-what), within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
-(`requestTimeout`, `internal/infra/httpapi/timeout.go`), so a stop can
-take that long plus the lock's release; Air waits for that before it
-kills (`kill_delay` in `backend/.air.toml`). When DBOS's shutdown leaves
-work running, the copy keeps the client, the pool, and the lock until
-the process exits. The password
+(`requestTimeout`, `internal/infra/httpapi/timeout.go`), and two kinds of
+work keep their connection past it: a search, which runs up to
+`searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
+and the release of a TOTP attempt, which outlives a cancelled request
+for up to its own `releaseTimeout` (`internal/identity/totp/throttle.go`).
+So a stop can take as long as the deadline, plus the longer of those two
+overruns, plus the lock's release; Air and Compose wait for that before
+they kill (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
+`deploy/compose.yaml`). When DBOS's shutdown leaves work running, the
+copy keeps the client, the pool, and the lock until the process exits.
+The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
 neither; other email is sent inside its request.
@@ -1040,7 +1055,7 @@ start SeaweedFS again; the old key stops working and the content stays.
 SeaweedFS's S3 port checks the keys, but its other ports (master, filer,
 volume, and their gRPC ports) let anyone who reaches them read and write,
 so only the S3 port is published, to this machine only, and the deployment
-keeps SeaweedFS on a network of its own with amplop and the worker.
+keeps SeaweedFS on a network of its own with amplop.
 
 What describes the content is in PostgreSQL's `message_parts`: one row
 per MIME part of each message whose content was fetched, a message having
@@ -1131,8 +1146,8 @@ plain `http` nothing authenticates downloads, listings, or the store's
 answers, nor headers the signature leaves out, some of which SeaweedFS
 acts on (e.g. `X-Seaweedfs-Extract`, which unpacks a ZIP upload into
 other keys); and nothing encrypts content. The Compose files accept
-that, trusting the host and a network that only amplop, the worker, and
-SeaweedFS share; anywhere else, use an `https` endpoint.
+that, trusting the host and a network that only amplop and SeaweedFS
+share; anywhere else, use an `https` endpoint.
 
 The store's calls fail once a connection delivers no bytes for five
 minutes (the SDK's read timeout, which it never sets for S3 by itself),
@@ -1189,7 +1204,7 @@ decrypt. Backup codes and account passwords use Argon2id hashes and do
 not depend on these keys.
 
 To rotate, generate a key, put it first under an unused ID, keep the old
-entries, and restart every API instance and worker with the same list.
+entries, and restart every copy with the same list.
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, and a refresh
@@ -3052,9 +3067,10 @@ read re-reads its stored body text too.
   once, changes nothing. A copy that runs jobs calls `Prepare` when it
   starts, without waiting for it (`applySearchSettings` in
   `internal/server/jobs.go`). Since every write applies its worker's
-  settings too, an old worker still running would undo a new release's,
-  so `deploy/upgrade.sh` replaces the worker before the server, and a
-  rollback the server before the worker.
+  settings too, an old worker still running would undo a new release's.
+  `deploy/upgrade.sh` replaces the one container, so no old copy is left
+  writing beside a new one; with several copies, the order is the
+  operator's.
 - `messagecontent.Texts` reads a message's stored text parts from
   content storage, apart by whether a view shows them: the bodies
   `messagecontent.Choose` picks, in that order, and every other text

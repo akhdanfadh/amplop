@@ -110,13 +110,14 @@ out because the detector makes the tests much slower
 ([Checks](backend/README.md#checks)). `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
 `npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
-rollbacks, that each rule of `make lint`'s version check still fails on
+rollback, that each rule of `make lint`'s version check still fails on
 its drift, that its API check picks the right release and catches each
 kind of change, and the weekly run's fuzz corpus download; the
 `Makefile` says how to run one file alone. `make check-app` builds the
-image, starts it with `deploy/compose.yaml` as a stack of its own, and
-walks the first administrator's setup, two-factor setup, and every page
-that needs no mail in Chromium, failing on anything the browser blocks;
+image, starts it with `deploy/compose.yaml` as a stack of its own, runs
+one background job in it, the search index's rebuild, and walks the
+first administrator's setup, two-factor setup, and every page that
+needs no mail in Chromium, failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone, checks that versions which must match do, e.g. Go's in
 the Dockerfile and `backend/go.mod`, compares the API with the last

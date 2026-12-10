@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the amplop image from this checkout, starts it with the operator's
-# Compose file (deploy/compose.yaml) as a stack of its own, and runs the
-# browser check in web/e2e against it: setup, two-factor setup, and the
-# app, failing on anything the browser blocks. Removes the stack and its
-# data however it ends. Example:
+# Compose file (deploy/compose.yaml) as a stack of its own, rebuilds the
+# search index through it, and runs the browser check in web/e2e against
+# it: setup, two-factor setup, and the app, failing on anything the
+# browser blocks. Removes the stack and its data however it ends. Example:
 #   scripts/check-app.sh
 set -eu
 
@@ -84,6 +84,17 @@ EOF
 # --wait returns once every service is healthy, or running where it has
 # no health check, and migrate has exited.
 stack up --detach --no-build --wait --wait-timeout 300
+
+# One job through the container, with the command upgrade.sh ends with:
+# the health check asks nothing of the background work, while a rebuild
+# needs it to reach the database and Meilisearch. An empty rebuild takes
+# seconds, but a job that cannot reach Meilisearch retries for far longer
+# than CI's limit, so timeout ends it and the cleanup prints the logs; -k
+# force-kills it if it does not stop. stack is a shell function, which
+# timeout cannot run. Standard input is /dev/null: exec reads it, and
+# timeout runs its command outside the terminal's foreground, where a
+# read from the terminal stops or fails it.
+timeout -k 10s 2m docker compose -f "$compose_file" -p "$project" --env-file "$settings" exec -T amplop amplop rebuild-search </dev/null
 
 (
 	cd web

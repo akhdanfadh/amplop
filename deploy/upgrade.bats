@@ -25,7 +25,15 @@ calls_are() {
 # The calls every upgrade makes before it switches the image.
 before_switch='AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe build
 AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe run --rm migrate
-[previous] docker compose -p probe up -d --wait postgres meilisearch seaweedfs'
+[previous] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch seaweedfs'
+
+# What the script says when the new release fails, then the failed
+# copy's log, which fake-docker answers with this line, and when the
+# previous image fails too.
+new_failed='the new release is not healthy'
+failed_log='fake amplop log line'
+starting_previous='starting the previous image again'
+previous_failed='the previous image did not start either'
 
 @test "upgrade" {
 	run sh "$SCRIPT" -p probe
@@ -33,9 +41,8 @@ AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe run --rm migrat
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
+[amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
 EOF
 }
 
@@ -70,49 +77,52 @@ $before_switch
 [previous] docker volume rm probe_meilisearch-1.55.0
 [previous] docker volume rm probe_meilisearch-1.5
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
+[amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
 EOF
 }
 
-@test "a failed worker brings back only the previous worker" {
-	FAIL='--no-deps worker' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
+@test "a failed switch brings back the previous image" {
+	FAIL='--remove-orphans$' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 [amplop:candidate] docker tag previous amplop:local
-[previous] docker compose -p probe up -d --wait --no-deps worker
+[previous] docker compose -p probe up -d --wait --remove-orphans
 EOF
+	[[ "$output" == *"$new_failed"*"$failed_log"*"$starting_previous"* ]]
+	[[ "$output" != *"$previous_failed"* ]]
 }
 
-@test "a failed server brings back the previous server, then worker" {
-	FAIL='--wait$' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
+# A log that cannot be read must not stop the rollback.
+@test "a failed log read still brings back the previous image" {
+	FAIL='--remove-orphans$| logs ' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 [amplop:candidate] docker tag previous amplop:local
-[previous] docker compose -p probe up -d --wait --no-deps amplop
-[previous] docker compose -p probe up -d --wait
+[previous] docker compose -p probe up -d --wait --remove-orphans
 EOF
+	[[ "$output" == *"$new_failed"*"$starting_previous"* ]]
+	[[ "$output" != *"$failed_log"* ]]
 }
 
-@test "a failed previous server keeps the new worker" {
-	FAIL='--wait$|--no-deps amplop' run sh "$SCRIPT" -p probe
+# The same calls as above: only what the script says tells them apart.
+@test "a failed previous image says so" {
+	FAIL='--remove-orphans$' run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 [amplop:candidate] docker tag previous amplop:local
-[previous] docker compose -p probe up -d --wait --no-deps amplop
+[previous] docker compose -p probe up -d --wait --remove-orphans
 EOF
+	[[ "$output" == *"$new_failed"*"$failed_log"*"$starting_previous"*"$previous_failed"* ]]
 }
 
 @test "a failed rebuild keeps the new release" {
@@ -121,9 +131,8 @@ EOF
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
+[amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
 EOF
 }
 
@@ -142,9 +151,8 @@ EOF
 	calls_are <<EOF
 $before_switch
 [previous] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
-[amplop:candidate] docker compose -p probe up -d --wait
-[amplop:candidate] docker compose -p probe exec -T worker amplop rebuild-search
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
+[amplop:candidate] docker compose -p probe exec -T amplop amplop rebuild-search
 EOF
 }
 
@@ -178,15 +186,17 @@ EOF
 }
 
 # A first deploy has no previous image to go back to.
-@test "a first deploy whose worker fails restores nothing" {
+@test "a first deploy that fails restores nothing" {
 	echo none > "$WORK/image"
-	PREVIOUS='' FAIL='--no-deps worker' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
+	PREVIOUS='' FAIL='--remove-orphans$' FAIL_IMAGE=amplop:candidate run sh "$SCRIPT" -p probe
 	[ "$status" -eq 1 ]
 	calls_are <<'EOF'
 AMPLOP_IMAGE=amplop:candidate [none] docker compose -p probe build
 AMPLOP_IMAGE=amplop:candidate [none] docker compose -p probe run --rm migrate
-[none] docker compose -p probe up -d --wait postgres meilisearch seaweedfs
+[none] docker compose -p probe up -d --wait --remove-orphans=false postgres meilisearch seaweedfs
 [none] docker tag amplop:candidate amplop:local
-[amplop:candidate] docker compose -p probe up -d --wait --no-deps worker
+[amplop:candidate] docker compose -p probe up -d --wait --remove-orphans
 EOF
+	[[ "$output" == *"$new_failed"*"$failed_log"* ]]
+	[[ "$output" != *"$starting_previous"* ]]
 }
