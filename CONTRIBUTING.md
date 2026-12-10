@@ -123,7 +123,9 @@ shell scripts with [bats](https://github.com/bats-core/bats-core), which
 `npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
 rollback, that each rule of `make lint`'s version check still fails on
 its drift, that its API check picks the right release and catches each
-kind of change, and the weekly run's fuzz corpus download; the
+kind of change, that the check for out-of-date generated code fails for
+each stale path a command writes, and the weekly run's fuzz corpus
+download; the
 `Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
 one background job in it, the search index's rebuild, and walks the
