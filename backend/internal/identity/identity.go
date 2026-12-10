@@ -3,7 +3,8 @@
 // registration, email verification, password reset and system email.
 // [New] builds every feature once; a role then mounts what it runs, the
 // HTTP operations with [Area.MountAPI] or the background jobs with
-// [Area.MountJobs]. [NewRecovery] builds administrator recovery alone.
+// [Area.MountJobs]. [RecoverAdmin] builds administrator recovery alone and
+// runs it.
 //
 // DESIGN: [New] does no I/O: it opens no connection and no file, and asks
 // nothing of the database or a mail server. So amplop export-openapi builds the
@@ -13,6 +14,7 @@ package identity
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/url"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identityapi"
+	"amplop/internal/identity/identitycli"
 	"amplop/internal/identity/identityjobs"
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/members"
@@ -106,13 +109,17 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	}
 }
 
-// NewRecovery returns administrator recovery alone, for amplop
-// recover-admin: on the database behind pool, saving its notice through
-// client, dating what it saves by now.
-func NewRecovery(pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) *recovery.Service {
+// RecoverAdmin runs administrator recovery alone, for amplop
+// recover-admin: for the administrator with email, on the database behind
+// pool, saving its notice through client, dating what it saves by now. It
+// reads the new password from input, or with readPassword when set, and
+// writes to output. It returns the error [identitycli.RecoverAdmin]
+// returns.
+func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
 	// Only the database and the job client, so the command works when
 	// another setting is wrong.
-	return recovery.NewService(newStore(pool, client), now)
+	command := recovery.NewService(newStore(pool, client), now)
+	return identitycli.RecoverAdmin(ctx, command, email, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 
 // newStore returns identity's database code on pool, which saves the

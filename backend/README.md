@@ -3506,6 +3506,12 @@ every feature of the area, for `server` to mount.
   DBOS's API takes. A jobs package never imports its area's store: the
   store declares the interface, and the area's own package hands it the
   client.
+- `identitycli` runs identity's command-line flows, `recover-admin`'s
+  prompts, confirmation and summary, on a `Console` of standard types
+  (a reader, a writer, and a password reader on a terminal). `cmd/amplop`
+  and `servertest` hand it one through `server`, so neither names an
+  identity type, identity's text and errors stay in the area, and a
+  server test runs the command as an operator does.
 - `identity` and `mail` (`internal/identity`, `internal/mail`), each
   area's own package, build the area: `New` builds every feature's
   `Service` once, whatever the role (system email's twice, below), fills
@@ -3520,8 +3526,8 @@ every feature of the area, for `server` to mount.
   area's `Register`, and `MountJobs` its jobs on the worker.
   `mail.New` builds sync whatever the settings, and the other features
   that call Gmail only when its Google client has credentials.
-  `identity.NewRecovery` builds administrator recovery alone, from the
-  pool and the job client, for `recover-admin`.
+  `identity.RecoverAdmin` builds administrator recovery alone, from the
+  pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, opens the database and the job
   client, builds the connectors as the role needs them, builds both
@@ -3535,14 +3541,18 @@ every feature of the area, for `server` to mount.
   `httpapi`'s health check alone.
   `Contract` builds both areas with no database and connectors that
   never connect, for `amplop export-openapi` and the server tests' spec.
+  `RecoverAdmin` opens the database and the job client for
+  `recover-admin` and runs identity's recovery on the console it is
+  handed, for the command and the server tests alike.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
   each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
-  port, and calls `server` for `amplop start`; the other commands
-  live there.
+  port, and calls `server` for `amplop start`, and for `recover-admin`,
+  where it keeps only the terminal's echo; the other commands live
+  there.
 
 ### Files and sections
 
@@ -3701,7 +3711,7 @@ For a job that runs once per request, follow the recovery notice
 5. The area's own package builds its storage with the client, which the
    store's `New` requires: both roles get it from the area's `New`, for
    jobs requests and steps save, and `recover-admin` from
-   `identity.NewRecovery`.
+   `identity.RecoverAdmin`.
 
 ### Calling Gmail
 
