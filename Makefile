@@ -288,7 +288,7 @@ check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Eve
 
 fresh-backend:
 	@$(SQLC) diff || { echo "The generated queries are out of date. Update them with: make generate-sqlc" >&2; exit 1; }
-	$(FRESH) $(OPENAPI) $(MAKE) generate-api
+	$(FRESH) $(OPENAPI) -- $(MAKE) generate-api
 
 # What check-backend and check-backend-race run before the tests.
 define GO_CHECKS
@@ -323,9 +323,8 @@ check-backend-race: fresh-backend ## check-backend with the Go tests under the r
 
 # web-build also regenerates the route tree.
 fresh-web:
-	$(FRESH) web/src/api/generated $(MAKE) generate-web
-	$(FRESH) web/src/lib/generated/cn-tables.ts $(MAKE) generate-web
-	$(FRESH) web/src/routeTree.gen.ts $(MAKE) web-build
+	$(FRESH) web/src/api/generated web/src/lib/generated/cn-tables.ts -- $(MAKE) generate-web
+	$(FRESH) web/src/routeTree.gen.ts -- $(MAKE) web-build
 
 # `pnpm check` is lint-web and this format check together.
 check-web: fresh-web ## Generated code, build, format, and tests
@@ -335,12 +334,13 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
 # each rule of lint-versions on a copy of the files it reads with one
 # value changed, each rule of lint-api in a throwaway repository with
-# tags, and scripts/fuzz-corpus.sh with a fake gh and go. They need what
+# tags, scripts/check-fresh.sh with a fake generator, and
+# scripts/fuzz-corpus.sh with a fake gh and go. They need what
 # lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version and API checks, the fuzz corpus
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, API, and freshness checks, the fuzz corpus
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

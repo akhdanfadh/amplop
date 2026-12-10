@@ -123,7 +123,9 @@ shell scripts with [bats](https://github.com/bats-core/bats-core), which
 `npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
 rollback, that each rule of `make lint`'s version check still fails on
 its drift, that its API check picks the right release and catches each
-kind of change, and the weekly run's fuzz corpus download; the
+kind of change, that the check for out-of-date generated code fails for
+each stale path a command writes, and the weekly run's fuzz corpus
+download; the
 `Makefile` says how to run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
 one background job in it, the search index's rebuild, and walks the
@@ -365,7 +367,11 @@ day's run.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
-where a tick starts it over. Closing a pull request refuses what it
+where a tick starts it over. If the fix finishes an issue, link the
+issue under Development in the pull request's sidebar, since Renovate
+writes the description. Also recheck the comments that name a version
+of a library the pull request moves.
+Closing a pull request refuses what it
 proposes: Renovate does not open it again until a newer version, and the
 Dashboard keeps it under a tick. A group that moves libraries to more
 than one version, e.g. the week's npm packages, is the exception: it
