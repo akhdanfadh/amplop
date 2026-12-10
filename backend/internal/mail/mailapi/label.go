@@ -160,10 +160,6 @@ func labelInvalidExamples() map[string]*huma.Example {
 	}
 }
 
-// ========================
-// Create label
-// ========================
-
 type labelCreateInput struct {
 	Body struct {
 		AccountID int64      `json:"accountId" minimum:"1" doc:"The connected account to make it in, one of the signed-in account's."`
@@ -199,10 +195,6 @@ func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInpu
 	}
 	return httpapi.Data(labelResourceOf(created)), nil
 }
-
-// ========================
-// Edit label
-// ========================
 
 type labelInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"The label's id, from List Places."`
@@ -244,10 +236,6 @@ func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (
 	}
 	return httpapi.Data(labelResourceOf(edited)), nil
 }
-
-// ========================
-// Delete label
-// ========================
 
 type deletedLabels struct {
 	Deleted []uuid.UUID `json:"deleted" nullable:"false" format:"uuid" doc:"The ids of the labels deleted: the label and each label inside it that amplop had."`
