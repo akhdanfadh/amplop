@@ -14,9 +14,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/oauth2"
 	"google.golang.org/api/gmail/v1"
-	"google.golang.org/api/option"
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
@@ -152,35 +150,6 @@ func labelPlace(t testing.TB, api *servertest.Copy, member *http.Client, name st
 	}
 	require.FailNow(t, "no label "+name)
 	return ""
-}
-
-// mailApp is a second OAuth client at the emulator: the member's own mail
-// app, which changes the mailbox outside amplop, with Gmail's full scope,
-// which deleting a message for good needs.
-var mailApp = googleemulator.Client{
-	ID:           "mail-app.apps.googleusercontent.com",
-	Secret:       "mail-app-secret",
-	RedirectURIs: []string{"http://127.0.0.1/mail-app"},
-}
-
-// gmailAs returns a Gmail client for email at the deployment's emulator,
-// signed in through mailApp, as the member's own mail app is.
-func gmailAs(t testing.TB, deployment *servertest.Deployment, email string) *gmail.Service {
-	t.Helper()
-	base := deployment.Gmail.BaseURL.Scheme + "://" + deployment.Gmail.BaseURL.Host
-	config := oauth2.Config{
-		ClientID:     mailApp.ID,
-		ClientSecret: mailApp.Secret,
-		RedirectURL:  mailApp.RedirectURIs[0],
-		Scopes:       []string{gmail.MailGoogleComScope},
-		Endpoint:     oauth2.Endpoint{AuthURL: base + "/o/oauth2/v2/auth", TokenURL: base + "/oauth2/token"},
-	}
-	back := deployment.Gmail.Consent(t, config.AuthCodeURL("state"), email)
-	token, err := config.Exchange(t.Context(), back.Query().Get("code"))
-	require.NoError(t, err)
-	service, err := gmail.NewService(t.Context(), option.WithHTTPClient(config.Client(t.Context(), token)), option.WithEndpoint(base+"/"))
-	require.NoError(t, err)
-	return service
 }
 
 // A member starts their account's sync now, at most once per window, and
