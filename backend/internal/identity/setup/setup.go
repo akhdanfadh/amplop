@@ -96,19 +96,20 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 // and [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid] when setup is not
 // open to input's token.
 func (s *Service) Setup(ctx context.Context, input Input) (account.User, session.SignedIn, error) {
-	// 1. Reserve a throttle attempt from the client's address. A refusal
-	// below keeps it, so a failed attempt counts.
-	attempt, err := s.throttle.BeginSetup(ctx, input.Device.Addr)
-	if err != nil {
-		return account.User{}, session.SignedIn{}, err
-	}
-
-	// 2. Refuse an invalid email or password.
+	// 1. Refuse an invalid email or password before anything is stored:
+	// input alone decides it, so it reserves no attempt.
 	email, err := emailaddress.Parse(input.Email)
 	if err != nil {
 		return account.User{}, session.SignedIn{}, err
 	}
 	if err := account.ValidatePassword(input.Password); err != nil {
+		return account.User{}, session.SignedIn{}, err
+	}
+
+	// 2. Reserve a throttle attempt from the client's address. A refusal
+	// below keeps it, so a failed attempt counts.
+	attempt, err := s.throttle.BeginSetup(ctx, input.Device.Addr)
+	if err != nil {
 		return account.User{}, session.SignedIn{}, err
 	}
 

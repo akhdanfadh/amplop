@@ -225,7 +225,7 @@ func TestSetupRefused(t *testing.T) {
 				// The web app marks the field the location names.
 				require.Len(t, problem.Errors, 1)
 				assert.Equal(t, "body.email", problem.Errors[0].Location)
-				assert.Equal(t, attempts+1, countRows(t, c.deployment, "sign_in_attempts"), "a refused email counts as an attempt")
+				assert.Equal(t, attempts, countRows(t, c.deployment, "sign_in_attempts"), "a refused email reserves no attempt")
 			}
 		})
 	}
