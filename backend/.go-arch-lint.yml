@@ -215,6 +215,7 @@ deps:
       - s3
     canUse: [pgx]
   config:
+    mayDependOn: [postgres]
     canUse: [idna]
 
   # An area's rules packages import each other, their area's helpers and

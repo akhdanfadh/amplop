@@ -1,6 +1,7 @@
 package mailjobs
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"testing"
@@ -15,19 +16,30 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 var discard = slog.New(slog.DiscardHandler)
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
+	postgrestest.Main(m, postgrestest.Options{
+		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
+			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+		},
+	})
+}
+
+// databaseSettings returns the kit's database at dbURL as amplop's
+// settings, its password apart from the address.
+func databaseSettings(dbURL string) postgres.Settings {
+	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }
 
 // newWorker opens a worker on url as the executor id with the kit's
 // settings, registers the jobs of services on it, waiting and retrying as
 // waits says, and returns it.
 func newWorker(url, id string, services Services, waits Waits, logger *slog.Logger) (*dbosutil.Worker, error) {
-	worker, err := dbosutil.NewWorker(url, id, dbosutil.DefaultSettings(), logger)
+	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", id, dbosutil.DefaultSettings(), logger)
 	if err != nil {
 		return nil, err
 	}

@@ -39,7 +39,7 @@ func TestZeroTime(t *testing.T) {
 		// infinity's time is zero too, only its modifier lets it pass.
 		"infinity": pgtype.Timestamptz{Valid: true, InfinityModifier: pgtype.Infinity},
 	}
-	pool, err := Open(t.Context(), postgrestest.Empty(t), "amplop test")
+	pool, err := Open(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

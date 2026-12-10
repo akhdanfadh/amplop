@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -14,10 +15,25 @@ import (
 
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/sensitive"
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: postgres.DownTo, MaxConnections: maxConnections})
+	postgrestest.Main(m, postgrestest.Options{
+		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
+			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+		},
+		DownTo: func(ctx context.Context, dbURL string, version int64) error {
+			return postgres.DownTo(ctx, databaseSettings(dbURL), version)
+		},
+		MaxConnections: maxConnections,
+	})
+}
+
+// databaseSettings returns the kit's database at dbURL as amplop's
+// settings, its password apart from the address.
+func databaseSettings(dbURL string) postgres.Settings {
+	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }
 
 // maxConnections is a value other than PostgreSQL's default of 100, so

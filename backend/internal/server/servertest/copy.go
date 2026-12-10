@@ -27,7 +27,6 @@ import (
 	"amplop/internal/infra/logging"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server"
-	"amplop/internal/util/sensitive"
 )
 
 // loopback is the address every copy listens on.
@@ -81,8 +80,9 @@ type CopyOptions struct {
 	Role Role
 	// Settings are environment variables, e.g. AMPLOP_SETUP_TOKEN or
 	// AMPLOP_WORKER_NAME, read as amplop reads its own, over the kit's, e.g.
-	// the program's Meilisearch. AMPLOP_DATABASE_URL, AMPLOP_PUBLIC_URL,
-	// and AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
+	// the program's Meilisearch. AMPLOP_DATABASE_URL,
+	// AMPLOP_DATABASE_PASSWORD, AMPLOP_PUBLIC_URL, and
+	// AMPLOP_ENCRYPTION_KEYS stay the kit's: every copy runs on the
 	// deployment's database, and the template's secrets and links depend on
 	// the keys and the public URL. AMPLOP_ROLE is [CopyOptions.Role]. The
 	// search index prefix and the bucket, which no variable sets, are always
@@ -102,8 +102,8 @@ type Copy struct {
 	// or a worker's health check.
 	URL *url.URL
 	// Config is the settings the copy runs with, e.g. its role and its
-	// worker name. Its DatabaseURL is the copy's relay to the deployment's
-	// database.
+	// worker name. Its Database names the copy's relay to the
+	// deployment's database.
 	Config config.Config
 
 	deployment *Deployment
@@ -441,7 +441,7 @@ var relayServer = sync.OnceValue(func() *toxiproxy.ApiServer {
 // listener for a run in role with cfg, which [process.start] starts. It
 // returns an error if either cannot open.
 func newProcess(role Role, cfg config.Config) (*process, error) {
-	dbURL, err := url.Parse(cfg.DatabaseURL.Reveal())
+	dbURL, err := url.Parse(cfg.Database.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +451,7 @@ func newProcess(role Role, cfg config.Config) (*process, error) {
 	}
 	relayed := *dbURL
 	relayed.Host = relay.Listen
-	cfg.DatabaseURL = sensitive.NewText(relayed.String())
+	cfg.Database.URL = relayed.String()
 	cfg.Role = role.configRole()
 	listener, err := net.Listen("tcp", loopback+":0")
 	if err != nil {

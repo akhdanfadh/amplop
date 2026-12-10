@@ -54,7 +54,7 @@ func DefaultJobs() Jobs {
 // error stopping DBOS; a failed launch wraps
 // [dbosutil.ErrShutdownUnfinished].
 func startJobs(cfg config.Config, jobs Jobs, identityArea *identity.Area, mailArea *mail.Area, logger *slog.Logger) (*dbosutil.Worker, error) {
-	w, err := dbosutil.NewWorker(cfg.DatabaseURL.Reveal(), cfg.WorkerName, jobs.Kit, logger)
+	w, err := dbosutil.NewWorker(cfg.Database, poolName(cfg)+dbosWorkerSuffix, cfg.WorkerName, jobs.Kit, logger)
 	if err != nil {
 		return nil, fmt.Errorf("open DBOS: %w", err)
 	}

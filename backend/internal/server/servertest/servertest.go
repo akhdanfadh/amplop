@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -127,7 +128,12 @@ func Main(m *testing.M) {
 		}
 	}()
 
-	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, MaxConnections: maxConnections})
+	postgrestest.Main(m, postgrestest.Options{
+		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
+			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+		},
+		MaxConnections: maxConnections,
+	})
 }
 
 // startOutside starts Meilisearch and SeaweedFS and returns where they

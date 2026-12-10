@@ -45,7 +45,7 @@ func TestCleanupConnectStates(t *testing.T) {
 	// Given states that expired an hour or more ago, less than an hour ago,
 	// and not yet.
 	url := postgrestest.Migrated(t)
-	pool, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	db := mailstore.New(pool, nil)
@@ -102,7 +102,7 @@ func cleanupWorker(t *testing.T, url string, services Services) *dbosutil.Worker
 	t.Helper()
 
 	// A run firing on its own during a test would race with triggerCleanup.
-	worker, err := dbosutil.NewWorker(url, "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
+	worker, err := dbosutil.NewWorker(databaseSettings(url), "amplop test", "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
 	require.NoError(t, err)
 	require.NoError(t, Register(worker, services, DefaultWaits(), discard))
 	require.NoError(t, worker.Launch())

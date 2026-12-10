@@ -11,6 +11,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/dbosutil"
 	"amplop/internal/util/microtime"
 )
 
@@ -85,7 +86,7 @@ func (d *Deployment) closeJobs() {
 		return
 	}
 	defer dbosShutdown(d.jobsClient)
-	d.reportFailedRuns(d.t, d.jobsClient, nil)
+	d.reportFailedRuns(d.t, d.jobsClient.DBOS(), nil)
 }
 
 // failedRuns returns an error naming every job run through client that
@@ -102,9 +103,9 @@ func failedRuns(client dbos.Client) error {
 	return errors.Join(errs...)
 }
 
-// dbosShutdown closes client, which the kit opened, giving it stopWait.
-func dbosShutdown(client dbos.Client) {
-	_ = dbos.Shutdown(client, stopWait)
+// dbosShutdown closes client, which the kit opened.
+func dbosShutdown(client *dbosutil.Client) {
+	_ = client.Close()
 }
 
 // waitForJobs waits through client until no job run is unfinished, and

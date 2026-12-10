@@ -33,7 +33,7 @@ func setupStorage(t *testing.T) (*DB, *pgx.Conn) {
 	t.Helper()
 
 	conn := migratedConn(t)
-	pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
+	pool, err := postgres.Open(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return New(pool, nil), conn

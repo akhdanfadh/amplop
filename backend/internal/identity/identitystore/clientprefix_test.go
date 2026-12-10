@@ -38,7 +38,7 @@ func TestClientPrefixMigration(t *testing.T) {
 	}
 
 	// When the migration runs.
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	// Then each holds its prefix, written as Go writes it.
@@ -64,14 +64,14 @@ func TestClientPrefixMigrationDown(t *testing.T) {
 	}
 
 	// When the migration is undone.
-	err = postgres.DownTo(t.Context(), url, beforeClientPrefixMigration)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeClientPrefixMigration)
 	require.NoError(t, err)
 
 	// Then each holds an address again.
 	assert.Equal(t, []string{"192.0.2.1", "2001:db8:1:2::"}, queryStrings[string](t, conn, "SELECT client_addr FROM sign_in_attempts ORDER BY id"))
 
 	// And applying the migration again restores the prefixes.
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"192.0.2.1/32", "2001:db8:1:2::/64"}, queryStrings[string](t, conn, "SELECT client_prefix FROM sign_in_attempts ORDER BY id"))
 }

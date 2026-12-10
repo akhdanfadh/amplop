@@ -14,11 +14,18 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 )
 
-// A client needs the workflow tables amplop migrate creates.
+// A client needs the workflow tables amplop migrate creates: without them
+// its error names the tables' version, and neither the error nor the
+// client's log, at Debug, holds the database password.
 func TestClientUnmigrated(t *testing.T) {
-	_, err := NewClient(t.Context(), postgrestest.Empty(t), "amplop test", discard)
+	logs := gatedio.NewByteBuffer()
+	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	_, err := NewClient(t.Context(), databaseSettings(postgrestest.Empty(t)), "amplop test", logger)
 
 	require.ErrorContains(t, err, "is at schema version 0")
+	assert.NotContains(t, err.Error(), postgrestest.Password())
+	assert.NotContains(t, logs.String(), postgrestest.Password())
 }
 
 // A client's own transaction connects as a pool does, so a pool's setting
@@ -29,7 +36,7 @@ func TestClientTxPoolSetting(t *testing.T) {
 	query := dbURL.Query()
 	query.Set("pool_max_conns", "4")
 	dbURL.RawQuery = query.Encode()
-	client, err := NewClient(t.Context(), dbURL.String(), "amplop test", discard)
+	client, err := NewClient(t.Context(), databaseSettings(dbURL.String()), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
 
@@ -44,14 +51,14 @@ func TestClientClosesPool(t *testing.T) {
 	url := postgrestest.Migrated(t)
 
 	// DBOS's shutdown alone leaves the pool answering.
-	shutDown, err := NewClient(t.Context(), url, "amplop test", discard)
+	shutDown, err := NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(shutDown.pool.Close)
 	require.NoError(t, dbos.Shutdown(shutDown.client, stageTimeout))
 	assert.NoError(t, shutDown.pool.Ping(t.Context()), "DBOS closed the pool it was given")
 
 	// The client's Close closes it.
-	closed, err := NewClient(t.Context(), url, "amplop test", discard)
+	closed, err := NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 	assert.Error(t, closed.pool.Ping(t.Context()), "the client's pool still answers after Close")
@@ -59,7 +66,7 @@ func TestClientClosesPool(t *testing.T) {
 
 // DBOS's calls on the client run on the client's own pool.
 func TestClientUsesPool(t *testing.T) {
-	client, err := NewClient(t.Context(), postgrestest.Migrated(t), "amplop test", discard)
+	client, err := NewClient(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
 	before := client.pool.Stat().AcquireCount()
@@ -68,24 +75,4 @@ func TestClientUsesPool(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Greater(t, client.pool.Stat().AcquireCount(), before, "DBOS read through another pool")
-}
-
-// A password given as a URL query parameter never reaches the client's
-// log, though DBOS logs the URL it reads back from the pool.
-func TestClientURLNotLogged(t *testing.T) {
-	dbURL, err := url.Parse(postgrestest.Migrated(t))
-	require.NoError(t, err)
-	password, _ := dbURL.User.Password()
-	dbURL.User = url.User(dbURL.User.Username())
-	query := dbURL.Query()
-	query.Set("password", password)
-	dbURL.RawQuery = query.Encode()
-	logs := gatedio.NewByteBuffer()
-	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-
-	client, err := NewClient(t.Context(), dbURL.String(), "amplop test", logger)
-	require.NoError(t, err)
-	t.Cleanup(func() { client.Close() })
-
-	assert.NotContains(t, logs.String(), "password="+password)
 }

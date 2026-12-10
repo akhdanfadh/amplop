@@ -302,12 +302,12 @@ func TestMembersMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	err = postgres.DownTo(t.Context(), url, 16)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 16)
 	require.NoError(t, err)
 
 	assert.False(t, deactivationColumn(t, conn))
 
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	assert.True(t, deactivationColumn(t, conn))

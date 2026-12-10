@@ -544,13 +544,13 @@ func TestPasswordResetMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	err = postgres.DownTo(t.Context(), url, 20)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 20)
 	require.NoError(t, err)
 	attemptsDown := passwordResetTables(t, conn)
-	err = postgres.DownTo(t.Context(), url, 19)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 19)
 	require.NoError(t, err)
 	linksDown := passwordResetTables(t, conn)
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{true, false}, attemptsDown)

@@ -41,6 +41,10 @@ const nameLockPrefix = "amplop.worker-name:"
 // under, after the copy's own pool's, e.g. "amplop api dbos client".
 const dbosClientSuffix = " dbos client"
 
+// dbosWorkerSuffix ends the name a copy's DBOS worker's connections show
+// under, after the copy's own pool's, e.g. "amplop all worker dbos worker".
+const dbosWorkerSuffix = " dbos worker"
+
 // ErrNameHeld means another copy holds the copy's name, so the copy
 // refused to start.
 var ErrNameHeld = errors.New("the copy's name is held")
@@ -81,7 +85,7 @@ func Run(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.Time
 
 	// 1. Take the lock on the copy's name first, so a refused copy changes
 	// nothing.
-	lock, err := postgres.HoldLock(ctx, cfg.DatabaseURL.Reveal(), "amplop name-lock "+cfg.WorkerName, nameLockPrefix+cfg.WorkerName)
+	lock, err := postgres.HoldLock(ctx, cfg.Database, "amplop name-lock "+cfg.WorkerName, nameLockPrefix+cfg.WorkerName)
 	if errors.Is(err, postgres.ErrLockHeld) {
 		return nameHeldError{name: cfg.WorkerName}
 	}
@@ -150,13 +154,13 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 
 	// Open the database, the DBOS client, and both areas. The pool's
 	// connections show under [poolName], so an operator tells copies apart.
-	pool, err := postgres.Open(ctx, cfg.DatabaseURL.Reveal(), poolName(cfg))
+	pool, err := postgres.Open(ctx, cfg.Database, poolName(cfg))
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	// Not ctx: it ends once the stop begins, while requests drain and
 	// running steps unwind; the client closes after them.
-	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.DatabaseURL.Reveal(), poolName(cfg)+dbosClientSuffix, logger)
+	client, err := dbosutil.NewClient(context.WithoutCancel(ctx), cfg.Database, poolName(cfg)+dbosClientSuffix, logger)
 	if err != nil {
 		pool.Close()
 		return fmt.Errorf("open DBOS client: %w", err)

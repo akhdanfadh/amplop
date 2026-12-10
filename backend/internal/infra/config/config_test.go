@@ -1,6 +1,9 @@
 package config
 
 import (
+	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,10 +21,26 @@ const (
 	testS3AccessKeyID     = "test-key-id"
 	testS3SecretAccessKey = "test-secret-access-key"
 
-	testDatabaseURL = "postgres://u:p@db:5432/amplop"
+	testDatabaseURL = "postgres://u@db:5432/amplop"
 	testSearchURL   = "http://meilisearch:7700"
 	testSearchKey   = "a-test-master-key"
 )
+
+// TestMain leaves out the PG* variables of the shell that runs the tests:
+// pgx reads them while it checks the database address, so a developer's
+// own, e.g. PGSSLMODE, would change what [Parse] returns.
+func TestMain(m *testing.M) {
+	for _, variable := range os.Environ() {
+		name, _, _ := strings.Cut(variable, "=")
+		if !strings.HasPrefix(name, "PG") {
+			continue
+		}
+		if err := os.Unsetenv(name); err != nil {
+			log.Fatal(err)
+		}
+	}
+	os.Exit(m.Run())
+}
 
 // env is an environment for [Parse]: a variable it lacks reads as empty.
 type env map[string]string
@@ -183,14 +202,17 @@ func TestParseShortSetupToken(t *testing.T) {
 }
 
 // Parse reads the database and the search index with the other settings.
+// The database password is taken as it is, with no escaping.
 func TestParseDatabaseAndSearch(t *testing.T) {
 	e := validEnv()
+	e[envDatabasePassword] = " a#b?c@d/e:f "
 	e[envSearchURL] = "http://meilisearch:7700/"
 
 	cfg, err := Parse(e.get)
 	require.NoError(t, err)
 
-	assert.Equal(t, testDatabaseURL, cfg.DatabaseURL.Reveal())
+	assert.Equal(t, testDatabaseURL, cfg.Database.URL)
+	assert.Equal(t, " a#b?c@d/e:f ", cfg.Database.Password.Reveal())
 	assert.Equal(t, Search{URL: "http://meilisearch:7700", Key: sensitive.NewText(testSearchKey), IndexPrefix: "messages_"}, cfg.Search)
 }
 
@@ -206,6 +228,68 @@ func TestParseDatabaseAndSearchRequired(t *testing.T) {
 			_, err := Parse(e.get)
 
 			require.ErrorContains(t, err, name)
+		})
+	}
+}
+
+// A password or a client key's passphrase in the database address stops
+// Parse, in every spelling pgx reads, with an error that names the
+// password's own setting and holds no part of it.
+func TestParseDatabaseURLPassword(t *testing.T) {
+	const secret = "S3CRETpart"
+	cases := map[string]string{
+		"before the host":           "postgres://u:" + secret + "@db:5432/amplop",
+		"before the host, with #":   "postgres://u:pa#" + secret + "@db:5432/amplop",
+		"before the host, with ?":   "postgres://u:pa?" + secret + "@db:5432/amplop",
+		"query key":                 "postgres://u@db:5432/amplop?password=" + secret,
+		"percent-encoded query key": "postgres://u@db:5432/amplop?pass%77ord=" + secret,
+		"sslpassword":               "postgres://u@db:5432/amplop?sslpassword=" + secret,
+		"keyword":                   "host=db user=u dbname=amplop password=" + secret,
+		"keyword, quoted":           "host=db user=u dbname=amplop password='a " + secret + "'",
+		"keyword, spaced":           "host=db user=u dbname=amplop password = " + secret,
+		"keyword sslpassword":       "host=db user=u dbname=amplop sslpassword=" + secret,
+		// pgx ends the user info at a / before the @, so the password
+		// lands in the database name.
+		"before the host, from /":        "postgres://u:/" + secret + "@db:5432/amplop",
+		"before the host, digits then /": "postgres://u:2024/" + secret + "@db:5432/amplop",
+		// libpq expands a URL in dbname; pgx takes it as the name.
+		"URL in dbname": "host=db dbname=postgres://u:" + secret + "@db/amplop",
+	}
+	for name, address := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := validEnv()
+			e[envDatabaseURL] = address
+
+			_, err := Parse(e.get)
+
+			require.ErrorIs(t, err, errDatabaseURLPassword)
+			assert.Contains(t, err.Error(), envDatabasePassword)
+			assert.NotContains(t, err.Error(), secret)
+		})
+	}
+}
+
+// An address pgx cannot read, or with a key amplop does not allow, stops
+// Parse with an error that names the setting and holds no part of it.
+func TestParseBadDatabaseURL(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.crt")
+	cases := map[string]string{
+		"bare setting":    "postgres://u@db:5432/amplop?search_path=S3CRETpart",
+		"unknown keyword": "host=db user=u S3CRETpart=x",
+		"bad port":        "postgres://u@db:S3CRETpart/amplop",
+		"unreadable file": "postgres://u@db:5432/amplop?sslmode=verify-full&sslrootcert=" + missing,
+		"bad pool value":  "postgres://u@db:5432/amplop?pool_max_conns=S3CRETpart",
+		"bad pgx value":   "postgres://u@db:5432/amplop?default_query_exec_mode=S3CRETpart",
+	}
+	for name, address := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := validEnv()
+			e[envDatabaseURL] = address
+
+			_, err := Parse(e.get)
+
+			require.ErrorIs(t, err, errDatabaseURLShape)
+			assert.NotContains(t, err.Error(), "S3CRETpart")
 		})
 	}
 }

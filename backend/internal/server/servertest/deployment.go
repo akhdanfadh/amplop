@@ -21,11 +21,13 @@ import (
 
 	"amplop/internal/infra/config"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailapi"
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/sensitive"
 )
 
 // The settings every copy of the server in a test program shares, so the
@@ -42,7 +44,7 @@ const (
 // fixedSettings are the environment variables a copy's settings may not
 // set: the kit sets them for every copy, for the reason
 // [CopyOptions.Settings] gives.
-var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_PUBLIC_URL", "AMPLOP_ENCRYPTION_KEYS"}
+var fixedSettings = []string{"AMPLOP_DATABASE_URL", "AMPLOP_DATABASE_PASSWORD", "AMPLOP_PUBLIC_URL", "AMPLOP_ENCRYPTION_KEYS"}
 
 // deleteIndexesWait bounds the deletion of a test's search indexes, each
 // of which takes Meilisearch milliseconds.
@@ -121,7 +123,7 @@ type Deployment struct {
 	accepted map[string]bool // failed job runs already reported or expected
 
 	jobsOnce   sync.Once
-	jobsClient dbos.Client
+	jobsClient *dbosutil.Client
 	jobsErr    error
 }
 
@@ -236,7 +238,8 @@ func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, bucket str
 		return config.Config{}, err
 	}
 	env := map[string]string{
-		"AMPLOP_DATABASE_URL":         dbURL,
+		"AMPLOP_DATABASE_URL":         postgrestest.Address(dbURL),
+		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
 		"AMPLOP_PUBLIC_URL":           publicURL,
 		"AMPLOP_ENCRYPTION_KEYS":      encryptionKeys,
 		"AMPLOP_MEILISEARCH_URL":      systems.searchURL,
@@ -285,15 +288,20 @@ func (d *Deployment) jobs() (dbos.Client, error) {
 	d.jobsOnce.Do(func() {
 		d.jobsClient, d.jobsErr = newJobsClient(d.dbURL)
 	})
-	return d.jobsClient, d.jobsErr
+	if d.jobsErr != nil {
+		return nil, d.jobsErr
+	}
+	return d.jobsClient.DBOS(), nil
 }
 
 // newJobsClient opens a DBOS client of amplop's work on the database at
-// url, logging nothing.
-func newJobsClient(url string) (dbos.Client, error) {
-	return dbos.NewClient(context.Background(), dbos.ClientConfig{
-		DatabaseURL: url,
-		AppName:     dbosutil.AppName,
-		Logger:      slog.New(slog.DiscardHandler),
-	})
+// dbURL, logging nothing.
+func newJobsClient(dbURL string) (*dbosutil.Client, error) {
+	return dbosutil.NewClient(context.Background(), databaseSettings(dbURL), "amplop test jobs", slog.New(slog.DiscardHandler))
+}
+
+// databaseSettings returns the kit's database at dbURL as amplop's
+// settings, its password apart from the address.
+func databaseSettings(dbURL string) postgres.Settings {
+	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }

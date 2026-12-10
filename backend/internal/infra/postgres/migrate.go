@@ -14,8 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
-
-	"amplop/internal/infra/logging"
 )
 
 // migrations holds the SQL files Goose applies, ordered by their number
@@ -34,20 +32,43 @@ const (
 	// does by default when it migrates at startup. DBOS retries a lost
 	// connection without limit, which would leave a release hanging.
 	workflowTablesTimeout = 2 * time.Minute
+
+	// migrateName is what migrate's connections show as in
+	// pg_stat_activity.
+	migrateName = "amplop migrate"
+
+	// workflowTablesPoolSize is the size of the pool DBOS migrates its
+	// tables on, unless the address sets pool_max_conns: DBOS migrates on
+	// one connection at a time.
+	workflowTablesPoolSize = 4
+
+	// dbosAppName is the AppName DBOS requires to open a context. It need
+	// not match dbosutil's, which this package cannot import: a context
+	// that never launches records no workflow.
+	dbosAppName = "amplop"
+
+	// dbosVersion is any fixed application version: a context that never
+	// launches records no workflow, and without one DBOS reads the whole
+	// binary to compute its own.
+	dbosVersion = "1"
+
+	// dbosShutdownTimeout bounds each stage of the shutdown of a DBOS
+	// context that never launched, which has nothing running to wait for.
+	dbosShutdownTimeout = time.Second
 )
 
-// Migrate applies every pending migration to the database at url: amplop's
-// own files, then the workflow tables DBOS keeps in the "dbos" schema. It
-// logs what it applied to logger and returns the first error, joined with
-// any error releasing the lock.
+// Migrate applies every pending migration to the database settings names:
+// amplop's own files, then the workflow tables DBOS keeps in the "dbos"
+// schema. It logs what it applied to logger and returns the first error,
+// joined with any error releasing the lock.
 //
 // DESIGN: DBOS takes no lock while migrating its tables, and two runs at once
 // fail on each other's CREATE. One PostgreSQL lock covers both steps, so a
 // second Migrate on the same database waits, then finds nothing to do.
-func Migrate(ctx context.Context, url string, logger *slog.Logger) (err error) {
+func Migrate(ctx context.Context, settings Settings, logger *slog.Logger) (err error) {
 	// 1. Open a database/sql handle. Goose needs database/sql; the same
 	// settings as Open give it the same connect timeout and a name.
-	cfg, err := poolConfig(url, "amplop migrate")
+	cfg, err := poolConfig(settings, migrateName)
 	if err != nil {
 		return err
 	}
@@ -66,7 +87,7 @@ func Migrate(ctx context.Context, url string, logger *slog.Logger) (err error) {
 	if err := migrateFiles(ctx, db, logger); err != nil {
 		return err
 	}
-	return migrateWorkflowTables(ctx, url, logger)
+	return migrateWorkflowTables(ctx, settings, logger)
 }
 
 // lockMigrations takes Goose's PostgreSQL lock on a connection of db,
@@ -119,20 +140,40 @@ func migrateFiles(ctx context.Context, db *sql.DB, logger *slog.Logger) error {
 	return nil
 }
 
-// migrateWorkflowTables creates or upgrades DBOS's workflow tables at url,
-// in its default schema "dbos", to the version the linked SDK needs. DBOS
-// logs to logger.
+// migrateWorkflowTables creates or upgrades DBOS's workflow tables in the
+// database settings names, in DBOS's default schema "dbos", to the version
+// the linked SDK needs, on a pool of its own. DBOS logs to logger.
 //
 // DESIGN: DBOS versions its own tables and ships their migrations inside the
 // SDK, so they are not Goose files. Each SDK upgrade can bring new ones;
 // [Migrate] applies them in the release migration like amplop's own.
-func migrateWorkflowTables(ctx context.Context, url string, logger *slog.Logger) error {
+func migrateWorkflowTables(ctx context.Context, settings Settings, logger *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, workflowTablesTimeout)
 	defer cancel()
 
-	// DBOS logs the URL, hiding only a password written before the host.
-	dbosLogger := logging.WithoutAttrs(logger, "database_url")
-	if err := dbos.Migrate(ctx, url, dbos.WithMigrateLogger(dbosLogger)); err != nil {
+	pool, err := OpenDBOS(ctx, settings, migrateName, workflowTablesPoolSize)
+	if err != nil {
+		return fmt.Errorf("migrate workflow tables: %w", err)
+	}
+	// DBOS closes only a pool it created (docs.dbos.dev, Go reference,
+	// Shutdown).
+	defer pool.Close()
+
+	// NOTE: dbos.Migrate takes only a URL, which would need the password
+	// written into it (v1.10.0). DBOS documents NewContext as the
+	// application's own migration (Go reference, NewClient); that it
+	// migrates on a SystemDBPool is implied, not stated. TestMigrate checks
+	// it on each upgrade.
+	dbosCtx, err := dbos.NewContext(ctx, dbos.Config{
+		AppName:            dbosAppName,
+		ApplicationVersion: dbosVersion,
+		SystemDBPool:       pool,
+		Logger:             logger,
+	})
+	if err != nil {
+		return fmt.Errorf("migrate workflow tables: %w", err)
+	}
+	if err := dbos.Shutdown(dbosCtx, dbosShutdownTimeout); err != nil {
 		return fmt.Errorf("migrate workflow tables: %w", err)
 	}
 
@@ -141,14 +182,14 @@ func migrateWorkflowTables(ctx context.Context, url string, logger *slog.Logger)
 	return nil
 }
 
-// DownTo undoes amplop's migrations above version on the database at url;
-// the workflow tables [Migrate] adds stay. Tests use it to build a
+// DownTo undoes amplop's migrations above version on the database settings
+// name; the workflow tables [Migrate] adds stay. Tests use it to build a
 // database at an older version. It takes no lock, so it must not run
 // beside [Migrate].
-func DownTo(ctx context.Context, url string, version int64) error {
+func DownTo(ctx context.Context, settings Settings, version int64) error {
 	// Migrate's settings, for their connect timeout: a test database that
 	// does not answer fails the test instead of hanging it.
-	cfg, err := poolConfig(url, "amplop migrate")
+	cfg, err := poolConfig(settings, migrateName)
 	if err != nil {
 		return err
 	}

@@ -263,16 +263,16 @@ func TestTOTPUnknownUser(t *testing.T) {
 
 func TestTOTPMigrationDown(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	err := postgres.DownTo(t.Context(), url, 4)
+	err := postgres.DownTo(t.Context(), databaseSettings(url), 4)
 	require.NoError(t, err)
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	// The waiting codes' migration goes down and up again, on an empty
 	// schema: nothing is deployed, so no saved rows need carrying over.
-	err = postgres.DownTo(t.Context(), url, 31)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 31)
 	require.NoError(t, err)
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 }
 

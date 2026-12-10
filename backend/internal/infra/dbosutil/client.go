@@ -12,11 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"amplop/internal/infra/logging"
 	"amplop/internal/infra/postgres"
 )
 
-// clientPoolSize is the size of the DBOS client's pool, unless the URL
+// clientPoolSize is the size of the DBOS client's pool, unless the address
 // sets pool_max_conns.
 //
 // DESIGN: the client takes a connection only for a call amplop makes on
@@ -30,21 +29,20 @@ const clientPoolSize = 4
 // area's jobs package wraps it in its own client.
 type Client struct {
 	client dbos.Client
-	// pool is the client's own, which [Client.Close] closes.
+	// pool is the client's own, which [Client.Close] closes, and whose
+	// settings the transactions the client opens itself connect with.
 	pool *pgxpool.Pool
-	// url is the database's, for the transactions the client opens itself.
-	url string
 }
 
-// NewClient opens a DBOS client on the database at url, without migrating
-// it, on a pool of its own whose connections show as name in PostgreSQL's
-// pg_stat_activity, and logs to logger. It returns an error if url is
-// malformed, the database does not answer, or the workflow tables are
-// missing or older than the SDK needs, which amplop migrate fixes.
-func NewClient(ctx context.Context, url, name string, logger *slog.Logger) (*Client, error) {
-	// 1. Open the pool as amplop opens its others. pgx's errors hide the
-	// URL's password.
-	pool, err := postgres.OpenSized(ctx, url, name, clientPoolSize)
+// NewClient opens a DBOS client on the database settings names, without
+// migrating it, on a pool of its own whose connections show as name in
+// PostgreSQL's pg_stat_activity, and logs to logger. It returns an error
+// if the address is refused, the database does not answer, or the
+// workflow tables are missing or older than the SDK needs, which amplop
+// migrate fixes.
+func NewClient(ctx context.Context, settings postgres.Settings, name string, logger *slog.Logger) (*Client, error) {
+	// 1. Open the pool as amplop opens its others.
+	pool, err := postgres.OpenDBOS(ctx, settings, name, clientPoolSize)
 	if err != nil {
 		return nil, err
 	}
@@ -53,15 +51,13 @@ func NewClient(ctx context.Context, url, name string, logger *slog.Logger) (*Cli
 	client, err := dbos.NewClient(ctx, dbos.ClientConfig{
 		SystemDBPool: pool,
 		AppName:      AppName,
-		// DBOS logs the URL it reads back from the pool, hiding only a
-		// password written before the host.
-		Logger: logging.WithoutAttrs(logger, "database_url"),
+		Logger:       logger,
 	})
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
-	return &Client{client: client, pool: pool, url: url}, nil
+	return &Client{client: client, pool: pool}, nil
 }
 
 // DBOS returns DBOS's client, e.g. for [dbos.Enqueue].
@@ -113,13 +109,9 @@ func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context,
 // holds an insert, as callerTx explains; DBOS's own transaction would wait
 // for the lock however long it is held.
 func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
-	// The pool's connection settings, not pgx.Connect's, for the reason
-	// postgres.HoldLock gives.
-	cfg, err := pgxpool.ParseConfig(c.url)
-	if err != nil {
-		return err
-	}
-	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	// The pool's connection settings, password included, not pgx.Connect's,
+	// for the reason postgres.HoldLock gives.
+	conn, err := pgx.ConnectConfig(ctx, c.pool.Config().ConnConfig)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}

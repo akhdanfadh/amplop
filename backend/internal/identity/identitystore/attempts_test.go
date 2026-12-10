@@ -27,7 +27,7 @@ func TestAttemptsParallel(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
-			pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := postgres.Open(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test")
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
 			other := New(pool, nil)

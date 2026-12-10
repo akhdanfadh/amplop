@@ -17,9 +17,10 @@
 # name, and sharing it would share its database volume.
 name: amplop-deploy
 
-# migrate, amplop, and worker connect with this URL. The password is hex, so it needs
-# no escaping here.
-x-database-url: &database-url postgres://amplop:${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}@postgres:5432/amplop?sslmode=disable
+# migrate, amplop, and worker connect with this URL and password. amplop
+# refuses a password in the URL, and takes this one as it is.
+x-database-url: &database-url postgres://amplop@postgres:5432/amplop?sslmode=disable
+x-database-password: &database-password ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
 
 # amplop and worker keep message content in SeaweedFS with these keys,
 # which SeaweedFS takes as its admin identity on every start.
@@ -131,6 +132,7 @@ services:
     restart: "no"
     environment:
       AMPLOP_DATABASE_URL: *database-url
+      AMPLOP_DATABASE_PASSWORD: *database-password
     depends_on:
       postgres:
         condition: service_healthy
@@ -153,6 +155,7 @@ services:
       # The API alone: the worker service runs the background work.
       AMPLOP_ROLE: api
       AMPLOP_DATABASE_URL: *database-url
+      AMPLOP_DATABASE_PASSWORD: *database-password
       AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
       AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
       AMPLOP_SETUP_TOKEN: ${AMPLOP_SETUP_TOKEN:-}
@@ -197,6 +200,7 @@ services:
     environment:
       AMPLOP_ROLE: worker
       AMPLOP_DATABASE_URL: *database-url
+      AMPLOP_DATABASE_PASSWORD: *database-password
       # The image's health check asks this address. Loopback: nothing else
       # needs to reach the worker. Port 8081 keeps it apart from amplop's
       # 8080, though its own container would allow 8080 too.

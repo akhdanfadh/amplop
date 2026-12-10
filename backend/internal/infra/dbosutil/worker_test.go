@@ -2,27 +2,35 @@ package dbosutil
 
 import (
 	"context"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/hashicorp/go-gatedio"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
 )
 
 // A worker needs the workflow tables amplop migrate creates; it never
-// creates them itself.
+// creates them itself. Without them its error names the tables' version,
+// and neither the error nor the worker's log, at Debug, holds the
+// database password.
 func TestWorkerUnmigrated(t *testing.T) {
-	url := postgrestest.Empty(t)
+	logs := gatedio.NewByteBuffer()
+	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	_, err := NewWorker(url, "worker", DefaultSettings(), discard)
+	_, err := NewWorker(databaseSettings(postgrestest.Empty(t)), "amplop test", "worker", DefaultSettings(), logger)
 
 	require.ErrorContains(t, err, "is at schema version 0")
+	assert.NotContains(t, err.Error(), postgrestest.Password())
+	assert.NotContains(t, logs.String(), postgrestest.Password())
 }
 
 // DBOS's own variables would replace the version and ID that decide which
@@ -32,30 +40,24 @@ func TestWorkerDBOSOverrides(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "other")
 
-			_, err := NewWorker("postgres://u:p@127.0.0.1:1/amplop", "worker", DefaultSettings(), discard)
+			_, err := NewWorker(postgres.Settings{URL: "postgres://u@127.0.0.1:1/amplop"}, "amplop test", "worker", DefaultSettings(), discard)
 
 			require.ErrorContains(t, err, name)
 		})
 	}
 }
 
-// A malformed database URL stops the worker with an error that hides the
-// password; DBOS's own error would quote the URL.
-func TestWorkerBadURL(t *testing.T) {
-	_, err := NewWorker("postgres://amplop:SYNTHETIC_SECRET@localhost:bad/amplop", "worker", DefaultSettings(), discard)
-
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "SYNTHETIC_SECRET")
-}
-
-// A worker launches on a migrated database and shuts down.
+// A worker launches on a migrated database, on a pool of workerPoolSize
+// connections, and shuts down, closing the pool.
 func TestWorkerLaunch(t *testing.T) {
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
+	assert.Equal(t, int32(workerPoolSize), worker.pool.Stat().MaxConns())
 
 	require.NoError(t, worker.Launch())
 
 	require.NoError(t, worker.Shutdown())
+	assert.Error(t, worker.pool.Ping(t.Context()), "the worker's pool still answers after Shutdown")
 }
 
 // A failed launch reports [ErrShutdownUnfinished]: DBOS's error does not
@@ -63,7 +65,7 @@ func TestWorkerLaunch(t *testing.T) {
 // wait for work it may have left running. Launch on a derived context fails, as
 // DBOS documents.
 func TestWorkerLaunchFailed(t *testing.T) {
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	root := worker.ctx
 	t.Cleanup(func() { assert.NoError(t, dbos.Shutdown(root, stageTimeout)) })
@@ -82,7 +84,7 @@ type launchFailedKey struct{}
 // workflow's runs read its cleanups from DBOS's goroutines.
 func TestWorkerLaunched(t *testing.T) {
 	// Given a launched worker.
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -147,7 +149,7 @@ func TestWorkerResume(t *testing.T) {
 	secondStopped = make(chan struct{}, 2)
 	secondGate = make(chan struct{})
 
-	first, err := NewWorker(url, "worker", DefaultSettings(), discard)
+	first, err := NewWorker(databaseSettings(url), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(first.ctx, twoSteps)
 	require.NoError(t, first.Launch())
@@ -162,7 +164,7 @@ func TestWorkerResume(t *testing.T) {
 	// When another worker with the same ID launches, its second step free
 	// to finish.
 	close(secondGate)
-	second, err := NewWorker(url, "worker", DefaultSettings(), discard)
+	second, err := NewWorker(databaseSettings(url), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(second.ctx, twoSteps)
 	require.NoError(t, second.Launch())
@@ -199,7 +201,7 @@ func TestWorkerShutdownStuckStep(t *testing.T) {
 	stuckGate = make(chan struct{})
 	t.Cleanup(func() { close(stuckGate) })
 
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(worker.ctx, stuck)
 	require.NoError(t, worker.Launch())
@@ -211,9 +213,11 @@ func TestWorkerShutdownStuckStep(t *testing.T) {
 	start := microtime.Now()
 	err = worker.Shutdown()
 
-	// Then Shutdown returns in time, saying it left work running.
+	// Then Shutdown returns in time, saying it left work running, and
+	// leaves the pool open for that work.
 	assert.Less(t, time.Since(start), shutdownBudget+time.Second)
-	assert.ErrorIs(t, err, ErrShutdownUnfinished)
+	require.ErrorIs(t, err, ErrShutdownUnfinished)
+	assert.NoError(t, worker.pool.Ping(t.Context()), "Shutdown closed the pool under work it left running")
 }
 
 // workflowStatus returns the status DBOS recorded for workflow id at url,
@@ -239,7 +243,7 @@ func TestWorkerKeepsPausedSchedules(t *testing.T) {
 	// own and one of the test's.
 	url := postgrestest.Migrated(t)
 	spec := dbos.ScheduleSpec{ScheduleName: "amplop.test-schedule", Schedule: "0 * * * * *", CronTimezone: "UTC", WorkflowName: cleanupWorkflow}
-	first, err := NewWorker(url, "worker", DefaultSettings(), discard)
+	first, err := NewWorker(databaseSettings(url), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	require.NoError(t, first.AddSchedule(spec))
 	saved, err := dbos.ListSchedules(first.ctx)
@@ -253,7 +257,7 @@ func TestWorkerKeepsPausedSchedules(t *testing.T) {
 	require.NoError(t, first.Shutdown())
 
 	// When a worker starts again.
-	second, err := NewWorker(url, "worker", DefaultSettings(), discard)
+	second, err := NewWorker(databaseSettings(url), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	require.NoError(t, second.AddSchedule(spec))
 	require.NoError(t, second.Launch())

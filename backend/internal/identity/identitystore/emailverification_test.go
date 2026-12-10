@@ -201,12 +201,12 @@ func TestEmailVerificationMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	err = postgres.DownTo(t.Context(), url, 14)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 14)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{false, false}, emailVerificationSchema(t, conn))
 
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]bool{true, true}, emailVerificationSchema(t, conn))

@@ -10,6 +10,10 @@
 // postgres.Open returns. The kit holds only
 // what needs one place: the application version, how queues are polled,
 // paused schedules, and the cleanup workflow.
+//
+// DESIGN: DBOS gets a pool the kit opens, never an address: the password
+// is set on the pool's settings, apart from the address, so DBOS, which
+// prints the address it reads, has no text that holds it.
 package dbosutil
 
 import "time"
