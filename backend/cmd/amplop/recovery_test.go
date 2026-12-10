@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,10 +98,10 @@ func TestRecoveryTerminal(t *testing.T) {
 			service := &recoveryService{}
 			var output bytes.Buffer
 			passwords := []string{"a recovery password", c.repeat}
-			console := recoveryConsole{input: strings.NewReader(c.confirmation), output: &output, readPassword: func() ([]byte, error) {
+			console := recoveryConsole{input: strings.NewReader(c.confirmation), output: &output, readPassword: func() (sensitive.Text, error) {
 				password := passwords[0]
 				passwords = passwords[1:]
-				return []byte(password), nil
+				return sensitive.NewText(password), nil
 			}}
 
 			err := runRecovery(t.Context(), "admin@example.com", service, console)
@@ -187,7 +188,7 @@ func (r recoveryReadError) Read(p []byte) (int, error) {
 }
 
 func TestRecoveryReadErrors(t *testing.T) {
-	for _, readPassword := range []func() ([]byte, error){nil, func() ([]byte, error) { return nil, errors.New("private-read-error") }} {
+	for _, readPassword := range []func() (sensitive.Text, error){nil, func() (sensitive.Text, error) { return sensitive.Text{}, errors.New("private-read-error") }} {
 		service := &recoveryService{}
 		var output bytes.Buffer
 		console := recoveryConsole{input: recoveryReadError{}, output: &output, readPassword: readPassword}
@@ -224,7 +225,7 @@ func TestRecoveryInterrupted(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	service := &recoveryService{}
 	var output bytes.Buffer
-	console := recoveryConsole{input: strings.NewReader("y\n"), output: &output, readPassword: func() ([]byte, error) { cancel(); return []byte("a recovery password"), nil }}
+	console := recoveryConsole{input: strings.NewReader("y\n"), output: &output, readPassword: func() (sensitive.Text, error) { cancel(); return sensitive.NewText("a recovery password"), nil }}
 
 	err := runRecovery(ctx, "admin@example.com", service, console)
 
@@ -236,10 +237,10 @@ func TestRecoveryPartialRead(t *testing.T) {
 	const password = "private password prefix"
 	for _, c := range []struct {
 		name, input  string
-		readPassword func() ([]byte, error)
+		readPassword func() (sensitive.Text, error)
 	}{
 		{name: "password", input: password},
-		{name: "confirmation", input: "y", readPassword: func() ([]byte, error) { return []byte(password), nil }},
+		{name: "confirmation", input: "y", readPassword: func() (sensitive.Text, error) { return sensitive.NewText(password), nil }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service := &recoveryService{}

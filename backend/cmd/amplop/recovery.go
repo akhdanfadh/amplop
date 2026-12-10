@@ -21,6 +21,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 type adminRecovery interface {
@@ -32,7 +33,7 @@ type adminRecovery interface {
 type recoveryConsole struct {
 	input        io.Reader
 	output       io.Writer
-	readPassword func() ([]byte, error)
+	readPassword func() (sensitive.Text, error)
 }
 
 // runRecovery keeps input and output at the command boundary, outside
@@ -148,7 +149,10 @@ func recoverAdmin(ctx context.Context, email string) error {
 		}
 		// Restore echo even if a signal cancels a blocked password read.
 		defer term.Restore(fd, state) //nolint:errcheck // A failure leaves only echo off, which `stty sane` turns back on.
-		console.readPassword = func() ([]byte, error) { return term.ReadPassword(fd) }
+		console.readPassword = func() (sensitive.Text, error) {
+			password, err := term.ReadPassword(fd)
+			return sensitive.NewText(string(password)), err
+		}
 	}
 
 	// 4. Run the recovery with storage that can save the notice, until it ends or
@@ -195,7 +199,7 @@ func (c recoveryConsole) secret(prompt string) (string, error) {
 	if writeErr != nil {
 		return "", errors.New("could not write password prompt")
 	}
-	return string(password), nil
+	return password.Reveal(), nil
 }
 
 func recoveryLine(input io.Reader) (string, error) {
