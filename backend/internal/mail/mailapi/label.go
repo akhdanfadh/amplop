@@ -14,15 +14,16 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 const labelsPath = "/labels"
 
 // labelService changes the member's labels at their provider.
 type labelService interface {
-	Create(ctx context.Context, userID, accountID int64, name string, parent uuid.UUID) (label.Label, error)
-	Edit(ctx context.Context, userID int64, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error)
-	Delete(ctx context.Context, userID int64, id uuid.UUID) ([]uuid.UUID, error)
+	Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (label.Label, error)
+	Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error)
+	Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error)
 }
 
 type labelHandler struct {
@@ -188,7 +189,7 @@ func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInpu
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	created, err := h.labels.Create(ctx, memberID, in.Body.AccountID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
@@ -229,7 +230,7 @@ func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	edited, err := h.labels.Edit(ctx, memberID, in.ID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
@@ -259,7 +260,7 @@ func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*h
 	if h.labels == nil {
 		return nil, labelProblem(errGmailNotConfigured)
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	deleted, err := h.labels.Delete(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, labelProblem(err)

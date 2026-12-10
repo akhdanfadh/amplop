@@ -13,6 +13,7 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // conversationReadTest is a [syncedMailTest] whose two accounts have
@@ -47,7 +48,7 @@ func (c conversationReadTest) list(t *testing.T, query conversation.Query) []str
 	if query.Limit == 0 {
 		query.Limit = conversation.DefaultLimit
 	}
-	rows, err := c.db.ListConversations(t.Context(), c.member, query)
+	rows, err := c.db.ListConversations(t.Context(), memberid.From(c.member), query)
 	require.NoError(t, err)
 	subjects := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -83,7 +84,7 @@ func TestListOlderThanADate(t *testing.T) {
 	c.saveTo(t, c.account, threadMessage("a1", "t1", 1, "asha", "INBOX"), threadMessage("a3", "t3", 3, "asha", "INBOX"),
 		threadMessage("a4", "t4", 3, "asha", "INBOX"), threadMessage("a5", "t5", 5, "asha", "INBOX"))
 	c.saveTo(t, c.other, threadMessage("b3", "t6", 3, "blair", "INBOX"))
-	whole, err := c.db.ListConversations(t.Context(), c.member, conversation.Query{Place: inbox, Limit: conversation.MaxLimit})
+	whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: inbox, Limit: conversation.MaxLimit})
 	require.NoError(t, err)
 	var tied conversation.Cursor
 	for _, row := range whole {
@@ -120,14 +121,14 @@ func TestListViewPages(t *testing.T) {
 	for _, view := range []conversation.View{conversation.ViewInbox, conversation.ViewAll, conversation.ViewStarred} {
 		t.Run(string(view), func(t *testing.T) {
 			place := conversation.Place{View: view}
-			whole, err := c.db.ListConversations(t.Context(), c.member, conversation.Query{Place: place, Limit: conversation.MaxLimit})
+			whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: place, Limit: conversation.MaxLimit})
 			require.NoError(t, err)
 
 			// When it is read two at a time, each page after the last row.
 			var paged []uuid.UUID
 			query := conversation.Query{Place: place, Limit: 2}
 			for range 5 {
-				page, err := c.db.ListConversations(t.Context(), c.member, query)
+				page, err := c.db.ListConversations(t.Context(), memberid.From(c.member), query)
 				require.NoError(t, err)
 				for _, row := range page {
 					paged = append(paged, row.ID)
@@ -206,7 +207,7 @@ func TestListPlaceMailboxes(t *testing.T) {
 	c := newConversationReadTest(t)
 	c.saveTo(t, c.account, threadMessage("m1", "t1", 1, "asha", "Label_1"))
 
-	mailboxes, err := c.db.ListPlaceMailboxes(t.Context(), c.member)
+	mailboxes, err := c.db.ListPlaceMailboxes(t.Context(), memberid.From(c.member))
 
 	require.NoError(t, err)
 	own := map[conversation.Place]string{}
@@ -247,12 +248,12 @@ func TestListConversationsRefused(t *testing.T) {
 		t.Run(name+"/list", func(t *testing.T) {
 			tc.query.Limit = conversation.DefaultLimit
 
-			_, err := c.db.ListConversations(t.Context(), c.member, tc.query)
+			_, err := c.db.ListConversations(t.Context(), memberid.From(c.member), tc.query)
 
 			require.ErrorIs(t, err, tc.want)
 		})
 		t.Run(name+"/count", func(t *testing.T) {
-			_, err := c.db.CountConversationsAfter(t.Context(), c.member, tc.query.Place, tc.query.Account, time.Time{})
+			_, err := c.db.CountConversationsAfter(t.Context(), memberid.From(c.member), tc.query.Place, tc.query.Account, time.Time{})
 
 			require.ErrorIs(t, err, tc.want)
 		})
@@ -268,7 +269,7 @@ func TestListConversationsRow(t *testing.T) {
 	reply.Seen = true
 	c.saveTo(t, c.account, received, reply)
 
-	rows, err := c.db.ListConversations(t.Context(), c.member, conversation.Query{Place: inbox, Limit: 1})
+	rows, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: inbox, Limit: 1})
 
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -296,9 +297,9 @@ func TestCountConversationsAfter(t *testing.T) {
 	c.saveTo(t, c.other, threadMessage("m2", "t2", 2, "blair", "INBOX"))
 	newest := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 
-	count, err := c.db.CountConversationsAfter(t.Context(), c.member, inbox, conversation.EveryAccount, newest)
+	count, err := c.db.CountConversationsAfter(t.Context(), memberid.From(c.member), inbox, conversation.EveryAccount, newest)
 	require.NoError(t, err)
-	one, err := c.db.CountConversationsAfter(t.Context(), c.member, inbox, c.other, newest)
+	one, err := c.db.CountConversationsAfter(t.Context(), memberid.From(c.member), inbox, c.other, newest)
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, count, "the two newer than the anchor, of both accounts")
@@ -318,7 +319,7 @@ func TestListPlaceCounts(t *testing.T) {
 	)
 	c.saveTo(t, c.strangerAccount, threadMessage("s1", "t1", 1, "asha", "INBOX"))
 
-	counts, err := c.db.ListPlaceCounts(t.Context(), c.member)
+	counts, err := c.db.ListPlaceCounts(t.Context(), memberid.From(c.member))
 
 	require.NoError(t, err)
 	label := c.mailboxID(t, c.account, "Label_1")
@@ -355,7 +356,7 @@ func TestListPlaceCountsParent(t *testing.T) {
 	)
 	c.update(t, c.account, mailsync.Change{State: running(1), Mailboxes: nested})
 
-	counts, err := c.db.ListPlaceCounts(t.Context(), c.member)
+	counts, err := c.db.ListPlaceCounts(t.Context(), memberid.From(c.member))
 
 	require.NoError(t, err)
 	parents := map[string]uuid.UUID{}
@@ -380,7 +381,7 @@ func TestListPlaceCountsSameRole(t *testing.T) {
 	c.update(t, c.account, mailsync.Change{State: running(1), Mailboxes: twoInboxes})
 	c.saveTo(t, c.account, threadMessage("m1", "t1", 1, "asha", "INBOX", "INBOX2"))
 
-	counts, err := c.db.ListPlaceCounts(t.Context(), c.member)
+	counts, err := c.db.ListPlaceCounts(t.Context(), memberid.From(c.member))
 
 	require.NoError(t, err)
 	assert.Equal(t, conversation.PlaceCount{Account: c.account, Place: inbox, Unread: 1}, counts[0])
@@ -411,7 +412,7 @@ func TestReadConversation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	read, err := c.db.ReadConversation(t.Context(), c.member, id)
+	read, err := c.db.ReadConversation(t.Context(), memberid.From(c.member), id)
 
 	// Then it comes with its account's provider and address and its
 	// thread, and every message, oldest first, each with its mailboxes by
@@ -481,7 +482,7 @@ func TestReadConversationAttachments(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	read, err := c.db.ReadConversation(t.Context(), c.member, id)
+	read, err := c.db.ReadConversation(t.Context(), memberid.From(c.member), id)
 
 	require.NoError(t, err)
 	require.Len(t, read.Messages, 2)
@@ -495,7 +496,7 @@ func TestReadConversationNotFound(t *testing.T) {
 	strangers := c.conversations(t, c.strangerAccount)["t1"].ID
 
 	for _, id := range []uuid.UUID{strangers, uuid.New()} {
-		_, err := c.db.ReadConversation(t.Context(), c.member, id)
+		_, err := c.db.ReadConversation(t.Context(), memberid.From(c.member), id)
 
 		require.ErrorIs(t, err, conversation.ErrNotFound)
 	}

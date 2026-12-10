@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/util/memberid"
 )
 
 type conversationActionInput struct {
@@ -84,7 +85,7 @@ func (h conversationHandler) handleApplyConversationAction(ctx context.Context, 
 	if h.actions == nil {
 		return nil, conversationActionProblem(errGmailNotConfigured)
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	applied, err := h.actions.Apply(ctx, memberID, in.Body.Action, in.Body.IDs)
 	if err != nil {
 		return nil, conversationActionProblem(err)
@@ -94,7 +95,7 @@ func (h conversationHandler) handleApplyConversationAction(ctx context.Context, 
 
 // respondApplied returns applied as userID's answer, with the unread
 // counts after it.
-func (h conversationHandler) respondApplied(ctx context.Context, userID int64, applied conversation.Applied) *httpapi.Output[conversationActionResult] {
+func (h conversationHandler) respondApplied(ctx context.Context, userID memberid.ID, applied conversation.Applied) *httpapi.Output[conversationActionResult] {
 	result := conversationActionResult{
 		Conversations: make([]conversationRow, 0, len(applied.Conversations)),
 		Refused:       make([]refusedConversation, 0, len(applied.Refused)),
@@ -303,7 +304,7 @@ func (h conversationHandler) handleChangeConversations(ctx context.Context, in *
 	if err != nil {
 		return nil, err
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	applied, err := h.actions.ApplyChanges(ctx, memberID, changes)
 	if err != nil {
 		return nil, conversationChangesProblem(err)

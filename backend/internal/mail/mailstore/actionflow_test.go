@@ -13,6 +13,7 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -41,7 +42,7 @@ func TestActionFlow(t *testing.T) {
 	var undo []conversation.Change
 	apply := func(action conversation.Action) conversation.Conversation {
 		t.Helper()
-		applied, err := actions.Apply(t.Context(), f.member, action, []uuid.UUID{thread})
+		applied, err := actions.Apply(t.Context(), memberid.From(f.member), action, []uuid.UUID{thread})
 		require.NoError(t, err, string(action))
 		require.Empty(t, applied.Refused, string(action))
 		require.Len(t, applied.Conversations, 1, string(action))
@@ -51,7 +52,7 @@ func TestActionFlow(t *testing.T) {
 	// undoWith applies changes, an action's undo.
 	undoWith := func(changes []conversation.Change) conversation.Conversation {
 		t.Helper()
-		applied, err := actions.ApplyChanges(t.Context(), f.member, changes)
+		applied, err := actions.ApplyChanges(t.Context(), memberid.From(f.member), changes)
 		require.NoError(t, err)
 		require.Empty(t, applied.Refused)
 		require.Len(t, applied.Conversations, 1)
@@ -182,7 +183,7 @@ func TestActionFlowPartlyTrashed(t *testing.T) {
 	runFullSync(t, mailsync.New(f.db, f.access, nil, f.google, microtime.Now, slog.New(slog.DiscardHandler)), account.ID)
 	stored := syncedMailTest{db: f.db, conn: f.conn, account: account.ID}
 	thread := stored.conversations(t, account.ID)["t1"].ID
-	rows, err := f.db.ReadConversations(t.Context(), f.member, []uuid.UUID{thread})
+	rows, err := f.db.ReadConversations(t.Context(), memberid.From(f.member), []uuid.UUID{thread})
 	require.NoError(t, err)
 	require.True(t, rows[0].InInbox)
 	require.True(t, rows[0].InTrash)
@@ -191,11 +192,11 @@ func TestActionFlowPartlyTrashed(t *testing.T) {
 
 	// When the member deletes it, its row now reading the deleted reply's
 	// unread mark too, and undoes that.
-	applied, err := actions.Apply(t.Context(), f.member, conversation.ActionTrash, []uuid.UUID{thread})
+	applied, err := actions.Apply(t.Context(), memberid.From(f.member), conversation.ActionTrash, []uuid.UUID{thread})
 	require.NoError(t, err)
 	require.Empty(t, applied.Refused)
 	require.True(t, applied.Conversations[0].Unread)
-	undone, err := actions.ApplyChanges(t.Context(), f.member, applied.Undo)
+	undone, err := actions.ApplyChanges(t.Context(), memberid.From(f.member), applied.Undo)
 	require.NoError(t, err)
 	require.Empty(t, undone.Refused)
 	row := undone.Conversations[0]

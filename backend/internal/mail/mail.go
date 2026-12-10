@@ -61,7 +61,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			ConnectedAccounts: accounts,
 			OutgoingMessages:  outgoingmessage.NewService(db, accounts, now),
 			Syncs:             syncs,
-			Conversations:     conversation.NewService(db, google.WebApp{}),
+			Conversations:     conversation.New(db, google.WebApp{}),
 			Search:            search.NewSearcher(index, db),
 			// Without Gmail, content is read from the store alone.
 			MessageContent: messagecontent.NewReader(content, db, nil),
@@ -96,7 +96,7 @@ func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gm
 	// request, at this process's own Gmail pace.
 	a.api.MessageContent = messagecontent.NewReader(content, db, fetcher)
 	a.api.ConversationActions = conversation.NewActionService(db, accounts, gmail, a.logger)
-	a.api.Labels = label.NewService(db, accounts, gmail, a.logger)
+	a.api.Labels = label.New(db, accounts, gmail, a.logger)
 
 	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, accounts, gmail, now)
 	a.jobs.MessageBodies = fetcher

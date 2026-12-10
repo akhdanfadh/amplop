@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 // Errors a caller shows the member.
@@ -210,18 +211,18 @@ type Storage interface {
 	// userID has no account query.Account, and [ErrLabelNotFound] when
 	// userID has no label query.Place.Mailbox. A label of an account other
 	// than query.Account lists nothing.
-	ListConversations(ctx context.Context, userID int64, query Query) ([]Conversation, error)
+	ListConversations(ctx context.Context, userID memberid.ID, query Query) ([]Conversation, error)
 
 	// CountConversationsAfter returns how many of userID's conversations in
 	// place, of account or [EveryAccount], are dated after after, with the
 	// errors of [Storage.ListConversations].
-	CountConversationsAfter(ctx context.Context, userID int64, place Place, account int64, after time.Time) (int, error)
+	CountConversationsAfter(ctx context.Context, userID memberid.ID, place Place, account int64, after time.Time) (int, error)
 
 	// ListPlaceCounts returns how many conversations of each place of
 	// userID's accounts are unread, in a stable order: the accounts in the
 	// order they were connected, each with every view in [Views] order, then
 	// its own labels by name, each with the label it nests under.
-	ListPlaceCounts(ctx context.Context, userID int64) ([]PlaceCount, error)
+	ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]PlaceCount, error)
 
 	// ReadConversation returns userID's conversation id with its source
 	// and every message of its thread, drafts too, oldest first, each with
@@ -229,7 +230,7 @@ type Storage interface {
 	// left empty. It checks the conversation is userID's first, then reads
 	// its messages from the same snapshot, so they are the thread's as that
 	// check saw it.
-	ReadConversation(ctx context.Context, userID int64, id uuid.UUID) (Detail, error)
+	ReadConversation(ctx context.Context, userID memberid.ID, id uuid.UUID) (Detail, error)
 }
 
 // Service answers a member's reads of their conversations.
@@ -238,15 +239,15 @@ type Service struct {
 	linker  Linker
 }
 
-// NewService returns a [Service] that reads with storage and finds
+// New returns a [Service] that reads with storage and finds
 // conversations in their providers' web apps with linker.
-func NewService(storage Storage, linker Linker) *Service {
+func New(storage Storage, linker Linker) *Service {
 	return &Service{storage: storage, linker: linker}
 }
 
 // List returns one page of userID's conversations as query asks, with
 // the errors of [Storage.ListConversations] and [ErrInvalidLimit].
-func (s *Service) List(ctx context.Context, userID int64, query Query) ([]Conversation, error) {
+func (s *Service) List(ctx context.Context, userID memberid.ID, query Query) ([]Conversation, error) {
 	if query.Limit < 1 || query.Limit > MaxLimit {
 		return nil, ErrInvalidLimit
 	}
@@ -256,20 +257,20 @@ func (s *Service) List(ctx context.Context, userID int64, query Query) ([]Conver
 // CountAfter returns how many of userID's conversations in place, of
 // account or [EveryAccount], are newer than after, e.g. the newest one a
 // list shows, with the errors of [Storage.ListConversations].
-func (s *Service) CountAfter(ctx context.Context, userID int64, place Place, account int64, after time.Time) (int, error) {
+func (s *Service) CountAfter(ctx context.Context, userID memberid.ID, place Place, account int64, after time.Time) (int, error) {
 	return s.storage.CountConversationsAfter(ctx, userID, place, account, after)
 }
 
 // Places returns the unread count of every place of userID's accounts,
 // each label with its parent, in [Storage.ListPlaceCounts] order.
-func (s *Service) Places(ctx context.Context, userID int64) ([]PlaceCount, error) {
+func (s *Service) Places(ctx context.Context, userID memberid.ID) ([]PlaceCount, error) {
 	return s.storage.ListPlaceCounts(ctx, userID)
 }
 
 // Get returns userID's conversation id with its messages but drafts,
 // oldest first, each linked to the message it answers ([Message.Answers]),
 // and where its provider's web app shows it, or [ErrNotFound].
-func (s *Service) Get(ctx context.Context, userID int64, id uuid.UUID) (Detail, error) {
+func (s *Service) Get(ctx context.Context, userID memberid.ID, id uuid.UUID) (Detail, error) {
 	detail, err := s.storage.ReadConversation(ctx, userID, id)
 	if err != nil {
 		return Detail{}, err

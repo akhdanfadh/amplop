@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // IndexSources returns member owner's messages among ids, with what their
@@ -129,7 +130,7 @@ func (db *DB) FoundMessages(ctx context.Context, owner int64, ids []uuid.UUID) (
 		for n, row := range rows {
 			conversationIDs[n] = row.ConversationID
 		}
-		conversations, err := conversationRows(ctx, queries, owner, conversationIDs)
+		conversations, err := conversationRows(ctx, queries, memberid.From(owner), conversationIDs)
 		if err != nil {
 			return err
 		}

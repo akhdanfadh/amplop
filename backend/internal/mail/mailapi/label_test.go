@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 var (
@@ -159,17 +160,17 @@ type fakeLabels struct {
 	calls   []string
 }
 
-func (f *fakeLabels) Create(_ context.Context, userID, accountID int64, name string, parent uuid.UUID) (label.Label, error) {
+func (f *fakeLabels) Create(_ context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (label.Label, error) {
 	f.calls = append(f.calls, fmt.Sprintf("create %d %d %s %s", userID, accountID, name, parent))
 	return f.label, f.err
 }
 
-func (f *fakeLabels) Edit(_ context.Context, userID int64, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error) {
+func (f *fakeLabels) Edit(_ context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error) {
 	f.calls = append(f.calls, fmt.Sprintf("edit %d %s %s %s", userID, id, name, parent))
 	return f.label, f.err
 }
 
-func (f *fakeLabels) Delete(_ context.Context, userID int64, id uuid.UUID) ([]uuid.UUID, error) {
+func (f *fakeLabels) Delete(_ context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error) {
 	f.calls = append(f.calls, fmt.Sprintf("delete %d %s", userID, id))
 	return f.deleted, f.err
 }

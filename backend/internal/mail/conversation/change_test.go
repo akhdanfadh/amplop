@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 var (
@@ -220,7 +221,7 @@ func TestApplyChanges(t *testing.T) {
 	provider := &fakeProvider{}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	applied, err := actions.ApplyChanges(t.Context(), 42, []Change{
+	applied, err := actions.ApplyChanges(t.Context(), memberid.From(42), []Change{
 		{IDs: []uuid.UUID{idA}, Add: []Place{inInbox, labelWork}, Starred: MarkSet},
 		{IDs: []uuid.UUID{idB}, Add: []Place{inInbox}, Remove: []Place{inTrash}, Unread: MarkCleared},
 	})
@@ -250,7 +251,7 @@ func TestApplyChangesPartly(t *testing.T) {
 	}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	applied, err := actions.ApplyChanges(t.Context(), 42, []Change{
+	applied, err := actions.ApplyChanges(t.Context(), memberid.From(42), []Change{
 		{IDs: []uuid.UUID{idA}, Add: []Place{inInbox}, Unread: MarkSet},
 	})
 
@@ -282,7 +283,7 @@ func TestApplyChangesInvalid(t *testing.T) {
 		{"another account's label", []Change{{IDs: []uuid.UUID{idA}, Add: []Place{labelWork}}}, ErrLabelNotFound},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := actions.ApplyChanges(t.Context(), 42, c.changes)
+			_, err := actions.ApplyChanges(t.Context(), memberid.From(42), c.changes)
 			assert.ErrorIs(t, err, c.want)
 		})
 	}

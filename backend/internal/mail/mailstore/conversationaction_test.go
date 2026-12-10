@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 // [DB.ListThreads] finds the member's conversations' threads, each with
@@ -24,7 +25,7 @@ func TestListThreads(t *testing.T) {
 	other := c.conversations(t, c.other)["t2"].ID
 	strangers := c.conversations(t, c.strangerAccount)["t3"].ID
 
-	threads, err := c.db.ListThreads(t.Context(), c.member, []uuid.UUID{mine, other, strangers, uuid.New()})
+	threads, err := c.db.ListThreads(t.Context(), memberid.From(c.member), []uuid.UUID{mine, other, strangers, uuid.New()})
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []conversation.Thread{
@@ -131,7 +132,7 @@ func TestReadConversations(t *testing.T) {
 	second := c.conversations(t, c.account)["t2"].ID
 	strangers := c.conversations(t, c.strangerAccount)["t3"].ID
 
-	rows, err := c.db.ReadConversations(t.Context(), c.member, []uuid.UUID{second, strangers, uuid.New(), first})
+	rows, err := c.db.ReadConversations(t.Context(), memberid.From(c.member), []uuid.UUID{second, strangers, uuid.New(), first})
 
 	require.NoError(t, err)
 	require.Len(t, rows, 2)

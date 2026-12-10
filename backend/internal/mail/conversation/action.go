@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/util/providerbudget"
+	"amplop/internal/util/memberid"
 )
 
 // ========================
@@ -131,7 +132,7 @@ type Thread struct {
 type ActionStorage interface {
 	// ListThreads returns userID's conversations of ids with their
 	// threads and newest messages, leaving out any that is not theirs.
-	ListThreads(ctx context.Context, userID int64, ids []uuid.UUID) ([]Thread, error)
+	ListThreads(ctx context.Context, userID memberid.ID, ids []uuid.UUID) ([]Thread, error)
 
 	// UpdateMessages writes updates to accountID's messages and their
 	// conversations, as [mailsync.Storage.UpdateSyncedMail] writes
@@ -142,13 +143,13 @@ type ActionStorage interface {
 
 	// ReadConversations returns userID's conversations of ids, in the
 	// order of ids, leaving out any that is not theirs.
-	ReadConversations(ctx context.Context, userID int64, ids []uuid.UUID) ([]Conversation, error)
+	ReadConversations(ctx context.Context, userID memberid.ID, ids []uuid.UUID) ([]Conversation, error)
 
 	// ListPlaceMailboxes returns the places of userID's accounts a
 	// [Change] can add a conversation to or take it out of, each with its
 	// mailbox at the provider: each account's inbox, Spam, and Trash, and
 	// the member's own labels.
-	ListPlaceMailboxes(ctx context.Context, userID int64) ([]PlaceMailbox, error)
+	ListPlaceMailboxes(ctx context.Context, userID memberid.ID) ([]PlaceMailbox, error)
 }
 
 // accountAccess hands out access tokens, e.g. [connectedaccount.Service].
@@ -222,7 +223,7 @@ func NewActionService(storage ActionStorage, access accountAccess, provider Thre
 // DESIGN: amplop writes only what the provider answered, so it never shows
 // a change the provider does not have, and copies none of the provider's
 // rules, e.g. what Trash does to a thread's other labels.
-func (a *ActionService) Apply(ctx context.Context, userID int64, action Action, ids []uuid.UUID) (Applied, error) {
+func (a *ActionService) Apply(ctx context.Context, userID memberid.ID, action Action, ids []uuid.UUID) (Applied, error) {
 	// 1. Refuse bad input before any read or provider call.
 	if !slices.Contains(Actions, action) {
 		return Applied{}, ErrInvalidAction
@@ -254,7 +255,7 @@ func (a *ActionService) Apply(ctx context.Context, userID int64, action Action, 
 // before and after, within its reach, so it puts back only what this
 // changed: a label added meanwhile elsewhere stays, and a star or unread
 // mark that changed during a move, e.g. a new reply's, is not taken back.
-func (a *ActionService) run(ctx context.Context, userID int64, ids []uuid.UUID, threads []Thread, reach func(uuid.UUID) Reach, call threadCall) (Applied, error) {
+func (a *ActionService) run(ctx context.Context, userID memberid.ID, ids []uuid.UUID, threads []Thread, reach func(uuid.UUID) Reach, call threadCall) (Applied, error) {
 	reasons := make(map[uuid.UUID]Reason, len(ids))
 	for _, id := range ids {
 		reasons[id] = ReasonNotFound

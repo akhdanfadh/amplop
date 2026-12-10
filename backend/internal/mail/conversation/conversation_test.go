@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -49,12 +50,12 @@ type fakeStorage struct {
 	messages []Message
 }
 
-func (f *fakeStorage) ListConversations(_ context.Context, _ int64, query Query) ([]Conversation, error) {
+func (f *fakeStorage) ListConversations(_ context.Context, _ memberid.ID, query Query) ([]Conversation, error) {
 	f.asked = &query
 	return f.rows, nil
 }
 
-func (f *fakeStorage) ReadConversation(context.Context, int64, uuid.UUID) (Detail, error) {
+func (f *fakeStorage) ReadConversation(context.Context, memberid.ID, uuid.UUID) (Detail, error) {
 	return Detail{Conversation: f.rows[0], Source: f.source, Messages: f.messages}, nil
 }
 
@@ -67,7 +68,7 @@ func (fakeLinker) ConversationURL(source Source, c Conversation) string {
 
 // newTestService returns a [Service] reading storage, with [fakeLinker].
 func newTestService(storage Storage) *Service {
-	return NewService(storage, fakeLinker{})
+	return New(storage, fakeLinker{})
 }
 
 // A conversation is in each place its list shows it in: Starred only
@@ -95,7 +96,7 @@ func TestListLimit(t *testing.T) {
 	service := newTestService(storage)
 	query := Query{Place: Place{View: ViewInbox}, Limit: MaxLimit, Before: &Cursor{Date: microtime.Now(), ID: uuid.New()}}
 
-	rows, err := service.List(t.Context(), 1, query)
+	rows, err := service.List(t.Context(), memberid.From(1), query)
 
 	require.NoError(t, err)
 	assert.Equal(t, storage.rows, rows)
@@ -106,7 +107,7 @@ func TestListLimitOutOfRange(t *testing.T) {
 	for _, limit := range []int{0, -1, MaxLimit + 1} {
 		storage := &fakeStorage{}
 
-		_, err := newTestService(storage).List(t.Context(), 1, Query{Place: Place{View: ViewInbox}, Limit: limit})
+		_, err := newTestService(storage).List(t.Context(), memberid.From(1), Query{Place: Place{View: ViewInbox}, Limit: limit})
 
 		require.ErrorIs(t, err, ErrInvalidLimit)
 		assert.Nil(t, storage.asked, "nothing is read")
@@ -117,7 +118,7 @@ func TestGetLeavesOutDrafts(t *testing.T) {
 	received, reply := message(1, "asha", inbox), message(2, "member", drafts)
 	storage := &fakeStorage{rows: []Conversation{{ID: uuid.New()}}, messages: []Message{received, reply}}
 
-	detail, err := newTestService(storage).Get(t.Context(), 1, storage.rows[0].ID)
+	detail, err := newTestService(storage).Get(t.Context(), memberid.From(1), storage.rows[0].ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, []Message{received}, detail.Messages)
@@ -131,7 +132,7 @@ func TestGetProviderURL(t *testing.T) {
 		source: Source{Provider: "gmail", Address: "asha@example.com", ThreadID: "t1"},
 	}
 
-	detail, err := newTestService(storage).Get(t.Context(), 1, id)
+	detail, err := newTestService(storage).Get(t.Context(), memberid.From(1), id)
 
 	require.NoError(t, err)
 	assert.Equal(t, storage.source, detail.Source)
@@ -146,7 +147,7 @@ func TestGetLinksNoAnswerToADraft(t *testing.T) {
 	reply.InReplyTo = []string{"<draft@x>"}
 	storage := &fakeStorage{rows: []Conversation{{ID: uuid.New()}}, messages: []Message{draft, reply}}
 
-	detail, err := newTestService(storage).Get(t.Context(), 1, storage.rows[0].ID)
+	detail, err := newTestService(storage).Get(t.Context(), memberid.From(1), storage.rows[0].ID)
 
 	require.NoError(t, err)
 	require.Len(t, detail.Messages, 1)
@@ -172,7 +173,7 @@ func TestGetLinksAnswers(t *testing.T) {
 	}
 	storage := &fakeStorage{rows: []Conversation{{ID: uuid.New()}}, messages: messages}
 
-	detail, err := newTestService(storage).Get(t.Context(), 1, storage.rows[0].ID)
+	detail, err := newTestService(storage).Get(t.Context(), memberid.From(1), storage.rows[0].ID)
 
 	// Then each answers the message with the last ID it names, the first
 	// copy of two, and none for one amplop lacks or itself.

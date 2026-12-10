@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -25,17 +26,17 @@ const (
 
 // conversationService reads the member's conversations.
 type conversationService interface {
-	List(ctx context.Context, userID int64, query conversation.Query) ([]conversation.Conversation, error)
-	CountAfter(ctx context.Context, userID int64, place conversation.Place, account int64, after time.Time) (int, error)
-	Places(ctx context.Context, userID int64) ([]conversation.PlaceCount, error)
-	Get(ctx context.Context, userID int64, id uuid.UUID) (conversation.Detail, error)
+	List(ctx context.Context, userID memberid.ID, query conversation.Query) ([]conversation.Conversation, error)
+	CountAfter(ctx context.Context, userID memberid.ID, place conversation.Place, account int64, after time.Time) (int, error)
+	Places(ctx context.Context, userID memberid.ID) ([]conversation.PlaceCount, error)
+	Get(ctx context.Context, userID memberid.ID, id uuid.UUID) (conversation.Detail, error)
 }
 
 // conversationActionService applies the member's actions and changes to
 // their conversations.
 type conversationActionService interface {
-	Apply(ctx context.Context, userID int64, action conversation.Action, ids []uuid.UUID) (conversation.Applied, error)
-	ApplyChanges(ctx context.Context, userID int64, changes []conversation.Change) (conversation.Applied, error)
+	Apply(ctx context.Context, userID memberid.ID, action conversation.Action, ids []uuid.UUID) (conversation.Applied, error)
+	ApplyChanges(ctx context.Context, userID memberid.ID, changes []conversation.Change) (conversation.Applied, error)
 }
 
 type conversationHandler struct {

@@ -74,7 +74,7 @@ func registerConversationRead(api *httpapi.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleGetConversation(ctx context.Context, in *conversationInput) (*httpapi.Output[conversationDetail], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	read, err := h.conversations.Get(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, conversationReadProblem(err)

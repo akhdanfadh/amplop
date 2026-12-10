@@ -15,15 +15,17 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/util/providerbudget"
+	"amplop/internal/util/memberid"
 )
 
 // The member's account 1 has Work, Work/Projects, and Home; account 2 is
 // another of theirs, with Taxes.
 const (
-	member  = int64(42)
 	account = int64(1)
 	other   = int64(2)
 )
+
+var member = memberid.From(42)
 
 var (
 	idWork     = uuid.MustParse("00000000-0000-4000-8000-000000000001")
@@ -35,7 +37,7 @@ var (
 // newTestService returns a service over storage and provider, whose
 // access hands out a token for any account.
 func newTestService(storage *fakeStorage, provider *fakeProvider) *Service {
-	return NewService(storage, fakeAccess{}, provider, slog.New(slog.DiscardHandler))
+	return New(storage, fakeAccess{}, provider, slog.New(slog.DiscardHandler))
 }
 
 // newWorld returns storage and a provider that both hold the member's
@@ -209,7 +211,7 @@ func TestDeletePartly(t *testing.T) {
 // token's error is returned before any provider call.
 func TestWriteTokenRefused(t *testing.T) {
 	storage, provider := newWorld()
-	service := NewService(storage, fakeAccess{err: connectedaccount.ErrNeedsReconnect}, provider, slog.New(slog.DiscardHandler))
+	service := New(storage, fakeAccess{err: connectedaccount.ErrNeedsReconnect}, provider, slog.New(slog.DiscardHandler))
 
 	_, err := service.Create(t.Context(), member, account, "Q4", uuid.Nil())
 
@@ -304,7 +306,7 @@ type fakeStorage struct {
 	saveErr error
 }
 
-func (s *fakeStorage) ReadLabelAccount(_ context.Context, userID int64, id uuid.UUID) (int64, error) {
+func (s *fakeStorage) ReadLabelAccount(_ context.Context, userID memberid.ID, id uuid.UUID) (int64, error) {
 	if userID != member {
 		return 0, ErrNotFound
 	}
@@ -318,7 +320,7 @@ func (s *fakeStorage) ReadLabelAccount(_ context.Context, userID int64, id uuid.
 	return 0, ErrNotFound
 }
 
-func (s *fakeStorage) ListLabels(_ context.Context, userID, accountID int64) ([]Label, error) {
+func (s *fakeStorage) ListLabels(_ context.Context, userID memberid.ID, accountID int64) ([]Label, error) {
 	labels, ok := s.labels[accountID]
 	if userID != member || !ok {
 		return nil, connectedaccount.ErrNotFound

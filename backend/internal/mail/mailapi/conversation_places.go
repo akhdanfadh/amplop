@@ -28,7 +28,7 @@ func registerPlaceList(api *httpapi.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleListPlaces(ctx context.Context, _ *struct{}) (*httpapi.Output[places], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	counts, err := h.conversations.Places(ctx, memberID)
 	if err != nil {
 		return nil, err

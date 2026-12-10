@@ -8,6 +8,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 // ========================
@@ -146,7 +147,7 @@ func ValidateChange(change Change) error {
 // [ValidateChange]; and [ErrLabelNotFound] when a place is not in a
 // conversation's account, e.g. a label of another account or one deleted
 // since.
-func (a *ActionService) ApplyChanges(ctx context.Context, userID int64, changes []Change) (Applied, error) {
+func (a *ActionService) ApplyChanges(ctx context.Context, userID memberid.ID, changes []Change) (Applied, error) {
 	// 1. Refuse bad input before any read or provider call.
 	var ids []uuid.UUID
 	byID := make(map[uuid.UUID]Change)

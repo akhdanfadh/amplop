@@ -16,6 +16,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 type fakeConversations struct {
@@ -26,7 +27,7 @@ type fakeConversations struct {
 	count       int
 	err         error
 
-	userID  int64
+	userID  memberid.ID
 	query   conversation.Query
 	place   conversation.Place
 	account int64
@@ -35,25 +36,25 @@ type fakeConversations struct {
 	calls   int
 }
 
-func (f *fakeConversations) List(_ context.Context, userID int64, query conversation.Query) ([]conversation.Conversation, error) {
+func (f *fakeConversations) List(_ context.Context, userID memberid.ID, query conversation.Query) ([]conversation.Conversation, error) {
 	f.calls++
 	f.userID, f.query = userID, query
 	return f.rows, f.err
 }
 
-func (f *fakeConversations) CountAfter(_ context.Context, userID int64, place conversation.Place, account int64, after time.Time) (int, error) {
+func (f *fakeConversations) CountAfter(_ context.Context, userID memberid.ID, place conversation.Place, account int64, after time.Time) (int, error) {
 	f.calls++
 	f.userID, f.place, f.account, f.after = userID, place, account, after
 	return f.count, f.err
 }
 
-func (f *fakeConversations) Places(_ context.Context, userID int64) ([]conversation.PlaceCount, error) {
+func (f *fakeConversations) Places(_ context.Context, userID memberid.ID) ([]conversation.PlaceCount, error) {
 	f.calls++
 	f.userID = userID
 	return f.counts, f.err
 }
 
-func (f *fakeConversations) Get(_ context.Context, userID int64, id uuid.UUID) (conversation.Detail, error) {
+func (f *fakeConversations) Get(_ context.Context, userID memberid.ID, id uuid.UUID) (conversation.Detail, error) {
 	f.calls++
 	f.userID, f.id = userID, id
 	if f.err != nil {
@@ -97,7 +98,7 @@ func TestListConversations(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"conversations":[`+reportJSON+`]}}`, response.Body.String())
-	assert.Equal(t, int64(42), conversations.userID)
+	assert.Equal(t, memberid.From(42), conversations.userID)
 	assert.Equal(t, conversation.Query{Place: conversation.Place{View: conversation.ViewInbox}, Limit: conversation.DefaultLimit}, conversations.query,
 		"every account, from the newest")
 }
@@ -231,7 +232,7 @@ func TestListPlaces(t *testing.T) {
 		`{"accountId":3,"place":"0b1b2c3d-0000-4000-8000-0000000000cc","name":"Bills","parent":null,"unread":0},`+
 		`{"accountId":3,"place":"0b1b2c3d-0000-4000-8000-0000000000aa","name":"2026",`+
 		`"parent":"0b1b2c3d-0000-4000-8000-0000000000cc","unread":1}]}}`, response.Body.String())
-	assert.Equal(t, int64(42), conversations.userID)
+	assert.Equal(t, memberid.From(42), conversations.userID)
 }
 
 // ========================
@@ -270,7 +271,7 @@ func TestGetConversation(t *testing.T) {
 		`"answers":"0b1b2c3d-0000-4000-8000-0000000000dd","attachments":true}],`+
 		`"providerUrl":"https://mail.google.com/mail/?authuser=alex%40example.com#all/t1"}}`, response.Body.String())
 	assert.Equal(t, reportID, conversations.id)
-	assert.Equal(t, int64(42), conversations.userID)
+	assert.Equal(t, memberid.From(42), conversations.userID)
 }
 
 // A conversation whose provider has no web app has no address there.
@@ -301,20 +302,20 @@ type fakeConversationActions struct {
 	applied conversation.Applied
 	err     error
 
-	userID  int64
+	userID  memberid.ID
 	action  conversation.Action
 	ids     []uuid.UUID
 	changes []conversation.Change
 	calls   int
 }
 
-func (f *fakeConversationActions) Apply(_ context.Context, userID int64, action conversation.Action, ids []uuid.UUID) (conversation.Applied, error) {
+func (f *fakeConversationActions) Apply(_ context.Context, userID memberid.ID, action conversation.Action, ids []uuid.UUID) (conversation.Applied, error) {
 	f.calls++
 	f.userID, f.action, f.ids = userID, action, ids
 	return f.applied, f.err
 }
 
-func (f *fakeConversationActions) ApplyChanges(_ context.Context, userID int64, changes []conversation.Change) (conversation.Applied, error) {
+func (f *fakeConversationActions) ApplyChanges(_ context.Context, userID memberid.ID, changes []conversation.Change) (conversation.Applied, error) {
 	f.calls++
 	f.userID, f.changes = userID, changes
 	return f.applied, f.err
@@ -358,10 +359,10 @@ func TestApplyAction(t *testing.T) {
 	assert.JSONEq(t, `{"data":{"conversations":[`+reportJSON+`],`+
 		`"refused":[{"id":"`+goneID.String()+`","reason":"needs-reconnect"}],"undo":[{"ids":["`+reportID.String()+`"],"unread":false}],`+
 		`"places":[{"accountId":3,"place":"inbox","name":null,"parent":null,"unread":2}]}}`, response.Body.String())
-	assert.Equal(t, int64(42), actions.userID)
+	assert.Equal(t, memberid.From(42), actions.userID)
 	assert.Equal(t, conversation.ActionUnread, actions.action)
 	assert.Equal(t, []uuid.UUID{reportID, goneID}, actions.ids)
-	assert.Equal(t, int64(42), conversations.userID)
+	assert.Equal(t, memberid.From(42), conversations.userID)
 }
 
 // Counting no places, e.g. once the member's last account is gone, answers

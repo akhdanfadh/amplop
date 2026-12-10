@@ -22,6 +22,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/util/providerbudget"
+	"amplop/internal/util/memberid"
 )
 
 // MaxNameLength is how many characters a label's own name holds at most,
@@ -84,11 +85,11 @@ type Label struct {
 type Storage interface {
 	// ReadLabelAccount returns the account of userID's label id, or
 	// [ErrNotFound].
-	ReadLabelAccount(ctx context.Context, userID int64, id uuid.UUID) (int64, error)
+	ReadLabelAccount(ctx context.Context, userID memberid.ID, id uuid.UUID) (int64, error)
 
 	// ListLabels returns the labels of userID's account accountID, or
 	// [connectedaccount.ErrNotFound] when userID has no such account.
-	ListLabels(ctx context.Context, userID, accountID int64) ([]Label, error)
+	ListLabels(ctx context.Context, userID memberid.ID, accountID int64) ([]Label, error)
 
 	// SaveMailboxes makes mailboxes accountID's mailboxes as a sync saves
 	// [mailsync.Change.Mailboxes], keeping the sync state: a mailbox
@@ -149,9 +150,9 @@ type Service struct {
 	logger   *slog.Logger
 }
 
-// NewService returns a [Service] that reads and saves with storage, takes
+// New returns a [Service] that reads and saves with storage, takes
 // tokens from access, calls provider, and logs to logger.
-func NewService(storage Storage, access accountAccess, provider Provider, logger *slog.Logger) *Service {
+func New(storage Storage, access accountAccess, provider Provider, logger *slog.Logger) *Service {
 	return &Service{storage: storage, access: access, provider: provider, logger: logger}
 }
 
@@ -175,7 +176,7 @@ func ValidateName(name string) error {
 // [connectedaccount.ErrNotFound] when userID has no account accountID, and
 // those of [connectedaccount.Service.Token] for an account the provider
 // can't be reached for.
-func (s *Service) Create(ctx context.Context, userID, accountID int64, name string, parent uuid.UUID) (Label, error) {
+func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (Label, error) {
 	// 1. Refuse bad input before any read or provider call.
 	if err := ValidateName(name); err != nil {
 		return Label{}, err
@@ -214,7 +215,7 @@ func (s *Service) Create(ctx context.Context, userID, accountID int64, name stri
 // or to the top when parent is [uuid.Nil]; the labels inside it follow. It
 // returns the label as the provider lists it after, [ErrNotFound] when
 // userID has no label id, and the errors of [Service.Create].
-func (s *Service) Edit(ctx context.Context, userID int64, id uuid.UUID, name string, parent uuid.UUID) (Label, error) {
+func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (Label, error) {
 	// 1. Refuse bad input before any read or provider call.
 	if err := ValidateName(name); err != nil {
 		return Label{}, err
@@ -251,7 +252,7 @@ func (s *Service) Edit(ctx context.Context, userID int64, id uuid.UUID, name str
 // id, and the errors of [Service.Create] but those of names and parents.
 // A delete that stopped part way returns its error: asking again
 // finishes it.
-func (s *Service) Delete(ctx context.Context, userID int64, id uuid.UUID) ([]uuid.UUID, error) {
+func (s *Service) Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error) {
 	// 1. Find the label and the labels inside it, as amplop has them now.
 	label, labels, err := s.readLabel(ctx, userID, id)
 	if err != nil {
@@ -280,7 +281,7 @@ func (s *Service) Delete(ctx context.Context, userID int64, id uuid.UUID) ([]uui
 
 // readLabel returns userID's label id and the labels of its account, or
 // [ErrNotFound].
-func (s *Service) readLabel(ctx context.Context, userID int64, id uuid.UUID) (Label, []Label, error) {
+func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUID) (Label, []Label, error) {
 	accountID, err := s.storage.ReadLabelAccount(ctx, userID, id)
 	if err != nil {
 		return Label{}, nil, err
@@ -313,7 +314,7 @@ func (s *Service) readLabel(ctx context.Context, userID int64, id uuid.UUID) (La
 // that amplop had not synced yet. A sync that read the mailboxes before
 // this change and saves after it shows the old ones until the next sync,
 // which is accepted.
-func (s *Service) write(ctx context.Context, userID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
+func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
 	budget, cancel := providerbudget.Within(ctx)
 	defer cancel()
 

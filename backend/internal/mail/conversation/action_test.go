@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/util/providerbudget"
+	"amplop/internal/util/memberid"
 )
 
 // Star and Mark unread change only the newest message; every other action,
@@ -42,7 +43,7 @@ func TestApplyVersion(t *testing.T) {
 	provider := &fakeProvider{version: 7, versioned: map[string]bool{"tb": true}}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	_, err := actions.Apply(t.Context(), 42, ActionArchive, []uuid.UUID{idA, idB})
+	_, err := actions.Apply(t.Context(), memberid.From(42), ActionArchive, []uuid.UUID{idA, idB})
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []mailsync.MessageUpdate{
@@ -62,7 +63,7 @@ func TestApplyVersionPerAccount(t *testing.T) {
 	provider := &fakeProvider{versions: map[string]uint64{"token-1": 7, "token-2": 8}}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	_, err := actions.Apply(t.Context(), 42, ActionArchive, []uuid.UUID{idA, idB, idC})
+	_, err := actions.Apply(t.Context(), memberid.From(42), ActionArchive, []uuid.UUID{idA, idB, idC})
 
 	require.NoError(t, err)
 	for _, token := range []string{"token-1", "token-2"} {
@@ -89,7 +90,7 @@ func TestApplyVersionFails(t *testing.T) {
 	provider := &fakeProvider{versionErr: errors.New("gmail down")}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	applied, err := actions.Apply(t.Context(), 42, ActionArchive, []uuid.UUID{idA})
+	applied, err := actions.Apply(t.Context(), memberid.From(42), ActionArchive, []uuid.UUID{idA})
 
 	require.NoError(t, err)
 	assert.Equal(t, []Refusal{{ID: idA, Reason: ReasonFailed}}, applied.Refused)
@@ -104,7 +105,7 @@ func TestApplyThread(t *testing.T) {
 	provider := &fakeProvider{}
 	actions := newTestActions(&fakeActionStorage{threads: []Thread{thread}}, fakeAccess{}, provider)
 
-	_, err := actions.Apply(t.Context(), 42, ActionStar, []uuid.UUID{idA})
+	_, err := actions.Apply(t.Context(), memberid.From(42), ActionStar, []uuid.UUID{idA})
 
 	require.NoError(t, err)
 	assert.Equal(t, []Thread{thread}, provider.threads)
@@ -129,7 +130,7 @@ type fakeActionStorage struct {
 	reads   int
 }
 
-func (f *fakeActionStorage) ListThreads(_ context.Context, _ int64, ids []uuid.UUID) ([]Thread, error) {
+func (f *fakeActionStorage) ListThreads(_ context.Context, _ memberid.ID, ids []uuid.UUID) ([]Thread, error) {
 	f.listed = ids
 	var found []Thread
 	for _, thread := range f.threads {
@@ -156,7 +157,7 @@ func (f *fakeActionStorage) UpdateMessages(ctx context.Context, accountID int64,
 	return nil
 }
 
-func (f *fakeActionStorage) ReadConversations(ctx context.Context, _ int64, ids []uuid.UUID) ([]Conversation, error) {
+func (f *fakeActionStorage) ReadConversations(ctx context.Context, _ memberid.ID, ids []uuid.UUID) ([]Conversation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -176,7 +177,7 @@ func (f *fakeActionStorage) ReadConversations(ctx context.Context, _ int64, ids 
 	return rows, f.readErr
 }
 
-func (f *fakeActionStorage) ListPlaceMailboxes(context.Context, int64) ([]PlaceMailbox, error) {
+func (f *fakeActionStorage) ListPlaceMailboxes(context.Context, memberid.ID) ([]PlaceMailbox, error) {
 	return f.mailboxes, nil
 }
 
@@ -301,7 +302,7 @@ func TestApply(t *testing.T) {
 	provider := &fakeProvider{}
 	actions := newTestActions(storage, fakeAccess{}, provider)
 
-	applied, err := actions.Apply(t.Context(), 42, ActionRead, []uuid.UUID{idC, idD, idB, idA, idC})
+	applied, err := actions.Apply(t.Context(), memberid.From(42), ActionRead, []uuid.UUID{idC, idD, idB, idA, idC})
 
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{idC, idD, idB, idA}, storage.listed, "each ID once")
@@ -342,7 +343,7 @@ func TestApplyRefusals(t *testing.T) {
 			provider := &fakeProvider{errs: map[string]error{"ta": c.threadErr}}
 			actions := newTestActions(storage, fakeAccess{errs: map[int64]error{1: c.tokenErr}}, provider)
 
-			applied, err := actions.Apply(t.Context(), 42, ActionUnread, []uuid.UUID{idA, idB})
+			applied, err := actions.Apply(t.Context(), memberid.From(42), ActionUnread, []uuid.UUID{idA, idB})
 
 			require.NoError(t, err)
 			assert.Equal(t, []Refusal{{ID: idA, Reason: c.wantReason}}, applied.Refused)
@@ -361,7 +362,7 @@ func TestApplyBudget(t *testing.T) {
 	storage := &fakeActionStorage{threads: []Thread{{ID: idA, AccountID: 1, ProviderThreadID: "ta"}}}
 	actions := newTestActions(storage, fakeAccess{}, &fakeProvider{block: true})
 
-	applied, err := actions.Apply(ctx, 42, ActionUnread, []uuid.UUID{idA})
+	applied, err := actions.Apply(ctx, memberid.From(42), ActionUnread, []uuid.UUID{idA})
 
 	require.NoError(t, err)
 	assert.Equal(t, []Refusal{{ID: idA, Reason: ReasonFailed}}, applied.Refused)
@@ -381,7 +382,7 @@ func TestApplyAfterBudget(t *testing.T) {
 	}}
 	actions := newTestActions(storage, fakeAccess{}, &fakeProvider{blocked: map[string]bool{"tb": true}})
 
-	applied, err := actions.Apply(ctx, 42, ActionRead, []uuid.UUID{idA, idB})
+	applied, err := actions.Apply(ctx, memberid.From(42), ActionRead, []uuid.UUID{idA, idB})
 
 	require.NoError(t, err)
 	assert.Equal(t, []Conversation{{ID: idA}}, applied.Conversations)
@@ -397,7 +398,7 @@ func TestApplyReserve(t *testing.T) {
 	storage := &fakeActionStorage{threads: []Thread{{ID: idA, AccountID: 1, ProviderThreadID: "ta"}}}
 	actions := newTestActions(storage, fakeAccess{}, &fakeProvider{block: true})
 
-	applied, err := actions.Apply(ctx, 42, ActionRead, []uuid.UUID{idA})
+	applied, err := actions.Apply(ctx, memberid.From(42), ActionRead, []uuid.UUID{idA})
 
 	require.NoError(t, err)
 	assert.Equal(t, []Refusal{{ID: idA, Reason: ReasonFailed}}, applied.Refused)
@@ -417,7 +418,7 @@ func TestApplyConcurrency(t *testing.T) {
 
 	done := make(chan error)
 	go func() {
-		_, err := actions.Apply(t.Context(), 42, ActionRead, ids)
+		_, err := actions.Apply(t.Context(), memberid.From(42), ActionRead, ids)
 		done <- err
 	}()
 	require.Eventually(t, func() bool {
@@ -443,7 +444,7 @@ func TestApplyStorageFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			actions := newTestActions(storage, fakeAccess{}, &fakeProvider{})
 
-			_, err := actions.Apply(t.Context(), 42, ActionUnread, []uuid.UUID{idA})
+			_, err := actions.Apply(t.Context(), memberid.From(42), ActionUnread, []uuid.UUID{idA})
 
 			require.ErrorIs(t, err, broken)
 		})
@@ -470,7 +471,7 @@ func TestApplyInvalid(t *testing.T) {
 			provider := &fakeProvider{}
 			actions := newTestActions(storage, fakeAccess{}, provider)
 
-			_, err := actions.Apply(t.Context(), 42, c.action, c.ids)
+			_, err := actions.Apply(t.Context(), memberid.From(42), c.action, c.ids)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Nil(t, storage.listed)

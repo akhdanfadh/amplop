@@ -58,7 +58,7 @@ func registerConversationList(api *httpapi.API, handler conversationHandler) {
 }
 
 func (h conversationHandler) handleListConversations(ctx context.Context, in *conversationListInput) (*httpapi.Output[conversationPage], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	place, err := placeOf(in.Place)
 	if err != nil {
 		return nil, err
@@ -125,7 +125,7 @@ func registerNewConversationCount(api *httpapi.API, handler conversationHandler)
 }
 
 func (h conversationHandler) handleCountNewConversations(ctx context.Context, in *newConversationCountInput) (*httpapi.Output[newConversationCount], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	place, err := placeOf(in.Place)
 	if err != nil {
 		return nil, err

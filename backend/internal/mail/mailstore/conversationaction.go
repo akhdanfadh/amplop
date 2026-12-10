@@ -9,12 +9,13 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 // ListThreads returns userID's conversations of ids with their threads and
 // newest messages, leaving out any that is not theirs.
-func (db *DB) ListThreads(ctx context.Context, userID int64, ids []uuid.UUID) ([]conversation.Thread, error) {
-	rows, err := sqlc.New(db.pool).ListConversationThreads(ctx, sqlc.ListConversationThreadsParams{Ids: ids, UserID: userID})
+func (db *DB) ListThreads(ctx context.Context, userID memberid.ID, ids []uuid.UUID) ([]conversation.Thread, error) {
+	rows, err := sqlc.New(db.pool).ListConversationThreads(ctx, sqlc.ListConversationThreadsParams{Ids: ids, UserID: userID.Int64()})
 	if err != nil {
 		return nil, fmt.Errorf("list conversation threads: %w", err)
 	}
@@ -60,7 +61,7 @@ func (db *DB) UpdateMessages(ctx context.Context, accountID int64, updates []mai
 
 // ReadConversations returns userID's conversations of ids, in the order of
 // ids, leaving out any that is not theirs.
-func (db *DB) ReadConversations(ctx context.Context, userID int64, ids []uuid.UUID) ([]conversation.Conversation, error) {
+func (db *DB) ReadConversations(ctx context.Context, userID memberid.ID, ids []uuid.UUID) ([]conversation.Conversation, error) {
 	return conversationRows(ctx, sqlc.New(db.pool), userID, ids)
 }
 
@@ -72,7 +73,7 @@ var placeViews = []conversation.View{conversation.ViewInbox, conversation.ViewSp
 // add a conversation to or take it out of, each with its mailbox at the
 // provider: each account's inbox, Spam, and Trash, and the member's own
 // labels.
-func (db *DB) ListPlaceMailboxes(ctx context.Context, userID int64) ([]conversation.PlaceMailbox, error) {
+func (db *DB) ListPlaceMailboxes(ctx context.Context, userID memberid.ID) ([]conversation.PlaceMailbox, error) {
 	views := make(map[string]conversation.View, len(placeViews))
 	roles := make([]string, 0, len(placeViews))
 	for _, view := range placeViews {
@@ -80,7 +81,7 @@ func (db *DB) ListPlaceMailboxes(ctx context.Context, userID int64) ([]conversat
 		views[role] = view
 		roles = append(roles, role)
 	}
-	rows, err := sqlc.New(db.pool).ListPlaceMailboxes(ctx, sqlc.ListPlaceMailboxesParams{UserID: userID, Roles: roles})
+	rows, err := sqlc.New(db.pool).ListPlaceMailboxes(ctx, sqlc.ListPlaceMailboxesParams{UserID: userID.Int64(), Roles: roles})
 	if err != nil {
 		return nil, fmt.Errorf("list place mailboxes: %w", err)
 	}
