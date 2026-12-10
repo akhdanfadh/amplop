@@ -1375,8 +1375,12 @@ uses a small `httptest` stub instead:
 - Its revocation endpoint answers 200 for any token, where Google
   answers 400 `invalid_token` for one it does not know.
 - `history.list` never answers 404 for an old history ID, and nothing
-  returns quota errors. A deletion reaches history only by deleting a
-  message for good, which needs a wider scope than amplop's.
+  returns quota errors; a test sends that 404 with `Answer`, below. A
+  deletion reaches history only by deleting a message for good, which
+  needs a wider scope than amplop's.
+- A history record of a message left with no label carries
+  `labelIds: []`, where Gmail leaves the field out, so the connector's
+  reread of such a message is never reached through the emulator.
 - `messages.get` matches `metadataHeaders` only as written, e.g.
   `Message-ID`, and its snippets carry no HTML escaping unless a seed
   sets one.
@@ -1418,8 +1422,10 @@ Google's token endpoint.
 holds the reply to the next request with a given method and path, after
 the emulator has acted on it. `Accepted` waits until the reply is held,
 `Release` sends it on, and `Drop` closes the client's connection instead,
-as when Gmail sent a message and its answer never reached amplop. A reply
-still held when the test ends is dropped.
+as when Gmail sent a message and its answer never reached amplop.
+`Answer` sends an empty reply with a status the test chooses in its place,
+e.g. the 404 that `history.list` gives for history Gmail no longer keeps.
+A reply still held when the test ends is dropped.
 
 The first `Start` in a run builds the image, never taking an existing
 image as found, so a test cannot run a stale emulator. Docker answers
