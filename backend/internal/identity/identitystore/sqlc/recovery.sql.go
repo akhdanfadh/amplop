@@ -41,7 +41,6 @@ SELECT recipient.email AS recipient_email,
 FROM users recipient
 LEFT JOIN users recovered ON recovered.id = $1
 WHERE recipient.id = $2
-FOR SHARE OF recipient
 `
 
 type ReadRecoveryNoticeParams struct {
@@ -57,8 +56,7 @@ type ReadRecoveryNoticeRow struct {
 
 // One recovery notice: the recipient's current email and whether they are
 // active, and the recovered account's email, NULL when it is gone. The two
-// IDs may be the same. The share lock waits for a deactivation in progress,
-// so the flag is read after it, before mail goes out.
+// IDs may be the same.
 func (q *Queries) ReadRecoveryNotice(ctx context.Context, arg ReadRecoveryNoticeParams) (ReadRecoveryNoticeRow, error) {
 	row := q.db.QueryRow(ctx, readRecoveryNotice, arg.RecoveredID, arg.RecipientID)
 	var i ReadRecoveryNoticeRow
