@@ -143,6 +143,15 @@ func runStatus(t *testing.T, deployment *servertest.Deployment, workflow string)
 	return runs[0]
 }
 
+// syncNow fires the sync schedule, which syncs every account due, and
+// waits for the syncs to end.
+func syncNow(t testing.TB, deployment *servertest.Deployment) {
+	t.Helper()
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+}
+
 // connectGmail connects the seed's account for member through api, as a
 // browser does through Google's consent page, and returns the account's ID.
 func connectGmail(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, member *http.Client) int64 {

@@ -265,6 +265,24 @@ func TestSyncNow(t *testing.T) {
 	})
 }
 
+// Syncing has not stopped while a run of the sync schedule succeeded
+// within [mailsync.StoppedAfter] of real time, the clock DBOS dates its
+// runs by: moving the deployment's clock past it does not stop it.
+func TestSyncNotStoppedAfterRun(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+
+	deployment.Clock.Advance(2 * mailsync.StoppedAfter)
+
+	var accounts struct{ Data struct{ SyncStopped bool } }
+	getJSON(t, deployment.Member(t), api.URL.JoinPath("/api/v0/connected-accounts").String(), http.StatusOK, &accounts)
+	assert.False(t, accounts.Data.SyncStopped)
+}
+
 // A connect's full sync copies the window's mail, Spam and Trash
 // included, with Gmail's labels as the account's labels, and leaves out
 // mail older than the window.
