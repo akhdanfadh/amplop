@@ -258,10 +258,14 @@
 
     // A pnpm patch is keyed to the exact version, so pnpm refuses the new
     // lockfile (ERR_PNPM_UNUSED_PATCH) until the patch moves.
-    // @tanstack/react-db asks for one exact @tanstack/db, so the two move
-    // together.
+    // Every package of TanStack DB's repository is released with
+    // @tanstack/db and may need that release, whatever its peer range
+    // says: @tanstack/query-db-collection 1.5.4 accepts any 1.0.0-rc, yet
+    // imports devBuild, which only rc.1.7 exports. So they all move
+    // together: today @tanstack/db, @tanstack/react-db and
+    // @tanstack/query-db-collection.
     {
-      "matchPackageNames": ["@tanstack/db", "@tanstack/react-db"],
+      "matchSourceUrls": ["https://github.com/TanStack/db"],
       "groupName": "TanStack DB",
       "dependencyDashboardApproval": true,
       "dependencyDashboardCategory": "Patched: the patch moves by hand",
