@@ -64,10 +64,10 @@ func TestStart(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, "SUCCESS", status)
-	client, err := dbos.NewClient(t.Context(), dbos.ClientConfig{DatabaseURL: url, AppName: dbosutil.AppName, Logger: discard})
+	client, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, dbos.Shutdown(client, time.Second)) })
-	schedules, err := dbos.ListSchedules(client)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+	schedules, err := dbos.ListSchedules(client.DBOS())
 	require.NoError(t, err)
 	require.NotEmpty(t, schedules)
 	for _, schedule := range schedules {
@@ -86,7 +86,8 @@ func setStartEnv(t *testing.T, addr, url, name string) {
 		"AMPLOP_HTTP_ADDR":            addr,
 		"AMPLOP_ROLE":                 "",
 		"AMPLOP_WORKER_NAME":          name,
-		"AMPLOP_DATABASE_URL":         url,
+		"AMPLOP_DATABASE_URL":         postgrestest.Address(url),
+		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
 		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
 		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL":      outside,
@@ -132,7 +133,7 @@ func searchAndStore(t *testing.T) string {
 // copy's name, the search index, and the store.
 func TestStartSettings(t *testing.T) {
 	const (
-		url  = "postgres://u:p@127.0.0.1:1/amplop"
+		url  = "postgres://u@127.0.0.1:1/amplop"
 		keys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 		site = "https://mail.example.com"
 		// Nothing listens on port 1, so a copy that went on would fail
@@ -259,7 +260,7 @@ func TestStartTimeZone(t *testing.T) {
 		runMainEnv + "=1",
 		"TZ=Asia/Jakarta",
 		"AMPLOP_HTTP_ADDR=127.0.0.1:0",
-		"AMPLOP_DATABASE_URL=postgres://u:p@127.0.0.1:1/amplop",
+		"AMPLOP_DATABASE_URL=postgres://u@127.0.0.1:1/amplop",
 		"AMPLOP_PUBLIC_URL=https://mail.example.com",
 		"AMPLOP_ENCRYPTION_KEYS=1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL=http://127.0.0.1:1",
@@ -318,7 +319,7 @@ func TestStartBusyPort(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
-	setStartEnv(t, listener.Addr().String(), "postgres://u:p@127.0.0.1:1/amplop", "")
+	setStartEnv(t, listener.Addr().String(), "postgres://u@127.0.0.1:1/amplop", "")
 	var out bytes.Buffer
 
 	err = run(t.Context(), []string{"start"}, slog.New(slog.NewTextHandler(&out, nil)))

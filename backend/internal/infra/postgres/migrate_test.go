@@ -35,10 +35,10 @@ func migratedConn(t *testing.T) *pgx.Conn {
 	return conn
 }
 
-// The first run applies the files and creates the workflow tables, and
-// logs each; the second has nothing to do and leaves the workflow tables'
-// version as it is. Afterwards DBOS opens the workflow tables without
-// migrating them.
+// The first run applies the files and creates the workflow tables, given
+// the password apart from the address, and logs each; the second has
+// nothing to do and leaves the workflow tables' version as it is.
+// Afterwards DBOS opens the workflow tables without migrating them.
 func TestMigrate(t *testing.T) {
 	url := postgrestest.Empty(t)
 	conn, err := pgx.Connect(t.Context(), url)
@@ -49,7 +49,7 @@ func TestMigrate(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&out, nil))
 	versions := make([]int64, 2)
 	for i := range versions {
-		require.NoError(t, Migrate(t.Context(), url, logger))
+		require.NoError(t, Migrate(t.Context(), databaseSettings(url), logger))
 		versions[i] = workflowTablesVersion(t, conn)
 	}
 
@@ -82,7 +82,7 @@ func TestMigrateUpgrade(t *testing.T) {
 	require.ErrorContains(t, err, "is at schema version 0")
 
 	// When it migrates.
-	err = Migrate(t.Context(), url, discard)
+	err = Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	// Then DBOS opens it.
@@ -109,7 +109,7 @@ func TestMigrateConcurrent(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			<-start
-			errs[i] = Migrate(t.Context(), url, discard)
+			errs[i] = Migrate(t.Context(), databaseSettings(url), discard)
 		})
 	}
 
@@ -137,7 +137,7 @@ func TestMigrateNewerWorkflowTables(t *testing.T) {
 	newer := workflowTablesVersion(t, conn)
 
 	// When it migrates.
-	err = Migrate(t.Context(), url, discard)
+	err = Migrate(t.Context(), databaseSettings(url), discard)
 
 	// Then nothing fails and the version stays.
 	require.NoError(t, err)
@@ -161,12 +161,19 @@ func requireWorkflowTables(t *testing.T, url string) {
 	require.NoError(t, openWorkflowTables(t.Context(), url))
 }
 
-// openWorkflowTables opens DBOS on url without migrating, then closes it.
-// It returns DBOS's error, e.g. for tables that are missing or too old.
+// openWorkflowTables opens DBOS on a pool on url without migrating, then
+// closes both. It returns the pool's or DBOS's error, e.g. for tables that
+// are missing or too old.
 func openWorkflowTables(ctx context.Context, url string) error {
+	pool, err := Open(ctx, databaseSettings(url), "amplop test")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
 	dbosCtx, err := dbos.NewContext(ctx, dbos.Config{
 		AppName:        "amplop",
-		DatabaseURL:    url,
+		SystemDBPool:   pool,
 		Logger:         discard,
 		SkipMigrations: true,
 	})

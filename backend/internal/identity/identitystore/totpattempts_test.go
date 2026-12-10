@@ -39,7 +39,7 @@ func TestTOTPAttemptsParallel(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db, conn := setupStorage(t)
 			userID := totpAttemptUser(t, conn, "alice@example.com")
-			pool, err := postgres.Open(t.Context(), conn.Config().ConnString(), "amplop test")
+			pool, err := postgres.Open(t.Context(), databaseSettings(conn.Config().ConnString()), "amplop test")
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
 			other := New(pool, nil)
@@ -164,13 +164,13 @@ func TestTOTPAttemptsMigrationDown(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), url, 5)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 5)
 	require.NoError(t, err)
 	var present bool
 	const exists = "SELECT to_regclass('public.totp_attempts') IS NOT NULL"
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)

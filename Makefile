@@ -32,8 +32,10 @@ AIR := go -C backend run github.com/air-verse/air@$(AIR_VERSION)
 
 # Goose, for the db targets, at the version backend/go.mod pins for
 # amplop migrate, so one update moves both. It reads the GOOSE_* settings
-# in ENV_FILE.
-GOOSE = go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
+# in ENV_FILE. Its driver, pgx, takes the password from PGPASSWORD, set
+# for Goose alone so amplop never reads it; an empty
+# AMPLOP_DATABASE_PASSWORD keeps the shell's own.
+GOOSE = PGPASSWORD="$${AMPLOP_DATABASE_PASSWORD:-$$PGPASSWORD}" go -C backend run github.com/pressly/goose/v3/cmd/goose@$(shell go -C backend list -m -f '{{.Version}}' github.com/pressly/goose/v3)
 
 # Go methods from SQL queries, set in backend/sqlc.yaml.
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc

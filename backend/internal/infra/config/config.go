@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"amplop/internal/infra/postgres"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/sensitive"
 )
@@ -28,8 +29,9 @@ const (
 
 	envEncryptionKeys = "AMPLOP_ENCRYPTION_KEYS"
 
-	envDatabaseURL    = "AMPLOP_DATABASE_URL"
-	envTrustedProxies = "AMPLOP_TRUSTED_PROXIES"
+	envDatabaseURL      = "AMPLOP_DATABASE_URL"
+	envDatabasePassword = "AMPLOP_DATABASE_PASSWORD"
+	envTrustedProxies   = "AMPLOP_TRUSTED_PROXIES"
 
 	envSetupToken = "AMPLOP_SETUP_TOKEN"
 	// minSetupTokenLength is amplop's own floor against a short, guessable
@@ -66,7 +68,14 @@ const (
 
 // errNoDatabaseURL has no default on purpose: a server deployed without
 // the setting must stop, not try a local database.
-var errNoDatabaseURL = errors.New(envDatabaseURL + " is required, e.g. postgres://user:password@127.0.0.1:5432/amplop")
+var errNoDatabaseURL = errors.New(envDatabaseURL + " is required, e.g. postgres://user@127.0.0.1:5432/amplop")
+
+// Errors for an unusable database address. None includes the value or
+// pgx's text, which may quote it.
+var (
+	errDatabaseURLPassword = errors.New(envDatabaseURL + " must not hold a password or sslpassword, and its database name no @, where a misplaced password lands: set the password in " + envDatabasePassword + ", a client key's in PGSSLPASSWORD")
+	errDatabaseURLShape    = errors.New(envDatabaseURL + " must be a PostgreSQL URL or keyword=value text with only the keys backend/README.md's Configuration lists, e.g. postgres://user@127.0.0.1:5432/amplop; a file it names or a PG* variable may also be unreadable, which psql shows")
+)
 
 // Errors for an unusable public URL. None includes the value.
 var (
@@ -110,7 +119,7 @@ const (
 
 // Config holds the settings of amplop start.
 type Config struct {
-	DatabaseURL    sensitive.Text      // PostgreSQL connection URL
+	Database       postgres.Settings   // where PostgreSQL is and how to sign in
 	Encryption     *encryption.Keyring // validated keys for stored secrets
 	Google         *Google             // nil: Gmail is not offered
 	HTTPAddr       string              // host:port the copy listens on, e.g. 0.0.0.0:8080
@@ -213,7 +222,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
-	cfg.DatabaseURL, err = databaseURL(getenv)
+	cfg.Database, err = database(getenv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -314,21 +323,29 @@ func httpAddr(getenv func(string) string) (string, error) {
 	return addr, nil
 }
 
-// DatabaseURL reads the PostgreSQL connection URL from the process's
-// environment, for a command that needs no other setting. It has no
-// default.
-func DatabaseURL() (sensitive.Text, error) {
-	return databaseURL(os.Getenv)
+// Database reads the PostgreSQL settings from the process's environment,
+// as [Parse] does, for a command that needs no other setting.
+func Database() (postgres.Settings, error) {
+	return database(os.Getenv)
 }
 
-// databaseURL reads the PostgreSQL connection URL from getenv, which has
-// no default.
-func databaseURL(getenv func(string) string) (sensitive.Text, error) {
+// database reads the PostgreSQL address, which has no default, and the
+// optional password from getenv. Returns an error naming the setting,
+// without its value, if the address is missing, holds a password, or is
+// otherwise unreadable.
+func database(getenv func(string) string) (postgres.Settings, error) {
 	url := getenv(envDatabaseURL)
 	if url == "" {
-		return sensitive.Text{}, errNoDatabaseURL
+		return postgres.Settings{}, errNoDatabaseURL
 	}
-	return sensitive.NewText(url), nil
+	switch err := postgres.Validate(url); {
+	case errors.Is(err, postgres.ErrURLPassword):
+		return postgres.Settings{}, errDatabaseURLPassword
+	case err != nil:
+		return postgres.Settings{}, errDatabaseURLShape
+	}
+	// Taken as it is: a space may belong to the password.
+	return postgres.Settings{URL: url, Password: sensitive.NewText(getenv(envDatabasePassword))}, nil
 }
 
 // Errors for unusable search index settings. None includes the value.

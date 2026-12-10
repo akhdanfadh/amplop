@@ -58,7 +58,8 @@ const lockPoll = 10 * time.Millisecond
 // Options says how [Main] prepares a package's PostgreSQL.
 type Options struct {
 	// Up applies every migration to the database at url, logging to
-	// logger: the database kit's Migrate.
+	// logger: the database kit's Migrate, given [Address] and [Password]
+	// apart.
 	Up func(ctx context.Context, url string, logger *slog.Logger) error
 	// DownTo undoes amplop's own migrations above version at url, for
 	// [MigratedTo], and leaves the workflow tables Up adds:
@@ -79,6 +80,8 @@ var (
 	// adminURL is admin's URL, whose path each test's database replaces.
 	adminURL *url.URL
 	options  Options
+	// password is the PostgreSQL superuser's, which [Password] returns.
+	password string
 )
 
 // Main starts PostgreSQL in the image deploy/compose.yaml runs, migrates
@@ -86,7 +89,12 @@ var (
 // PostgreSQL. A package's TestMain calls it:
 //
 //	func TestMain(m *testing.M) {
-//		postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate})
+//		postgrestest.Main(m, postgrestest.Options{
+//			Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
+//				settings := postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
+//				return postgres.Migrate(ctx, settings, logger)
+//			},
+//		})
 //	}
 //
 // It stops the test program if PostgreSQL does not start or the template
@@ -107,6 +115,9 @@ var (
 func Main(m *testing.M, given Options) {
 	ctx := context.Background()
 	options = given
+	// Random, so it is text no address, name, or log line holds unless the
+	// password itself leaked there.
+	password = rand.Text()
 
 	image, err := deployimage.Ref("postgres")
 	if err != nil {
@@ -114,6 +125,7 @@ func Main(m *testing.M, given Options) {
 	}
 	settings := []testcontainers.ContainerCustomizer{
 		tcpostgres.BasicWaitStrategies(),
+		tcpostgres.WithPassword(password),
 		testcontainers.WithCmdArgs("-c", fmt.Sprintf("lock_timeout=%d", 2*timeLimit.Milliseconds())),
 	}
 	if options.MaxConnections > 0 {
@@ -185,6 +197,25 @@ func closeTemplate(ctx context.Context, name string) error {
 	// first copy fail as "being accessed by other users".
 	_, err = admin.Exec(ctx, "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1", name)
 	return err
+}
+
+// Password returns the password every URL of the package's PostgreSQL
+// holds, which [Main] picks at random. The kit never sets PGPASSWORD, so
+// code given only [Address] cannot sign in.
+func Password() string {
+	return password
+}
+
+// Address returns dbURL, a URL of the package's PostgreSQL, without its
+// password, as amplop's settings take it. It panics if dbURL is not a
+// URL.
+func Address(dbURL string) string {
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		panic(err)
+	}
+	u.User = url.User(u.User.Username())
+	return u.String()
 }
 
 // Migrated returns the URL of a new database with every migration applied,

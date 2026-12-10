@@ -40,7 +40,7 @@ func TestEmailAddressMigration(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the migration runs.
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	// Then each address keeps only its non-ASCII letters' case.
@@ -62,7 +62,7 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 	verificationUser(t, conn, "admin@example.com")
 
 	// When the migration is undone.
-	err = postgres.DownTo(t.Context(), url, beforeEmailAddressMigration)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeEmailAddressMigration)
 	require.NoError(t, err)
 
 	// Then a case variant of that user's email is refused, and a new
@@ -74,7 +74,7 @@ func TestEmailAddressMigrationDown(t *testing.T) {
 	verificationUser(t, conn, "Other@example.com")
 
 	// And applying the migration again lowercases it.
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"admin@example.com", "other@example.com"}, queryStrings[string](t, conn, "SELECT email FROM users ORDER BY id"))
 }

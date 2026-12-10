@@ -170,14 +170,14 @@ func TestSessionsMigrationDown(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
 
-	err = postgres.DownTo(t.Context(), url, beforeSessions)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeSessions)
 	require.NoError(t, err)
 	var sessions, users bool
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT to_regclass('public.sessions') IS NOT NULL, to_regclass('public.users') IS NOT NULL").Scan(&sessions, &users))
 	assert.False(t, sessions)
 	assert.True(t, users)
 
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT to_regclass('public.sessions') IS NOT NULL").Scan(&sessions))
 	assert.True(t, sessions)
@@ -437,7 +437,7 @@ func TestSessionDevicesMigration(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), url, beforeDevices)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeDevices)
 	require.NoError(t, err)
 	var userID int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
@@ -445,7 +445,7 @@ func TestSessionDevicesMigration(t *testing.T) {
 		VALUES ('\x01', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	var noAgent, noAddr bool
@@ -453,7 +453,7 @@ func TestSessionDevicesMigration(t *testing.T) {
 	assert.True(t, noAgent, "existing rows keep no details")
 	assert.True(t, noAddr)
 
-	err = postgres.DownTo(t.Context(), url, beforeDevices)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeDevices)
 	require.NoError(t, err)
 	var columns int
 	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns
@@ -468,7 +468,7 @@ func TestSessionIDsMigration(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), url, beforeIDs)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeIDs)
 	require.NoError(t, err)
 	var userID int64
 	require.NoError(t, conn.QueryRow(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('a@example.com', 'unused', 'member', now()) RETURNING id").Scan(&userID))
@@ -476,7 +476,7 @@ func TestSessionIDsMigration(t *testing.T) {
 		VALUES ('\x01', $1, now(), now(), now() + interval '1 day'), ('\x02', $1, now(), now(), now() + interval '1 day')`, userID)
 	require.NoError(t, err)
 
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 
 	rows, err := conn.Query(t.Context(), "SELECT id FROM sessions ORDER BY id")
@@ -487,7 +487,7 @@ func TestSessionIDsMigration(t *testing.T) {
 	assert.NotContains(t, ids, uuid.Nil())
 	assert.NotEqual(t, ids[0], ids[1], "each existing row gets its own ID")
 
-	err = postgres.DownTo(t.Context(), url, beforeIDs)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), beforeIDs)
 	require.NoError(t, err)
 	var columns int
 	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns

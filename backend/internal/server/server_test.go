@@ -20,7 +20,7 @@ var discard = slog.New(slog.DiscardHandler)
 func testConfig(t *testing.T) config.Config {
 	t.Helper()
 	env := map[string]string{
-		"AMPLOP_DATABASE_URL":         "postgres://u:p@127.0.0.1:1/amplop",
+		"AMPLOP_DATABASE_URL":         "postgres://u@127.0.0.1:1/amplop",
 		"AMPLOP_PUBLIC_URL":           "https://mail.example.com",
 		"AMPLOP_ENCRYPTION_KEYS":      "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 		"AMPLOP_MEILISEARCH_URL":      "http://127.0.0.1:1",

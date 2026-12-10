@@ -1046,7 +1046,8 @@ neither; other email is sent inside its request.
 | `AMPLOP_ROLE` | `all` | What the copy runs: `all`, `api`, or `worker`; see [Run the server](#run-the-server). Any other value stops startup. |
 | `AMPLOP_HTTP_ADDR` | `127.0.0.1:8080`; the image sets `0.0.0.0:8080` | Address and port to listen on, e.g. `0.0.0.0:8080`, in every role; a copy in the role `worker` answers only its health check there. |
 | `AMPLOP_WORKER_NAME` | `worker` | The name a copy that runs jobs resumes unfinished work under, and amplop refuses a second copy under (see [Which worker resumes what](#which-worker-resumes-what)): letters, digits, `.`, `-`, or `_`, at most `maxWorkerName` (`internal/infra/config/config.go`). A copy in the role `api` ignores a valid name; a malformed one stops every role. |
-| `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL; see Migrations below. |
+| `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, as a URL or keyword=value text, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`. It may hold only the keys `allowedKeys` lists (`internal/infra/postgres/postgres.go`): pgx's connection keys, its own, and pgxpool's `pool_*`. A `password` or `sslpassword`, any other key, or an `@` in the database name, where a misplaced password lands, stops startup. |
+| `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password, taken as it is, with no escaping. Empty leaves it to pgx: `PGPASSWORD`, then a password file (`passfile`, `PGPASSFILE`, or `~/.pgpass`), else none is sent, e.g. with a client certificate. A client key's passphrase goes in `PGSSLPASSWORD`. |
 | `AMPLOP_PUBLIC_URL` | none, required | The address users open amplop at, e.g. `https://mail.example.com`; see Public URL below. Invalid values stop startup. |
 | `AMPLOP_TRUSTED_PROXIES` | empty, trust none | Comma-separated proxy network ranges in CIDR notation. Invalid entries stop startup. |
 | `AMPLOP_SETUP_TOKEN` | empty, setup unavailable | Operator-generated first-admin setup token. If nonempty, at least 32 Unicode code points. |
@@ -1069,6 +1070,15 @@ stops each when it is unusable, e.g. a malformed `AMPLOP_WORKER_NAME`
 stops a copy in the role `api`. A copy then takes its port, and only
 after that opens the database, so a busy port stops it before anything
 starts.
+
+`AMPLOP_DATABASE_URL` holds no secret because the libraries that read it
+print it, each hiding a password its own way, and those ways disagree.
+A PostgreSQL setting goes in `options`, a space written `%20` in a URL,
+e.g. `options=-c%20search_path%3Dmail`. Behind a pooler such as
+PgBouncer, which refuses `options`, set it on the role instead, e.g.
+`ALTER ROLE amplop SET search_path = mail`. A host that hands out one
+full URL with the password inside needs a start script that splits it
+into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
@@ -1916,7 +1926,9 @@ set -a; . ./.env; set +a
 go -C backend run ./cmd/amplop recover-admin admin@example.com
 ```
 
-Only `AMPLOP_DATABASE_URL` is required. Terminal input prompts twice for a
+Only the database settings are read: `AMPLOP_DATABASE_URL`, and
+`AMPLOP_DATABASE_PASSWORD` unless pgx finds the password itself.
+Terminal input prompts twice for a
 password of 15 to 128 Unicode code points without echo, then asks
 `Continue? [y/N]`. Only `y` or `yes` proceeds. With piped input, the command
 reads the first line and skips confirmation. Password spaces are preserved.
@@ -1924,7 +1936,7 @@ Use a password manager or another trusted program to supply that line; never
 put the password in arguments, environment variables, or shell history.
 
 In a container from the image, the binary is on the `PATH`. The
-container must have `AMPLOP_DATABASE_URL` set, as one running `amplop start` does.
+container must have the database settings set, as one running `amplop start` does.
 Replace the container name with yours:
 
 ```sh
@@ -3319,7 +3331,7 @@ set -a; . ./.env; set +a
 go -C backend run ./cmd/amplop rebuild-search
 ```
 
-The command needs only `AMPLOP_DATABASE_URL` and a running worker, which
+The command needs only the database settings and a running worker, which
 does the work; it waits up to two hours and prints what the rebuild did.
 `deploy/upgrade.sh` runs it after every upgrade, and the deploy README's
 restore steps run it before the site opens again. A database that held
@@ -3415,7 +3427,11 @@ by its content.
 A package whose tests need PostgreSQL starts it in its `TestMain` with
 `postgrestest.Main`, and each test takes a database of its own:
 `postgrestest.Migrated` as `amplop migrate` leaves one, or, for a test of
-a migration, `Empty` or `MigratedTo` a version. A test that checks that
+a migration, `Empty` or `MigratedTo` a version. The kit sets no
+`PGPASSWORD`, so code that drops the password cannot sign in: amplop's
+database settings take the kit's URL apart, as `postgrestest.Address`
+and `postgrestest.Password`. That password is random text no log line
+holds unless it leaked. A test that checks that
 one transaction waits for another holds the first open, e.g. paused in a
 storage callback with `postgrestest.HoldInCallback`, and starts the
 second with `postgrestest.Blocked`, which returns once a query waits for
@@ -3624,11 +3640,13 @@ go run ./cmd/amplop migrate
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AMPLOP_DATABASE_URL` | none, required | PostgreSQL connection URL, e.g. `postgres://amplop:amplop@127.0.0.1:5432/amplop?sslmode=disable`. |
+| `AMPLOP_DATABASE_URL` | none, required | Where PostgreSQL is and who signs in, without a password, e.g. `postgres://amplop@127.0.0.1:5432/amplop?sslmode=disable`; see Configuration above. |
+| `AMPLOP_DATABASE_PASSWORD` | empty, pgx's own sources | That role's password; see Configuration above. |
 
 For development, the `Makefile` runs the
 [Goose](https://pressly.github.io/goose/) command at the version `go.mod`
-pins, with the `GOOSE_*` settings in `.env`. From the repository root:
+pins, with the `GOOSE_*` settings in `.env` and the password from
+`AMPLOP_DATABASE_PASSWORD`. From the repository root:
 
 ```sh
 make db-status                # applied and pending files
@@ -3846,7 +3864,7 @@ every feature of the area, for `server` to mount.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the content bucket. It holds
-  each secret, e.g. the database URL or the setup token, as
+  each secret, e.g. the database password or the setup token, as
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `amplop start`; the other commands

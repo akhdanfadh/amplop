@@ -17,7 +17,20 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	postgrestest.Main(m, postgrestest.Options{Up: postgres.Migrate, DownTo: postgres.DownTo})
+	postgrestest.Main(m, postgrestest.Options{
+		Up: func(ctx context.Context, dbURL string, logger *slog.Logger) error {
+			return postgres.Migrate(ctx, databaseSettings(dbURL), logger)
+		},
+		DownTo: func(ctx context.Context, dbURL string, version int64) error {
+			return postgres.DownTo(ctx, databaseSettings(dbURL), version)
+		},
+	})
+}
+
+// databaseSettings returns the kit's database at dbURL as amplop's
+// settings, its password apart from the address.
+func databaseSettings(dbURL string) postgres.Settings {
+	return postgres.Settings{URL: postgrestest.Address(dbURL), Password: sensitive.NewText(postgrestest.Password())}
 }
 
 // hashPassword returns password's Argon2id hash, failing the test on an

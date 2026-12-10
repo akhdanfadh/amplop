@@ -94,6 +94,23 @@ func TestCopyExit(t *testing.T) {
 	assert.Contains(t, unwaited.Messages(), "stopped by itself: "+err.Error())
 }
 
+// A copy started before amplop migrate created the workflow tables stops
+// with an error that names their version, and neither the error nor the
+// copy's log holds the database password.
+func TestCopyUnmigrated(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
+	_, err := deployment.DB.Exec(t.Context(), "DROP SCHEMA dbos CASCADE")
+	require.NoError(t, err)
+	started := deployment.LaunchCopy(t, servertest.CopyOptions{Role: servertest.All})
+
+	err = started.WaitExit(t)
+
+	require.ErrorContains(t, err, "is at schema version 0")
+	assert.NotContains(t, err.Error(), postgrestest.Password())
+	assert.NotContains(t, started.Logs(), postgrestest.Password())
+}
+
 // A crash cuts an API copy off from PostgreSQL before it stops: a write
 // waiting for a row the test holds is not saved once the row is let go.
 func TestCopyCrash(t *testing.T) {
@@ -135,17 +152,18 @@ func TestCopyCrash(t *testing.T) {
 	assert.False(t, deactivated, "the write waiting at the crash was saved")
 }
 
-// The database URL, the encryption keys, and the public URL stay the
-// kit's: every copy runs on the deployment's database, and the template's
-// secrets and links depend on the keys and the public URL.
+// The database URL and password, the encryption keys, and the public URL
+// stay the kit's: every copy runs on the deployment's database, and the
+// template's secrets and links depend on the keys and the public URL.
 func TestSettingsKept(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	// Valid values amplop would take.
 	settings := map[string]string{
-		"AMPLOP_DATABASE_URL":    "postgres://amplop:amplop@127.0.0.1:1/amplop",
-		"AMPLOP_ENCRYPTION_KEYS": "1:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
-		"AMPLOP_PUBLIC_URL":      "https://other.example.com",
+		"AMPLOP_DATABASE_URL":      "postgres://amplop@127.0.0.1:1/amplop",
+		"AMPLOP_DATABASE_PASSWORD": "amplop",
+		"AMPLOP_ENCRYPTION_KEYS":   "1:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+		"AMPLOP_PUBLIC_URL":        "https://other.example.com",
 	}
 	for name, value := range settings {
 		t.Run(name, func(t *testing.T) {

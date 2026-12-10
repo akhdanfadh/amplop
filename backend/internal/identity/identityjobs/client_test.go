@@ -34,11 +34,11 @@ func clientStack(t *testing.T) (*identitystore.DB, *pgx.Conn, string) {
 	_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ('admin@example.com', 'unused', 'admin', now())")
 	require.NoError(t, err)
 
-	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
-	pool, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return identitystore.New(pool, client), conn, url
@@ -109,11 +109,11 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	// Given a recovery whose enqueue waits for a lock held elsewhere, on a
 	// pool of its own the test closes.
 	_, conn, url := clientStack(t)
-	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
-	pool, err := postgres.Open(t.Context(), url, "amplop test")
+	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	db := identitystore.New(pool, client)

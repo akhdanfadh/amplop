@@ -19,7 +19,7 @@ var testQueues = []string{"amplop.test-a", "amplop.test-b"}
 func queueWorker(t *testing.T, url string) *Worker {
 	t.Helper()
 
-	worker, err := NewWorker(url, "amplop test", "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(databaseSettings(url), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	for _, name := range testQueues {
 		require.NoError(t, worker.AddQueue(name, dbos.QueueConflictNeverUpdate))
@@ -59,7 +59,7 @@ func TestQueuePoll(t *testing.T) {
 	// Given a worker polling every 10 milliseconds on a new database.
 	settings := DefaultSettings()
 	settings.QueuePoll = 10 * time.Millisecond
-	worker, err := NewWorker(postgrestest.Migrated(t), "amplop test", "worker", settings, discard)
+	worker, err := NewWorker(databaseSettings(postgrestest.Migrated(t)), "amplop test", "worker", settings, discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	for _, name := range testQueues {

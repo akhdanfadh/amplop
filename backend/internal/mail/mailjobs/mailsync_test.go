@@ -723,7 +723,7 @@ func TestSyncScheduleStarts(t *testing.T) {
 func TestScheduleSucceeded(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	worker := scheduleWorker(t, url, fakeDue{}, fullPlan(), DefaultWaits())
-	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)
@@ -802,7 +802,7 @@ func TestSyncRetryStopped(t *testing.T) {
 // the caller's deadline, which the API answers with 503.
 func TestClientScoped(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)

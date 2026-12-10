@@ -251,7 +251,7 @@ func TestMessageBodiesScheduleApart(t *testing.T) {
 	bodies := &fakeBodies{accounts: []int64{syncedAccount}, pickHold: make(chan struct{})}
 	worker := bodiesWorker(t, url, bodies, fakeDue{})
 	t.Cleanup(func() { close(bodies.pickHold) })
-	kit, err := dbosutil.NewClient(t.Context(), url, "amplop test", discard)
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
 	client := NewClient(kit)

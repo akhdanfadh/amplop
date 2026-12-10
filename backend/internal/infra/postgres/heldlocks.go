@@ -35,10 +35,10 @@ type HeldLock struct {
 	done chan struct{}
 }
 
-// HoldLock connects to url, its connection named appName as [Open] names
-// a pool's, and takes the advisory lock on key without waiting. key is
-// text this package gives no meaning to. The lock lasts until
-// [HeldLock.Release], or until the connection ends, which a failed ping
+// HoldLock connects to the database settings names, its connection named
+// appName as [Open] names a pool's, and takes the advisory lock on key
+// without waiting. key is text this package gives no meaning to. The
+// lock lasts until [HeldLock.Release], or until the connection ends, which a failed ping
 // reports on [HeldLock.Lost]. It returns [ErrLockHeld] if another session
 // holds the lock, or the connection's error. A caller starts key with
 // amplop. and its purpose, as every amplop lock's text does.
@@ -47,8 +47,8 @@ type HeldLock struct {
 // for concurrent use: it pings every lockPingInterval and, on
 // [HeldLock.Release], unlocks and closes. A holder that never releases
 // keeps the lock until the process exits.
-func HoldLock(ctx context.Context, url, appName, key string) (*HeldLock, error) {
-	cfg, err := poolConfig(url, appName)
+func HoldLock(ctx context.Context, settings Settings, appName, key string) (*HeldLock, error) {
+	cfg, err := poolConfig(settings, appName)
 	if err != nil {
 		return nil, err
 	}

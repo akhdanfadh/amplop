@@ -11,11 +11,10 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"amplop/internal/infra/logging"
 	"amplop/internal/infra/postgres"
 )
 
-// workerPoolSize is the size of the worker's pool, unless the URL sets
+// workerPoolSize is the size of the worker's pool, unless the address sets
 // pool_max_conns: the size of the pool DBOS opens by default
 // (docs.dbos.dev, Go configuration reference).
 const workerPoolSize = 20
@@ -75,15 +74,15 @@ type Worker struct {
 	launched bool
 }
 
-// NewWorker opens DBOS on the database at url, as the
+// NewWorker opens DBOS on the database that database names, as the
 // executor id, without migrating it, on a pool of its own whose
 // connections show as name in PostgreSQL's pg_stat_activity, with
 // settings, registers the cleanup workflow, and adds the kit's own
 // cleanups. It logs to logger. Only [Worker.Shutdown] stops it.
 //
 // It returns an error if the workflow tables are missing or older than
-// the SDK needs, which amplop migrate fixes, if url is malformed or the
-// database does not answer, if DBOS__APPVERSION or DBOS__VMID is set,
+// the SDK needs, which amplop migrate fixes, if the address is refused or
+// the database does not answer, if DBOS__APPVERSION or DBOS__VMID is set,
 // or if a schedule cannot be saved.
 //
 // DESIGN: DBOS resumes an executor's unfinished workflows only when an
@@ -92,7 +91,7 @@ type Worker struct {
 // once need different ids, or each would resume the other's. DBOS does not
 // refuse the second one: the caller must, as server's Run does with a
 // lock on id.
-func NewWorker(url, name, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
+func NewWorker(database postgres.Settings, name, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
 	for _, variable := range overrides {
@@ -103,7 +102,7 @@ func NewWorker(url, name, id string, settings Settings, logger *slog.Logger) (*W
 
 	// 2. Open the pool as amplop opens its others. Not a caller's context,
 	// as step 3 says; each connection's own timeout bounds the check.
-	pool, err := postgres.OpenDBOS(context.Background(), url, name, workerPoolSize)
+	pool, err := postgres.OpenDBOS(context.Background(), database, name, workerPoolSize)
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +115,8 @@ func NewWorker(url, name, id string, settings Settings, logger *slog.Logger) (*W
 		SystemDBPool:       pool,
 		ApplicationVersion: applicationVersion,
 		ExecutorID:         id,
-		// DBOS logs the pool's URL, hiding only a password written before
-		// the host.
-		Logger:         logging.WithoutAttrs(logger, "database_url"),
-		SkipMigrations: true,
+		Logger:             logger,
+		SkipMigrations:     true,
 	})
 	if err != nil {
 		pool.Close()

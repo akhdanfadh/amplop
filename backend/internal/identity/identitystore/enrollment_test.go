@@ -269,13 +269,13 @@ func TestSessionUserIndexDown(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), url, 7)
+	err = postgres.DownTo(t.Context(), databaseSettings(url), 7)
 	require.NoError(t, err)
 	var present bool
 	const exists = "SELECT to_regclass('public.sessions_user_idx') IS NOT NULL"
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.False(t, present)
-	err = postgres.Migrate(t.Context(), url, discard)
+	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
 	require.NoError(t, err)
 	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
 	assert.True(t, present)

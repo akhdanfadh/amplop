@@ -24,12 +24,12 @@ const rebuildSearchTimeout = 2 * time.Hour
 // error saying it stopped waiting, as when ctx ends first; the rebuild
 // then goes on in the worker. Running it again is safe.
 func rebuildSearch(ctx context.Context, out io.Writer) error {
-	url, err := config.DatabaseURL()
+	database, err := config.Database()
 	if err != nil {
 		return err
 	}
 	// DBOS's progress lines would only clutter the command's output.
-	client, err := dbosutil.NewClient(ctx, url.Reveal(), "amplop rebuild-search dbos client", slog.New(slog.DiscardHandler))
+	client, err := dbosutil.NewClient(ctx, database, "amplop rebuild-search dbos client", slog.New(slog.DiscardHandler))
 	if err != nil {
 		return fmt.Errorf("open DBOS client: %w", err)
 	}
