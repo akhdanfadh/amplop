@@ -1,6 +1,6 @@
 # A self-hosted amplop: PostgreSQL, Meilisearch for search, SeaweedFS for
-# message content, a one-off migration, the amplop server, its background
-# worker, and Caddy for HTTPS. Values come from deploy/.env; copy
+# message content, a one-off migration, amplop, which also runs its
+# background work, and Caddy for HTTPS. Values come from deploy/.env; copy
 # .env.example.
 # From deploy/, start it with docker compose up -d --build, and upgrade it
 # with ./upgrade.sh. The repository root's compose.yaml is for development.
@@ -17,12 +17,12 @@
 # name, and sharing it would share its database volume.
 name: amplop-deploy
 
-# migrate, amplop, and worker connect with this URL and password. amplop
+# migrate and amplop connect with this URL and password. amplop
 # refuses a password in the URL, and takes this one as it is.
 x-database-url: &database-url postgres://amplop@postgres:5432/amplop?sslmode=disable
 x-database-password: &database-password ${AMPLOP_POSTGRES_PASSWORD:?set it in deploy/.env}
 
-# amplop and worker keep message content in SeaweedFS with these keys,
+# amplop keeps message content in SeaweedFS with these keys,
 # which SeaweedFS takes as its admin identity on every start.
 x-s3-access-key-id: &s3-access-key-id ${AMPLOP_S3_ACCESS_KEY_ID:?set it in deploy/.env}
 x-s3-secret-access-key: &s3-secret-access-key ${AMPLOP_S3_SECRET_ACCESS_KEY:?set it in deploy/.env}
@@ -125,7 +125,7 @@ services:
   migrate:
     # The image the amplop service builds, so an upgrade migrates with the
     # code it then serves. Only amplop builds it: Compose would otherwise
-    # build it once per service; worker uses it the same way.
+    # build it once per service.
     image: ${AMPLOP_IMAGE:-amplop:local}
     pull_policy: never
     command: migrate
@@ -143,6 +143,12 @@ services:
     networks:
       - db
 
+  # amplop in the role all, its default, so no AMPLOP_ROLE is set: it
+  # answers the API, serves the web app, and runs the background work.
+  # Restarting or replacing it is safe: work it left unfinished resumes
+  # when it starts again under the same AMPLOP_WORKER_NAME, which defaults
+  # to "worker" (backend/README.md, "Which worker resumes what"). Do not
+  # scale it: a second copy under that name refuses to start.
   amplop:
     # Built from the repository's Dockerfile. The image's own health check
     # runs amplop check-health, which caddy waits for below. Only upgrade.sh sets
@@ -151,85 +157,56 @@ services:
     build:
       context: ..
     restart: unless-stopped
+    # A stop waits for running requests and background work, which can
+    # take longer than Docker's default 10 seconds before it kills:
+    # backend/README.md, "Timeouts and shutdown", says what it waits for.
+    # A kill is safe, just less tidy: unfinished work resumes.
+    # https://docs.docker.com/reference/compose-file/container-spec/#stop_grace_period
+    stop_grace_period: 20s
     environment:
-      # The API alone: the worker service runs the background work.
-      AMPLOP_ROLE: api
       AMPLOP_DATABASE_URL: *database-url
       AMPLOP_DATABASE_PASSWORD: *database-password
+      # The keys also decrypt the saved SMTP password amplop sends its
+      # email with, and links in that email start with the public URL.
       AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
       AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
       AMPLOP_SETUP_TOKEN: ${AMPLOP_SETUP_TOKEN:-}
-      # Both empty: Gmail is not offered.
+      # Both empty: Gmail is not offered. The client also synchronizes
+      # Gmail accounts and revokes a disconnected one's permission at
+      # Google.
       AMPLOP_GOOGLE_CLIENT_ID: ${AMPLOP_GOOGLE_CLIENT_ID:-}
       AMPLOP_GOOGLE_CLIENT_SECRET: ${AMPLOP_GOOGLE_CLIENT_SECRET:-}
       AMPLOP_S3_ENDPOINT: http://seaweedfs:8333
       AMPLOP_S3_ACCESS_KEY_ID: *s3-access-key-id
       AMPLOP_S3_SECRET_ACCESS_KEY: *s3-secret-access-key
-      # It searches members' mail.
+      # It searches members' mail, keeps the index in step with it, and
+      # sends the index's settings.
       AMPLOP_MEILISEARCH_URL: http://meilisearch:7700
       AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in deploy/.env}
       # Caddy's own addresses below, and nothing else: a forwarded client
       # address from any other peer is ignored.
       AMPLOP_TRUSTED_PROXIES: 10.83.70.2/32,fd24:44bd:915f::2/128
-    # Not seaweedfs or meilisearch: amplop starts without them, so a cache
-    # or index that is down keeps no one from signing in. The worker waits
-    # for both.
+    # SeaweedFS healthy: a copy that runs background work opens the store
+    # when it starts, and stops if it does not answer. Meilisearch only
+    # started: amplop starts without it and sends the index's settings once
+    # it answers, so an index that is down keeps no one from signing in.
+    # Started, so that starting amplop alone brings the index along, and
+    # down stops amplop before the index it writes to.
+    # https://docs.docker.com/reference/compose-file/workload-spec/#depends_on
+    # NOTE: up --wait amplop also waits for Meilisearch's health check,
+    # which Docker's docs do not state; Compose v5.5.0 does.
     depends_on:
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started
 
     # The image listens on 0.0.0.0:8080 with no published port. From
     # outside, only Caddy reaches it, on edge.
-    networks:
-      - edge
-      - db
-      - content
-
-  # Runs background work. Restarting or replacing it is safe: work it left
-  # unfinished resumes when it starts again under the same AMPLOP_WORKER_NAME,
-  # which defaults to "worker". A second worker at once needs its own name.
-  worker:
-    image: ${AMPLOP_IMAGE:-amplop:local}
-    pull_policy: never
-    restart: unless-stopped
-    # Its shutdown takes up to 12 seconds, past Docker's default 10 before
-    # it kills. A kill is safe, just less tidy: unfinished work resumes.
-    stop_grace_period: 15s
-    environment:
-      AMPLOP_ROLE: worker
-      AMPLOP_DATABASE_URL: *database-url
-      AMPLOP_DATABASE_PASSWORD: *database-password
-      # The image's health check asks this address. Loopback: nothing else
-      # needs to reach the worker. Port 8081 keeps it apart from amplop's
-      # 8080, though its own container would allow 8080 too.
-      AMPLOP_HTTP_ADDR: 127.0.0.1:8081
-      # It sends amplop's email: the keys decrypt the saved SMTP password,
-      # and links in its messages start with the public URL.
-      AMPLOP_ENCRYPTION_KEYS: ${AMPLOP_ENCRYPTION_KEYS:?set it in deploy/.env}
-      AMPLOP_PUBLIC_URL: ${AMPLOP_PUBLIC_URL:?set it in deploy/.env}
-      # It synchronizes Gmail accounts and revokes a disconnected one's
-      # permission at Google, with the same client as amplop.
-      AMPLOP_GOOGLE_CLIENT_ID: ${AMPLOP_GOOGLE_CLIENT_ID:-}
-      AMPLOP_GOOGLE_CLIENT_SECRET: ${AMPLOP_GOOGLE_CLIENT_SECRET:-}
-      # It applies the search index's settings when it starts.
-      AMPLOP_MEILISEARCH_URL: http://meilisearch:7700
-      AMPLOP_MEILISEARCH_KEY: ${AMPLOP_MEILISEARCH_KEY:?set it in deploy/.env}
-      AMPLOP_S3_ENDPOINT: http://seaweedfs:8333
-      AMPLOP_S3_ACCESS_KEY_ID: *s3-access-key-id
-      AMPLOP_S3_SECRET_ACCESS_KEY: *s3-secret-access-key
-    depends_on:
-      postgres:
-        condition: service_healthy
-      meilisearch:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    # edge for mail servers on the internet. Caddy shares it but cannot
-    # reach the worker, which listens on loopback only.
     networks:
       - edge
       - db
@@ -265,10 +242,10 @@ services:
         ipv6_address: fd24:44bd:915f::2
 
 networks:
-  # Caddy, amplop, and worker, with internet access for certificates and
-  # system email. The subnets are fixed so amplop can trust exactly Caddy's
-  # addresses. If one collides with a network on the host, change it, its
-  # ip_range, and Caddy's addresses in both places above.
+  # Caddy and amplop, with internet access for certificates, system
+  # email, and Gmail. The subnets are fixed so amplop can trust exactly
+  # Caddy's addresses. If one collides with a network on the host, change
+  # it, its ip_range, and Caddy's addresses in both places above.
   edge:
     # With IPv6 here, Docker routes IPv6 visitors to Caddy directly and
     # keeps their addresses; on an IPv4-only network it relays them through
@@ -285,15 +262,14 @@ networks:
         - subnet: fd24:44bd:915f::/64
           ip_range: fd24:44bd:915f::1:0/112
 
-  # PostgreSQL, Meilisearch, migrate, amplop, and worker, with no internet
+  # PostgreSQL, Meilisearch, migrate, and amplop, with no internet
   # access. Caddy is not on it, so the service facing the internet cannot
   # reach the database or the search index.
   db:
     internal: true
 
-  # SeaweedFS, amplop, and worker, with no internet access. Only the two
-  # services that hold its keys can reach it, since its ports other than
-  # S3 need none.
+  # SeaweedFS and amplop, with no internet access. Only the service that
+  # holds its keys can reach it, since its ports other than S3 need none.
   content:
     internal: true
 

@@ -35,7 +35,7 @@ image=$(cat "$WORK/image")
 echo "$args" >> "$WORK/all"
 
 case $args in
-"image inspect"* | "volume ls"* | "volume inspect"* | *" config" | *" config --"*) question=1 ;;
+"image inspect"* | "volume ls"* | "volume inspect"* | *" config" | *" config --"* | *" logs "*) question=1 ;;
 *)
 	question=
 	echo "${AMPLOP_IMAGE:+AMPLOP_IMAGE=$AMPLOP_IMAGE }[$image] docker $args" >> "$WORK/calls"
@@ -51,7 +51,7 @@ fi
 if [ -n "$question" ]; then
 	case $args in
 	"compose -p probe config --services")
-		printf 'postgres\nmeilisearch\nseaweedfs\nmigrate\namplop\nworker\ncaddy\n'
+		printf 'postgres\nmeilisearch\nseaweedfs\nmigrate\namplop\ncaddy\n'
 		;;
 	"compose -p probe config --volumes")
 		printf 'db\ncontent\nmeilisearch-1.56.1\n'
@@ -72,6 +72,9 @@ if [ -n "$question" ]; then
 				echo "$key"
 			fi
 		done
+		;;
+	"compose -p probe logs --no-color --tail 50 amplop")
+		echo "fake amplop log line"
 		;;
 	"image inspect --format {{.Id}} amplop:local")
 		if [ -z "${PREVIOUS-previous}" ]; then

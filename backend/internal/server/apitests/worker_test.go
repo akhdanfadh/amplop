@@ -22,12 +22,18 @@ import (
 	"amplop/internal/server/servertest"
 )
 
-// workerSessions counts the sessions of amplop's own pool of the worker
-// copy named name on the test's database.
+// workerSessions counts the sessions of the worker copy named name on the
+// test's database, in each of its pools: amplop's own, named "amplop
+// worker" and the name, and its DBOS client's and DBOS worker's, named the
+// same and a suffix.
 func workerSessions(t *testing.T, deployment *servertest.Deployment, name string) int64 {
 	t.Helper()
+	const query = `
+SELECT count(*) FROM pg_stat_activity
+WHERE datname = current_database()
+  AND (application_name = $1 OR starts_with(application_name, $1 || ' '))`
 	var n int64
-	err := deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", "amplop worker "+name).Scan(&n)
+	err := deployment.DB.QueryRow(t.Context(), query, "amplop worker "+name).Scan(&n)
 	require.NoError(t, err)
 	return n
 }
@@ -218,9 +224,7 @@ func TestNameLost(t *testing.T) {
 }
 
 // A worker runs the jobs a request saved, and once stopped, its run having
-// returned nil, amplop's own pool, named "amplop worker worker", holds no
-// connection to the database. DBOS's pools are named "amplop" in every
-// role alike, so they cannot be told apart.
+// returned nil, none of its pools holds a connection to the database.
 func TestWorkerStop(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
