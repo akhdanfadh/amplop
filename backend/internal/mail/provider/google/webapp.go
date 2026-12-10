@@ -7,11 +7,8 @@ import (
 	"amplop/internal/mail/conversation"
 )
 
-// WebApp finds conversations in Gmail's own web app.
-type WebApp struct{}
-
-// ConversationURL returns where Gmail's web app shows c, a conversation of
-// source's account: https://mail.google.com/mail/?authuser=<address>#all/<thread>,
+// ConversationURL returns where Gmail's web app shows row, a conversation
+// of source's account: https://mail.google.com/mail/?authuser=<address>#all/<thread>,
 // or #spam/ or #trash/ in place of #all/ for a conversation only there. It
 // returns empty for an account of another provider.
 //
@@ -19,7 +16,7 @@ type WebApp struct{}
 // notice. authuser picks which of the browser's signed-in Google accounts
 // opens it, and the fragment names a view and the thread by its Gmail API
 // ID.
-func (WebApp) ConversationURL(source conversation.Source, c conversation.Conversation) string {
+func (c *Client) ConversationURL(source conversation.Source, row conversation.Conversation) string {
 	if source.Provider != connectedaccount.ProviderGmail {
 		return ""
 	}
@@ -27,10 +24,10 @@ func (WebApp) ConversationURL(source conversation.Source, c conversation.Convers
 	// opens in its own view.
 	view := "all"
 	switch {
-	case c.InAllMail:
-	case c.InSpam:
+	case row.InAllMail:
+	case row.InSpam:
 		view = "spam"
-	case c.InTrash:
+	case row.InTrash:
 		view = "trash"
 	}
 	link := url.URL{

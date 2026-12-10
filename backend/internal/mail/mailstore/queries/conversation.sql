@@ -66,15 +66,6 @@ ORDER BY created_at, id;
 SELECT id FROM mailboxes
 WHERE connected_account_id = ANY (@account_ids::bigint[]) AND role = @role::text;
 
--- name: ReadMemberLabelAccount :one
--- The account of the member's label, which the member names as a place:
--- a mailbox of theirs with no role that they made. Other mailboxes are
--- places only as views, by role.
-SELECT mb.connected_account_id
-FROM mailboxes mb
-JOIN connected_accounts ca ON ca.id = mb.connected_account_id
-WHERE mb.id = @id AND ca.user_id = @user_id AND mb.role IS NULL AND mb.made_by = 'member';
-
 -- name: ListMailboxConversationIDs :many
 -- A page of the mailboxes' conversations, newest first, older than the
 -- cursor: each mailbox's page from its index, merged.
@@ -242,3 +233,13 @@ FROM conversations c
 JOIN connected_accounts ca ON ca.id = c.connected_account_id
 JOIN messages m ON m.connected_account_id = c.connected_account_id AND m.id = c.newest_message_id
 WHERE c.id = ANY (@ids::uuid[]) AND ca.user_id = @user_id;
+
+-- name: ListPlaceMailboxes :many
+-- The member's accounts' mailboxes a conversation change can add to or
+-- take out of: those of roles, and the member's own labels.
+SELECT mb.connected_account_id, mb.id, mb.role, mb.provider_mailbox_id
+FROM mailboxes mb
+JOIN connected_accounts ca ON ca.id = mb.connected_account_id
+WHERE ca.user_id = @user_id
+    AND (mb.role = ANY (@roles::text[]) OR (mb.role IS NULL AND mb.made_by = 'member'))
+ORDER BY mb.connected_account_id, mb.id;

@@ -18,19 +18,11 @@ import (
 
 const labelsPath = "/labels"
 
-// labelService changes the member's labels at their provider.
-type labelService interface {
-	Create(ctx context.Context, userID, accountID int64, name string, parent uuid.UUID) (label.Label, error)
-	Edit(ctx context.Context, userID int64, id uuid.UUID, name string, parent uuid.UUID) (label.Label, error)
-	Delete(ctx context.Context, userID int64, id uuid.UUID) ([]uuid.UUID, error)
-}
-
 type labelHandler struct {
-	// labels is nil when no Google client is configured.
-	labels labelService
+	labels *label.Service
 }
 
-func registerLabels(api *httpapi.API, labels labelService) {
+func registerLabels(api *httpapi.API, labels *label.Service) {
 	handler := labelHandler{labels: labels}
 	registerLabelCreate(api, handler)
 	registerLabelEdit(api, handler)
@@ -79,7 +71,7 @@ func labelProblem(err error) error {
 		return labelNotFoundProblem()
 	case errors.Is(err, connectedaccount.ErrNotFound), errors.Is(err, connectedaccount.ErrDeactivated):
 		return connectedAccountProblem(err)
-	case errors.Is(err, errGmailNotConfigured):
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
@@ -87,7 +79,10 @@ func labelProblem(err error) error {
 		errors.Is(err, connectedaccount.ErrCredentialChanged):
 		busy := httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
 		return huma.ErrorWithHeaders(busy, http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
-	// Huma's own pattern check refuses it first, in the same words.
+	// Huma's pattern check refuses a name of ASCII white space first, in
+	// the same words: Go's \S is any but [\t\n\f\r ] (pkg.go.dev,
+	// regexp/syntax). One of other white space alone, e.g. a no-break
+	// space, reaches here.
 	case errors.Is(err, label.ErrNameBlank):
 		input = httpapi.InputError{Location: "body.name", Message: "Enter a valid value."}
 	case errors.Is(err, label.ErrNameTooLong):
@@ -134,7 +129,7 @@ func labelResponses(api *httpapi.API, notFound string, notFoundExample error, in
 		"Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: labelProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: labelProblem(errGmailNotConfigured)},
+		"gmailNotConfigured": {Value: labelProblem(connectedaccount.ErrNotConfigured)},
 	}
 
 	busy := responses[strconv.Itoa(http.StatusServiceUnavailable)]
@@ -160,16 +155,26 @@ func labelInvalidExamples() map[string]*huma.Example {
 	}
 }
 
-// ========================
-// Create label
-// ========================
-
 type labelCreateInput struct {
-	Body struct {
-		AccountID int64      `json:"accountId" minimum:"1" doc:"The connected account to make it in, one of the signed-in account's."`
-		Name      string     `json:"name" pattern:"\\S" maxLength:"225" doc:"The label's own name, without the provider's separator, Gmail's /. The provider saves it its own way, e.g. Gmail collapses white space, and refuses a name it keeps, e.g. Inbox, one the account has where the label would be, in any case, and one too long with the names of the labels it is under."`
-		Parent    *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, by id from List Places; null for the top."`
-	}
+	Body labelCreateInputBody
+}
+
+// labelCreateInputBody is Create Label's body.
+//
+// DESIGN: Its name keeps the schema's, LabelCreateInputBody, which Huma
+// gives an unnamed body after its field
+// (https://pkg.go.dev/github.com/danielgtaylor/huma/v2#DefaultSchemaNamer).
+type labelCreateInputBody struct {
+	AccountID int64      `json:"accountId" minimum:"1" doc:"The connected account to make it in, one of the signed-in account's."`
+	Name      string     `json:"name" pattern:"\\S" doc:"The label's own name, without the provider's separator, Gmail's /. The provider saves it its own way, e.g. Gmail collapses white space, and refuses a name it keeps, e.g. Inbox, one the account has where the label would be, in any case, and one too long with the names of the labels it is under."`
+	Parent    *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, by id from List Places; null for the top."`
+}
+
+// TransformSchema limits name with [label.MaxNameLength].
+func (labelCreateInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	maxLength := label.MaxNameLength
+	s.Properties["name"].MaxLength = &maxLength
+	return s
 }
 
 func registerLabelCreate(api *httpapi.API, handler labelHandler) {
@@ -189,20 +194,13 @@ func registerLabelCreate(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleCreateLabel(ctx context.Context, in *labelCreateInput) (*httpapi.Output[labelResource], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	created, err := h.labels.Create(ctx, memberID, in.Body.AccountID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
 	}
 	return httpapi.Data(labelResourceOf(created)), nil
 }
-
-// ========================
-// Edit label
-// ========================
 
 type labelInput struct {
 	ID uuid.UUID `path:"id" format:"uuid" doc:"The label's id, from List Places."`
@@ -212,10 +210,23 @@ type labelInput struct {
 // unexported, so the input repeats the id.
 type labelEditInput struct {
 	ID   uuid.UUID `path:"id" format:"uuid" doc:"The label's id, from List Places."`
-	Body struct {
-		Name   string     `json:"name" pattern:"\\S" maxLength:"225" doc:"The label's new own name, or the one it has, which may hold the separator when List Places shows it so; refused as in Create Label."`
-		Parent *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, or the one it is under; never itself or a label inside it. Null for the top."`
-	}
+	Body labelEditInputBody
+}
+
+// labelEditInputBody is Edit Label's body.
+//
+// DESIGN: Its name keeps the schema's, LabelEditInputBody, as
+// [labelCreateInputBody]'s does.
+type labelEditInputBody struct {
+	Name   string     `json:"name" pattern:"\\S" doc:"The label's new own name, or the one it has, which may hold the separator when List Places shows it so; refused as in Create Label."`
+	Parent *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, or the one it is under; never itself or a label inside it. Null for the top."`
+}
+
+// TransformSchema limits name with [label.MaxNameLength].
+func (labelEditInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	maxLength := label.MaxNameLength
+	s.Properties["name"].MaxLength = &maxLength
+	return s
 }
 
 func registerLabelEdit(api *httpapi.API, handler labelHandler) {
@@ -234,20 +245,13 @@ func registerLabelEdit(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleEditLabel(ctx context.Context, in *labelEditInput) (*httpapi.Output[labelResource], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	edited, err := h.labels.Edit(ctx, memberID, in.ID, in.Body.Name, parentOf(in.Body.Parent))
 	if err != nil {
 		return nil, labelProblem(err)
 	}
 	return httpapi.Data(labelResourceOf(edited)), nil
 }
-
-// ========================
-// Delete label
-// ========================
 
 type deletedLabels struct {
 	Deleted []uuid.UUID `json:"deleted" nullable:"false" format:"uuid" doc:"The ids of the labels deleted: the label and each label inside it that amplop had."`
@@ -268,10 +272,7 @@ func registerLabelDelete(api *httpapi.API, handler labelHandler) {
 }
 
 func (h labelHandler) handleDeleteLabel(ctx context.Context, in *labelInput) (*httpapi.Output[deletedLabels], error) {
-	if h.labels == nil {
-		return nil, labelProblem(errGmailNotConfigured)
-	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	deleted, err := h.labels.Delete(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, labelProblem(err)

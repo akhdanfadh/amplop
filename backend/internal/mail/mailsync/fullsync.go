@@ -2,8 +2,9 @@ package mailsync
 
 import (
 	"context"
-	"errors"
 	"time"
+
+	"amplop/internal/mail/connectedaccount"
 )
 
 const (
@@ -146,31 +147,18 @@ func (s *Service) CopyPage(ctx context.Context, accountID int64, run Run, pageTo
 	// a refused token that lands while the page's metadata is fetched does
 	// not stop this save: the page was read while the account could sync,
 	// and the next step stops.
-	write := func(mailboxes []Mailbox, saved []Message) error {
+	write := func(change Change) error {
 		_, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
 			if !isRunning(current, run) {
 				return Change{}, ErrSuperseded
 			}
-			return Change{State: current, Mailboxes: mailboxes, Saved: saved, Deleted: fetched.Gone}, nil
+			change.State = current
+			return change, nil
 		})
 		return err
 	}
-	err = write(nil, saved)
-	if errors.Is(err, ErrUnknownMailbox) {
-		// A message names a mailbox made since StartFullSync listed them, or
-		// one deleted since it was fetched: listing them again mends the
-		// first, and leaving out what is still unknown the second.
-		mailboxes, listErr := s.provider.Mailboxes(ctx, token)
-		if listErr != nil {
-			return "", providerFailed("list mailboxes", listErr)
-		}
-		if mailboxes == nil {
-			mailboxes = []Mailbox{}
-		}
-		known, _ := withKnownMailboxes(mailboxes, saved, nil)
-		err = write(mailboxes, known)
-	}
-	if err != nil {
+	held := func() (connectedaccount.AccessToken, error) { return token, nil }
+	if err := s.writeListed(ctx, held, Change{Saved: saved, Deleted: fetched.Gone}, write); err != nil {
 		return "", err
 	}
 	return listed.NextPageToken, nil

@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // newest is the cursor a first page starts from: after every ID of a date
@@ -38,7 +39,7 @@ var readOnly = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadO
 // query.Before. It returns [conversation.ErrAccountNotFound] when userID has
 // no account query.Account, and [conversation.ErrLabelNotFound] when userID
 // has no mailbox query.Place.Mailbox.
-func (db *DB) ListConversations(ctx context.Context, userID int64, query conversation.Query) ([]conversation.Conversation, error) {
+func (db *DB) ListConversations(ctx context.Context, userID memberid.ID, query conversation.Query) ([]conversation.Conversation, error) {
 	before := newest
 	if query.Before != nil {
 		before = *query.Before
@@ -70,7 +71,7 @@ func (db *DB) ListConversations(ctx context.Context, userID int64, query convers
 // CountConversationsAfter returns how many of userID's conversations in
 // place, of account or [conversation.EveryAccount], are dated after after,
 // with the errors of [DB.ListConversations].
-func (db *DB) CountConversationsAfter(ctx context.Context, userID int64, place conversation.Place, account int64, after time.Time) (int, error) {
+func (db *DB) CountConversationsAfter(ctx context.Context, userID memberid.ID, place conversation.Place, account int64, after time.Time) (int, error) {
 	var count int32
 	err := pgx.BeginTxFunc(ctx, db.pool, readOnly, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -90,19 +91,19 @@ func (db *DB) CountConversationsAfter(ctx context.Context, userID int64, place c
 // ListPlaceCounts returns how many conversations of each place of userID's
 // accounts are unread, in a stable order: the accounts in the order they
 // were connected, each with every view, then its own labels by name.
-func (db *DB) ListPlaceCounts(ctx context.Context, userID int64) ([]conversation.PlaceCount, error) {
+func (db *DB) ListPlaceCounts(ctx context.Context, userID memberid.ID) ([]conversation.PlaceCount, error) {
 	var counts []conversation.PlaceCount
 	err := pgx.BeginTxFunc(ctx, db.pool, readOnly, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
-		accounts, err := queries.ListConversationUnreadCounts(ctx, userID)
+		accounts, err := queries.ListConversationUnreadCounts(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("count unread conversations: %w", err)
 		}
-		roles, err := queries.ListMailboxRoleUnreadCounts(ctx, userID)
+		roles, err := queries.ListMailboxRoleUnreadCounts(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("count unread conversations by role: %w", err)
 		}
-		labels, err := queries.ListMailboxLabelUnreadCounts(ctx, userID)
+		labels, err := queries.ListMailboxLabelUnreadCounts(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("count unread label conversations: %w", err)
 		}
@@ -148,7 +149,7 @@ func (db *DB) ListPlaceCounts(ctx context.Context, userID int64) ([]conversation
 // ReadConversation returns userID's conversation id with its source and
 // every message of its thread, drafts too, oldest first, each with its
 // mailboxes by name, or [conversation.ErrNotFound].
-func (db *DB) ReadConversation(ctx context.Context, userID int64, id uuid.UUID) (conversation.Detail, error) {
+func (db *DB) ReadConversation(ctx context.Context, userID memberid.ID, id uuid.UUID) (conversation.Detail, error) {
 	var read conversation.Detail
 	err := pgx.BeginTxFunc(ctx, db.pool, readOnly, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -164,7 +165,7 @@ func (db *DB) ReadConversation(ctx context.Context, userID int64, id uuid.UUID) 
 		read.Conversation = rows[0]
 
 		// 2. Read where it comes from, and its messages.
-		source, err := queries.ReadConversationSource(ctx, sqlc.ReadConversationSourceParams{ID: id, UserID: userID})
+		source, err := queries.ReadConversationSource(ctx, sqlc.ReadConversationSourceParams{ID: id, UserID: userID.Int64()})
 		if err != nil {
 			return fmt.Errorf("read conversation source: %w", err)
 		}
@@ -215,8 +216,8 @@ type scope struct {
 // placeScope returns what place lists for userID's account, or every
 // account for [conversation.EveryAccount], with the errors of
 // [DB.ListConversations].
-func placeScope(ctx context.Context, queries *sqlc.Queries, userID int64, place conversation.Place, account int64) (scope, error) {
-	accounts, err := queries.ListMemberConnectedAccountIDs(ctx, sqlc.ListMemberConnectedAccountIDsParams{UserID: userID, AccountID: account})
+func placeScope(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, place conversation.Place, account int64) (scope, error) {
+	accounts, err := queries.ListMemberConnectedAccountIDs(ctx, sqlc.ListMemberConnectedAccountIDsParams{UserID: userID.Int64(), AccountID: account})
 	if err != nil {
 		return scope{}, fmt.Errorf("list member accounts: %w", err)
 	}
@@ -225,7 +226,7 @@ func placeScope(ctx context.Context, queries *sqlc.Queries, userID int64, place 
 	}
 
 	if place.View == "" {
-		owner, err := queries.ReadMemberLabelAccount(ctx, sqlc.ReadMemberLabelAccountParams{ID: place.Mailbox, UserID: userID})
+		owner, err := queries.ReadMemberLabelAccount(ctx, sqlc.ReadMemberLabelAccountParams{ID: place.Mailbox, UserID: userID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return scope{}, conversation.ErrLabelNotFound
 		}
@@ -318,11 +319,11 @@ func (s scope) countAfter(ctx context.Context, queries *sqlc.Queries, after time
 
 // conversationRows returns userID's conversations of ids, in the order of
 // ids, leaving out any that is not the member's.
-func conversationRows(ctx context.Context, queries *sqlc.Queries, userID int64, ids []uuid.UUID) ([]conversation.Conversation, error) {
+func conversationRows(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, ids []uuid.UUID) ([]conversation.Conversation, error) {
 	if len(ids) == 0 {
 		return []conversation.Conversation{}, nil
 	}
-	rows, err := queries.ReadConversationRows(ctx, sqlc.ReadConversationRowsParams{Ids: ids, UserID: userID})
+	rows, err := queries.ReadConversationRows(ctx, sqlc.ReadConversationRowsParams{Ids: ids, UserID: userID.Int64()})
 	if err != nil {
 		return nil, fmt.Errorf("read conversations: %w", err)
 	}

@@ -18,9 +18,11 @@ import (
 // A copy started without a Google client leaves Gmail out: its API offers
 // members no provider, refuses every operation that needs Gmail with 409
 // gmail-not-configured before it reads or saves anything, a reconnect of
-// an account that does not exist included, and lands Google's redirect on
-// a failure; its jobs save none of Gmail's two schedules, so no run asks a
-// Gmail that is not set up. [TestGmail] holds the start with a client.
+// an account that does not exist included, refuses a change of
+// conversations wrong in itself with 422 first, still answers a list of
+// conversations, and lands Google's redirect on a failure; its jobs save
+// none of Gmail's two schedules, so no run asks a Gmail that is not set
+// up. [TestGmail] holds the start with a client.
 func TestStartWithoutGmail(t *testing.T) {
 	t.Parallel()
 
@@ -44,17 +46,23 @@ func TestStartWithoutGmail(t *testing.T) {
 	const message = "00000000-0000-0000-0000-000000000000"
 	draft := `"to":["blair@example.com"],"cc":[],"bcc":[],"body":"Hi"`
 	refused := map[string]string{}
-	for path, body := range map[string]string{
-		"/api/v0/labels":                                       `{"accountId":1,"name":"Work","parent":null}`,
-		"/api/v0/conversations/actions":                        `{"action":"read","ids":["` + message + `"]}`,
-		"/api/v0/connected-accounts/google":                    ``,
-		"/api/v0/connected-accounts/1/reconnect":               ``,
-		"/api/v0/connected-accounts/1/sync":                    ``,
-		"/api/v0/outgoing-messages":                            `{"connectedAccountId":1,"subject":"Hi",` + draft + `}`,
-		"/api/v0/messages/" + message + "/replies":             `{"connectedAccountId":1,` + draft + `}`,
-		"/api/v0/outgoing-messages/" + message + "/send-again": `{"subject":"Hi",` + draft + `}`,
+	for _, c := range []struct{ method, path, body string }{
+		// A name of one no-break space, U+00A0, is blank to the label
+		// service but not to the schema: the missing client is told first.
+		{http.MethodPost, "/api/v0/labels", `{"accountId":1,"name":"\u00a0","parent":null}`},
+		{http.MethodPatch, "/api/v0/labels/" + message, `{"name":"Work","parent":null}`},
+		{http.MethodDelete, "/api/v0/labels/" + message, ``},
+		{http.MethodPost, "/api/v0/conversations/actions", `{"action":"read","ids":["` + message + `"]}`},
+		{http.MethodPost, "/api/v0/conversations/changes", `{"changes":[{"ids":["` + message + `"],"add":["inbox"]}]}`},
+		{http.MethodPost, "/api/v0/connected-accounts/google", ``},
+		{http.MethodPost, "/api/v0/connected-accounts/1/reconnect", ``},
+		{http.MethodPost, "/api/v0/connected-accounts/1/sync", ``},
+		{http.MethodPost, "/api/v0/outgoing-messages", `{"connectedAccountId":1,"subject":"Hi",` + draft + `}`},
+		{http.MethodPost, "/api/v0/messages/" + message + "/replies", `{"connectedAccountId":1,` + draft + `}`},
+		{http.MethodPost, "/api/v0/outgoing-messages/" + message + "/send-again", `{"subject":"Hi",` + draft + `}`},
 	} {
-		request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath(path).String(), strings.NewReader(body))
+		path, body := c.method+" "+c.path, c.body
+		request, err := http.NewRequest(c.method, api.URL.JoinPath(c.path).String(), strings.NewReader(body))
 		require.NoError(t, err)
 		if body != "" {
 			request.Header.Set("Content-Type", "application/json")
@@ -70,6 +78,21 @@ func TestStartWithoutGmail(t *testing.T) {
 		require.NoError(t, json.Unmarshal(answer, &problem))
 		refused[path] = problem.Type
 	}
+	// A change the schema refuses, then one only its own checks refuse,
+	// answer 422 before the missing client: they are wrong wherever sent.
+	invalid := map[string]string{}
+	for location, body := range map[string]string{
+		"body.changes[0].ids": `{"changes":[{"ids":[],"add":["inbox"]}]}`,
+		"body.changes[0]":     `{"changes":[{"ids":["` + message + `"],"add":["inbox"],"remove":["inbox"]}]}`,
+	} {
+		status, raw := sendJSON(t, member, http.MethodPost, api.URL.JoinPath("/api/v0/conversations/changes").String(), body)
+		require.Equal(t, http.StatusUnprocessableEntity, status, string(raw))
+		_, invalid[location] = problemOf(t, raw)
+	}
+	var inbox struct {
+		Data struct{ Conversations []struct{ ID string } }
+	}
+	getJSON(t, member, api.URL.JoinPath("/api/v0/conversations").String()+"?place=inbox", http.StatusOK, &inbox)
 	back := &url.URL{Path: "/api/v0/connected-accounts/google/callback", RawQuery: "state=unused&code=unused"}
 	landed := finishConnect(t, api, member, back)
 	landedAnonymous := finishConnect(t, api, deployment.Client, back)
@@ -85,7 +108,11 @@ func TestStartWithoutGmail(t *testing.T) {
 	for path, problem := range refused {
 		assert.Equal(t, "/api/v0/problems/gmail-not-configured", problem, path)
 	}
-	assert.Len(t, refused, 8)
+	assert.Len(t, refused, 11)
+	assert.Empty(t, inbox.Data.Conversations)
+	for location, got := range invalid {
+		assert.Equal(t, location, got)
+	}
 	assert.Equal(t, "failed", landed)
 	assert.Equal(t, "failed", landedAnonymous, "asked before the session is looked up")
 	assert.NotContains(t, deployment.Logs(), "gmail connect failed", "a missing client is no failure to log")

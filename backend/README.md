@@ -2314,11 +2314,13 @@ A member connects Gmail accounts with Google's consent page
 guide's [Connecting Gmail](../deploy/README.md#connecting-gmail) section
 shows how to create. Without them, `connectedaccount.Service.Offers`
 answers false, and `GET /api/v0/connected-accounts/providers` answers
-`{"offered": []}` instead of `["gmail"]`, and the two starts below, Sync
-Account Now, and the three sends (Send Message, Reply to Message, Send
-Message Again) answer 409 `gmail-not-configured`, the syncs and sends
-before saving anything, since no worker would run them. In development the [Google emulator](#google-emulator)
-stands in for Google.
+`{"offered": []}` instead of `["gmail"]`. The operations the contract marks
+with 409 `gmail-not-configured` answer it before saving anything, since no
+worker would sync or send and no request could reach Gmail: the two starts
+below, Sync Account Now, the sends, and the conversation and label changes.
+A copy in the role `api` calls Gmail itself for those changes, taking
+access tokens as the worker does. In development the [Google
+emulator](#google-emulator) stands in for Google.
 
 ### Connected accounts
 
@@ -2349,7 +2351,7 @@ keys](#encryption-keys)). `sync` is where the account's
 `lastSyncedAt`, `failure`, and `failedAt`. `allowedActions` is what the
 member can ask of the account now (`connectedaccount.Account.AllowedActions`),
 so a client offers only that: `sync` while Google accepts the token,
-`send` and `change-mail` (its conversations and [labels](#labels))
+`send` and `change-mail` (its conversations and [labels](internal/mail/label/README.md))
 while `status` is `usable`, `reconnect`, and `rename` and `disconnect`
 always; without a Google client, none of `sync`, `send`, `change-mail`,
 or `reconnect`. The handler composes
@@ -2707,255 +2709,6 @@ five attempts, or for a `Retry-After` over 32 seconds, it returns
 Gmail's status, never its text, and an answer that does not decode fails
 without quoting it. The Google client's own logging is off, since at
 `GOOGLE_SDK_GO_LOGGING_LEVEL=debug` it would log whole answers.
-
-### Conversations
-
-The mail lists show conversations: an account's messages that share
-Gmail's thread ID. Two tables keep them, derived from the
-synchronized mail so a list reads one index and never groups messages:
-
-- `conversations`: one row per thread with a message to show, with
-  amplop's own random `id`, which the web app's URLs and the other mail
-  features use, and every column a list row shows: the newest message's
-  date (`latest_date`), preview, and From, the oldest message's subject as
-  sent, up to 10 senders in date order, the message count, and whether a
-  message is unread or flagged. The row is made from the thread's
-  visible messages, those in neither Spam nor Trash and no drafts; a
-  thread with none is made from its Spam and Trash messages, and a thread
-  of drafts alone has no row. `in_all_mail` says it has a visible
-  message.
-- `conversation_mailboxes`: the mailboxes each conversation is in: those
-  holding a visible message of it, and Spam and Trash when they hold any.
-  Each row repeats the conversation's date and unread, so one index
-  serves a mailbox's list and its unread count.
-
-The rules are one Go function, `conversation.Derive`, which turns a
-thread's messages, each with its mailboxes' roles, into the row and the
-mailboxes, or into no row for a thread of drafts alone; its tests need no
-database. Both tables are written only by `deriveConversations` in
-`mailstore`, which `UpdateSyncedMail` runs for the threads its
-change touched, after every other write of the change: it reads those
-threads' messages, derives each, deletes the rows of threads left with
-nothing to show, and saves the rest, which keep their `id`. Every write to the mail tables goes
-through `UpdateSyncedMail`, which keeps the two right. SQL run by hand,
-or a write to `messages`, `message_mailboxes`, or `mailboxes` added
-anywhere else, leaves them stale: such a write must go through
-`UpdateSyncedMail` or derive the threads it touched. So does a change to
-how a row is derived, which leaves existing rows as they were until
-their thread is written again. Nothing derives every thread again
-after such a change.
-
-The API names three things apart. A *place* is what a list shows: a
-view, e.g. `inbox`, or a label's ID, wherever either is accepted, e.g.
-List Conversations' `place` and a change's `add`. A *label* is one of
-the member's own mailboxes, with no role, made by the member: a Gmail
-label, later an IMAP folder; [Labels](#labels) change them, and 404
-`label-not-found` names one the member does not have. *Mailbox* stays
-inside amplop: every label or folder the provider has, as
-`mailsync.Mailbox` and the `mailboxes` table hold them.
-
-`conversation` reads them for the member, all under `/api/v0` and the
-Conversations tag. Each read first checks that the place's label, the
-account filter, or the conversation is the member's, then reads with the
-IDs it found, in one read-only snapshot:
-
-- `GET /conversations?place=&account=&before=&beforeId=&limit=` lists a
-  page, 50 by default and at most 100, newest first, then by `id`
-  descending. `place` is a view, `inbox`, `starred`, `sent`, `all`
-  (every visible conversation), `spam`, or `trash`, or the mailbox ID of
-  one of the member's labels (no role, made by the member); `account`
-  limits it to one account. A next page passes the last
-  row's `date` and `id` as `before` and `beforeId`; asking for 51 tells
-  whether one follows. Each page reads each mailbox's or account's index
-  and merges them. Each row carries the place flags `inbox`, `sent`,
-  `allMail`, `spam`, and `trash`, `starred`, and `labelIds`, so a client
-  can tell which lists hold it; Starred is `starred` and `allMail`.
-- `GET /conversations/new-count?place=&account=&after=` counts a place's
-  conversations dated after `after`, the newest one a list shows.
-- `GET /places` lists each account's six views and its labels, with
-  each one's unread conversations, in a stable order; the web app orders
-  them for display.
-- `GET /conversations/{id}` returns a conversation's row and its
-  messages but drafts, oldest first, with their headers, read and starred
-  state, labels, whether each is in Spam, Trash, or Sent (`sent`: its
-  account sent it, from its own address or an alias), the message it
-  answers (`answers`), and whether it has attachments (`attachments`); no
-  body. The database package returns every message with its mailboxes, its
-  Message-ID and In-Reply-To, and its stored parts, read in one more
-  query; `conversation`'s rules leave out the drafts, mark Spam, Trash,
-  and Sent, and link each message to the one its In-Reply-To names last
-  (`linkAnswers`). A message has attachments when its view offers a
-  download, as `messagecontent.Choose` decides for the message view, so
-  the two agree; one whose content was never fetched has none yet. Its
-  `providerUrl` is where the provider's own web app shows it, or null:
-  the service asks a `conversation.Linker`, and `google.WebApp` builds
-  Gmail's undocumented address from the account's address and the
-  thread, in Spam or Trash when the conversation is only there.
-
-A label of another member answers 404 `label-not-found`, an account
-filter of another member 404 `connected-account-not-found`, and another
-member's conversation 404 `conversation-not-found`. On 20,000 synthetic
-conversations over three accounts (PostgreSQL 18, 2026-11-11) a page
-reads in about 3 ms, deep pages included, and every unread count in
-about 11 ms.
-
-`POST /conversations/actions {action, ids}` changes up to 25 of the
-member's conversations (`MaxActionIDs`, what Gmail changes within the
-action's budget), by Gmail's own rules: `read` and `unread`,
-`archive` and `unarchive`, `trash` and `untrash`, `star` and `unstar`,
-`spam` and `unspam`. `star` and `unread` change a conversation's
-newest message (`Action.OnNewest`): the newest message its row is made
-from that is not in Sent, else the newest, which `Derive` records as
-`newest_message_id`; the rest change every message. `untrash` puts a
-conversation back in the inbox, as Gmail's Move to Inbox does, since
-Trash took it out. `conversation.ActionService` calls Gmail inside the
-request, and amplop writes only what Gmail answers:
-
-1. It finds the member's threads, another ID refused `not-found`, and
-   reads their rows as they stand before.
-2. Per account, at once, it takes an access token and reads the
-   account's version (`Version`, Gmail's history ID from
-   `users.getProfile`), then calls `threads.modify` or `threads.trash`
-   for each thread, or `messages.modify` for its newest message, four at
-   a time per request, for at most 7 seconds and never into the last 3
-   of the request's 10, which the writes and answer keep.
-   `google.Client.ChangeThread` holds Gmail's rules, which action is
-   which label, and returns each message's labels as Gmail answered.
-   Gmail answers without history IDs, so each update is written at the
-   version read before the calls: below any change made after them,
-   which the next poll then writes over it.
-3. It writes those labels through `UpdateSyncedMail`
-   (`UpdateMessages`), which derives the conversations again and
-   keeps the sync state; a label made since the last sync is left out
-   until the next poll lists it, and a message a poll has meanwhile
-   brought to a newer version keeps it.
-4. It answers with the changed rows, as read after the writes, each
-   refused conversation with its reason (`not-found`,
-   `needs-reconnect`, or `failed`), `undo`, and `places`, every unread
-   count as `GET /places` answers, left out and logged when counting
-   fails. `undo` is the changes that put each changed row back as it
-   was: the difference between its row before and after
-   (`conversation.undoOf`), within what the action reaches
-   (`Action.Reach`): an action that moves a conversation, its places
-   (the inbox, Spam, Trash, its labels); one that marks it, that star
-   or unread mark. So a mark changed meanwhile, e.g. a new reply's
-   unread, or one the row reads differently once its messages moved, is
-   not taken back. Conversations needing the same change go together.
-   By the row, not each message: undoing Trash also puts the member's
-   own replies in the inbox, as one `threads.modify` labels every
-   message, and a thread only partly in Trash or Spam that the action
-   put there whole comes back out of it whole, the message deleted on
-   its own included.
-
-`POST /conversations/changes {changes}` applies changes as they are, by
-none of Gmail's rules, an action's `undo` among them: each adds its
-conversations to places and takes them out of others (the inbox, Spam,
-Trash, or the member's labels), stars or unstars them, or marks them
-unread or read, as the actions do, up to 25 conversations, each in one
-change. The contract names those places once, as `ChangePlace`: one of
-`conversation.ChangeViews` (`inbox`, `spam`, `trash`) or a label's ID, so
-a client learns from it which views a change can name, e.g. that the web
-app's Move to leaves the Inbox, a label, Spam, or Trash, and never Sent,
-All mail, or Starred. The web app's Move to and Labels send their
-changes here. It runs as an action does,
-with the same answer, its own `undo` included, which reaches what each
-change names. The service turns each place into the conversation's
-account's mailbox (`ListPlaceMailboxes`), and refuses the whole request
-with 404 `label-not-found` for a label that is not in it, e.g. deleted
-since. `google.Client.ModifyThread` makes one `threads.modify` for the
-labels and the marks it clears, then one `messages.modify` for the
-newest message's marks it sets; when that second call fails, the first
-call's answer is written and the conversation counts as changed, its
-`undo` reaching only that part. Gmail takes at most 100 labels to add
-and 100 to remove per call, so a change adds and removes at most 100
-places each, and an `undo`, which swaps them, is a change the operation
-takes too; when the places to remove leave no room for the star and
-unread marks it clears, `ModifyThread` clears those in a second
-`threads.modify`, and when that one fails, the first's answer is written
-as above. A provider whose messages sit in one
-folder each moves them: such a change removes one place and adds one.
-
-Each conversation is changed or refused on its own, so one answer can
-hold both, and nothing changes in amplop that Gmail did not accept: a
-refusal needs no undoing. The poll that follows finds Gmail's record of
-the action, which amplop already holds. Opening a conversation marks
-nothing read; the web app sends `read`. Without a Google client the
-operation answers 409 `gmail-not-configured`, and the API server takes
-access tokens itself, as the worker does.
-
-### Labels
-
-`label` creates, renames, moves, and deletes the member's labels at
-their provider, under `/api/v0` and the Labels tag:
-
-- `POST /labels {accountId, name, parent}` makes a label in one of the
-  member's accounts, at the top when `parent` is null, and answers 201
-  with it: `{id, accountId, name, parent}`, as List Places shows it.
-- `PATCH /labels/{id} {name, parent}` renames it, moves it, or both;
-  both fields are required, the current ones for what stays. The labels
-  inside it follow, keeping their own names.
-- `DELETE /labels/{id}` deletes it and every label inside it, never
-  their mail: their conversations keep their other places and stay in
-  All mail. It answers `{deleted}`, the IDs of the labels amplop no
-  longer has.
-
-`label.Service` checks the input (`ValidateName`: not blank, at most
-`MaxNameLength`, 225 characters, Gmail's limit), finds the label and its
-account's labels, refuses a parent that is not one of them, or is the
-label itself or one inside it, then takes an access token and calls the
-`label.Provider` for at most 7 seconds and never into the last 3 of the
-request's 10, as conversation actions do. Whatever the provider did, it
-then lists the account's mailboxes there and saves them with
-`SaveMailboxes`, which writes them as a sync does (`writeMailboxes` in
-`UpdateSyncedMail`, under the sync state's lock, keeping the state): a
-listed mailbox keeps its ID, and one gone is deleted with its
-memberships, so every conversation leaves a deleted label at once. The
-answer is read after that save, so it shows the name as the provider
-saved it, e.g. with Gmail's white space collapsed.
-
-`google.Client` implements the provider. Gmail nests labels by name
-(`Work/Projects`), so the client reads `labels.list` first and works on
-whole names:
-
-- `CreateMailbox` makes `parent/name` with `labels.create`, called once:
-  Gmail may have made the label before failing, and a retry would be
-  refused as taken.
-- `EditMailbox` renames the label with `labels.patch`, then each label
-  whose name starts with its old name and `/`, since Gmail renames only
-  the label patched. Every new name is checked for length before the
-  first call, so a too long name changes nothing. A label whose own name
-  holds `/`, at the top because the member has no label for the level
-  above, keeps that name when moved.
-- `DeleteMailbox` deletes the labels inside, the deepest first, then the
-  label, with `labels.delete`, which takes a label off its messages and
-  deletes none. Gmail's API deletes only the label asked, and its web app
-  deletes those inside too (checked against Gmail,
-  2026-11-16); amplop does as the web app does. A label already gone
-  counts as deleted, so asking again finishes a delete that stopped.
-
-The refusals are field errors, 422 `validation-error`, so a form marks
-the field: at `body.name` a name holding `/` (`label.SeparatorError`), a
-whole name over Gmail's 225 characters or 255 bytes with the names
-above it (Gmail answers 400 and 500, so amplop checks first), a name Gmail
-keeps, e.g. `Inbox` or `All Mail` in any case (Gmail's 400 "Invalid
-label name"), and a name the account has in any case (Gmail's 409); at
-`body.parent` a parent that isn't one. A label not the member's answers
-404 `label-not-found`, an account not theirs 404
-`connected-account-not-found`, an account needing a reconnect 409
-`account-needs-reconnect`, no Google client 409 `gmail-not-configured`,
-and Gmail refusing for its limits or taking too long 503
-`mail-provider-busy` with `Retry-After: 30`. The connected account's
-`allowedActions` lists `change-mail` when its labels can change, by the same
-rule the service applies: Gmail offered and the account usable.
-
-Accepted: a sync that read the mailboxes before a label change and saves
-after it shows the old labels until the next sync. A rename that fails
-part way leaves the labels it had not reached at the top under their
-old names, as Gmail shows a label whose parent is gone; the member can
-move them. A large label tree can outlast a request; asking again
-finishes a delete. The search index keeps a deleted label's ID on its
-messages until they change again, which matches nothing, since a search
-first checks the label is the member's.
 
 ## Search index
 
@@ -3494,11 +3247,14 @@ amplop on a PostgreSQL database of the test's own. It lives
 in `internal/server/apitests`, in a file named for what it tests: the
 handler file whose operations it calls, e.g.
 `connectedaccount_connect_test.go` for `connectedaccount_connect.go`,
-or a part of the server or the kit, e.g. `worker_test.go`. Every test
-there calls `t.Parallel()` itself, so the package's tests run side by
-side, and the package's `TestMain` calls `servertest.Main`. A rule on
-the whole exported contract needs no server and sits in
-`internal/server/contract_test.go`.
+or a part of the server or the kit, e.g. `worker_test.go`. A test whose
+subtests share one deployment across several handler files sits in the
+feature's file, e.g. `conversation_test.go` for the reads of
+`conversation_list.go`, `conversation_places.go`, and
+`conversation_read.go`. Every test there calls `t.Parallel()` itself, so
+the package's tests run side by side, and the package's `TestMain` calls
+`servertest.Main`. A rule on the whole exported contract needs no server
+and sits in `internal/server/contract_test.go`.
 
 A test sets up a deployment with `servertest.NewDeployment`: a database,
 a clock, and Gmail on request, with no process running. It starts copies
@@ -3639,11 +3395,11 @@ every feature of the area, for `server` to mount.
   saved. It reaches a server or a database only through interfaces it
   declares, so its tests need neither.
 - `identityapi` and `mailapi` register their area's operations, each on
-  the group of its access level, e.g. `api.Member()`. A feature built as
-  one service, e.g. `systememail`, is held by its handlers as its
-  `*Service`; for every other feature they declare an interface for what
-  its operations call, e.g. `identityapi`'s `membersService`, so their
-  tests answer with fixed results instead of running the feature's rules.
+  the group of its access level, e.g. `api.Member()`. Handlers hold a
+  feature as its `*Service`, e.g. `systememail` or `conversation`, unless
+  their own tests answer with fixed results instead of running the
+  feature's rules; for those they declare an interface for what its
+  operations call, e.g. `identityapi`'s `membersService`.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its
@@ -3699,9 +3455,9 @@ every feature of the area, for `server` to mount.
   refresh token trade, revocation, and Gmail's `users.getProfile`;
   `outgoingmessage`'s `Provider`: `messages.send` and the check after an
   unanswered send; `mailsync`'s `Provider`, the Gmail reads
-  synchronization makes; `conversation`'s `ThreadChanger`, the
-  thread calls a member's actions make; and `label`'s `Provider`, the
-  label writes. It uses `golang.org/x/oauth2`
+  synchronization makes; `conversation`'s `Provider`, the thread calls a
+  member's actions make and where Gmail's web app shows a conversation;
+  and `label`'s `Provider`, the label writes. It uses `golang.org/x/oauth2`
   and Google's Gmail client, whose types stay inside it; Gmail calls take
   `connectedaccount`'s `AccessToken`. It also implements
   `messagecontent`'s `Provider`, a message's content in full format and

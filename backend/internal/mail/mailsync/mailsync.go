@@ -18,6 +18,8 @@ var (
 	// ErrUnknownMailbox means a saved message names a mailbox the account
 	// does not have, e.g. a Gmail label made since the mailboxes were last
 	// listed. Nothing was written; listing the mailboxes again mends it.
+	// It also wraps the error of that list when it failed; nothing was
+	// written then either.
 	ErrUnknownMailbox = errors.New("message names a mailbox the account does not have")
 	// ErrProviderBusy means the provider kept refusing for its rate limits,
 	// or kept failing, past the retries, or asked to wait longer than a
@@ -258,7 +260,8 @@ type Written struct {
 // it answers a member's request to sync now and reports where each
 // account's sync stands, picks the accounts the minute's schedule syncs,
 // and runs the steps of full syncs and polls, which the jobs package runs
-// in order.
+// in order. It also writes what a member changed at the provider, for
+// conversation actions and label changes.
 type Service struct {
 	storage  Storage
 	accounts *connectedaccount.Service

@@ -1,7 +1,7 @@
 // Package google is the technology package for Google: the OAuth client
 // members connect Gmail with, the checks on the ID token it returns, the
-// Gmail API calls connectedaccount and mailsync need, and the reading of a
-// Gmail message's parts for messagecontent. OAuth and Gmail types stay here;
+// Gmail API calls the mail features need, and the reading of a Gmail
+// message's parts for messagecontent. OAuth and Gmail types stay here;
 // features see their own.
 //
 // google.go builds the client for Google or the emulator; oauth.go asks for
@@ -10,8 +10,11 @@
 // the profile; mailbox.go, messages.go, and history.go read an account's
 // labels, messages, and changes for mailsync, headers.go decodes their
 // headers, and retry.go backs off Gmail's rate limits; transport.go is the
-// HTTP client that carries codes and tokens; receivedpart.go turns a Gmail
-// message's parts into messagecontent's input.
+// HTTP client that carries codes and tokens; content.go reads a message
+// whole and receivedpart.go turns its parts into messagecontent's input;
+// send.go sends for outgoingmessage; thread.go changes a thread's labels
+// for conversation, and webapp.go names where Gmail's web app shows it;
+// label.go creates, edits, and deletes labels for label.
 package google
 
 import (

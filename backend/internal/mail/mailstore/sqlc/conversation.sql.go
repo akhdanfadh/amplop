@@ -562,6 +562,54 @@ func (q *Queries) ListMemberConnectedAccountIDs(ctx context.Context, arg ListMem
 	return items, nil
 }
 
+const listPlaceMailboxes = `-- name: ListPlaceMailboxes :many
+SELECT mb.connected_account_id, mb.id, mb.role, mb.provider_mailbox_id
+FROM mailboxes mb
+JOIN connected_accounts ca ON ca.id = mb.connected_account_id
+WHERE ca.user_id = $1
+    AND (mb.role = ANY ($2::text[]) OR (mb.role IS NULL AND mb.made_by = 'member'))
+ORDER BY mb.connected_account_id, mb.id
+`
+
+type ListPlaceMailboxesParams struct {
+	UserID int64
+	Roles  []string
+}
+
+type ListPlaceMailboxesRow struct {
+	ConnectedAccountID int64
+	ID                 uuid.UUID
+	Role               *string
+	ProviderMailboxID  string
+}
+
+// The member's accounts' mailboxes a conversation change can add to or
+// take out of: those of roles, and the member's own labels.
+func (q *Queries) ListPlaceMailboxes(ctx context.Context, arg ListPlaceMailboxesParams) ([]ListPlaceMailboxesRow, error) {
+	rows, err := q.db.Query(ctx, listPlaceMailboxes, arg.UserID, arg.Roles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlaceMailboxesRow
+	for rows.Next() {
+		var i ListPlaceMailboxesRow
+		if err := rows.Scan(
+			&i.ConnectedAccountID,
+			&i.ID,
+			&i.Role,
+			&i.ProviderMailboxID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoleMailboxIDs = `-- name: ListRoleMailboxIDs :many
 SELECT id FROM mailboxes
 WHERE connected_account_id = ANY ($1::bigint[]) AND role = $2::text
@@ -823,26 +871,4 @@ func (q *Queries) ReadConversationSource(ctx context.Context, arg ReadConversati
 	var i ReadConversationSourceRow
 	err := row.Scan(&i.Provider, &i.Email, &i.ProviderThreadID)
 	return i, err
-}
-
-const readMemberLabelAccount = `-- name: ReadMemberLabelAccount :one
-SELECT mb.connected_account_id
-FROM mailboxes mb
-JOIN connected_accounts ca ON ca.id = mb.connected_account_id
-WHERE mb.id = $1 AND ca.user_id = $2 AND mb.role IS NULL AND mb.made_by = 'member'
-`
-
-type ReadMemberLabelAccountParams struct {
-	ID     uuid.UUID
-	UserID int64
-}
-
-// The account of the member's label, which the member names as a place:
-// a mailbox of theirs with no role that they made. Other mailboxes are
-// places only as views, by role.
-func (q *Queries) ReadMemberLabelAccount(ctx context.Context, arg ReadMemberLabelAccountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, readMemberLabelAccount, arg.ID, arg.UserID)
-	var connected_account_id int64
-	err := row.Scan(&connected_account_id)
-	return connected_account_id, err
 }

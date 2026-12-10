@@ -1,15 +1,5 @@
-// Package conversation holds amplop's conversations: each account's messages
-// that share the provider's thread, as one row of the unified inbox. [Derive]
-// applies the rules that make a thread's row and places, which storage keeps
-// derived for every thread a sync write touches. [Service] lists and reads
-// them for one member, across their connected accounts or one of them.
-//
-// DESIGN: The rules: a draft shows nowhere, which amplop cannot open; a
-// message in Spam or Trash counts only there. A conversation's row is made
-// from its visible messages, the others, or when it has none, from its Spam
-// and Trash ones. One row per conversation, the same in every place, is what
-// the web app's data layer keeps, so a row's date is its newest visible
-// message's in every place, as in Gmail's conversation view.
+// Package conversation lists, reads, and changes a member's conversations:
+// each account's messages that share the provider's thread, as one row.
 package conversation
 
 import (
@@ -22,9 +12,9 @@ import (
 	"amplop/internal/mail/mailsync"
 )
 
-// maxParticipants bounds the senders a row keeps: it shows a few names, and
+// MaxParticipants bounds the senders a row keeps: it shows a few names, and
 // a long thread's would grow without end. amplop's choice.
-const maxParticipants = 10
+const MaxParticipants = 10
 
 // Mailbox is a mailbox a message is in.
 type Mailbox struct {
@@ -74,7 +64,7 @@ type Summary struct {
 	Preview    string
 	LatestFrom []mailsync.Address
 	// Participants are the senders in date order, each address once, at
-	// most maxParticipants.
+	// most [MaxParticipants].
 	Participants []mailsync.Address
 	MessageCount int
 	// Unread is whether a message is not seen; Flagged whether one is
@@ -156,7 +146,7 @@ func participants(messages []Message) []mailsync.Address {
 	for _, m := range messages {
 		for _, a := range m.From {
 			key := keyOf(a)
-			if seen[key] || len(found) == maxParticipants {
+			if seen[key] || len(found) == MaxParticipants {
 				continue
 			}
 			seen[key] = true

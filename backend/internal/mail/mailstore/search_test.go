@@ -139,25 +139,6 @@ func TestSyncedMailSearchJobsThread(t *testing.T) {
 	assert.ElementsMatch(t, thread, deleted)
 }
 
-// A mail action's labels, which [DB.UpdateMessages] writes, name the
-// message they change in one job for the account's member, as a sync's
-// do, so the index follows an archive before the next sync.
-func TestUpdateMessagesSearchJob(t *testing.T) {
-	s := newSyncedMailTest(t).withMailboxes(t)
-	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{
-		syncedMessage("archived"), syncedMessage("kept"),
-	}})
-	saved := s.messages(t, s.account)
-	searchJobs(t, s.conn)
-
-	err := s.db.UpdateMessages(t.Context(), s.account, []mailsync.MessageUpdate{
-		{ProviderID: "archived", MailboxProviderIDs: []string{"Label_1"}, Version: 2},
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, jobsFor(s.member, saved["archived"].ID), searchJobs(t, s.conn))
-}
-
 // A write that changes no message saves no job.
 func TestSyncedMailSearchNoJob(t *testing.T) {
 	s := newSyncedMailTest(t)

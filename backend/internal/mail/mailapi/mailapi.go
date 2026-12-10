@@ -7,6 +7,8 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
 )
 
@@ -22,8 +24,7 @@ const (
 
 // Services holds what mail's operations call. Registering an operation
 // calls none of them, so a field may be nil where no request calls it,
-// e.g. in a test of one feature's operations. The Gmail fields are nil
-// when no Google client is configured, as each says.
+// e.g. in a test of one feature's operations.
 type Services struct {
 	// ConnectedAccounts says whether Gmail is offered, which the
 	// operations of connected accounts, sync-now and the sends ask.
@@ -31,14 +32,9 @@ type Services struct {
 	OutgoingMessages  outgoingMessageService
 	Syncs             *mailsync.Service
 	MessageContent    messageContentService
-	Conversations     conversationService
-	// ConversationActions is nil when no Google client is configured, and
-	// actions then refuse with a 409.
-	ConversationActions conversationActionService
-	Search              searchService
-	// Labels is nil when no Google client is configured, and label changes
-	// then refuse with a 409.
-	Labels labelService
+	Conversations     *conversation.Service
+	Search            searchService
+	Labels            *label.Service
 }
 
 // Register adds mail's operations and tags to api; logger receives what
@@ -53,7 +49,7 @@ func Register(api *httpapi.API, services Services, logger *slog.Logger) {
 	registerConnectedAccounts(api, logger, services.ConnectedAccounts, providers, services.Syncs)
 	registerOutgoingMessages(api, services.OutgoingMessages, providers)
 	registerMessageContent(api, services.MessageContent)
-	registerConversations(api, logger, services.Conversations, services.ConversationActions)
+	registerConversations(api, logger, services.Conversations)
 	registerSearch(api, logger, services.Search)
 	registerLabels(api, services.Labels)
 }

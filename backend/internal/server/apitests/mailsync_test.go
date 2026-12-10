@@ -14,9 +14,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/oauth2"
 	"google.golang.org/api/gmail/v1"
-	"google.golang.org/api/option"
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider/google/googleemulator"
@@ -152,35 +150,6 @@ func labelPlace(t testing.TB, api *servertest.Copy, member *http.Client, name st
 	}
 	require.FailNow(t, "no label "+name)
 	return ""
-}
-
-// mailApp is a second OAuth client at the emulator: the member's own mail
-// app, which changes the mailbox outside amplop, with Gmail's full scope,
-// which deleting a message for good needs.
-var mailApp = googleemulator.Client{
-	ID:           "mail-app.apps.googleusercontent.com",
-	Secret:       "mail-app-secret",
-	RedirectURIs: []string{"http://127.0.0.1/mail-app"},
-}
-
-// gmailAs returns a Gmail client for email at the deployment's emulator,
-// signed in through mailApp, as the member's own mail app is.
-func gmailAs(t testing.TB, deployment *servertest.Deployment, email string) *gmail.Service {
-	t.Helper()
-	base := deployment.Gmail.BaseURL.Scheme + "://" + deployment.Gmail.BaseURL.Host
-	config := oauth2.Config{
-		ClientID:     mailApp.ID,
-		ClientSecret: mailApp.Secret,
-		RedirectURL:  mailApp.RedirectURIs[0],
-		Scopes:       []string{gmail.MailGoogleComScope},
-		Endpoint:     oauth2.Endpoint{AuthURL: base + "/o/oauth2/v2/auth", TokenURL: base + "/oauth2/token"},
-	}
-	back := deployment.Gmail.Consent(t, config.AuthCodeURL("state"), email)
-	token, err := config.Exchange(t.Context(), back.Query().Get("code"))
-	require.NoError(t, err)
-	service, err := gmail.NewService(t.Context(), option.WithHTTPClient(config.Client(t.Context(), token)), option.WithEndpoint(base+"/"))
-	require.NoError(t, err)
-	return service
 }
 
 // A member starts their account's sync now, at most once per window, and
@@ -495,7 +464,9 @@ func TestSyncPoll(t *testing.T) {
 }
 
 // A poll applies every page of the changes Gmail lists, not only the
-// first.
+// first, and a later page's part, which calls Gmail for nothing else,
+// takes a token and lists the labels again for a label made since the
+// poll's first list.
 func TestSyncPollPages(t *testing.T) {
 	t.Parallel()
 
@@ -517,9 +488,8 @@ func TestSyncPollPages(t *testing.T) {
 
 	// When the member stars and unstars one message in another mail app, a
 	// page of history ending unstarred, then stars the other, on the next
-	// page, and the minute's schedule runs. Gmail's records carry a
-	// message's labels as they are now, so only a change on the next page
-	// shows whether it was read.
+	// page. Gmail's records carry a message's labels as they are now, so
+	// only a change on the next page shows whether it was read.
 	mail := gmailAs(t, deployment, alex)
 	for i := range historyPage {
 		change := &gmail.ModifyMessageRequest{AddLabelIds: []string{"STARRED"}}
@@ -531,10 +501,25 @@ func TestSyncPollPages(t *testing.T) {
 	}
 	_, err := mail.Users.Messages.Modify("me", "m2", &gmail.ModifyMessageRequest{AddLabelIds: []string{"STARRED"}}).Do()
 	require.NoError(t, err)
-	syncNow(t, deployment)
 
-	// Then the second page's star is applied.
+	// And when the minute's schedule runs and, while Gmail's reply to the
+	// poll's first list of the labels is held, the member makes a label and
+	// puts the second message in it.
+	held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
+	require.NoError(t, err)
+	held.Accepted(t)
+	label, err := mail.Users.Labels.Create("me", &gmail.Label{Name: "Late"}).Do()
+	require.NoError(t, err)
+	_, err = mail.Users.Messages.Modify("me", "m2", &gmail.ModifyMessageRequest{AddLabelIds: []string{label.Id}}).Do()
+	require.NoError(t, err)
+	held.Release(t)
+	deployment.WaitForJobs(t)
+
+	// Then the second page is applied: its star, and the new label with the
+	// message in it.
 	assert.Equal(t, []string{"Second"}, conversationSubjects(t, api, member, "starred"))
+	assert.Equal(t, []string{"Second"}, conversationSubjects(t, api, member, labelPlace(t, api, member, "Late")))
 }
 
 // The minute's probe of a quiet account records its copy as confirmed at
