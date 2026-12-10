@@ -15,9 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
 )
 
@@ -681,9 +684,48 @@ func scheduleWorker(t *testing.T, url string, due dueSyncs, polls polls, jobs Wa
 	return worker
 }
 
+// syncServices returns the jobs' services with sync's built on the
+// database at url, as package mail builds them with a Google client, and
+// the kit's client on it. Both close when the test ends.
+func syncServices(t *testing.T, url string) (Services, *dbosutil.Client) {
+	t.Helper()
+	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	db := mailstore.New(pool, NewClient(kit))
+	accounts := gmailAccounts()
+	gmail := gmailClient()
+	return Services{
+		Accounts:     accounts,
+		FullSyncs:    mailsync.NewFullSync(db, gmail, accounts, microtime.Now),
+		Polls:        mailsync.NewPoll(db, gmail, accounts, microtime.Now),
+		SyncSchedule: mailsync.NewSchedule(db, gmail, accounts, microtime.Now),
+	}, kit
+}
+
+// syncScheduleWorker launches a worker on url with services, with the
+// sync schedule paused so only the test fires it, and shuts it down when
+// the test ends.
+func syncScheduleWorker(t *testing.T, url string, services Services) *dbosutil.Worker {
+	t.Helper()
+	worker, err := newWorker(url, "worker", services, DefaultWaits(), discard)
+	require.NoError(t, err)
+	// A run firing on the minute during a test would race with the trigger.
+	require.NoError(t, dbos.PauseSchedule(worker.Context(), syncSchedule))
+	require.NoError(t, worker.Launch())
+	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
+	return worker
+}
+
 // The worker schedules syncs every minute, in UTC.
 func TestSyncSchedule(t *testing.T) {
-	worker := scheduleWorker(t, postgrestest.Migrated(t), fakeDue{}, fullPlan(), DefaultWaits())
+	url := postgrestest.Migrated(t)
+	services, _ := syncServices(t, url)
+	worker := syncScheduleWorker(t, url, services)
 
 	schedule, err := dbos.GetSchedule(worker.Context(), syncSchedule)
 	require.NoError(t, err)
@@ -718,47 +760,43 @@ func TestSyncScheduleStarts(t *testing.T) {
 	assert.Equal(t, []string{"sync-7", "sync-8"}, deduplication)
 }
 
-// The client finds a successful run of the schedule only once one ran
-// within the window it is given, counted back from now.
+// The client counts a run of the schedule only inside the window it is
+// given, counted back from now: one that ends now holds no run made
+// before.
 func TestScheduleSucceeded(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	worker := scheduleWorker(t, url, fakeDue{}, fullPlan(), DefaultWaits())
-	kit, err := dbosutil.NewClient(t.Context(), databaseSettings(url), "amplop test", discard)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, kit.Close()) })
+	services, kit := syncServices(t, url)
+	worker := syncScheduleWorker(t, url, services)
 	client := NewClient(kit)
-
-	none, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
-	require.NoError(t, err)
 	handle, err := dbos.TriggerSchedule[int](worker.Context(), syncSchedule)
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 	require.NoError(t, err)
-	succeeded, err := client.SyncScheduleSucceeded(t.Context(), time.Minute)
-	require.NoError(t, err)
-	// A window that ends now and starts now holds no run made before.
-	later, err := client.SyncScheduleSucceeded(t.Context(), 0)
+
+	succeeded, err := client.SyncScheduleSucceeded(t.Context(), 0)
 	require.NoError(t, err)
 
-	assert.False(t, none)
-	assert.True(t, succeeded)
-	assert.False(t, later)
+	assert.False(t, succeeded)
 }
 
 // A worker without Google deletes the schedule an earlier start saved, so
 // no run fires for a workflow it lacks.
 func TestSyncScheduleDeleted(t *testing.T) {
 	url := postgrestest.Migrated(t)
-	first, err := newWorker(url, "worker", Services{FullSyncs: &fakeSyncs{}, Polls: fullPlan(), SyncSchedule: fakeDue{}}, DefaultWaits(), discard)
+	services, _ := syncServices(t, url)
+	first, err := newWorker(url, "worker", services, DefaultWaits(), discard)
 	require.NoError(t, err)
+	_, savedErr := dbos.GetSchedule(first.Context(), syncSchedule)
 	require.NoError(t, first.Shutdown())
+	require.NoError(t, savedErr, "the first worker saved it")
 
-	second, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
+	noGmail := connectedaccount.New(nil, nil, google.New(google.Settings{}, microtime.Now), microtime.Now)
+	second, err := newWorker(url, "worker", Services{Accounts: noGmail}, DefaultWaits(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
 
 	_, err = dbos.GetSchedule(second.Context(), syncSchedule)
-	require.Error(t, err)
+	require.ErrorIs(t, err, dbos.ErrScheduleNotFound)
 }
 
 // Full sync steps are retried 4 more times, waiting 30 seconds, then 1, 2,

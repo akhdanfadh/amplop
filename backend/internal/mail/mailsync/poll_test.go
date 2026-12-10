@@ -211,6 +211,46 @@ func TestPollParts(t *testing.T) {
 	assert.Len(t, pageParts(ChangePage{}), 1)
 }
 
+// A poll's state is the one it expects only at its position, and complete
+// or, during a copy, running at the copy's generation.
+func TestPollFromHolds(t *testing.T) {
+	duringCopy := PollFrom{Scope: PollDuringCopy, Position: "100", Generation: 2}
+	for name, tc := range map[string]struct {
+		from  PollFrom
+		state SyncState
+		holds bool
+	}{
+		"complete":                      {from: complete100, state: SyncState{Status: StatusComplete, Generation: 2, Position: "100"}, holds: true},
+		"complete, the position moved":  {from: complete100, state: SyncState{Status: StatusComplete, Generation: 2, Position: "150"}},
+		"complete, running a copy":      {from: complete100, state: SyncState{Status: StatusRunning, Generation: 2, Position: "100"}},
+		"during a copy":                 {from: duringCopy, state: SyncState{Status: StatusRunning, Generation: 2, Position: "100"}, holds: true},
+		"during a copy, complete":       {from: duringCopy, state: SyncState{Status: StatusComplete, Generation: 2, Position: "100"}},
+		"during a copy, a newer one":    {from: duringCopy, state: SyncState{Status: StatusRunning, Generation: 3, Position: "100"}},
+		"during a copy, position moved": {from: duringCopy, state: SyncState{Status: StatusRunning, Generation: 2, Position: "150"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.holds, tc.from.holds(tc.state))
+		})
+	}
+}
+
+// A message or update naming a mailbox the provider no longer lists keeps
+// only the mailboxes it lists, and what it was given stays as it was.
+func TestPollKnownMailboxes(t *testing.T) {
+	saved := []Message{{ProviderID: "m1", MailboxProviderIDs: []string{"INBOX", "Label_gone"}}}
+	updated := []MessageUpdate{{ProviderID: "m2", MailboxProviderIDs: []string{"Label_gone", "Label_work"}}}
+
+	keptSaved, keptUpdated := withKnownMailboxes(pollMailboxes, saved, updated)
+	noneSaved, noneUpdated := withKnownMailboxes([]Mailbox{}, saved, updated)
+
+	assert.Equal(t, []string{"INBOX"}, keptSaved[0].MailboxProviderIDs)
+	assert.Equal(t, []string{"Label_work"}, keptUpdated[0].MailboxProviderIDs)
+	assert.Empty(t, noneSaved[0].MailboxProviderIDs)
+	assert.Empty(t, noneUpdated[0].MailboxProviderIDs)
+	assert.Equal(t, []string{"INBOX", "Label_gone"}, saved[0].MailboxProviderIDs)
+	assert.Equal(t, []string{"Label_gone", "Label_work"}, updated[0].MailboxProviderIDs)
+}
+
 // A part out of range writes nothing.
 func TestPollPartRange(t *testing.T) {
 	p, _ := newPollTest(&fakeProvider{mailboxes: pollMailboxes})

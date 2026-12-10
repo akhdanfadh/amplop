@@ -2,6 +2,7 @@ package apitests
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/microtime"
 )
 
 // The Google calls the connected account tests count.
@@ -69,6 +71,7 @@ type listedAccount struct {
 	Sync                struct {
 		Status       string
 		LastSyncedAt *time.Time `json:"lastSyncedAt"`
+		Failure      *string
 	}
 }
 
@@ -349,37 +352,44 @@ func TestConnectedAccountToken(t *testing.T) {
 	})
 }
 
-// A full sync whose member is deactivated while Gmail answers its read
-// copies what it read, but does not complete: its later steps write only
-// amplop's data, and each asks first whether the account's work may still
-// run, so it neither marks the sync complete nor deletes mail the read did
-// not list.
+// A full sync whose member is deactivated while Gmail answers its read of
+// a page copies that page, read while the account could sync, and then
+// asks Gmail nothing more: the next page's token is refused, and the sync
+// goes back to waiting.
 func TestConnectedAccountDeactivatedDuringSync(t *testing.T) {
 	t.Parallel()
 
-	// Given a member's first full sync, its read of the message list held.
-	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	// Given a member's first full sync of two pages, its read of the first
+	// held. The messages are dated newest first, so the last is the second
+	// page's.
+	const alex = "alex@example.com"
+	seed := googleemulator.Seed{Users: []googleemulator.User{{Email: alex, Name: "Alex"}}}
+	for i := range listPage + 1 {
+		seed.Messages = append(seed.Messages, googleemulator.Message{
+			ID: fmt.Sprintf("m%03d", i), Mailbox: alex, From: "blair@example.com", Subject: fmt.Sprintf("Message %d", i),
+			Received: microtime.Now().Add(-time.Duration(i) * time.Minute),
+		})
+	}
+	secondPage := messagesPath + "/" + seed.Messages[listPage].ID
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &seed})
 	api := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
 	member, admin := deployment.Member(t), deployment.Admin(t)
 	held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath)
-	require.Equal(t, "connected", connectAs(t, deployment, api, member, connectedAccountsPath+"/google", "alex@example.com"))
-	account := listAccounts(t, api, member)[0].ID
+	account := connectGmail(t, deployment, api, member)
 	held.Accepted(t)
 
 	// When an administrator deactivates the member, and Gmail's answer
 	// arrives.
 	deactivated := post(t, admin, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(memberID(t, deployment, servertest.MemberEmail), 10), "deactivate").String(), "")
+	listed := deployment.Gmail.Requests(http.MethodGet, messagesPath)
 	held.Release(t)
-	deployment.WaitForJobs(t)
+	status := waitForSyncEnd(t, deployment, account, "running")
 
-	// Then the sync stopped where the deactivation found it: still waiting,
-	// with the page whose read began before the deactivation copied. Any
-	// other ending, e.g. a failure before the stop, fails the test.
+	// Then the first page is copied, no page is listed after it, and the
+	// sync waits. Any other ending, e.g. a failure, fails the test.
 	require.Equal(t, http.StatusOK, deactivated.StatusCode)
-	var status string
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT status FROM sync_states WHERE connected_account_id = $1", account).Scan(&status))
+	assert.Equal(t, listed, deployment.Gmail.Requests(http.MethodGet, messagesPath), "no second page listed")
+	assert.Zero(t, deployment.Gmail.Requests(http.MethodGet, secondPage), "no second page fetched")
+	assert.Equal(t, listPage, messageCount(t, deployment, account))
 	assert.Equal(t, "waiting", status)
-	var copied int
-	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM messages WHERE connected_account_id = $1", account).Scan(&copied))
-	assert.Equal(t, 1, copied, "alex's one message, in the page requested before the deactivation")
 }

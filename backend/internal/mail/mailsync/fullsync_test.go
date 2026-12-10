@@ -608,6 +608,25 @@ func TestFullSyncErrors(t *testing.T) {
 	}
 }
 
+// A full sync step writes only while the account runs at the step's
+// generation.
+func TestFullSyncIsRunning(t *testing.T) {
+	run := Run{Generation: 2}
+	for name, tc := range map[string]struct {
+		state   SyncState
+		running bool
+	}{
+		"running":        {state: SyncState{Status: StatusRunning, Generation: 2}, running: true},
+		"a newer one":    {state: SyncState{Status: StatusRunning, Generation: 3}},
+		"ended waiting":  {state: SyncState{Status: StatusWaiting, Generation: 2}},
+		"ended complete": {state: SyncState{Status: StatusComplete, Generation: 2}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.running, isRunning(tc.state, run))
+		})
+	}
+}
+
 // A full sync that already ended, e.g. back to waiting, writes nothing
 // more, though its generation is still the account's.
 func TestFullSyncEnded(t *testing.T) {
