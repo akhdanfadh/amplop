@@ -198,7 +198,8 @@ func (s *Service) ReadChanges(ctx context.Context, accountID int64, position, pa
 // name. The last part of the last page records the position after it,
 // and for [PollComplete] the sync as finished now without a failure. A
 // message saved takes the account's generation, so the sweep of a running
-// full sync keeps it. It reports whether more parts follow, and returns
+// full sync keeps it. Only a part that calls the provider stops for a
+// stopped account. It reports whether more parts follow, and returns
 // [ErrSuperseded] when the account is no longer as from expects.
 func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFrom, pageToken string, page ChangePage, part int) (bool, error) {
 	parts := pageParts(page)
@@ -208,17 +209,16 @@ func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFr
 	work := parts[part]
 	listMailboxes := pageToken == "" && part == 0
 
-	// 1. Stop for a stopped account before any provider call or write:
-	// with a token when the part calls the provider.
+	// 1. Take an access token when the part calls the provider, which
+	// stops a stopped account before the call. A part that only writes
+	// takes none, as in DeleteEarlier.
 	var token connectedaccount.AccessToken
 	var err error
 	if listMailboxes || len(work.fetch) > 0 {
 		token, err = s.accounts.Token(ctx, accountID)
-	} else {
-		err = s.accounts.Check(ctx, accountID)
-	}
-	if err != nil {
-		return false, err
+		if err != nil {
+			return false, err
+		}
 	}
 
 	// 2. List the mailboxes on the first part of the first page.

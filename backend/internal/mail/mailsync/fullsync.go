@@ -179,16 +179,11 @@ func (s *Service) CopyPage(ctx context.Context, accountID int64, run Run, pageTo
 // DeleteEarlier deletes up to deleteBatch of account accountID's messages
 // that no step of run saved: the provider no longer has them. It reports
 // whether more may be left, and returns [ErrSuperseded] when run is no
-// longer the account's full sync, or a stop error of
-// [connectedaccount.Service.Check] when its provider work stopped.
+// longer the account's full sync.
 func (s *Service) DeleteEarlier(ctx context.Context, accountID int64, run Run) (bool, error) {
-	// 1. Stop for a stopped account before deleting anything, so a member
-	// deactivated after the last page keeps their copy as it was.
-	if err := s.accounts.Check(ctx, accountID); err != nil {
-		return false, err
-	}
-
-	// 2. Delete a batch, while the run is still the account's.
+	// No stop check: the step calls no provider, so an account stopped just
+	// before it ends as one stopped just after, and the next token refuses
+	// the provider's calls.
 	written, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
 		if !isRunning(current, run) {
 			return Change{}, ErrSuperseded
@@ -203,17 +198,9 @@ func (s *Service) DeleteEarlier(ctx context.Context, accountID int64, run Run) (
 
 // FinishFullSync records account accountID's full sync run as complete,
 // and the last sync as finished now, without a failure. It returns
-// [ErrSuperseded] when run is no longer the account's full sync, or a stop
-// error of [connectedaccount.Service.Check] when its provider work
-// stopped.
+// [ErrSuperseded] when run is no longer the account's full sync.
 func (s *Service) FinishFullSync(ctx context.Context, accountID int64, run Run) error {
-	// 1. Stop for a stopped account before recording the sync complete, so
-	// it ends waiting whichever step it reached.
-	if err := s.accounts.Check(ctx, accountID); err != nil {
-		return err
-	}
-
-	// 2. Record it complete, while the run is still the account's.
+	// No stop check, as in DeleteEarlier.
 	_, err := s.storage.UpdateSyncedMail(ctx, accountID, func(current SyncState) (Change, error) {
 		// Read once the state is locked (package README, "One lock").
 		state, err := fullSyncFinished(current, run, s.now().UTC())

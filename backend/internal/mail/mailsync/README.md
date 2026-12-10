@@ -55,8 +55,8 @@ sequenceDiagram
 ```
 
 The order of the steps, their names, and their retries are `mailjobs`' (`mailjobs/mailsync.go`), since DBOS saves each step's result under its name and a resumed run reads them back.
-Each step that calls the provider takes its own access token from `connectedaccount.Service.Token`, so a stopped account stops at its next step and no saved step result holds a token.
-A step that writes only amplop's data asks `connectedaccount.Service.Check`, which reads the same stop without calling the provider.
+Only a step that calls the provider takes an access token, from `connectedaccount.Service.Token`, so a stopped account stops at the next such step and no saved step result holds a token.
+The others take none; `DeleteEarlier`'s comment says why.
 
 ## Why it works this way
 

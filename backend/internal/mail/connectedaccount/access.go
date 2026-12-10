@@ -188,25 +188,6 @@ func (s *Service) refused(accountID int64, token AccessToken) {
 	}
 }
 
-// Check returns nil when provider work may still run for account
-// accountID: the account exists, needs no reconnect, its member is active,
-// and its refresh token opens. It asks Google nothing, so it suits a step
-// that only writes amplop's own data. It returns the same stop errors as
-// [Service.Token]: [ErrNotConfigured], [ErrNotFound], [ErrDeactivated],
-// [ErrNeedsReconnect], or [ErrTokenUnreadable]; any other error is
-// storage's.
-func (s *Service) Check(ctx context.Context, accountID int64) error {
-	if _, err := s.configured(); err != nil {
-		return err
-	}
-	state, err := s.read(ctx, accountID)
-	if err != nil {
-		return err
-	}
-	_, err = s.open(state.UserID, accountID, state.Credential)
-	return err
-}
-
 // token is one attempt of [Service.Token] with provider, returning
 // [ErrCredentialChanged] when the credential it read changed before it
 // could write.
