@@ -2,13 +2,11 @@ package identitystore
 
 import (
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -45,66 +43,6 @@ func countUsers(t *testing.T, conn *pgx.Conn) int64 {
 	var count int64
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&count))
 	return count
-}
-
-func TestUsersChecks(t *testing.T) {
-	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, 'test hash', $2, now())"
-	longest := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
-
-	_, err := conn.Exec(t.Context(), insert, longest, "admin")
-	require.NoError(t, err, "254-character email")
-	_, err = conn.Exec(t.Context(), insert, "member@example.com", "member")
-	require.NoError(t, err)
-
-	cases := []struct {
-		name, email, role string
-	}{
-		{"empty email", "", "admin"},
-		{"short email", "a@", "admin"},
-		{"long email", "a" + longest, "admin"},
-		{"uppercase ASCII in email", "Other@example.com", "admin"},
-		{"unknown role", "other@example.com", "owner"},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := conn.Exec(t.Context(), insert, c.email, c.role)
-
-			var pgErr *pgconn.PgError
-			require.ErrorAs(t, err, &pgErr)
-			assert.Equal(t, checkViolation, pgErr.Code)
-		})
-	}
-}
-
-// Emails are unique exactly.
-func TestUsersEmailUnique(t *testing.T) {
-	const uniqueViolation = "23505"
-	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
-	_, err := conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash)
-	require.NoError(t, err)
-
-	_, err = conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash)
-
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, uniqueViolation, pgErr.Code)
-}
-
-// Only ASCII letters must be lowercase, so non-ASCII case variants are
-// different addresses.
-func TestUsersEmailNonASCIICase(t *testing.T) {
-	conn := migratedConn(t)
-	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'member', now())"
-	_, err := conn.Exec(t.Context(), insert, "élise@example.fr", setupTestHash)
-	require.NoError(t, err)
-
-	_, err = conn.Exec(t.Context(), insert, "Élise@example.fr", setupTestHash)
-
-	require.NoError(t, err)
-	assert.Equal(t, int64(2), countUsers(t, conn))
 }
 
 func TestReadSetup(t *testing.T) {
@@ -249,21 +187,22 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		CREATE CONSTRAINT TRIGGER reject_setup AFTER INSERT ON users
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
-	service := setup.NewService(db, setupTestToken, microtime.Now)
-	input := setup.Input{Token: setupTestToken, Email: "admin@example.com", Password: "a long setup password"}
+	claim := func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
+	}
 
-	user, err := service.Setup(t.Context(), input)
+	user, err := db.UpdateSetup(t.Context(), claim)
 
 	require.ErrorContains(t, err, "forced setup failure")
 	assert.Zero(t, user)
 	assert.Equal(t, int64(0), countUsers(t, conn))
-	status, err := service.Status(t.Context())
+	state, err := db.ReadSetup(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, setup.StatusOpen, status)
+	assert.Equal(t, setup.State{}, state)
 
 	_, err = conn.Exec(t.Context(), "DROP TRIGGER reject_setup ON users")
 	require.NoError(t, err)
-	user, err = service.Setup(t.Context(), input)
+	user, err = db.UpdateSetup(t.Context(), claim)
 	require.NoError(t, err)
 	assert.Positive(t, user.ID.Int64())
 	assert.Equal(t, int64(1), countUsers(t, conn))

@@ -49,7 +49,9 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
 	accounts := account.New(db)
-	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{Token: setupTestToken, Email: "alice@example.com", Password: codeSignInPassword})
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "alice@example.com", PasswordHash: hashPassword(t, codeSignInPassword), CreatedAt: microtime.Now()}, nil
+	})
 	require.NoError(t, err)
 	f := &codeFixture{db: db, conn: conn, userID: user.ID.Int64(), now: microtime.Now().UTC()}
 	clock := func() time.Time { return f.now }
