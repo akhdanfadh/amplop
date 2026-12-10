@@ -75,7 +75,7 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if revision, err := checkSettings(saved, outgoing.RequireTested); err != nil {
+	if revision, err := CheckSettings(saved, outgoing.RequireTested); err != nil {
 		return revision, err
 	}
 
@@ -142,10 +142,10 @@ func withheld(err error, private bool) error {
 	return &copied
 }
 
-// checkSettings returns [ErrNotConfigured] when saved is nil, and
+// CheckSettings returns [ErrNotConfigured] when saved is nil, and
 // [ErrNotTested] when requireTested is set and saved has not passed a test.
 // It returns the revision of saved, 0 when nil, with either error.
-func checkSettings(saved *Record, requireTested bool) (int64, error) {
+func CheckSettings(saved *Record, requireTested bool) (int64, error) {
 	if saved == nil {
 		return 0, ErrNotConfigured
 	}

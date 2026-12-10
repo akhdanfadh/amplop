@@ -26,6 +26,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // ========================
@@ -125,7 +126,7 @@ func TestCreateFirstAdmin(t *testing.T) {
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"id":7,"email":"admin@example.com"}}`, response.Body.String())
 	assert.Equal(t, []setup.Input{{
-		Token: "test-only-setup-token-for-http-tests", Email: "Admin@Example.COM", Password: "a long setup password",
+		Token: sensitive.NewText("test-only-setup-token-for-http-tests"), Email: "Admin@Example.COM", Password: sensitive.NewText("a long setup password"),
 	}}, accounts.created)
 
 	// Setup signs the new administrator in, with enrollment access only.
@@ -346,7 +347,7 @@ func TestSetupPasswordBounds(t *testing.T) {
 
 		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 		require.Len(t, accounts.created, 1)
-		assert.Equal(t, password, accounts.created[0].Password)
+		assert.Equal(t, password, accounts.created[0].Password.Reveal())
 	}
 }
 
@@ -358,8 +359,8 @@ func TestSetupFieldAliases(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	require.Len(t, accounts.created, 1)
-	assert.Equal(t, setupHTTPToken, accounts.created[0].Token)
-	assert.Equal(t, "a long setup password", accounts.created[0].Password)
+	assert.Equal(t, setupHTTPToken, accounts.created[0].Token.Reveal())
+	assert.Equal(t, "a long setup password", accounts.created[0].Password.Reveal())
 }
 
 func TestSetupDuplicateFields(t *testing.T) {

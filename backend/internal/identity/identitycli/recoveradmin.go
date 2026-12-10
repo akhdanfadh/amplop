@@ -23,7 +23,7 @@ import (
 
 type adminRecovery interface {
 	Administrator(context.Context, string) (account.User, error)
-	Recover(context.Context, string, string) error
+	Recover(context.Context, string, sensitive.Text) error
 	NoticeBlocker(context.Context) (recovery.NoticeOutcome, error)
 }
 
@@ -132,37 +132,41 @@ func recoveryError(err error) error {
 	return errors.New("administrator recovery failed; success is unconfirmed")
 }
 
-func (c Console) password() (string, error) {
+func (c Console) password() (sensitive.Text, error) {
 	if c.ReadPassword == nil {
-		return recoveryLine(c.Input)
+		line, err := recoveryLine(c.Input)
+		if err != nil {
+			return sensitive.Text{}, err
+		}
+		return sensitive.NewText(line), nil
 	}
 	first, err := c.secret("New password: ")
 	if err != nil {
-		return "", err
+		return sensitive.Text{}, err
 	}
 	second, err := c.secret("Repeat password: ")
 	if err != nil {
-		return "", err
+		return sensitive.Text{}, err
 	}
-	if first != second {
-		return "", errors.New("passwords do not match; nothing changed")
+	if first.Reveal() != second.Reveal() {
+		return sensitive.Text{}, errors.New("passwords do not match; nothing changed")
 	}
 	return first, nil
 }
 
-func (c Console) secret(prompt string) (string, error) {
+func (c Console) secret(prompt string) (sensitive.Text, error) {
 	if _, err := fmt.Fprint(c.Output, prompt); err != nil {
-		return "", errors.New("could not write password prompt")
+		return sensitive.Text{}, errors.New("could not write password prompt")
 	}
 	password, err := c.ReadPassword()
 	_, writeErr := fmt.Fprintln(c.Output)
 	if err != nil {
-		return "", errors.New("could not read password")
+		return sensitive.Text{}, errors.New("could not read password")
 	}
 	if writeErr != nil {
-		return "", errors.New("could not write password prompt")
+		return sensitive.Text{}, errors.New("could not write password prompt")
 	}
-	return password.Reveal(), nil
+	return password, nil
 }
 
 func recoveryLine(input io.Reader) (string, error) {

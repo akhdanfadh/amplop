@@ -92,9 +92,9 @@ type setupThrottle interface {
 
 // newSetup is the request body. Huma checks its fields before calling Setup.
 type newSetup struct {
-	Token    string `json:"token" writeOnly:"true"`
-	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
-	Password string `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
+	Token    httpapi.SecretText `json:"token" writeOnly:"true"`
+	Email    string             `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
 }
 
 // setupInput combines setup fields with the requesting browser's details.
@@ -145,9 +145,9 @@ func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput
 
 	// 2. Claim setup. A failure keeps the attempt, so it counts.
 	user, err := h.service.Setup(ctx, setup.Input{
-		Token:    in.Body.Token,
+		Token:    in.Body.Token.Text,
 		Email:    in.Body.Email,
-		Password: in.Body.Password,
+		Password: in.Body.Password.Text,
 	})
 	if err != nil {
 		return nil, firstAdminProblem(err)

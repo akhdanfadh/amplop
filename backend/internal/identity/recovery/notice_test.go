@@ -13,15 +13,16 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 )
 
 var noticeRecoveredAt = time.Date(2026, 11, 3, 11, 16, 0, 0, time.UTC)
 
 // IDs of the accounts in these tests: [recoveredID] was recovered,
 // otherAdminID is another administrator.
-const (
-	recoveredID  int64 = 7
-	otherAdminID int64 = 8
+var (
+	recoveredID  = memberid.From(7)
+	otherAdminID = memberid.From(8)
 )
 
 // noticeUser is an account in [noticeMemory].
@@ -33,12 +34,12 @@ type noticeUser struct {
 // noticeMemory answers a recovery notice's reads from users by ID and the
 // active administrators, or with readErr.
 type noticeMemory struct {
-	users   map[int64]noticeUser
-	admins  []int64
+	users   map[memberid.ID]noticeUser
+	admins  []memberid.ID
 	readErr error
 }
 
-func (m *noticeMemory) ReadRecoveryNotice(_ context.Context, recoveredID, recipientID int64) (NoticeState, error) {
+func (m *noticeMemory) ReadRecoveryNotice(_ context.Context, recoveredID, recipientID memberid.ID) (NoticeState, error) {
 	if m.readErr != nil {
 		return NoticeState{}, m.readErr
 	}
@@ -53,7 +54,7 @@ func (m *noticeMemory) ReadRecoveryNotice(_ context.Context, recoveredID, recipi
 	}, nil
 }
 
-func (m *noticeMemory) ListActiveAdministrators(context.Context) ([]int64, error) {
+func (m *noticeMemory) ListActiveAdministrators(context.Context) ([]memberid.ID, error) {
 	return m.admins, m.readErr
 }
 
@@ -72,11 +73,11 @@ func (m *noticeMailer) Send(_ context.Context, outgoing systememail.Outgoing) (i
 // both active.
 func twoAdmins() *noticeMemory {
 	return &noticeMemory{
-		users: map[int64]noticeUser{
+		users: map[memberid.ID]noticeUser{
 			recoveredID:  {email: "admin@example.com", active: true},
 			otherAdminID: {email: "other@example.com", active: true},
 		},
-		admins: []int64{recoveredID, otherAdminID},
+		admins: []memberid.ID{recoveredID, otherAdminID},
 	}
 }
 
@@ -89,7 +90,7 @@ func TestRecoveryNoticeAdministrators(t *testing.T) {
 	admins, err := testNotices(twoAdmins(), &noticeMailer{}).Administrators(t.Context())
 	require.NoError(t, err)
 
-	assert.Equal(t, []int64{recoveredID, otherAdminID}, admins)
+	assert.Equal(t, []memberid.ID{recoveredID, otherAdminID}, admins)
 }
 
 // A failed list is returned, to be retried.

@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 )
 
 // recoveredAt is when [recoveredID] was recovered in these tests.
@@ -53,7 +54,7 @@ type sendResult struct {
 	err     error
 }
 
-func (f *fakeNotices) Administrators(ctx context.Context) ([]int64, error) {
+func (f *fakeNotices) Administrators(ctx context.Context) ([]memberid.ID, error) {
 	f.mu.Lock()
 	f.lists++
 	f.mu.Unlock()
@@ -62,10 +63,15 @@ func (f *fakeNotices) Administrators(ctx context.Context) ([]int64, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return slices.Clone(f.admins), f.listErr
+	admins := []memberid.ID{}
+	for _, id := range f.admins {
+		admins = append(admins, memberid.From(id))
+	}
+	return admins, f.listErr
 }
 
-func (f *fakeNotices) Send(ctx context.Context, recovered int64, at time.Time, recipientID int64) (recovery.NoticeOutcome, error) {
+func (f *fakeNotices) Send(ctx context.Context, recoveredMember memberid.ID, at time.Time, recipient memberid.ID) (recovery.NoticeOutcome, error) {
+	recovered, recipientID := recoveredMember.Int64(), recipient.Int64()
 	f.mu.Lock()
 	f.sends = append(f.sends, recipientID)
 	f.recoveries = append(f.recoveries, RecoveryNoticeInput{UserID: recovered, RecoveredAt: at})

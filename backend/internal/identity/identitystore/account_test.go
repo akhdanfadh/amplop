@@ -17,7 +17,7 @@ import (
 func TestReadCredentials(t *testing.T) {
 	db, _ := setupStorage(t)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
 	})
 	require.NoError(t, err)
 

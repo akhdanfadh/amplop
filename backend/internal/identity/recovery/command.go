@@ -24,7 +24,7 @@ func NewCommand(storage recoveryStore, now func() time.Time) *Command {
 
 // Recover replaces an administrator's password and removes old authentication data.
 // Administrator access requires fresh TOTP enrollment through the web app.
-func (s *Command) Recover(ctx context.Context, email, password string) error {
+func (s *Command) Recover(ctx context.Context, email string, password sensitive.Text) error {
 	// 1. Refuse a target that is not an administrator.
 	user, err := s.Administrator(ctx, email)
 	if err != nil {
@@ -32,23 +32,23 @@ func (s *Command) Recover(ctx context.Context, email, password string) error {
 	}
 
 	// 2. Refuse a password that breaks the rule.
-	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
+	if err := account.ValidatePassword(password); err != nil {
 		return err
 	}
 
 	// 3. Finish Argon2id before acquiring the user lock.
-	hash, err := passwordhash.New(ctx, sensitive.NewText(password))
+	hash, err := passwordhash.New(ctx, password)
 	if err != nil {
 		return err
 	}
 
 	// 4. Under the user's lock, check the role again and replace the
 	// password.
-	return s.storage.UpdateRecovery(ctx, user.ID.Int64(), func(user account.User) (Change, error) {
+	return s.storage.UpdateRecovery(ctx, user.ID, func(user account.User) (Change, error) {
 		if user.Role != account.RoleAdmin {
 			return Change{}, ErrForbidden
 		}
-		return Change{PasswordHash: hash.Reveal(), At: s.now().UTC()}, nil
+		return Change{PasswordHash: hash, At: s.now().UTC()}, nil
 	})
 }
 

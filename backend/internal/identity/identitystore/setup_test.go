@@ -12,9 +12,11 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/setup"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -72,7 +74,7 @@ func TestUpdateSetup(t *testing.T) {
 	service := setup.New(db, setupTestToken, func() time.Time { return setupAt })
 
 	user, err := service.Setup(t.Context(), setup.Input{
-		Token: setupTestToken, Email: " ADMIN@Example.COM ", Password: "a long setup password",
+		Token: sensitive.NewText(setupTestToken), Email: " ADMIN@Example.COM ", Password: sensitive.NewText("a long setup password"),
 	})
 
 	require.NoError(t, err)
@@ -100,7 +102,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 	var first account.User
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) (err error) {
 		first, err = db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-			return setup.Admin{Email: "first@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, pause()
+			return setup.Admin{Email: "first@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, pause()
 		})
 		return err
 	})
@@ -119,7 +121,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 			if state.AdminExists {
 				return setup.Admin{}, setup.ErrDone
 			}
-			return setup.Admin{Email: "second@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
+			return setup.Admin{Email: "second@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
 		})
 		return err
 	}, "second claim did not wait on the table lock")
@@ -142,7 +144,7 @@ func TestSetupConcurrent(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			results[i].user, results[i].err = service.Setup(t.Context(), setup.Input{
-				Token: setupTestToken, Email: email, Password: "a long setup password",
+				Token: sensitive.NewText(setupTestToken), Email: email, Password: sensitive.NewText("a long setup password"),
 			})
 		})
 	}
@@ -169,7 +171,7 @@ func TestUpdateSetupRejected(t *testing.T) {
 	rejected := errors.New("claim rejected")
 
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, rejected
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, rejected
 	})
 
 	require.ErrorIs(t, err, rejected)
@@ -188,7 +190,7 @@ func TestUpdateSetupCommitFailure(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_setup();`)
 	require.NoError(t, err)
 	claim := func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
 	}
 
 	user, err := db.UpdateSetup(t.Context(), claim)

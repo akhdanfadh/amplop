@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
@@ -84,9 +83,9 @@ func TestSetup(t *testing.T) {
 	storage := &fakeStorage{}
 	service := New(storage, testSetupToken, setupClock)
 	input := Input{
-		Token:    testSetupToken,
+		Token:    sensitive.NewText(testSetupToken),
 		Email:    " \tADMIN@Example.COM \t",
-		Password: "a long setup password",
+		Password: sensitive.NewText("a long setup password"),
 	}
 
 	user, err := service.Setup(t.Context(), input)
@@ -97,7 +96,7 @@ func TestSetup(t *testing.T) {
 	assert.Equal(t, user.Email, storage.saved.Email)
 	assert.Equal(t, setupNow, storage.saved.CreatedAt)
 
-	match, err := passwordhash.From(storage.saved.PasswordHash).Verify(t.Context(), sensitive.NewText(input.Password))
+	match, err := storage.saved.PasswordHash.Verify(t.Context(), input.Password)
 	require.NoError(t, err)
 	assert.True(t, match)
 
@@ -108,7 +107,7 @@ func TestSetup(t *testing.T) {
 
 func TestSetupEmail(t *testing.T) {
 	storage := &fakeStorage{}
-	input := Input{Token: testSetupToken, Email: "Mixed.Case+Tag@Example.COM", Password: "a long setup password"}
+	input := Input{Token: sensitive.NewText(testSetupToken), Email: "Mixed.Case+Tag@Example.COM", Password: sensitive.NewText("a long setup password")}
 
 	user, err := New(storage, testSetupToken, setupClock).Setup(t.Context(), input)
 
@@ -120,7 +119,7 @@ func TestSetupEmail(t *testing.T) {
 
 func TestSetupInvalidEmail(t *testing.T) {
 	storage := &fakeStorage{}
-	input := Input{Token: testSetupToken, Email: "Admin <admin@example.com>", Password: "a long setup password"}
+	input := Input{Token: sensitive.NewText(testSetupToken), Email: "Admin <admin@example.com>", Password: sensitive.NewText("a long setup password")}
 
 	user, err := New(storage, testSetupToken, setupClock).Setup(t.Context(), input)
 
@@ -134,7 +133,7 @@ func TestSetupClaimedWhileHashing(t *testing.T) {
 	service := New(storage, testSetupToken, setupClock)
 
 	user, err := service.Setup(t.Context(), Input{
-		Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password",
+		Token: sensitive.NewText(testSetupToken), Email: "admin@example.com", Password: sensitive.NewText("a long setup password"),
 	})
 
 	require.ErrorIs(t, err, ErrDone)
@@ -163,7 +162,7 @@ func TestSetupRejected(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &fakeStorage{state: c.state}
-			input := Input{Token: c.submitted, Email: "admin@example.com"}
+			input := Input{Token: sensitive.NewText(c.submitted), Email: "admin@example.com"}
 
 			user, err := New(storage, c.configured, setupClock).Setup(t.Context(), input)
 
@@ -178,7 +177,7 @@ func TestSetupStorageErrors(t *testing.T) {
 	lost := errors.New("connection lost")
 	storage := &fakeStorage{readErr: lost}
 	service := New(storage, testSetupToken, setupClock)
-	input := Input{Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password"}
+	input := Input{Token: sensitive.NewText(testSetupToken), Email: "admin@example.com", Password: sensitive.NewText("a long setup password")}
 
 	status, err := service.Status(t.Context())
 	require.ErrorIs(t, err, lost)

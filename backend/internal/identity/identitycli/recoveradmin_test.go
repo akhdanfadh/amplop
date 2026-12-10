@@ -32,8 +32,8 @@ func (f *recoveryService) Administrator(_ context.Context, email string) (accoun
 	f.email = email
 	return account.User{Email: "admin@example.com", Role: account.RoleAdmin}, f.findErr
 }
-func (f *recoveryService) Recover(_ context.Context, email, password string) error {
-	f.email, f.password = email, password
+func (f *recoveryService) Recover(_ context.Context, email string, password sensitive.Text) error {
+	f.email, f.password = email, password.Reveal()
 	return f.recoverErr
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/dbosutil"
+	"amplop/internal/util/memberid"
 )
 
 // recoveryNoticeWorkflow names the recovery notice in DBOS's tables, where
@@ -30,8 +31,8 @@ type RecoveryNoticeInput struct {
 // recoveryNotices lists and sends recovery notices, e.g.
 // [recovery.Service].
 type recoveryNotices interface {
-	Administrators(ctx context.Context) ([]int64, error)
-	Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (recovery.NoticeOutcome, error)
+	Administrators(ctx context.Context) ([]memberid.ID, error)
+	Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (recovery.NoticeOutcome, error)
 }
 
 // recipientOutcome is how the notice to one administrator ended, as the
@@ -70,8 +71,9 @@ func registerRecoveryNotice(w *dbosutil.Worker, notices recoveryNotices, waits W
 func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input RecoveryNoticeInput, waits Waits, logger *slog.Logger) ([]recipientOutcome, error) {
 	// 1. List the administrators. DBOS records the list, so a resumed run
 	// gets this one back instead of listing again.
-	admins, err := dbos.RunAsStep(ctx, notices.Administrators,
-		append(waits.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
+	admins, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
+		return listAdministrators(stepCtx, notices)
+	}, append(waits.ListRetries.Options(), dbos.WithStepName("list administrators"))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return nil, ctx.Err()
@@ -94,7 +96,7 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	var failures []error
 	for _, admin := range admins {
 		outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (recovery.NoticeOutcome, error) {
-			return notices.Send(stepCtx, input.UserID, input.RecoveredAt, admin)
+			return notices.Send(stepCtx, memberid.From(input.UserID), input.RecoveredAt, memberid.From(admin))
 		}, append(waits.NoticeRetries.Options(), dbos.WithStepName("send notice"))...)
 		if ctx.Err() != nil {
 			// The worker is stopping; the next one resumes at this send.
@@ -118,12 +120,28 @@ func runRecoveryNotice(ctx dbos.Context, notices recoveryNotices, input Recovery
 	return outcomes, errors.Join(failures...)
 }
 
+// listAdministrators returns the IDs of the administrators notices lists,
+// as int64 values, or its error.
+func listAdministrators(ctx context.Context, notices recoveryNotices) ([]int64, error) {
+	admins, err := notices.Administrators(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// DBOS records the list, and a run saved before an upgrade is read
+	// back after it, so the saved form stays a plain int64.
+	ids := make([]int64, 0, len(admins))
+	for _, admin := range admins {
+		ids = append(ids, admin.Int64())
+	}
+	return ids, nil
+}
+
 // EnqueueRecoveryNotice saves, in tx, the recovery notice workflow for the
 // recovery of the user with userID at recoveredAt on the email queue, so it
 // commits or rolls back with tx. Cancelling ctx stops its statements. It
 // returns DBOS's error, after which tx is aborted and must roll back.
-func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error {
-	input := RecoveryNoticeInput{UserID: userID, RecoveredAt: recoveredAt}
+func (c *Client) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, recoveredAt time.Time) error {
+	input := RecoveryNoticeInput{UserID: userID.Int64(), RecoveredAt: recoveredAt}
 	_, err := dbos.Enqueue[[]recipientOutcome](c.client.DBOS(), emailQueue, recoveryNoticeWorkflow, input,
 		dbosutil.InTx(ctx, tx)...)
 	return err

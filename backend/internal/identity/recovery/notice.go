@@ -11,6 +11,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -46,11 +47,11 @@ type recoveryNoticeStorage interface {
 	// ReadRecoveryNotice returns the [NoticeState] of the notice to the
 	// user with recipientID about the one with recoveredID, who may be the
 	// same. A missing recipient returns [account.ErrUserNotFound].
-	ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (NoticeState, error)
+	ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID memberid.ID) (NoticeState, error)
 
 	// ListActiveAdministrators returns the IDs of the administrators that
 	// are not deactivated, oldest first.
-	ListActiveAdministrators(ctx context.Context) ([]int64, error)
+	ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error)
 }
 
 type noticeSender interface {
@@ -75,7 +76,7 @@ func New(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL)
 // Administrators returns the IDs of the administrators a recovery is
 // reported to: every active one, the recovered one included. It returns
 // storage's error.
-func (n *Service) Administrators(ctx context.Context) ([]int64, error) {
+func (n *Service) Administrators(ctx context.Context) ([]memberid.ID, error) {
 	return n.storage.ListActiveAdministrators(ctx)
 }
 
@@ -89,7 +90,7 @@ func (n *Service) Administrators(ctx context.Context) ([]int64, error) {
 // with no outcome, only for a failure worth retrying: storage's,
 // [ErrNoticeNotSent] for a failed send, an unconfirmed one included, or
 // ctx's error.
-func (n *Service) Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (NoticeOutcome, error) {
+func (n *Service) Send(ctx context.Context, recoveredID memberid.ID, recoveredAt time.Time, recipientID memberid.ID) (NoticeOutcome, error) {
 	// 1. Read the recipient now, not when the list was made: a retry or a
 	// resumed run can come long after, and workers check that an account
 	// is active before acting for it.

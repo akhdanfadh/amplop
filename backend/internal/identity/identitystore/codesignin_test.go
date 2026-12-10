@@ -24,6 +24,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/access"
@@ -50,7 +51,7 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	db, conn := setupStorage(t)
 	accounts := account.New(db)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "alice@example.com", PasswordHash: hashPassword(t, codeSignInPassword), CreatedAt: microtime.Now()}, nil
+		return setup.Admin{Email: "alice@example.com", PasswordHash: passwordhash.From(hashPassword(t, codeSignInPassword)), CreatedAt: microtime.Now()}, nil
 	})
 	require.NoError(t, err)
 	f := &codeFixture{db: db, conn: conn, userID: user.ID.Int64(), now: microtime.Now().UTC()}

@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
@@ -27,7 +28,7 @@ func sessionStorage(t *testing.T) (*DB, session.State) {
 	t.Helper()
 	db, _ := setupStorage(t)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-		return setup.Admin{Email: "admin@example.com", PasswordHash: setupTestHash, CreatedAt: fixtureTime}, nil
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
 	})
 	require.NoError(t, err)
 	created := time.Date(2020, time.January, 1, 12, 0, 0, 0, time.UTC)

@@ -11,6 +11,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/systememail"
+	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
 )
 
 // ErrForbidden means the account to recover is not an administrator.
@@ -20,7 +22,7 @@ var ErrForbidden = errors.New("recovery requires an administrator")
 // when the recovery happens, which its audit event records and its notice
 // reports.
 type Change struct {
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	At           time.Time
 }
 
@@ -31,7 +33,7 @@ type recoveryStore interface {
 	// returned hash, clears authentication data, records an audit event at
 	// the returned time, and saves the recovery notice for the worker,
 	// atomically.
-	UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (Change, error)) error
+	UpdateRecovery(ctx context.Context, userID memberid.ID, update func(account.User) (Change, error)) error
 
 	// ReadSystemEmail returns the saved system email settings, nil when
 	// none are saved.

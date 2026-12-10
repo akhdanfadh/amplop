@@ -20,7 +20,8 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (recovery.Change, error)) error {
+func (db *DB) UpdateRecovery(ctx context.Context, member memberid.ID, update func(account.User) (recovery.Change, error)) error {
+	userID := member.Int64()
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -40,7 +41,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 
 		// 3. Replace the password and clear every other way in.
-		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
+		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
 		// Removing the factor cascades to backup codes, without decrypting secrets.
@@ -73,7 +74,7 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 
 		// 5. Save the notice in this transaction, so it commits or rolls back with
 		// the recovery.
-		if err := db.jobs.EnqueueRecoveryNotice(ctx, tx, userID, change.At); err != nil {
+		if err := db.jobs.EnqueueRecoveryNotice(ctx, tx, member, change.At); err != nil {
 			return fmt.Errorf("save recovery notice: %w", err)
 		}
 		return nil
@@ -84,8 +85,8 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 // email of the user with recipientID and whether they are active, and the
 // email of the user with recoveredID, empty when that user is gone. A
 // missing recipient returns [account.ErrUserNotFound].
-func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (recovery.NoticeState, error) {
-	row, err := sqlc.New(db.pool).ReadRecoveryNotice(ctx, sqlc.ReadRecoveryNoticeParams{RecoveredID: recoveredID, RecipientID: recipientID})
+func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID memberid.ID) (recovery.NoticeState, error) {
+	row, err := sqlc.New(db.pool).ReadRecoveryNotice(ctx, sqlc.ReadRecoveryNoticeParams{RecoveredID: recoveredID.Int64(), RecipientID: recipientID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recovery.NoticeState{}, account.ErrUserNotFound
 	}
@@ -101,10 +102,14 @@ func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID i
 
 // ListActiveAdministrators implements the recovery notice's storage: the
 // IDs of the administrators that are not deactivated, oldest first.
-func (db *DB) ListActiveAdministrators(ctx context.Context) ([]int64, error) {
+func (db *DB) ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error) {
 	ids, err := sqlc.New(db.pool).ListActiveAdministrators(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list active administrators: %w", err)
 	}
-	return ids, nil
+	admins := make([]memberid.ID, 0, len(ids))
+	for _, id := range ids {
+		admins = append(admins, memberid.From(id))
+	}
+	return admins, nil
 }
