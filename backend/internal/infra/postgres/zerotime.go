@@ -19,11 +19,11 @@ var errZeroTime = errors.New("zero time for timestamptz: set the time (only a co
 //
 // DESIGN: Go's zero time is 1 January of year 1, which PostgreSQL stores
 // as a real time, so a statement that forgets its time would save year 1
-// unnoticed; NOT NULL does not catch it. The guard does not reach:
-//   - DBOS's own connections and tables. It does reach DBOS's writes on
-//     a transaction of this pool.
+// unnoticed; NOT NULL does not catch it. It also runs on the pools DBOS
+// is given ([OpenDBOS]). The guard does not reach:
 //   - The connection dbosutil's Client.Tx opens on its own to save a
-//     workflow.
+//     workflow: it runs no pool hook, so it also lacks the
+//     idle_in_transaction_session_timeout [OpenDBOS] sets.
 //   - The migrations, and SQL a test writes on a connection of its own.
 //   - A wrong time that is not the zero value, e.g. time.Unix(0, 0).
 //   - A time that is not a timestamptz argument, e.g. one inside a job's

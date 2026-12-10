@@ -35,26 +35,30 @@ func migratedConn(t *testing.T) *pgx.Conn {
 	return conn
 }
 
-// The first run applies the files and logs each; the second has nothing to
-// do. Afterwards DBOS opens the workflow tables without migrating them.
+// The first run applies the files and creates the workflow tables, and
+// logs each; the second has nothing to do and leaves the workflow tables'
+// version as it is. Afterwards DBOS opens the workflow tables without
+// migrating them.
 func TestMigrate(t *testing.T) {
 	url := postgrestest.Empty(t)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(t.Context())
 
 	var out bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&out, nil))
-	for range 2 {
+	versions := make([]int64, 2)
+	for i := range versions {
 		require.NoError(t, Migrate(t.Context(), url, logger))
+		versions[i] = workflowTablesVersion(t, conn)
 	}
 
+	assert.Equal(t, versions[0], versions[1], "the second run changed the workflow tables' version")
 	logs := out.String()
 	assert.Contains(t, logs, `msg="applied migration" file=00002_create_users.sql`)
 	assert.Contains(t, logs, `msg="database up to date"`)
 	assert.Contains(t, logs, `msg="workflow tables up to date"`)
 	requireWorkflowTables(t, url)
-
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
 
 	var users int64
 	err = conn.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&users)
@@ -117,6 +121,36 @@ func TestMigrateConcurrent(t *testing.T) {
 	// Then both succeed; a file applied twice would fail on its CREATE.
 	require.NoError(t, errors.Join(errs...))
 	requireWorkflowTables(t, url)
+}
+
+// A database whose workflow tables are newer than the linked SDK needs,
+// e.g. after a rollback to an older release, migrates without an error and
+// keeps its version.
+func TestMigrateNewerWorkflowTables(t *testing.T) {
+	// Given workflow tables at a version past the SDK's.
+	url := postgrestest.Migrated(t)
+	conn, err := pgx.Connect(t.Context(), url)
+	require.NoError(t, err)
+	defer conn.Close(t.Context())
+	_, err = conn.Exec(t.Context(), "UPDATE dbos.dbos_migrations SET version = version + 1000")
+	require.NoError(t, err)
+	newer := workflowTablesVersion(t, conn)
+
+	// When it migrates.
+	err = Migrate(t.Context(), url, discard)
+
+	// Then nothing fails and the version stays.
+	require.NoError(t, err)
+	assert.Equal(t, newer, workflowTablesVersion(t, conn))
+}
+
+// workflowTablesVersion returns the version DBOS recorded for its tables
+// on conn's database.
+func workflowTablesVersion(t *testing.T, conn *pgx.Conn) int64 {
+	t.Helper()
+	var version int64
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT version FROM dbos.dbos_migrations").Scan(&version))
+	return version
 }
 
 // requireWorkflowTables checks that DBOS opens the workflow tables at url

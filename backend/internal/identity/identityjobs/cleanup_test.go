@@ -27,7 +27,7 @@ func cleanupWorker(t *testing.T, url string, services Services) *dbosutil.Worker
 	t.Helper()
 
 	// A run firing on its own during a test would race with triggerCleanup.
-	worker, err := dbosutil.NewWorker(url, "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
+	worker, err := dbosutil.NewWorker(url, "amplop test", "worker", dbosutil.Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
 	require.NoError(t, err)
 	require.NoError(t, Register(worker, services, DefaultWaits(), discard))
 	require.NoError(t, worker.Launch())

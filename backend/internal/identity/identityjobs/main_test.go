@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 // settings, registers the jobs of services on it, retrying as waits says,
 // and returns it.
 func newWorker(url, id string, services Services, waits Waits, logger *slog.Logger) (*dbosutil.Worker, error) {
-	worker, err := dbosutil.NewWorker(url, id, dbosutil.DefaultSettings(), logger)
+	worker, err := dbosutil.NewWorker(url, "amplop test", id, dbosutil.DefaultSettings(), logger)
 	if err != nil {
 		return nil, err
 	}

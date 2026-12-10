@@ -41,6 +41,10 @@ const nameLockPrefix = "amplop.worker-name:"
 // under, after the copy's own pool's, e.g. "amplop api dbos client".
 const dbosClientSuffix = " dbos client"
 
+// dbosWorkerSuffix ends the name a copy's DBOS worker's connections show
+// under, after the copy's own pool's, e.g. "amplop all worker dbos worker".
+const dbosWorkerSuffix = " dbos worker"
+
 // ErrNameHeld means another copy holds the copy's name, so the copy
 // refused to start.
 var ErrNameHeld = errors.New("the copy's name is held")

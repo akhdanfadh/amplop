@@ -278,17 +278,18 @@ func TestStartTimeZone(t *testing.T) {
 }
 
 // amplop start names its own connections in pg_stat_activity after its
-// role and name, its DBOS client's after the same and "dbos client", and
-// the connection holding its name's lock after the name, so an operator
-// tells copies apart, unless the database URL names them itself.
+// role and name, its DBOS client's and DBOS worker's after the same and
+// "dbos client" or "dbos worker", and the connection holding its name's
+// lock after the name, so an operator tells copies apart, unless the
+// database URL names them itself.
 func TestStartApplicationName(t *testing.T) {
 	cases := map[string]struct {
 		name, query string
 		want        []string
 		not         string
 	}{
-		"default":        {"", "", []string{"amplop all worker", "amplop all worker dbos client", "amplop name-lock worker"}, ""},
-		"named":          {"w1", "", []string{"amplop all w1", "amplop all w1 dbos client", "amplop name-lock w1"}, ""},
+		"default":        {"", "", []string{"amplop all worker", "amplop all worker dbos client", "amplop all worker dbos worker", "amplop name-lock worker"}, ""},
+		"named":          {"w1", "", []string{"amplop all w1", "amplop all w1 dbos client", "amplop all w1 dbos worker", "amplop name-lock w1"}, ""},
 		"set in the URL": {"", "&application_name=mail-api", []string{"mail-api"}, "amplop all worker"},
 	}
 	for name, c := range cases {

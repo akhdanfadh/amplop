@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
 )
 
@@ -82,6 +84,38 @@ func TestPoolConfigSize(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, c.want, cfg.MaxConns)
+		})
+	}
+}
+
+// The pools DBOS runs on end a transaction left idle for a minute, as
+// DBOS's own connections do, unless the operator gave the setting a
+// non-zero value; amplop's own pool keeps PostgreSQL's default, off.
+func TestOpenIdleTxTimeout(t *testing.T) {
+	url := postgrestest.Empty(t)
+	operator := url + "&options=-c%20idle_in_transaction_session_timeout%3D5min"
+	openDBOS := func(ctx context.Context, url, name string) (*pgxpool.Pool, error) {
+		return OpenDBOS(ctx, url, name, 1)
+	}
+	cases := map[string]struct {
+		open func(context.Context, string, string) (*pgxpool.Pool, error)
+		url  string
+		want string
+	}{
+		"DBOS's pool":                 {openDBOS, url, "1min"},
+		"DBOS's pool, operator value": {openDBOS, operator, "5min"},
+		"amplop's pool":               {Open, url, "0"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			pool, err := c.open(t.Context(), c.url, "amplop test")
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+
+			var timeout string
+			require.NoError(t, pool.QueryRow(t.Context(), "SHOW idle_in_transaction_session_timeout").Scan(&timeout))
+
+			assert.Equal(t, c.want, timeout)
 		})
 	}
 }

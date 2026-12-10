@@ -12,7 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"amplop/internal/infra/logging"
+	"amplop/internal/infra/postgres"
 )
+
+// workerPoolSize is the size of the worker's pool, unless the URL sets
+// pool_max_conns: the size of the pool DBOS opens by default
+// (docs.dbos.dev, Go configuration reference).
+const workerPoolSize = 20
 
 // ErrShutdownUnfinished reports that DBOS may still be running work in
 // the process: a step past the time DBOS gives each stage of its
@@ -55,7 +61,9 @@ func DefaultSettings() Settings {
 // Worker runs the jobs added to it, and its schedules. Jobs are added
 // before [Worker.Launch].
 type Worker struct {
-	ctx      dbos.Context
+	ctx dbos.Context
+	// pool is the worker's own, which [Worker.Shutdown] closes.
+	pool     *pgxpool.Pool
 	settings Settings
 	logger   *slog.Logger
 	// cleanups holds each added cleanup's batch by name, for the cleanup
@@ -67,12 +75,16 @@ type Worker struct {
 	launched bool
 }
 
-// NewWorker opens DBOS on the database at url as the executor id, without
-// migrating it, with settings, registers the cleanup workflow, and adds
-// the kit's own cleanups. It logs to logger. Only [Worker.Shutdown] stops it. It returns
-// an error if the workflow tables are missing or older than the SDK
-// needs, which amplop migrate fixes, if url is malformed, if
-// DBOS__APPVERSION or DBOS__VMID is set, or if a schedule cannot be saved.
+// NewWorker opens DBOS on the database at url, as the
+// executor id, without migrating it, on a pool of its own whose
+// connections show as name in PostgreSQL's pg_stat_activity, with
+// settings, registers the cleanup workflow, and adds the kit's own
+// cleanups. It logs to logger. Only [Worker.Shutdown] stops it.
+//
+// It returns an error if the workflow tables are missing or older than
+// the SDK needs, which amplop migrate fixes, if url is malformed or the
+// database does not answer, if DBOS__APPVERSION or DBOS__VMID is set,
+// or if a schedule cannot be saved.
 //
 // DESIGN: DBOS resumes an executor's unfinished workflows only when an
 // executor with the same id launches. A replaced or restarted worker keeps
@@ -80,18 +92,19 @@ type Worker struct {
 // once need different ids, or each would resume the other's. DBOS does not
 // refuse the second one: the caller must, as server's Run does with a
 // lock on id.
-func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
+func NewWorker(url, name, id string, settings Settings, logger *slog.Logger) (*Worker, error) {
 	// 1. Refuse DBOS's own overrides: DBOS would silently resume other work
 	// than applicationVersion and id select.
-	for _, name := range overrides {
-		if os.Getenv(name) != "" {
-			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_NAME itself", name)
+	for _, variable := range overrides {
+		if os.Getenv(variable) != "" {
+			return nil, fmt.Errorf("unset %s: amplop sets the application version and AMPLOP_WORKER_NAME itself", variable)
 		}
 	}
 
-	// 2. Check the URL first: DBOS's error for a malformed URL quotes it,
-	// password included; pgx's hides the password.
-	if _, err := pgxpool.ParseConfig(url); err != nil {
+	// 2. Open the pool as amplop opens its others. Not a caller's context,
+	// as step 3 says; each connection's own timeout bounds the check.
+	pool, err := postgres.OpenDBOS(context.Background(), url, name, workerPoolSize)
+	if err != nil {
 		return nil, err
 	}
 
@@ -100,21 +113,22 @@ func NewWorker(url, id string, settings Settings, logger *slog.Logger) (*Worker,
 	// which no worker resumes.
 	dbosCtx, err := dbos.NewContext(context.Background(), dbos.Config{
 		AppName:            AppName,
-		DatabaseURL:        url,
+		SystemDBPool:       pool,
 		ApplicationVersion: applicationVersion,
 		ExecutorID:         id,
-		// DBOS logs the URL, hiding only a password written before the
-		// host.
+		// DBOS logs the pool's URL, hiding only a password written before
+		// the host.
 		Logger:         logging.WithoutAttrs(logger, "database_url"),
 		SkipMigrations: true,
 	})
 	if err != nil {
+		pool.Close()
 		return nil, err
 	}
 
 	// 4. Listen to no queue until a job adds its own: DBOS reads an empty
 	// listen set as every queue.
-	w := &Worker{ctx: dbosCtx, settings: settings, logger: logger, cleanups: map[string]Batch{}}
+	w := &Worker{ctx: dbosCtx, pool: pool, settings: settings, logger: logger, cleanups: map[string]Batch{}}
 	dbos.ListenQueues(w.ctx, noQueue)
 
 	// 5. Register the cleanup workflow, which DBOS needs before Launch,
@@ -154,9 +168,10 @@ func (w *Worker) Launch() error {
 // Shutdown stops new work and cancels running workflows, which stay pending and
 // resume on the next [Worker.Launch] with the same id. It waits up to
 // stageTimeout for each stage of DBOS's shutdown and up to shutdownBudget in
-// all. It returns [ErrShutdownUnfinished], joined with DBOS's error if
-// DBOS returned one, if DBOS left work running or is still shutting down;
-// the caller then exits without waiting for it.
+// all, then closes the worker's pool. It returns [ErrShutdownUnfinished],
+// joined with DBOS's error if DBOS returned one, if DBOS left work running
+// or is still shutting down, and leaves the pool open; the caller then
+// exits without waiting for it.
 func (w *Worker) Shutdown() error {
 	done := make(chan error, 1)
 	go func() { done <- dbos.Shutdown(w.ctx, stageTimeout) }()
@@ -164,10 +179,14 @@ func (w *Worker) Shutdown() error {
 	select {
 	case err := <-done:
 		// DBOS returns an error only when a stage outlasted stageTimeout,
-		// naming what it left running.
+		// naming what it left running. A step still running may hold a
+		// connection, and closing the pool would wait for it.
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrShutdownUnfinished, err)
 		}
+		// DBOS closes only a pool it created (docs.dbos.dev, Go reference,
+		// Shutdown).
+		w.pool.Close()
 		return nil
 	case <-time.After(shutdownBudget):
 		return ErrShutdownUnfinished

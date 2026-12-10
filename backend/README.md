@@ -165,14 +165,18 @@ Each copy opens three kinds of PostgreSQL connections: amplop's own
 pool, its DBOS client's pool, and, in a copy that runs jobs, the
 worker's DBOS pool and the one connection that holds its name's lock.
 amplop's pool takes pgxpool's default size
-([`pool_max_conns`](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig)),
-and the worker's takes DBOS's ([Go configuration
-reference](https://docs.dbos.dev/golang/reference/configuration)).
+([`pool_max_conns`](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig)).
 The client's pool takes `clientPoolSize`
-(`internal/infra/dbosutil/client.go`). A `pool_max_conns` parameter in
+(`internal/infra/dbosutil/client.go`), and the worker's `workerPoolSize`
+(`internal/infra/dbosutil/worker.go`). A `pool_max_conns` parameter in
 `AMPLOP_DATABASE_URL` sizes all three pools at once, and DBOS's
 [FAQ](https://docs.dbos.dev/faq) asks for no value below 5. Count every
-copy's pools against PostgreSQL's `max_connections`.
+copy's pools against PostgreSQL's `max_connections`. The pools DBOS runs
+on, the client's, the worker's, and `migrate`'s, end a transaction left
+idle for `idleTxTimeout` (`internal/infra/postgres/postgres.go`,
+`idle_in_transaction_session_timeout`), as DBOS's own pools do, unless
+the server gives that setting a non-zero value, e.g. through
+`ALTER ROLE`.
 
 DBOS records a version on every workflow and resumes only workflows of its
 own version. amplop fixes that version at `1` instead of DBOS's default, a
@@ -1072,7 +1076,9 @@ In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `migrate`'s and `recover-admin`'s show as `amplop migrate` and
 `amplop recover-admin`. A copy's DBOS client's connections show as the
 copy's own name and `dbos client`, e.g. `amplop api dbos client` or
-`amplop all worker dbos client`; `recover-admin`'s and
+`amplop all worker dbos client`, and its DBOS worker's, in a copy that
+runs jobs, as the same and `dbos worker`, e.g.
+`amplop all worker dbos worker`; `recover-admin`'s and
 `rebuild-search`'s show as `amplop recover-admin dbos client` and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
 [lock on its name](#which-worker-resumes-what) shows as
@@ -1080,8 +1086,7 @@ copy's own name and `dbos client`, e.g. `amplop api dbos client` or
 `AMPLOP_DATABASE_URL` or `PGAPPNAME` setting `application_name` replaces
 each of these names. PostgreSQL keeps only a name's first bytes
 (`NAMEDATALEN`, less one), so long names that share their start may show
-under one name. The worker's DBOS connections show as `amplop` either
-way.
+under one name.
 
 ### Message content store
 
@@ -3606,9 +3611,8 @@ version `n` on; `SELECT version FROM dbos.dbos_migrations` shows a
 database's current version.
 
 The role in `AMPLOP_DATABASE_URL` needs the right to create a schema in its
-database, and `migrate` also connects to the server's `postgres` database
-to check that amplop's exists. The owner a Docker PostgreSQL creates from
-`POSTGRES_USER`, as in `compose.yaml`, has both.
+database. The owner a Docker PostgreSQL creates from `POSTGRES_USER`, as
+in `compose.yaml`, has it.
 
 Go does not read `.env`, so load it into your shell first. From
 `backend`:

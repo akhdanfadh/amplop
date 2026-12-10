@@ -44,7 +44,7 @@ type Client struct {
 func NewClient(ctx context.Context, url, name string, logger *slog.Logger) (*Client, error) {
 	// 1. Open the pool as amplop opens its others. pgx's errors hide the
 	// URL's password.
-	pool, err := postgres.OpenSized(ctx, url, name, clientPoolSize)
+	pool, err := postgres.OpenDBOS(ctx, url, name, clientPoolSize)
 	if err != nil {
 		return nil, err
 	}

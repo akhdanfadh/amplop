@@ -42,7 +42,7 @@ func cleanupWorker(t *testing.T, url string, rows map[string]*expiredRows) *Work
 	t.Helper()
 
 	// A run firing on its own during a test would race with triggerCleanup.
-	worker, err := NewWorker(url, "worker", Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
+	worker, err := NewWorker(url, "amplop test", "worker", Settings{QueuePoll: time.Second, PauseSchedules: true}, discard)
 	require.NoError(t, err)
 	for name, r := range rows {
 		require.NoError(t, worker.AddCleanup(name, r.DeleteExpired, Hourly))
@@ -65,7 +65,7 @@ func triggerCleanup(t *testing.T, worker *Worker, name string) (int, error) {
 // A cleanup's schedule is named for it and starts amplop.cleanup, every
 // hour on the hour or every day at 02:00, in UTC.
 func TestCleanupSchedule(t *testing.T) {
-	worker, err := NewWorker(postgrestest.Migrated(t), "worker", DefaultSettings(), discard)
+	worker, err := NewWorker(postgrestest.Migrated(t), "amplop test", "worker", DefaultSettings(), discard)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	rows := &expiredRows{}

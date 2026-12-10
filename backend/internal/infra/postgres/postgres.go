@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -15,6 +16,11 @@ const defaultConnectTimeout = 5 * time.Second
 // maxConnsParam is pgxpool's URL parameter for a pool's size.
 const maxConnsParam = "pool_max_conns"
 
+// idleTxTimeout is the value of DBOS's
+// idle_in_transaction_session_timeout, which [OpenDBOS] gives each
+// connection of the pools DBOS runs on.
+const idleTxTimeout = "1min"
+
 // Open connects to url and checks that the database answers, so a wrong
 // URL fails at startup instead of on the first request. Its connections
 // show as name in PostgreSQL's pg_stat_activity, unless url or PGAPPNAME
@@ -25,24 +31,48 @@ func Open(ctx context.Context, url, name string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg)
+	return open(ctx, cfg, refuseZeroTime)
 }
 
-// OpenSized is [Open] for a pool of at most size connections, unless url
-// sets pool_max_conns, which then sizes it as it sizes every pool.
-func OpenSized(ctx context.Context, url, name string, size int32) (*pgxpool.Pool, error) {
+// OpenDBOS is [Open] for a pool DBOS runs on, of at most size
+// connections, unless url sets pool_max_conns, which then sizes it as it
+// sizes every pool. Each connection's idle_in_transaction_session_timeout
+// is one minute, as on the connections DBOS opens itself, unless the
+// server already gives it a non-zero value.
+func OpenDBOS(ctx context.Context, url, name string, size int32) (*pgxpool.Pool, error) {
 	cfg, err := sizedPoolConfig(url, name, size)
 	if err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg)
+	return open(ctx, cfg, prepareDBOSConn)
 }
 
-// open opens the pool cfg describes and checks that the database answers.
-func open(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
-	// AfterConnect holds one function: a later hook must call
-	// refuseZeroTime itself.
-	cfg.AfterConnect = refuseZeroTime
+// prepareDBOSConn prepares conn as [refuseZeroTime] does, then gives it
+// DBOS's idle_in_transaction_session_timeout when the server gives it
+// none.
+//
+// DESIGN: DBOS sets the limit "so a connection stranded mid-transaction
+// by a crashed process releases its locks" (docs.dbos.dev, Go
+// configuration reference), only on connections it opens itself. A SET
+// after connecting, not a startup parameter, passes a pooler such as
+// PgBouncer, which refuses an untracked startup parameter. PostgreSQL
+// reads 0 as off, so an operator's own non-zero value wins and an
+// operator's 0 does not.
+func prepareDBOSConn(ctx context.Context, conn *pgx.Conn) error {
+	if err := refuseZeroTime(ctx, conn); err != nil {
+		return err
+	}
+
+	// One round trip: set_config runs only when the current value is 0.
+	_, err := conn.Exec(ctx, `SELECT set_config('idle_in_transaction_session_timeout', $1, false)
+		WHERE current_setting('idle_in_transaction_session_timeout') = '0'`, idleTxTimeout)
+	return err
+}
+
+// open opens the pool cfg describes, with prepare run on each new
+// connection, and checks that the database answers.
+func open(ctx context.Context, cfg *pgxpool.Config, prepare func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
+	cfg.AfterConnect = prepare
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
