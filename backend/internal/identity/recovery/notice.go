@@ -57,25 +57,25 @@ type noticeSender interface {
 	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
 }
 
-// Notices tells every administrator that host recovery replaced an
+// Service tells every administrator that host recovery replaced an
 // administrator's password, so someone else running it does not go
 // unnoticed: the recovered one gets a notice, the others an alert.
-type Notices struct {
+type Service struct {
 	storage   recoveryNoticeStorage
 	mailer    noticeSender
 	publicURL *url.URL
 }
 
-// NewNotices returns [Notices] given storage, the [systememail.Service]
+// New returns [Service] given storage, the [systememail.Service]
 // that sends, and the public URL links start with.
-func NewNotices(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *Notices {
-	return &Notices{storage: storage, mailer: mailer, publicURL: publicURL}
+func New(storage recoveryNoticeStorage, mailer noticeSender, publicURL *url.URL) *Service {
+	return &Service{storage: storage, mailer: mailer, publicURL: publicURL}
 }
 
 // Administrators returns the IDs of the administrators a recovery is
 // reported to: every active one, the recovered one included. It returns
 // storage's error.
-func (n *Notices) Administrators(ctx context.Context) ([]int64, error) {
+func (n *Service) Administrators(ctx context.Context) ([]int64, error) {
 	return n.storage.ListActiveAdministrators(ctx)
 }
 
@@ -89,7 +89,7 @@ func (n *Notices) Administrators(ctx context.Context) ([]int64, error) {
 // with no outcome, only for a failure worth retrying: storage's,
 // [ErrNoticeNotSent] for a failed send, an unconfirmed one included, or
 // ctx's error.
-func (n *Notices) Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (NoticeOutcome, error) {
+func (n *Service) Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (NoticeOutcome, error) {
 	// 1. Read the recipient now, not when the list was made: a retry or a
 	// resumed run can come long after, and workers check that an account
 	// is active before acting for it.
@@ -165,7 +165,7 @@ func on(at time.Time) string {
 
 // ownBody returns the plain-text notice to the recovered administrator,
 // whose address is email, recovered at recoveredAt.
-func (n *Notices) ownBody(email string, recoveredAt time.Time) string {
+func (n *Service) ownBody(email string, recoveredAt time.Time) string {
 	signIn := *n.publicURL
 	signIn.Path = "/sign-in"
 	security := *n.publicURL
@@ -196,7 +196,7 @@ func (n *Notices) ownBody(email string, recoveredAt time.Time) string {
 // alertBody returns the plain-text alert to another administrator about
 // the recovery at recoveredAt of the account with email, empty when that
 // account no longer exists.
-func (n *Notices) alertBody(email string, recoveredAt time.Time) string {
+func (n *Service) alertBody(email string, recoveredAt time.Time) string {
 	recovered := "an administrator account"
 	if email != "" {
 		recovered = "the administrator account " + email

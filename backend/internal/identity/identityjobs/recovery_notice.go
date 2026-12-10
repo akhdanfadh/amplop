@@ -28,7 +28,7 @@ type RecoveryNoticeInput struct {
 }
 
 // recoveryNotices lists and sends recovery notices, e.g.
-// [recovery.Notices].
+// [recovery.Service].
 type recoveryNotices interface {
 	Administrators(ctx context.Context) ([]int64, error)
 	Send(ctx context.Context, recoveredID int64, recoveredAt time.Time, recipientID int64) (recovery.NoticeOutcome, error)

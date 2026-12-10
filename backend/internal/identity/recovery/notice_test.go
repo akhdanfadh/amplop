@@ -80,8 +80,8 @@ func twoAdmins() *noticeMemory {
 	}
 }
 
-func testNotices(storage *noticeMemory, mailer *noticeMailer) *Notices {
-	return NewNotices(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"})
+func testNotices(storage *noticeMemory, mailer *noticeMailer) *Service {
+	return New(storage, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"})
 }
 
 // The notice goes to every active administrator storage lists.

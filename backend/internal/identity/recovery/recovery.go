@@ -1,6 +1,6 @@
 // Package recovery is host recovery of an administrator account: [Command]
 // replaces its password and removes its old authentication data, for the
-// recover-admin command, and [Notices] tells every administrator that it
+// recover-admin command, and [Service] tells every administrator that it
 // happened, from the worker.
 package recovery
 
