@@ -86,7 +86,7 @@ export function applyTheme(theme: Theme): void {
   // the spot, a "style change event", the moment transitions start from
   // (CSS Transitions, "Starting of transitions").
   root.classList.toggle("dark", dark);
-  void getComputedStyle(root).color;
+  void getComputedStyle(root).getPropertyValue("color");
 
   // 3. Let transitions run again. The colours have already changed, so
   // nothing fades; the next hover does.
