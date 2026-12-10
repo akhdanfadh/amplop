@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "5.3.0",
-    "@lucide/astro": "1.49.0",
+    "@lucide/astro": "1.87.0",
     "@oddbird/popover-polyfill": "0.7.3",
     "@primer/octicons": "19.43.0",
-    "astro": "7.4.13"
+    "astro": "7.4.14"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
@@ -23,12 +23,12 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.8.1",
+      "version": "12.26.0",
       "onFail": "download"
     },
     "runtime": {
       "name": "node",
-      "version": "^24.11.0",
+      "version": "^24.23.0",
       "onFail": "download"
     }
   }
