@@ -87,23 +87,25 @@ while `web/` moves on. This folder holds only what the demo adds:
 
 MSW's service worker is registered with scope `/`, wider than `/demo/`.
 A message's HTML body loads in a frame from an `/api/` address, and only
-a worker whose scope holds that address can answer it. `_headers` gives
-the worker's file the `Service-Worker-Allowed: /` header that allows it.
-Nothing on the host serves `/api/` itself.
+a service worker whose scope holds that address can answer it. `_headers`
+gives the service worker's file the `Service-Worker-Allowed: /` header
+that allows it. Nothing on the host serves `/api/` itself.
 
-MSW's worker unregisters itself when the last page using it closes. A
-page that loads in that moment, such as the landing page's frame right
-after the visitor leaves `/demo/`, is not under the worker, and its API
-calls would reach the host. `src/worker.ts` loads such a page once more,
-which puts it under the worker; its NOTE has the details.
+MSW's service worker unregisters itself when the last page using it
+closes. A page that loads in that moment, such as the landing page's
+frame right after the visitor leaves `/demo/`, is not under the service
+worker, and its API calls would reach the host. `src/worker.ts` loads
+such a page once more, which puts it under the service worker; its NOTE
+has the details.
 
-A page that closes without telling the worker, e.g. a phone's tab ended
-in the background, leaves it registered over every page of the host.
-Taking the demo down does not remove it: a browser that finds no worker
-file at its address keeps the one it has. To retire the worker for
-good, serve at the same address, `/demo/mockServiceWorker.js`, a worker
-that unregisters itself: a browser fetches it on its next visit to the
-host and drops the registration.
+A page that closes without telling the service worker, e.g. a phone's
+tab ended in the background, leaves it registered over every page of the
+host. Taking the demo down does not remove it: a browser that finds no
+service worker file at its address keeps the one it has. To retire the
+service worker for good, serve at the same address,
+`/demo/mockServiceWorker.js`, a service worker that unregisters itself:
+a browser fetches it on its next visit to the host and drops the
+registration.
 
 The fake follows the contract, `api/generated/openapi.json`, at the pinned
 commit: what each operation returns, and the server's own problem types
