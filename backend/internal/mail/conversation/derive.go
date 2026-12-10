@@ -22,9 +22,9 @@ import (
 	"amplop/internal/mail/mailsync"
 )
 
-// maxParticipants bounds the senders a row keeps: it shows a few names, and
+// MaxParticipants bounds the senders a row keeps: it shows a few names, and
 // a long thread's would grow without end. amplop's choice.
-const maxParticipants = 10
+const MaxParticipants = 10
 
 // Mailbox is a mailbox a message is in.
 type Mailbox struct {
@@ -74,7 +74,7 @@ type Summary struct {
 	Preview    string
 	LatestFrom []mailsync.Address
 	// Participants are the senders in date order, each address once, at
-	// most maxParticipants.
+	// most [MaxParticipants].
 	Participants []mailsync.Address
 	MessageCount int
 	// Unread is whether a message is not seen; Flagged whether one is
@@ -156,7 +156,7 @@ func participants(messages []Message) []mailsync.Address {
 	for _, m := range messages {
 		for _, a := range m.From {
 			key := keyOf(a)
-			if seen[key] || len(found) == maxParticipants {
+			if seen[key] || len(found) == MaxParticipants {
 				continue
 			}
 			seen[key] = true

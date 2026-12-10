@@ -2,6 +2,7 @@ package mailapi
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -62,7 +63,7 @@ type conversationRow struct {
 	Subject      string        `json:"subject" doc:"Its oldest shown message's subject, as sent."`
 	Preview      string        `json:"preview" doc:"A plain-text excerpt of its newest shown message, as the provider made it."`
 	LatestFrom   []mailAddress `json:"latestFrom" nullable:"false" doc:"Its newest shown message's From, perhaps empty."`
-	Participants []mailAddress `json:"participants" nullable:"false" doc:"The senders of its shown messages in date order, each address once, at most 10."`
+	Participants []mailAddress `json:"participants" nullable:"false"`
 	MessageCount int           `json:"messageCount" minimum:"1" doc:"How many shown messages it has."`
 	Unread       bool          `json:"unread" doc:"Whether a shown message is unread."`
 	Starred      bool          `json:"starred" doc:"Whether a shown message is starred."`
@@ -72,6 +73,14 @@ type conversationRow struct {
 	Spam         bool          `json:"spam" doc:"Whether a message is in Spam."`
 	Trash        bool          `json:"trash" doc:"Whether a message is in Trash."`
 	LabelIDs     []uuid.UUID   `json:"labelIds" nullable:"false" doc:"The account's labels it is in, in a stable order, by name."`
+}
+
+// TransformSchema describes participants with
+// [conversation.MaxParticipants].
+func (conversationRow) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["participants"].Description = fmt.Sprintf(
+		"The senders of its shown messages in date order, each address once, at most %d.", conversation.MaxParticipants)
+	return s
 }
 
 // conversationRowOf converts c, whose own fields storage derived from its

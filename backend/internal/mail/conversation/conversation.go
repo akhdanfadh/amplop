@@ -25,15 +25,6 @@ var (
 	// ErrInvalidPlace means a place is neither a view's name nor a mailbox
 	// ID.
 	ErrInvalidPlace = errors.New("place is neither a view nor a mailbox ID")
-	// ErrInvalidLimit means a page's size is outside 1 to [MaxLimit].
-	ErrInvalidLimit = errors.New("page size out of range")
-)
-
-// Page sizes: the web app loads pages of [DefaultLimit] and asks for one
-// more row to learn whether another page follows.
-const (
-	DefaultLimit = 50
-	MaxLimit     = 100
 )
 
 // EveryAccount is the account a query names to list every account of the

@@ -41,12 +41,16 @@ func (c conversationReadTest) saveTo(t *testing.T, accountID int64, messages ...
 	c.update(t, accountID, mailsync.Change{State: running(1), Saved: messages})
 }
 
+// wholePage is a page size larger than any test's conversations, so one
+// page holds them all.
+const wholePage = 100
+
 // list returns the subjects of the member's page as query asks, failing
 // the test on an error.
 func (c conversationReadTest) list(t *testing.T, query conversation.Query) []string {
 	t.Helper()
 	if query.Limit == 0 {
-		query.Limit = conversation.DefaultLimit
+		query.Limit = wholePage
 	}
 	rows, err := c.db.ListConversations(t.Context(), memberid.From(c.member), query)
 	require.NoError(t, err)
@@ -84,7 +88,7 @@ func TestListOlderThanADate(t *testing.T) {
 	c.saveTo(t, c.account, threadMessage("a1", "t1", 1, "asha", "INBOX"), threadMessage("a3", "t3", 3, "asha", "INBOX"),
 		threadMessage("a4", "t4", 3, "asha", "INBOX"), threadMessage("a5", "t5", 5, "asha", "INBOX"))
 	c.saveTo(t, c.other, threadMessage("b3", "t6", 3, "blair", "INBOX"))
-	whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: inbox, Limit: conversation.MaxLimit})
+	whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: inbox, Limit: wholePage})
 	require.NoError(t, err)
 	var tied conversation.Cursor
 	for _, row := range whole {
@@ -121,7 +125,7 @@ func TestListViewPages(t *testing.T) {
 	for _, view := range []conversation.View{conversation.ViewInbox, conversation.ViewAll, conversation.ViewStarred} {
 		t.Run(string(view), func(t *testing.T) {
 			place := conversation.Place{View: view}
-			whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: place, Limit: conversation.MaxLimit})
+			whole, err := c.db.ListConversations(t.Context(), memberid.From(c.member), conversation.Query{Place: place, Limit: wholePage})
 			require.NoError(t, err)
 
 			// When it is read two at a time, each page after the last row.
@@ -246,7 +250,7 @@ func TestListConversationsRefused(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name+"/list", func(t *testing.T) {
-			tc.query.Limit = conversation.DefaultLimit
+			tc.query.Limit = wholePage
 
 			_, err := c.db.ListConversations(t.Context(), memberid.From(c.member), tc.query)
 

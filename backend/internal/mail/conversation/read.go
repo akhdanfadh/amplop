@@ -10,11 +10,8 @@ import (
 )
 
 // List returns one page of userID's conversations as query asks, with
-// the errors of [Storage.ListConversations] and [ErrInvalidLimit].
+// the errors of [Storage.ListConversations].
 func (s *Service) List(ctx context.Context, userID memberid.ID, query Query) ([]Conversation, error) {
-	if query.Limit < 1 || query.Limit > MaxLimit {
-		return nil, ErrInvalidLimit
-	}
 	return s.storage.ListConversations(ctx, userID, query)
 }
 

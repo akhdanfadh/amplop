@@ -82,6 +82,14 @@ func (c Change) reach() Reach {
 	return reach
 }
 
+// MaxChangePlaces is how many places one [Change] adds at most, and how
+// many it removes, amplop's choice: Gmail takes at most 100 labels to add
+// and 100 to remove per threads.modify (users.threads.modify reference).
+// The same limit on both, so an undo, which swaps them, is a change taken
+// too; the Google client sends cleared marks in a call of their own when
+// the labels leave no room for them.
+const MaxChangePlaces = 100
+
 // ChangeViews are the views a [Change] can add to or take out of, in a
 // fixed order; the others follow from them and the marks.
 var ChangeViews = []View{ViewInbox, ViewSpam, ViewTrash}

@@ -3,6 +3,7 @@ package mailapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 )
 
 const conversationNotFoundType = httpapi.ProblemPrefix + "conversation-not-found"
@@ -47,7 +49,15 @@ type conversationMessage struct {
 	// Named answers, not JMAP's inReplyTo, which lists Message-IDs (RFC
 	// 8621 section 4.1.3): this is the message itself.
 	Answers     *uuid.UUID `json:"answers" nullable:"true" format:"uuid" doc:"The message of this conversation it answers, by its In-Reply-To header; null for none, or one this conversation does not hold."`
-	Attachments bool       `json:"attachments" doc:"Whether it has an attachment. amplop knows only once it has fetched the message's content: the last 90 days' in the background, others when opened. False until then."`
+	Attachments bool       `json:"attachments"`
+}
+
+// TransformSchema describes attachments with [mailsync.Window].
+func (conversationMessage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["attachments"].Description = fmt.Sprintf(
+		"Whether it has an attachment. amplop knows only once it has fetched the message's content: that of the last %s in the background, others when opened. False until then.",
+		httpapi.Span(mailsync.Window))
+	return s
 }
 
 type conversationDetail struct {

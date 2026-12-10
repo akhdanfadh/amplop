@@ -153,11 +153,25 @@ func labelInvalidExamples() map[string]*huma.Example {
 }
 
 type labelCreateInput struct {
-	Body struct {
-		AccountID int64      `json:"accountId" minimum:"1" doc:"The connected account to make it in, one of the signed-in account's."`
-		Name      string     `json:"name" pattern:"\\S" maxLength:"225" doc:"The label's own name, without the provider's separator, Gmail's /. The provider saves it its own way, e.g. Gmail collapses white space, and refuses a name it keeps, e.g. Inbox, one the account has where the label would be, in any case, and one too long with the names of the labels it is under."`
-		Parent    *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, by id from List Places; null for the top."`
-	}
+	Body labelCreateInputBody
+}
+
+// labelCreateInputBody is Create Label's body.
+//
+// DESIGN: Its name keeps the schema's, LabelCreateInputBody, which Huma
+// gives an unnamed body after its field
+// (https://pkg.go.dev/github.com/danielgtaylor/huma/v2#DefaultSchemaNamer).
+type labelCreateInputBody struct {
+	AccountID int64      `json:"accountId" minimum:"1" doc:"The connected account to make it in, one of the signed-in account's."`
+	Name      string     `json:"name" pattern:"\\S" doc:"The label's own name, without the provider's separator, Gmail's /. The provider saves it its own way, e.g. Gmail collapses white space, and refuses a name it keeps, e.g. Inbox, one the account has where the label would be, in any case, and one too long with the names of the labels it is under."`
+	Parent    *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, by id from List Places; null for the top."`
+}
+
+// TransformSchema limits name with [label.MaxNameLength].
+func (labelCreateInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	maxLength := label.MaxNameLength
+	s.Properties["name"].MaxLength = &maxLength
+	return s
 }
 
 func registerLabelCreate(api *httpapi.API, handler labelHandler) {
@@ -193,10 +207,23 @@ type labelInput struct {
 // unexported, so the input repeats the id.
 type labelEditInput struct {
 	ID   uuid.UUID `path:"id" format:"uuid" doc:"The label's id, from List Places."`
-	Body struct {
-		Name   string     `json:"name" pattern:"\\S" maxLength:"225" doc:"The label's new own name, or the one it has, which may hold the separator when List Places shows it so; refused as in Create Label."`
-		Parent *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, or the one it is under; never itself or a label inside it. Null for the top."`
-	}
+	Body labelEditInputBody
+}
+
+// labelEditInputBody is Edit Label's body.
+//
+// DESIGN: Its name keeps the schema's, LabelEditInputBody, as
+// [labelCreateInputBody]'s does.
+type labelEditInputBody struct {
+	Name   string     `json:"name" pattern:"\\S" doc:"The label's new own name, or the one it has, which may hold the separator when List Places shows it so; refused as in Create Label."`
+	Parent *uuid.UUID `json:"parent" required:"true" nullable:"true" format:"uuid" doc:"The label of the same account to nest it under, or the one it is under; never itself or a label inside it. Null for the top."`
+}
+
+// TransformSchema limits name with [label.MaxNameLength].
+func (labelEditInputBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	maxLength := label.MaxNameLength
+	s.Properties["name"].MaxLength = &maxLength
+	return s
 }
 
 func registerLabelEdit(api *httpapi.API, handler labelHandler) {
