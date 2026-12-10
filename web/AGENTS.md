@@ -21,7 +21,7 @@ Two messages need more than they say:
   Any other page takes its route's name, e.g. `src/features/identity/password-reset/forgot-password-page.tsx`, or `src/features/identity/auth/sign-in-page.tsx`, whose folder holds more than sign-in.
 - A page's file exports only the page and its types.
   Its route's guard and head, and its loader unless the route splits it off, are in the app's first download, and one that imported a value from the page's file would bring the whole page with it.
-- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE comments in `pnpm-workspace.yaml`.
+- Before upgrading `vite-plus` or adding a Vite plugin, read the NOTE comment above `catalog:` in `pnpm-workspace.yaml`.
 
 ## Reading and writing data
 

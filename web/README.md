@@ -53,7 +53,7 @@ Its walk (`e2e/app.spec.ts`) visits every page but those that need mail, and fai
 The app uses [Vite+](https://viteplus.dev), whose `vp` command runs Vite.
 It is installed with the other dependencies, so the `pnpm` scripts need no global install.
 Vite+ replaces the `vite` package with its own copy and includes Vitest; `pnpm-workspace.yaml` pins all three, with Vitest's Playwright browser provider, `@vitest/browser-playwright`, and the four must change together.
-To upgrade, change the `vite-plus` version there, run `pnpm install`, then `pnpm exec vp migrate` to move `vite` and `vitest` to the versions it includes, and set `@vitest/browser-playwright` to the same version as `vitest`.
+To upgrade, change the `vite-plus` version there, then follow what `make lint` prints.
 
 ## Source layout
 

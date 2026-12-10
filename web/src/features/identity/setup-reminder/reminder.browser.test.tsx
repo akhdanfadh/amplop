@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
@@ -286,12 +286,10 @@ function loadedAgain(router: Awaited<ReturnType<typeof appRouter>>): Promise<str
   void router.invalidate().then(() => {
     loaded = true;
   });
-  return vi
-    .waitFor(() => expect(loaded).toBe(true))
-    .then(
-      () => "loaded",
-      () => "waiting",
-    );
+  return waitFor(() => expect(loaded).toBe(true)).then(
+    () => "loaded",
+    () => "waiting",
+  );
 }
 
 describe("the signed-in app's loader", () => {

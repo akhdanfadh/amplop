@@ -92,6 +92,18 @@ set_catalog() {
 		fs.writeFileSync(file, doc.toString());' "$1" "$2")
 }
 
+# set_exemptions ENTRY... sets the minimumReleaseAgeExclude list in web's
+# pnpm-workspace.yaml in the copy.
+set_exemptions() {
+	(cd "$WORK" && "$NODE" -e '
+		const fs = require("fs");
+		const { parseDocument } = require("./web/node_modules/yaml");
+		const file = "web/pnpm-workspace.yaml";
+		const doc = parseDocument(fs.readFileSync(file, "utf8"));
+		doc.set("minimumReleaseAgeExclude", process.argv.slice(1));
+		fs.writeFileSync(file, doc.toString());' "$@")
+}
+
 # vite_plus_names VITE replaces the copy's link to web/node_modules with a
 # folder of links to what the script reads there, and an installed
 # vite-plus whose vite dependency is VITE, or none if VITE is empty; the
@@ -200,6 +212,29 @@ vite_plus_names() {
 	set_catalog @vitest/browser-playwright 0.0.0
 	check
 	failed_with "catalog has @vitest/browser-playwright 0.0.0, but vitest"
+}
+
+# The entries vp migrate adds, by name and by scope, after a versioned
+# one, which a wrong flag would then name first.
+@test "an exemption from the 7-day wait without a version fails" {
+	set_exemptions tsrs@7.1.0-beta.tsrs7 vite-plus "@voidzero-dev/*"
+	check
+	failed_with "exempts more than exact versions: vite-plus @voidzero-dev/*"
+}
+
+# A negated entry exempts every other package at its versions.
+@test "a negated exemption fails" {
+	set_exemptions "!vite-plus@1.9.0"
+	check
+	failed_with "exempts more than exact versions: !vite-plus@1.9.0"
+}
+
+# Renovate joins a second security fix to an entry with ||.
+@test "an exemption of exact versions passes" {
+	set_exemptions vite-plus@1.9.0 "@voidzero-dev/vite-plus-core@8.4.0" "oxlint@1.0.0 || 1.0.1"
+	check
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
 }
 
 @test "the Compose files run different Meilisearch images" {

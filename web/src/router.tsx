@@ -1,7 +1,7 @@
 // First: Zod's settings must apply to every schema the imports below create.
 import "./zod-config";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createRouter, type Router, type RouterHistory } from "@tanstack/react-router";
+import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import { retryOptions } from "@/api/retry";
 import { NotFound, RouteError, RoutePending, pendingAfterMs } from "@/components/route-states";
@@ -21,7 +21,7 @@ const pendingAtLeastMs = 500;
 /**
  * TanStack Start calls getRouter to create the app's router.
  */
-export function getRouter(): Router<typeof routeTree> {
+export function getRouter(): ReturnType<typeof buildRouter> {
   // Before the router reads the address or any request starts, so a failed
   // request cannot leave a link's secret in the address bar.
   captureLinkSecret();
@@ -33,7 +33,7 @@ export function getRouter(): Router<typeof routeTree> {
  * store, and session-end rule, on history, e.g. a test's memory history;
  * without one the router makes the browser's.
  */
-export function buildRouter(history?: RouterHistory): Router<typeof routeTree> {
+export function buildRouter(history?: RouterHistory) {
   const queryClient = new QueryClient({
     defaultOptions: retryOptions,
   });
