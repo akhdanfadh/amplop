@@ -1,12 +1,5 @@
 // Package label creates, renames, moves, and deletes a member's own labels
-// at their account's provider, then saves the account's mailboxes as the
-// provider lists them after, as a sync saves them.
-//
-// DESIGN: a label is a mailbox of the member's with no role. The provider
-// stays authoritative: amplop saves only what the provider lists after a
-// change, never the change it asked for, so it shows nothing the provider
-// does not have, and copies none of its naming rules beyond the checks a
-// provider's code makes before calling it.
+// at their account's provider.
 package label
 
 import (

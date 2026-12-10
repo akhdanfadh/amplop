@@ -166,7 +166,7 @@ linters:
         text: "because \"Mount an area through its own package"
       # These folders still hold banners. Each leaves the list when its
       # area's rework removes its last one.
-      - path: internal/(identity/identityapi|mail/mailapi|mail/conversation)/
+      - path: internal/(identity/identityapi|mail/mailapi)/
         linters: [godox]
 
 issues:

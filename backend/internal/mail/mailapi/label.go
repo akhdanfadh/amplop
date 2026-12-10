@@ -79,7 +79,10 @@ func labelProblem(err error) error {
 		errors.Is(err, connectedaccount.ErrCredentialChanged):
 		busy := httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
 		return huma.ErrorWithHeaders(busy, http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
-	// Huma's own pattern check refuses it first, in the same words.
+	// Huma's pattern check refuses a name of ASCII white space first, in
+	// the same words: Go's \S is any but [\t\n\f\r ] (pkg.go.dev,
+	// regexp/syntax). One of other white space alone, e.g. a no-break
+	// space, reaches here.
 	case errors.Is(err, label.ErrNameBlank):
 		input = httpapi.InputError{Location: "body.name", Message: "Enter a valid value."}
 	case errors.Is(err, label.ErrNameTooLong):

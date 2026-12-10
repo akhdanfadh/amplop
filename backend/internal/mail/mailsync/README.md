@@ -2,6 +2,7 @@
 
 `mailsync` keeps amplop's copy of each connected account's mail metadata and mailboxes equal to its provider's; the provider stays authoritative, so a message gone there is deleted here.
 Its one `Service` answers a member's request to sync now, reports where each account's sync stands, picks the accounts the minute's schedule syncs, and runs each step of a full sync or a poll.
+It also writes what a member changed at the provider: `UpdateMessages` the messages a conversation action changed, and `RefreshMailboxes` the mailboxes after a label change.
 Three other packages do the rest: `mailjobs` runs those steps in order as DBOS workflows, `mailstore` implements `Storage` on PostgreSQL, and `provider/google` implements `Provider` for Gmail.
 The backend README's [Synchronization](../../../README.md#synchronization) and [Synchronized mail](../../../README.md#synchronized-mail) say what an operator sees: the workflows, the schedule, the tables, the retries, and the log lines.
 
@@ -62,7 +63,8 @@ The others take none; `DeleteEarlier`'s comment says why.
 
 **One lock, at READ COMMITTED.**
 Every write of an account's mail goes through `Storage.UpdateSyncedMail`, which locks the account's sync state before any of its mail rows, then passes the locked state to a rule that returns the change to write.
-Sync's steps, labels and conversation actions all write this way, so one account's writes run one after another without `SERIALIZABLE`'s retries.
+Sync's steps write this way, and so do label changes and conversation actions, through `RefreshMailboxes` and `UpdateMessages`, so one account's writes run one after another without `SERIALIZABLE`'s retries.
+Both take the access token from their caller, which took one for its own provider calls within the request's budget, and both keep the sync state as they found it.
 The lock order every transaction follows, and why READ COMMITTED, is in `internal/infra/postgres/doc.go`.
 Each rule is a pure function of the locked state, e.g. `changesApplied` or `fullSyncFinished`, and the callback reads the clock once the state is locked, so the time a rule writes is never older than one written while it waited.
 

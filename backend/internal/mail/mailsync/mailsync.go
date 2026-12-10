@@ -260,7 +260,8 @@ type Written struct {
 // it answers a member's request to sync now and reports where each
 // account's sync stands, picks the accounts the minute's schedule syncs,
 // and runs the steps of full syncs and polls, which the jobs package runs
-// in order.
+// in order. It also writes what a member changed at the provider, for
+// conversation actions and label changes.
 type Service struct {
 	storage  Storage
 	accounts *connectedaccount.Service

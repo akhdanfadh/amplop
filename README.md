@@ -139,7 +139,7 @@ Each links to the section that holds the details.
   in a provider-neutral model shaped after JMAP Mail (RFC 8621), and
   changes that copy only after the provider accepts the change. See
   [Synchronized mail](backend/README.md#synchronized-mail) and
-  [Conversations](backend/README.md#conversations).
+  [Conversations](backend/internal/mail/conversation/README.md).
 - Each installation uses its own Google OAuth client, so no amplop service
   sits between your server and Google. See [Connecting
   Gmail](deploy/README.md#connecting-gmail).
