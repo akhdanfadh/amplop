@@ -3532,10 +3532,12 @@ For a job that runs once per request, follow the recovery notice
    that no workflow was saved.
 
    A feature's job adds its method to the area's `Jobs`, as
-   `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its test fake
-   embeds a nil `Jobs` and implements only the feature's methods, as
-   `fakeRecoveryJobs` does, so another feature's job changes no fake of
-   yours.
+   `EnqueueRecoveryNotice` is in `identitystore.Jobs`. Its store tests
+   save through the real job client, built as `clientStack`
+   (`identityjobs/client_test.go`) builds it, and read what was saved
+   from `dbos.workflow_status`, as the recovery store tests do
+   (`recoveryStorage` and `savedNotices` in
+   `identitystore/recovery_test.go`).
 5. The area's own package builds its storage with the client, which the
    store's `New` requires: both roles get it from the area's `New`, for
    jobs requests and steps save, and `recover-admin` from

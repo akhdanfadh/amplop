@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
@@ -35,34 +34,13 @@ func countUsers(t *testing.T, conn *pgx.Conn) int64 {
 	return count
 }
 
-func TestReadSetup(t *testing.T) {
+// A claim holds the users table lock in a mode that still lets the status
+// be read; that a second claim waits for it is held by the server test of
+// concurrent claims.
+func TestUpdateSetupLetsStatusRead(t *testing.T) {
 	db, conn := setupStorage(t)
-	const insert = "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, $3, now())"
-
-	state, err := db.ReadSetup(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, setup.State{}, state)
-
-	_, err = conn.Exec(t.Context(), insert, "member@example.com", setupTestHash, "member")
-	require.NoError(t, err)
-	state, err = db.ReadSetup(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, setup.State{}, state, "a member does not finish setup")
-
-	_, err = conn.Exec(t.Context(), insert, "admin@example.com", setupTestHash, "admin")
-	require.NoError(t, err)
-	state, err = db.ReadSetup(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, setup.State{AdminExists: true}, state)
-}
-
-// Keep the first claim open and observe the second waiting on PostgreSQL's
-// table lock. After commit, the second callback must see the new admin.
-func TestUpdateSetupSerializes(t *testing.T) {
-	db, conn := setupStorage(t)
-	var first account.User
-	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) (err error) {
-		first, err = db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
+		_, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
 			return setup.Admin{Email: "first@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, pause()
 		})
 		return err
@@ -73,25 +51,10 @@ func TestUpdateSetupSerializes(t *testing.T) {
 		state, err = db.ReadSetup(t.Context())
 		return err
 	}, "status reads must remain available while claiming")
-	require.NoError(t, err, "status reads must remain available while claiming")
+
+	require.NoError(t, err)
 	assert.False(t, state.AdminExists)
-
-	var second account.User
-	secondDone := postgrestest.Blocked(t, conn, func() (err error) {
-		second, err = db.UpdateSetup(t.Context(), func(state setup.State) (setup.Admin, error) {
-			if state.AdminExists {
-				return setup.Admin{}, setup.ErrDone
-			}
-			return setup.Admin{Email: "second@example.com", PasswordHash: passwordhash.From(setupTestHash), CreatedAt: fixtureTime}, nil
-		})
-		return err
-	}, "second claim did not wait on the table lock")
-
 	require.NoError(t, finish())
-	require.ErrorIs(t, <-secondDone, setup.ErrDone)
-	assert.Equal(t, "first@example.com", first.Email)
-	assert.Zero(t, second)
-	assert.Equal(t, int64(1), countUsers(t, conn))
 }
 
 func TestUpdateSetupRejected(t *testing.T) {

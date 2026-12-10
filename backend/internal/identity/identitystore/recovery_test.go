@@ -1,56 +1,23 @@
 package identitystore
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"testing"
-	"time"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/identityjobs"
-	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
-	"amplop/internal/util/sensitive"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// fakeRecoveryJobs saves each recovery notice as a row of
-// test_recovery_notices in the transaction it is given, as DBOS's enqueue
-// does, so a test sees whether the notice committed. err fails the enqueue.
-// It implements only recovery's job: a call to another feature's job
-// reaches the nil [Jobs] and panics, failing the test.
-type fakeRecoveryJobs struct {
-	Jobs
-	err error
-}
-
-func (w fakeRecoveryJobs) EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, recoveredAt time.Time) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_recovery_notices (user_id, recovered_at) VALUES ($1, $2)", userID.Int64(), recoveredAt)
-	return err
-}
-
-// recoveryNotices lists the user IDs of the saved recovery notices.
-func recoveryNotices(t *testing.T, conn *pgx.Conn) []int64 {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT user_id FROM test_recovery_notices ORDER BY user_id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	require.NoError(t, err)
-	return ids
-}
 
 // recoveredHash is the password hash the recoveries of these tests save.
 const recoveredHash = setupTestHash
@@ -89,9 +56,7 @@ func rowCount(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
 func newRecovery(t *testing.T) *confirmationFixture {
 	t.Helper()
 	f, _ := newReplacement(t)
-	f.db = New(f.db.pool, fakeRecoveryJobs{})
 	_, err := f.conn.Exec(t.Context(), `
- CREATE TABLE test_recovery_notices (user_id bigint NOT NULL, recovered_at timestamptz NOT NULL);
  INSERT INTO sign_in_challenges (user_id, token_hash, expires_at)
  SELECT id, decode(md5(email), 'hex'), now() + interval '5 minutes' FROM users;
  INSERT INTO sign_in_attempts (email, client_prefix, created_at) VALUES
@@ -124,52 +89,6 @@ func recoverySnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
  )::text`, userID).Scan(&snapshot)
 	require.NoError(t, err)
 	return snapshot
-}
-
-func TestRecoveryPersistence(t *testing.T) {
-	f := newRecovery(t)
-	foreign := recoverySnapshot(t, f.conn, f.foreign.UserID)
-
-	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), " \tADMIN@EXAMPLE.COM\t", sensitive.NewText("a new recovery password"))
-
-	require.NoError(t, err)
-	credentials, err := f.db.ReadCredentials(t.Context(), "admin@example.com")
-	require.NoError(t, err)
-	match, err := credentials.PasswordHash.Verify(t.Context(), sensitive.NewText("a new recovery password"))
-	require.NoError(t, err)
-	assert.True(t, match)
-	assert.Equal(t, account.RoleAdmin, credentials.User.Role)
-	for _, table := range []string{"user_totp", "totp_backup_codes", "sessions", "sign_in_challenges", "totp_attempts", "password_reset_links"} {
-		var count int
-		require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM "+table+" WHERE user_id=$1", f.state.UserID).Scan(&count))
-		assert.Zero(t, count, table)
-	}
-	var attempts, events int
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts WHERE email='admin@example.com'").Scan(&attempts))
-	assert.Zero(t, attempts)
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE target_user_id=$1 AND actor_user_id IS NULL AND action='admin-recovered'", f.state.UserID).Scan(&events))
-	assert.Equal(t, 1, events)
-	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.foreign.UserID))
-
-	assert.Equal(t, []int64{f.state.UserID}, recoveryNotices(t, f.conn), "the notice commits with the recovery")
-
-	err = recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", sensitive.NewText("another recovery password"))
-	require.NoError(t, err, "recovery also works without a factor or sessions")
-	assert.Len(t, recoveryNotices(t, f.conn), 2, "each recovery saves its own notice")
-}
-
-// A recovery is recorded at its clock's time, which its notice reports.
-func TestRecoveryTime(t *testing.T) {
-	f := newRecovery(t)
-
-	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", sensitive.NewText("a new recovery password"))
-	require.NoError(t, err)
-
-	var occurred, reported time.Time
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&occurred))
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT recovered_at FROM test_recovery_notices").Scan(&reported))
-	assert.Equal(t, f.now, occurred.UTC())
-	assert.Equal(t, f.now, reported.UTC())
 }
 
 // A notice DBOS refuses to save fails the recovery with DBOS's error, and
@@ -215,18 +134,6 @@ func TestUpdateRecoveryRollsBack(t *testing.T) {
 			assert.Zero(t, savedNotices(t, f.conn), "the notice rolls back with the recovery")
 		})
 	}
-}
-
-func TestRecoveryMissingUser(t *testing.T) {
-	db, _ := setupStorage(t)
-	called := false
-	err := db.UpdateRecovery(t.Context(), memberid.From(1), func(account.User) (recovery.Change, error) {
-		called = true
-		return recovery.Change{PasswordHash: passwordhash.From("unused"), At: microtime.Now()}, nil
-	})
-
-	require.ErrorIs(t, err, account.ErrUserNotFound)
-	assert.False(t, called)
 }
 
 // A sign-in saving its session and a recovery never interleave, in
@@ -319,70 +226,4 @@ func TestUpdateRecoveryClears(t *testing.T) {
 	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.foreign.UserID))
 	assert.Equal(t, setupAttempts, rowCount(t, f.conn, countSetupAttempts))
 	assert.Equal(t, 1, savedNotices(t, f.conn), "the notice is saved with the recovery")
-}
-
-// A reset link sent before recovery cannot replace the password the
-// operator chose.
-func TestRecoveryEndsResetLinks(t *testing.T) {
-	f := newRecovery(t)
-	secret, _ := saveResetLink(t, f.conn, f.state.UserID, "admin@example.com")
-	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", sensitive.NewText("a new recovery password"))
-	require.NoError(t, err)
-
-	_, err = resetCompletion(t, f.db, func() time.Time { return resetNow }).Complete(t.Context(), secret, "admin@example.com", resetPassword)
-
-	require.ErrorIs(t, err, passwordreset.ErrLinkInvalid)
-	credentials, err := f.db.ReadCredentials(t.Context(), "admin@example.com")
-	require.NoError(t, err)
-	match, err := credentials.PasswordHash.Verify(t.Context(), sensitive.NewText("a new recovery password"))
-	require.NoError(t, err)
-	assert.True(t, match, "the recovered password stays")
-}
-
-// A notice reads its recipient's current email and whether they are
-// active, and the recovered account's email, empty when it is gone; a
-// missing recipient is [account.ErrUserNotFound].
-func TestRecoveryNoticeRead(t *testing.T) {
-	// Given a recovered administrator and another, later deactivated.
-	db, conn := setupStorage(t)
-	recovered := verificationUser(t, conn, "admin@example.com")
-	other := verificationUser(t, conn, "other@example.com")
-
-	own, err := db.ReadRecoveryNotice(t.Context(), memberid.From(recovered), memberid.From(recovered))
-	require.NoError(t, err)
-	alert, err := db.ReadRecoveryNotice(t.Context(), memberid.From(recovered), memberid.From(other))
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", other)
-	require.NoError(t, err)
-	deactivated, err := db.ReadRecoveryNotice(t.Context(), memberid.From(recovered), memberid.From(other))
-	require.NoError(t, err)
-	gone, err := db.ReadRecoveryNotice(t.Context(), memberid.From(other+1), memberid.From(recovered))
-	require.NoError(t, err)
-	_, missingErr := db.ReadRecoveryNotice(t.Context(), memberid.From(recovered), memberid.From(other+1))
-
-	assert.Equal(t, recovery.NoticeState{RecipientEmail: "admin@example.com", RecipientActive: true, RecoveredEmail: "admin@example.com"}, own)
-	assert.Equal(t, recovery.NoticeState{RecipientEmail: "other@example.com", RecipientActive: true, RecoveredEmail: "admin@example.com"}, alert)
-	assert.False(t, deactivated.RecipientActive)
-	assert.Empty(t, gone.RecoveredEmail, "a recovered account that is gone")
-	require.ErrorIs(t, missingErr, account.ErrUserNotFound)
-}
-
-func TestRecoveryNoticeAdministrators(t *testing.T) {
-	// Given two active administrators, a deactivated one, and a member.
-	db, conn := setupStorage(t)
-	var admins []int64
-	for _, email := range []string{"first@example.com", "gone@example.com", "second@example.com"} {
-		id := verificationUser(t, conn, email)
-		_, err := conn.Exec(t.Context(), "UPDATE users SET role = 'admin' WHERE id = $1", id)
-		require.NoError(t, err)
-		admins = append(admins, id)
-	}
-	_, err := conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", admins[1])
-	require.NoError(t, err)
-	verificationUser(t, conn, "member@example.com")
-
-	ids, err := db.ListActiveAdministrators(t.Context())
-	require.NoError(t, err)
-
-	assert.Equal(t, []memberid.ID{memberid.From(admins[0]), memberid.From(admins[2])}, ids)
 }

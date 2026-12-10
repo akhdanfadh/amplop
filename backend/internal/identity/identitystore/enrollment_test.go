@@ -48,12 +48,6 @@ type confirmationFixture struct {
 	now        time.Time
 }
 
-// clock reads f.now, for a service that counts by the fixture's time,
-// e.g. a recovery.
-func (f *confirmationFixture) clock() time.Time {
-	return f.now
-}
-
 func newConfirmation(t *testing.T) *confirmationFixture {
 	t.Helper()
 	db, conn := setupStorage(t)

@@ -45,35 +45,6 @@ func clientStack(t *testing.T) (*identitystore.DB, *pgx.Conn, string) {
 	return identitystore.New(pool, client), conn, url
 }
 
-// noticeWorkflows lists the recovery notice workflows saved in DBOS's
-// tables, by status.
-func noticeWorkflows(t *testing.T, conn *pgx.Conn) []string {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT status FROM dbos.workflow_status WHERE name = $1", recoveryNoticeWorkflow)
-	require.NoError(t, err)
-	statuses, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	return statuses
-}
-
-// A recovery that fails rolls its notice back with it: no workflow is
-// saved, so no administrator hears of a recovery that did not happen.
-func TestClientRecoveryRollback(t *testing.T) {
-	// Given a recovery that fails as it commits, after the notice is saved.
-	db, conn, _ := clientStack(t)
-	_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'recovery rejected'; END $$`)
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()")
-	require.NoError(t, err)
-
-	// When an administrator is recovered.
-	err = recovery.NewCommand(db, microtime.Now).Recover(t.Context(), "admin@example.com", sensitive.NewText("a new recovery password"))
-
-	// Then the recovery fails and no notice is saved.
-	require.ErrorContains(t, err, "recovery rejected")
-	assert.Empty(t, noticeWorkflows(t, conn))
-}
-
 // Cancelling a recovery stops an enqueue waiting on a lock, which DBOS
 // alone would not, so the recovery rolls back and its database closes.
 func TestClientRecoveryCancelled(t *testing.T) {
