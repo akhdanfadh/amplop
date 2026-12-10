@@ -14,20 +14,24 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/mailsync"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
-// fills it, beside mailapi.Services. A nil field leaves its part of a
-// workflow out, e.g. in tests, or a Gmail one without a Google client.
+// fills it, beside mailapi.Services. A nil field other than Syncs leaves
+// its part of a workflow out, e.g. in tests, or a Gmail one without a
+// Google client.
 type Services struct {
 	// Accounts cleans up connect states and, while it offers Gmail, revokes
 	// disconnected accounts' tokens; the worker then takes runs from
 	// googleQueue.
 	Accounts         *connectedaccount.Service
 	OutgoingMessages outgoingMessages
-	FullSyncs        fullSyncs
-	Polls            polls
-	SyncSchedule     dueSyncs
+	// Syncs runs synchronization's steps and picks the accounts due, while
+	// Accounts offers Gmail. mail.New always sets it; Register does not
+	// check, so with Accounts offering Gmail a nil Syncs fails the first
+	// run.
+	Syncs *mailsync.Service
 	// MessageContent is the store the content deletions delete from.
 	MessageContent        contentStore
 	MessageContentCleanup expired
@@ -59,13 +63,22 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("register queue %s: %w", searchQueue, err)
 	}
 
+	// Gmail's jobs run only where Gmail is offered.
+	offersGmail := services.Accounts != nil && services.Accounts.Offers(connectedaccount.ProviderGmail)
+
 	if err := addConnectStateCleanup(w, services.Accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addUnusedContentCleanup(w, services.MessageContentCleanup); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := registerSyncSchedule(w, services.SyncSchedule); err != nil {
+	// Elsewhere the sync schedule an earlier start may have saved is
+	// deleted, so no run fires for a workflow this worker lacks.
+	if offersGmail {
+		if err := registerSyncSchedule(w, services.Syncs); err != nil {
+			return fmt.Errorf("schedule sync: %w", err)
+		}
+	} else if err := w.RemoveSchedule(syncSchedule); err != nil {
 		return fmt.Errorf("schedule sync: %w", err)
 	}
 	if err := registerMessageBodiesSchedule(w, services.MessageBodies, logger); err != nil {
@@ -84,7 +97,9 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
 		return err
 	}
-	registerSync(w, services.FullSyncs, services.Polls, waits.SyncRetries, logger)
+	if offersGmail {
+		registerSync(w, services.Syncs, waits.SyncRetries, logger)
+	}
 	registerMessageBodies(w, services.MessageBodies, logger)
 	if err := registerSearch(w, services.SearchIndex, waits.SearchRetries, logger); err != nil {
 		return err
@@ -92,7 +107,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 
 	// googleQueue carries removal, sync and body runs: a worker without
 	// Gmail that listened would claim runs it cannot run.
-	if services.Accounts == nil || !services.Accounts.Offers(connectedaccount.ProviderGmail) {
+	if !offersGmail {
 		return nil
 	}
 	registerAccountRemoval(w, services.Accounts, waits.RevokeRetries, logger)

@@ -21,9 +21,6 @@ var gmailFields = map[string]bool{
 	"mailapi.Services.ConversationActions": true,
 	"mailapi.Services.Labels":              true,
 	"mailjobs.Services.OutgoingMessages":   true,
-	"mailjobs.Services.FullSyncs":          true,
-	"mailjobs.Services.Polls":              true,
-	"mailjobs.Services.SyncSchedule":       true,
 	"mailjobs.Services.MessageBodies":      true,
 }
 

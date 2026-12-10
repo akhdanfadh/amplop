@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -375,12 +374,7 @@ func TestWorkerCrashDuringSend(t *testing.T) {
 
 	// When the worker crashes, Gmail's reply arrives while the worker
 	// shuts down, and a new worker starts under its name.
-	crashed := make(chan *failureRecorder, 1)
-	go func() { crashed <- record(t, func(t testing.TB) { worker.Crash(t) }) }()
-	require.Eventually(t, func() bool { return strings.Contains(worker.Logs(), `msg="shutting down HTTP server"`) }, 10*time.Second, 5*time.Millisecond)
-	held.Release(t)
-	crash := <-crashed
-	require.False(t, crash.Failed(), crash.Messages())
+	crashWhileHeld(t, worker, held)
 	statusAfterCrash := messageStatus(t, api, member, message)
 	deployment.StartCopy(t, workerOptions)
 	deployment.WaitForJobs(t)

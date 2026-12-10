@@ -14,6 +14,7 @@ import (
 
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
 
 // errStateRange means a sync state's generation, or a change's number of
@@ -409,20 +410,12 @@ func (db *DB) DueSyncs(ctx context.Context, failedBefore time.Time) ([]mailsync.
 	return due, nil
 }
 
-// ConfirmSynced records each of confirmed as its account's last sync time,
+// ConfirmSynced records confirmed's time as its account's last sync time,
 // where the account is still complete at the position confirmed with no
-// failure, and the time moves forward.
-func (db *DB) ConfirmSynced(ctx context.Context, confirmed []mailsync.Confirmed) error {
-	params := sqlc.ConfirmSyncedParams{
-		ConnectedAccountIds: make([]int64, len(confirmed)),
-		Positions:           make([]string, len(confirmed)),
-		CheckedAts:          make([]time.Time, len(confirmed)),
-	}
-	for i, c := range confirmed {
-		params.ConnectedAccountIds[i] = c.AccountID
-		params.Positions[i] = c.Position
-		params.CheckedAts[i] = c.At
-	}
+// failure, and the time moves forward. Its one statement locks that
+// account's sync state alone.
+func (db *DB) ConfirmSynced(ctx context.Context, confirmed mailsync.Confirmed) error {
+	params := sqlc.ConfirmSyncedParams{ConnectedAccountID: confirmed.AccountID, Position: confirmed.Position, ProbedAt: confirmed.At}
 	if err := sqlc.New(db.pool).ConfirmSynced(ctx, params); err != nil {
 		return fmt.Errorf("confirm synced: %w", err)
 	}
@@ -449,14 +442,14 @@ func (db *DB) Reports(ctx context.Context, accountIDs []int64) ([]mailsync.Repor
 // request time, and saves the account's sync run unless one is already
 // queued or running, in one transaction. It returns the account's report
 // after, and [mailsync.ErrNotFound] when userID has no account accountID.
-func (db *DB) RequestSync(ctx context.Context, userID, accountID int64, request func(mailsync.SyncRequest) (time.Time, error)) (mailsync.Report, error) {
+func (db *DB) RequestSync(ctx context.Context, userID memberid.ID, accountID int64, request func(mailsync.SyncRequest) (time.Time, error)) (mailsync.Report, error) {
 	var report mailsync.Report
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Read whether the account needs reconnecting. A sync queued
 		// for one that needs it meanwhile stops at the job's own check.
-		needsReconnect, err := queries.ReadRequestAccount(ctx, sqlc.ReadRequestAccountParams{ID: accountID, UserID: userID})
+		needsReconnect, err := queries.ReadRequestAccount(ctx, sqlc.ReadRequestAccountParams{ID: accountID, UserID: userID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return mailsync.ErrNotFound
 		}

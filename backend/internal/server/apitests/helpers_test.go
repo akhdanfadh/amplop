@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -142,6 +143,15 @@ func runStatus(t *testing.T, deployment *servertest.Deployment, workflow string)
 	return runs[0]
 }
 
+// syncNow fires the sync schedule, which syncs every account due, and
+// waits for the syncs to end.
+func syncNow(t testing.TB, deployment *servertest.Deployment) {
+	t.Helper()
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), syncSchedule)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+}
+
 // connectGmail connects the seed's account for member through api, as a
 // browser does through Google's consent page, and returns the account's ID.
 func connectGmail(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, member *http.Client) int64 {
@@ -242,6 +252,26 @@ func takeLocks(t *testing.T, deployment *servertest.Deployment, statement string
 	_, err = holder.Exec(t.Context(), statement, args...)
 	require.NoError(t, err)
 	return holder
+}
+
+// Waits of [crashWhileHeld]: a copy logs its shutdown in milliseconds;
+// the bound only decides how long a failing test takes to say so.
+const (
+	shutdownWait = 10 * time.Second
+	shutdownPoll = 5 * time.Millisecond
+)
+
+// crashWhileHeld crashes worker, releases held once the copy is shutting
+// down, so Gmail's reply arrives during the crash, and waits for the crash
+// to end. It fails the test if the crash does.
+func crashWhileHeld(t *testing.T, worker *servertest.Copy, held *googleemulator.HeldReply) {
+	t.Helper()
+	crashed := make(chan *failureRecorder, 1)
+	go func() { crashed <- record(t, func(t testing.TB) { worker.Crash(t) }) }()
+	require.Eventually(t, func() bool { return strings.Contains(worker.Logs(), `msg="shutting down HTTP server"`) }, shutdownWait, shutdownPoll)
+	held.Release(t)
+	crash := <-crashed
+	require.False(t, crash.Failed(), crash.Messages())
 }
 
 // googleSeed is a Google account with one message in its inbox.

@@ -21,7 +21,15 @@ import (
 
 // authorization is where the browser goes next: Google's consent page.
 type authorization struct {
-	URL string `json:"url" format:"uri" doc:"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for 10 minutes, and only for this session."`
+	URL string `json:"url" format:"uri"`
+}
+
+// TransformSchema describes url with [connectedaccount.StateLifetime].
+func (authorization) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["url"].Description = fmt.Sprintf(
+		"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for %s, and only for this session.",
+		httpapi.Span(connectedaccount.StateLifetime))
+	return s
 }
 
 func registerGmailConnect(api *httpapi.API, handler connectedAccountHandler) {

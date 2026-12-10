@@ -13,33 +13,28 @@ import (
 )
 
 const confirmSynced = `-- name: ConfirmSynced :exec
-UPDATE sync_states s
-SET last_synced_at = c.checked_at
-FROM (
-    SELECT unnest($1::bigint[]) AS connected_account_id,
-        unnest($2::text[]) AS position,
-        unnest($3::timestamptz[]) AS checked_at
-) c
-WHERE s.connected_account_id = c.connected_account_id
-    AND s.position = c.position
-    AND s.status = 'complete'
-    AND s.failure IS NULL
+UPDATE sync_states
+SET last_synced_at = $1::timestamptz
+WHERE connected_account_id = $2
+    AND position = $3::text
+    AND status = 'complete'
+    AND failure IS NULL
     -- Checked here, not with greatest(), so a time that would not move
     -- writes no new row version.
-    AND (s.last_synced_at IS NULL OR s.last_synced_at < c.checked_at)
+    AND (last_synced_at IS NULL OR last_synced_at < $1::timestamptz)
 `
 
 type ConfirmSyncedParams struct {
-	ConnectedAccountIds []int64
-	Positions           []string
-	CheckedAts          []time.Time
+	ProbedAt           time.Time
+	ConnectedAccountID int64
+	Position           string
 }
 
-// Records each account's check time as when its copy last matched the
-// provider, where it is still complete at the position checked with no
+// Records an account's probe time as when its copy last matched the
+// provider, where it is still complete at the position probed with no
 // failure, and only forward, so a sync that finished since keeps its own.
 func (q *Queries) ConfirmSynced(ctx context.Context, arg ConfirmSyncedParams) error {
-	_, err := q.db.Exec(ctx, confirmSynced, arg.ConnectedAccountIds, arg.Positions, arg.CheckedAts)
+	_, err := q.db.Exec(ctx, confirmSynced, arg.ProbedAt, arg.ConnectedAccountID, arg.Position)
 	return err
 }
 

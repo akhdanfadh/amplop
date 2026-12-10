@@ -94,6 +94,23 @@ func TestHoldDrop(t *testing.T) {
 	assert.Equal(t, int64(2), messagesTotal(t, service), "the seeded message and the sent one")
 }
 
+// [HeldReply.Answer] sends the client the status it is given in place of
+// the emulator's reply: the emulator sent the message, and the client
+// learns only the status.
+func TestHoldAnswer(t *testing.T) {
+	e, service, send := startSending(t)
+	held := e.Hold(t, http.MethodPost, sendPath)
+
+	result := send()
+	held.Answer(t, http.StatusNotFound)
+
+	got := <-result
+	var answered *googleapi.Error
+	require.ErrorAs(t, got.err, &answered)
+	assert.Equal(t, http.StatusNotFound, answered.Code)
+	assert.Equal(t, int64(2), messagesTotal(t, service), "the seeded message and the sent one")
+}
+
 // A reply still held when the test ends is dropped.
 func TestHoldTestEnd(t *testing.T) {
 	e, _, send := startSending(t)

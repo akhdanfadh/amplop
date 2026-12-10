@@ -1,22 +1,14 @@
-// Package mailsync copies each connected account's recent mail metadata and
-// mailboxes from the provider into amplop, and keeps the copy current. The
-// provider stays authoritative: a message gone there is deleted here. It
-// holds the types later features read, a [Mailbox], a [Message], and a
-// [SyncState], the [Storage] that every synchronized write goes through, and
-// the [Provider] it reads mail from.
-//
-// DESIGN: The types follow JMAP Mail (RFC 8621), which fits both folders and
-// Gmail labels: a mailbox is a named set of messages with an optional [Role], a
-// message is in a set of mailboxes, and read and starred are flags on the
-// message. Provider rules, e.g. that Gmail's UNREAD label means not seen, stay
-// in the code that reads the provider, so features that read mail never see them.
+// Package mailsync keeps amplop's copy of each connected account's mail
+// metadata and mailboxes equal to its provider's.
 package mailsync
 
 import (
-	"context"
 	"errors"
+	"log/slog"
 	"time"
 	"uuid"
+
+	"amplop/internal/mail/connectedaccount"
 )
 
 var (
@@ -27,6 +19,14 @@ var (
 	// does not have, e.g. a Gmail label made since the mailboxes were last
 	// listed. Nothing was written; listing the mailboxes again mends it.
 	ErrUnknownMailbox = errors.New("message names a mailbox the account does not have")
+	// ErrProviderBusy means the provider kept refusing for its rate limits,
+	// or kept failing, past the retries, or asked to wait longer than a
+	// retry waits. Trying later may succeed.
+	ErrProviderBusy = errors.New("provider is rate limiting or unavailable")
+	// ErrSuperseded means the account's sync state no longer belongs to
+	// the sync that asked: a newer full sync started, or this sync, full or
+	// poll, already ended.
+	ErrSuperseded = errors.New("the account's sync is no longer this one")
 )
 
 // Role is the purpose of a special mailbox, whatever its name: an attribute of
@@ -135,6 +135,15 @@ type Message struct {
 	References []string
 }
 
+// Fetched is the metadata of the messages [Provider.Messages] asked for.
+type Fetched struct {
+	// Messages are the ones the provider still has, in the order asked,
+	// without a [Message.ID] or [Message.AccountID].
+	Messages []Message
+	// Gone are the ProviderIDs of the ones it no longer has.
+	Gone []string
+}
+
 // Status is where an account's full sync stands, as the member sees it.
 type Status string
 
@@ -182,7 +191,7 @@ type SyncState struct {
 	// empty.
 	FailedAt *time.Time
 	// LastSyncedAt is when amplop last confirmed its copy matched the
-	// provider: when a sync, full or poll, last finished, or a check found
+	// provider: when a sync, full or poll, last finished, or a probe found
 	// the position unchanged; nil before the first.
 	LastSyncedAt *time.Time
 }
@@ -217,25 +226,24 @@ type Change struct {
 	DeleteEarlier int
 }
 
-// DueSync is an account whose synchronization the schedule may start,
-// with where its sync state stands.
-type DueSync struct {
-	AccountID int64
-	Status    Status
-	// Position is [SyncState.Position].
-	Position string
-	// Failure is [SyncState.Failure].
-	Failure Failure
-}
-
-// Confirmed is a complete account whose position at the provider was found
-// unchanged, so its copy matched the provider at a time.
-type Confirmed struct {
-	AccountID int64
-	// Position is the stored [SyncState.Position] the provider's matched.
-	Position string
-	// At is when the provider answered.
-	At time.Time
+// MessageUpdate is where one message stands after a page: its mailboxes
+// and flags whole, not what changed, so applying it twice changes nothing
+// more, and it replaces whatever the copy held, unless the copy's state is
+// of a newer [MessageUpdate.Version].
+type MessageUpdate struct {
+	// ProviderID is the message's [Message.ProviderID].
+	ProviderID string
+	// MailboxProviderIDs are the [Mailbox.ProviderID]s of all the mailboxes
+	// it is in, perhaps none, as [Message.MailboxProviderIDs].
+	MailboxProviderIDs []string
+	// Seen is [Message.Seen].
+	Seen bool
+	// Flagged is [Message.Flagged].
+	Flagged bool
+	// Version is the provider's change number this state was read at, as
+	// [Message.Version]. The update is skipped for a message whose stored
+	// version is newer, so a late write never undoes a newer one.
+	Version uint64
 }
 
 // Written is what [Storage.UpdateSyncedMail] wrote.
@@ -246,43 +254,23 @@ type Written struct {
 	EarlierDeleted int
 }
 
-// Storage keeps synchronized mail.
-type Storage interface {
-	// UpdateSyncedMail locks accountID's sync state, calls update with it, and
-	// writes the [Change] update returns, in one transaction: the mailboxes, then
-	// the deletes, the saves, the updates, the earlier generations' deletes,
-	// the job that deletes the deleted messages' stored content, the job that
-	// brings every message it saved, updated, or deleted up to date in the
-	// search index, and last the state. It returns what it wrote,
-	// [ErrNotFound] when the account has no sync state, and [ErrUnknownMailbox]
-	// when a saved or updated message names a mailbox the account does not have
-	// after the change's mailboxes. On any error it writes nothing; an error
-	// from update is returned unchanged.
-	UpdateSyncedMail(ctx context.Context, accountID int64, update func(SyncState) (Change, error)) (Written, error)
-	// SyncState returns accountID's sync state, or [ErrNotFound] when it has
-	// none.
-	SyncState(ctx context.Context, accountID int64) (SyncState, error)
-	// OldestMessage returns when the provider received accountID's oldest
-	// message, and false when it has none.
-	OldestMessage(ctx context.Context, accountID int64) (time.Time, bool, error)
-	// DueSyncs returns the accounts whose provider work may run, i.e. whose
-	// member is active and which need no reconnect, and that are complete,
-	// waiting, running, or failed at or before failedBefore.
-	DueSyncs(ctx context.Context, failedBefore time.Time) ([]DueSync, error)
-	// ConfirmSynced records each of confirmed as its account's
-	// [SyncState.LastSyncedAt], where the account is still complete at its
-	// [Confirmed.Position] with no failure and the time moves forward, so a
-	// sync that finished meanwhile keeps its own.
-	ConfirmSynced(ctx context.Context, confirmed []Confirmed) error
-	// Reports returns the reports of those of accountIDs that have a sync
-	// state, in account ID order.
-	Reports(ctx context.Context, accountIDs []int64) ([]Report, error)
-	// RequestSync, in one transaction: 1. locks userID's account
-	// accountID's sync state; 2. calls request with what it finds; 3.
-	// records the time request returns as [Report.RequestedAt]; and 4.
-	// saves the account's sync run, unless one is already queued or
-	// running, which keeps its place. It returns the account's report
-	// after, and [ErrNotFound] when userID has no account accountID. An
-	// error from request is returned unchanged, and nothing is written.
-	RequestSync(ctx context.Context, userID, accountID int64, request func(SyncRequest) (time.Time, error)) (Report, error)
+// Service keeps connected accounts' copies in step with their provider:
+// it answers a member's request to sync now and reports where each
+// account's sync stands, picks the accounts the minute's schedule syncs,
+// and runs the steps of full syncs and polls, which the jobs package runs
+// in order.
+type Service struct {
+	storage  Storage
+	accounts *connectedaccount.Service
+	runs     scheduleRuns
+	provider Provider
+	now      func() time.Time
+	logger   *slog.Logger
+}
+
+// New returns sync's service given its storage, connected accounts for
+// access tokens, the job client it asks about the schedule's runs, the
+// mail provider, a clock, and a logger.
+func New(storage Storage, accounts *connectedaccount.Service, runs scheduleRuns, provider Provider, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, runs: runs, provider: provider, now: now, logger: logger}
 }

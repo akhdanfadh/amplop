@@ -9,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,8 @@ const (
 	// emulatorHeader names, for the control server, the emulator a
 	// request is for.
 	emulatorHeader = "Emulator-Instance"
+	// maxStatus is the highest HTTP status code (RFC 9110 section 15).
+	maxStatus = 599
 	// holdWait bounds each wait of a [HeldReply] for its request. A
 	// request reaches the emulator in milliseconds; the bound only decides
 	// how long a failing test takes to say so.
@@ -40,20 +43,32 @@ type HeldReply struct {
 	// err is why the request got no reply to hold, e.g. the emulator
 	// could not be reached; nil once the reply is held.
 	err error
-	// decided turns true at the first [HeldReply.Release] or
-	// [HeldReply.Drop], or at the test's end, which then sends on
-	// decision: true sends the reply on, false drops it.
+	// decided turns true at the first [HeldReply.Release],
+	// [HeldReply.Drop], or [HeldReply.Answer], or at the test's end, which
+	// then sends on decision what the client gets.
 	decided  atomic.Bool
-	decision chan bool
+	decision chan verdict
 }
+
+// verdict is what the client gets for a held reply: verdictDrop,
+// verdictRelease, or, for any other value, an empty reply with the
+// verdict as its HTTP status, sent in place of the held one.
+type verdict int
+
+const (
+	// verdictDrop closes the client's connection with no reply.
+	verdictDrop verdict = -1
+	// verdictRelease sends the held reply on.
+	verdictRelease verdict = 0
+)
 
 // Hold holds the reply to the next request with method and path, e.g.
 // "POST" and "/gmail/v1/users/me/messages/send": the request reaches the
 // emulator, which acts on it and answers, and the answer waits in the
-// proxy until [HeldReply.Release] or [HeldReply.Drop]. Other requests,
-// later ones with the same method and path included, pass. A test forces
-// a failure at Gmail's edge with it, e.g. Gmail sending a message whose
-// answer never reaches amplop.
+// proxy until [HeldReply.Release], [HeldReply.Drop], or
+// [HeldReply.Answer]. Other requests, later ones with the same method and
+// path included, pass. A test forces a failure at Gmail's edge with it,
+// e.g. Gmail sending a message whose answer never reaches amplop.
 //
 // When the test ends, a reply still held is dropped, and the test fails
 // if no request matched or the matched one got no reply to hold. An
@@ -74,7 +89,7 @@ type HeldReply struct {
 func (e *Emulator) Hold(t testing.TB, method, path string) *HeldReply {
 	t.Helper()
 
-	h := &HeldReply{method: method, path: path, arrived: make(chan struct{}), decision: make(chan bool, 1)}
+	h := &HeldReply{method: method, path: path, arrived: make(chan struct{}), decision: make(chan verdict, 1)}
 	e.mu.Lock()
 	e.holds = append(e.holds, h)
 	e.mu.Unlock()
@@ -85,7 +100,7 @@ func (e *Emulator) Hold(t testing.TB, method, path string) *HeldReply {
 		unmatched := slices.Contains(e.holds, h)
 		e.holds = slices.DeleteFunc(e.holds, func(other *HeldReply) bool { return other == h })
 		e.mu.Unlock()
-		h.decide(false)
+		h.decide(verdictDrop)
 		if t.Failed() {
 			return
 		}
@@ -123,33 +138,48 @@ func (h *HeldReply) Accepted(t testing.TB) {
 }
 
 // Release waits as [HeldReply.Accepted] does, then sends the held reply
-// on to the client. It fails the test if the reply was already released
-// or dropped.
+// on to the client. It fails the test if the reply was already released,
+// dropped, or answered.
 func (h *HeldReply) Release(t testing.TB) {
 	t.Helper()
 
 	h.Accepted(t)
-	require.True(t, h.decide(true), "the held reply was already released or dropped")
+	require.True(t, h.decide(verdictRelease), "the held reply was already released, dropped, or answered")
 }
 
 // Drop waits as [HeldReply.Accepted] does, then closes the client's
 // connection instead of replying, so the client never learns that the
 // emulator acted on the request. It fails the test if the reply was
-// already released or dropped.
+// already released, dropped, or answered.
 func (h *HeldReply) Drop(t testing.TB) {
 	t.Helper()
 
 	h.Accepted(t)
-	require.True(t, h.decide(false), "the held reply was already released or dropped")
+	require.True(t, h.decide(verdictDrop), "the held reply was already released, dropped, or answered")
 }
 
-// decide sends the reply on if release is true and drops it otherwise. It
-// reports false, deciding nothing, if the reply's fate was decided before.
-func (h *HeldReply) decide(release bool) bool {
+// Answer waits as [HeldReply.Accepted] does, then sends the client an
+// empty reply with status in place of the held one, e.g.
+// [http.StatusNotFound] for history Gmail no longer keeps, which the
+// emulator never answers itself. The emulator has acted on the request
+// all the same. It fails the test if the reply was already released,
+// dropped, or answered, or if status is not a final HTTP status.
+func (h *HeldReply) Answer(t testing.TB, status int) {
+	t.Helper()
+
+	// A 1xx is interim, not a reply a client ends on.
+	require.True(t, status >= http.StatusOK && status <= maxStatus, "status %d is not a final HTTP status", status)
+	h.Accepted(t)
+	require.True(t, h.decide(verdict(status)), "the held reply was already released, dropped, or answered")
+}
+
+// decide sends v on to the held request. It reports false, deciding
+// nothing, if the reply's fate was decided before.
+func (h *HeldReply) decide(v verdict) bool {
 	if !h.decided.CompareAndSwap(false, true) {
 		return false
 	}
-	h.decision <- release
+	h.decision <- v
 	return true
 }
 
@@ -204,11 +234,24 @@ func (h holding) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	// 2. Wait for the test's decision, or for the client to give up.
 	select {
-	case release := <-held.decision:
-		if !release {
+	case v := <-held.decision:
+		switch v {
+		case verdictDrop:
 			return nil, errDropped
+		case verdictRelease:
+			return resp, nil
+		default:
+			return &http.Response{
+				Status:     strconv.Itoa(int(v)) + " " + http.StatusText(int(v)),
+				StatusCode: int(v),
+				Proto:      resp.Proto,
+				ProtoMajor: resp.ProtoMajor,
+				ProtoMinor: resp.ProtoMinor,
+				Header:     http.Header{},
+				Body:       http.NoBody,
+				Request:    r,
+			}, nil
 		}
-		return resp, nil
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}

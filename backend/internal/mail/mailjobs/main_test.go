@@ -53,9 +53,17 @@ func newWorker(url, id string, services Services, waits Waits, logger *slog.Logg
 // made-up credentials, so a worker given them takes the Google queue's
 // runs. The client is built only: nothing here calls it.
 func gmailAccounts() *connectedaccount.Service {
-	client := google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
-	return connectedaccount.New(nil, nil, client, microtime.Now)
+	return connectedaccount.New(nil, nil, gmailClient(), microtime.Now)
 }
+
+// gmailClient returns a Google client with made-up credentials, which
+// nothing here calls.
+func gmailClient() *google.Client {
+	return google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+}
+
+// syncedAccount is the account the tests' jobs work on.
+const syncedAccount = 7
 
 // wait bounds every wait for a workflow in these tests.
 const wait = 10 * time.Second

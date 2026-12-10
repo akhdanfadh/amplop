@@ -2,99 +2,18 @@ package mailsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
 )
-
-func TestScheduleDue(t *testing.T) {
-	// Given accounts waiting, running, failed long enough ago, complete
-	// with a position that moved, and complete with one that did not.
-	storage := newFakeStorage(SyncState{})
-	storage.due = []DueSync{
-		{AccountID: 5, Status: StatusRunning},
-		{AccountID: 4, Status: StatusComplete, Position: "200"},
-		{AccountID: 3, Status: StatusComplete, Position: "100"},
-		{AccountID: 2, Status: StatusFailed, Failure: FailureProvider},
-		{AccountID: 1, Status: StatusWaiting},
-	}
-	provider := &fakeProvider{positions: map[string]string{"access-3": "150", "access-4": "200"}}
-	s := NewSchedule(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-
-	due, err := s.Due(t.Context())
-
-	// Then the ones that need a sync start it, the running one too, whose
-	// run may have ended without recording how, and the one that did not
-	// move is recorded as synced when the provider answered.
-	require.NoError(t, err)
-	assert.Equal(t, []int64{1, 2, 3, 5}, due)
-	assert.Equal(t, syncNow.Add(-failedRetryAfter), storage.failedBefore)
-	assert.Equal(t, []Confirmed{{AccountID: 4, Position: "200", At: syncNow}}, storage.confirmed)
-}
-
-// A check a stopped account refuses starts nothing; one that fails for
-// another reason starts a sync, unless a failure is already recorded.
-func TestScheduleCheckFails(t *testing.T) {
-	refreshFailed := fmt.Errorf("%w: unavailable", connectedaccount.ErrRefreshFailed)
-	storage := newFakeStorage(SyncState{})
-	storage.due = []DueSync{
-		{AccountID: 1, Status: StatusComplete, Position: "100"},
-		{AccountID: 2, Status: StatusComplete, Position: "100"},
-		{AccountID: 3, Status: StatusComplete, Position: "100"},
-		{AccountID: 4, Status: StatusComplete, Position: "100", Failure: FailureProvider},
-		{AccountID: 5, Status: StatusComplete, Position: "100"},
-	}
-	access := fakeAccess{tokenErrs: map[int64]error{
-		1: connectedaccount.ErrDeactivated,
-		2: connectedaccount.ErrNotFound,
-		3: refreshFailed,
-		4: refreshFailed,
-		5: fmt.Errorf("%w: no key", connectedaccount.ErrTokenUnreadable),
-	}}
-	s := NewSchedule(storage, &fakeProvider{position: "100"}, access, func() time.Time { return syncNow })
-
-	due, err := s.Due(t.Context())
-
-	require.NoError(t, err)
-	assert.Equal(t, []int64{3, 5}, due)
-	assert.Empty(t, storage.confirmed, "a check that failed confirms nothing")
-}
-
-// blockingProvider answers positions only once released, counting the
-// checks in flight and the most at once.
-type blockingProvider struct {
-	fakeProvider
-	release chan struct{}
-
-	mu       sync.Mutex
-	inFlight int
-	most     int
-}
-
-func (b *blockingProvider) Position(ctx context.Context, token connectedaccount.AccessToken) (string, error) {
-	b.mu.Lock()
-	b.inFlight++
-	b.most = max(b.most, b.inFlight)
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		b.inFlight--
-		b.mu.Unlock()
-	}()
-	select {
-	case <-b.release:
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
-	return b.fakeProvider.Position(ctx, token)
-}
 
 // completeAccounts returns n complete accounts at position 100.
 func completeAccounts(n int) []DueSync {
@@ -105,61 +24,128 @@ func completeAccounts(n int) []DueSync {
 	return due
 }
 
-// Many accounts are checked at most checkConcurrency at a time, and every
-// one is answered.
+// A complete account's probe starts a sync when its position moved, or
+// when a failure is recorded, which the poll clears; it confirms the
+// account when neither holds. A read that fails starts a sync too, whose
+// retries decide what to record, unless a failure is already recorded. A
+// stopped account, or a probe the run's budget cut short, says nothing.
+func TestScheduleOutcome(t *testing.T) {
+	quiet := DueSync{AccountID: 1, Status: StatusComplete, Position: "100"}
+	failed := DueSync{AccountID: 1, Status: StatusComplete, Position: "100", Failure: FailureProvider}
+	refreshFailed := fmt.Errorf("%w: unavailable", connectedaccount.ErrRefreshFailed)
+	for name, tc := range map[string]struct {
+		account  DueSync
+		position string
+		err      error
+		budget   error
+		outcome  probeOutcome
+	}{
+		"moved":                         {account: quiet, position: "150", outcome: probeMoved},
+		"quiet":                         {account: quiet, position: "100", outcome: probeQuiet},
+		"quiet with a failure recorded": {account: failed, position: "100", outcome: probeMoved},
+		"stopped":                       {account: quiet, err: errors.Join(errStopped, connectedaccount.ErrDeactivated), outcome: probeUnknown},
+		"read failed":                   {account: quiet, err: refreshFailed, outcome: probeMoved},
+		"unreadable token":              {account: quiet, err: connectedaccount.ErrTokenUnreadable, outcome: probeMoved},
+		"read failed again":             {account: failed, err: refreshFailed, outcome: probeUnknown},
+		"cut short":                     {account: quiet, err: context.DeadlineExceeded, budget: context.DeadlineExceeded, outcome: probeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.outcome, outcomeOf(tc.account, tc.position, tc.err, tc.budget))
+		})
+	}
+}
+
+// Many accounts are probed at most probeConcurrency at a time, and every
+// one is probed, the ones whose probe says so starting.
 //
 // DESIGN: The test runs in a testing/synctest bubble, whose Wait returns
 // once every other goroutine of the bubble is durably blocked
-// (https://pkg.go.dev/testing/synctest): the checks then wait to be
-// released and Due waits for a free slot, so the count in flight is the
-// most Due starts, with no sleep that a slow machine could outlast.
+// (https://pkg.go.dev/testing/synctest): the probes then wait to be
+// released and probeAll waits for a free slot, so the count in flight is
+// the most probeAll starts, with no sleep that a slow machine could
+// outlast.
 func TestScheduleConcurrency(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		storage := newFakeStorage(SyncState{})
-		storage.due = completeAccounts(3 * checkConcurrency)
-		provider := &blockingProvider{fakeProvider: fakeProvider{position: "101"}, release: make(chan struct{})}
-		s := NewSchedule(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-		var due []int64
-		var err error
+		accounts := completeAccounts(3 * probeConcurrency)
+		release := make(chan struct{})
+		var mu sync.Mutex
+		inFlight, most := 0, 0
+		probe := func(_ context.Context, account DueSync) bool {
+			mu.Lock()
+			inFlight++
+			most = max(most, inFlight)
+			mu.Unlock()
+			<-release
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+			return account.AccountID%2 == 0
+		}
+		var started []int64
 		done := make(chan struct{})
 		go func() {
-			due, err = s.Due(t.Context())
+			started = probeAll(t.Context(), accounts, probeConcurrency, probe)
 			close(done)
 		}()
 
 		synctest.Wait()
-		provider.mu.Lock()
-		inFlight := provider.inFlight
-		provider.mu.Unlock()
-		close(provider.release)
+		mu.Lock()
+		waiting := inFlight
+		mu.Unlock()
+		close(release)
 		<-done
 
-		assert.Equal(t, checkConcurrency, inFlight, "the checks Due started before the first ended")
-		require.NoError(t, err)
-		assert.Len(t, due, 3*checkConcurrency)
-		assert.Equal(t, checkConcurrency, provider.most)
+		assert.Equal(t, probeConcurrency, waiting, "the probes begun before the first ended")
+		assert.Equal(t, probeConcurrency, most)
+		assert.Len(t, started, 3*probeConcurrency/2)
+		for _, id := range started {
+			assert.Zero(t, id%2, "only the accounts whose probe says so start")
+		}
 	})
 }
 
-// Checks not done within the run's budget start nothing.
+// No probe begins once the run's budget ends: the accounts not reached
+// wait for the next run.
 func TestScheduleBudget(t *testing.T) {
-	storage := newFakeStorage(SyncState{})
-	storage.due = completeAccounts(2)
-	provider := &blockingProvider{fakeProvider: fakeProvider{position: "101"}, release: make(chan struct{})}
-	s := NewSchedule(storage, provider, fakeAccess{}, func() time.Time { return syncNow })
-	s.budget = 50 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		accounts := completeAccounts(2 * probeConcurrency)
+		var begun atomic.Int64
+		probe := func(ctx context.Context, _ DueSync) bool {
+			begun.Add(1)
+			<-ctx.Done()
+			return false
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), probeBudget)
+		defer cancel()
 
-	due, err := s.Due(t.Context())
+		started := probeAll(ctx, accounts, probeConcurrency, probe)
 
-	require.NoError(t, err)
-	assert.Empty(t, due, "a check the budget cut short says nothing of the account")
-	assert.Empty(t, storage.confirmed)
+		assert.Empty(t, started)
+		assert.Equal(t, int64(probeConcurrency), begun.Load())
+	})
 }
 
-// Each minute's run starts its checks one account further on.
+// Waiting, running and failed accounts start a sync now; complete ones
+// are probed first. A running one starts too, whose run may have ended
+// without recording how.
+func TestScheduleSplit(t *testing.T) {
+	due := []DueSync{
+		{AccountID: 1, Status: StatusWaiting},
+		{AccountID: 2, Status: StatusRunning},
+		{AccountID: 3, Status: StatusFailed, Failure: FailureProvider},
+		{AccountID: 4, Status: StatusComplete, Position: "100"},
+	}
+
+	started, complete := splitDue(due)
+
+	assert.Equal(t, []int64{1, 2, 3}, started)
+	assert.Equal(t, []DueSync{due[3]}, complete)
+}
+
+// Each minute's run starts its probes one account further on.
 func TestScheduleRotation(t *testing.T) {
 	accounts := completeAccounts(3)
-	minute := syncNow.Truncate(time.Minute)
+	minute := ruleNow.Truncate(time.Minute)
 	first := func(at time.Time) int64 { return rotated(accounts, at)[0].AccountID }
 
 	starts := []int64{first(minute), first(minute.Add(time.Minute)), first(minute.Add(2 * time.Minute)), first(minute.Add(3 * time.Minute))}
@@ -168,39 +154,4 @@ func TestScheduleRotation(t *testing.T) {
 	assert.Equal(t, starts[0], starts[3])
 	assert.Len(t, rotated(accounts, minute), 3)
 	assert.Equal(t, completeAccounts(3), accounts, "the accounts given are left as they were")
-}
-
-// A failure recorded for a complete account starts a poll once its check
-// succeeds, even with its position unchanged, so the poll clears it.
-func TestScheduleRecovers(t *testing.T) {
-	storage := newFakeStorage(SyncState{})
-	storage.due = []DueSync{{AccountID: 1, Status: StatusComplete, Position: "100", Failure: FailureProvider}}
-	s := NewSchedule(storage, &fakeProvider{position: "100"}, fakeAccess{}, func() time.Time { return syncNow })
-
-	due, err := s.Due(t.Context())
-
-	require.NoError(t, err)
-	assert.Equal(t, []int64{1}, due)
-	assert.Empty(t, storage.confirmed, "the poll confirms it once it clears the failure")
-}
-
-// A quiet account is confirmed at the time the provider answered its
-// check, not when the run started.
-func TestScheduleAnswerTime(t *testing.T) {
-	storage := newFakeStorage(SyncState{})
-	storage.due = []DueSync{{AccountID: 1, Status: StatusComplete, Position: "100"}}
-	var mu sync.Mutex
-	tick := syncNow
-	clock := func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		tick = tick.Add(time.Second)
-		return tick
-	}
-	s := NewSchedule(storage, &fakeProvider{position: "100"}, fakeAccess{}, clock)
-
-	_, err := s.Due(t.Context())
-
-	require.NoError(t, err)
-	assert.Equal(t, []Confirmed{{AccountID: 1, Position: "100", At: syncNow.Add(2 * time.Second)}}, storage.confirmed)
 }

@@ -53,13 +53,14 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 
 	// Shared by several features.
 	accounts := connectedaccount.New(db, keys, gmail, now)
+	syncs := mailsync.New(db, accounts, jobClient, gmail, now, logger)
 	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
 
 	area := &Area{
 		api: mailapi.Services{
 			ConnectedAccounts: accounts,
 			OutgoingMessages:  outgoingmessage.NewService(db, accounts, now),
-			Syncs:             mailsync.NewService(db, jobClient, now),
+			Syncs:             syncs,
 			Conversations:     conversation.NewService(db, google.WebApp{}),
 			Search:            search.NewSearcher(index, db),
 			// Without Gmail, content is read from the store alone.
@@ -67,6 +68,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		},
 		jobs: mailjobs.Services{
 			Accounts:              accounts,
+			Syncs:                 syncs,
 			MessageContent:        content,
 			MessageContentCleanup: messagecontent.NewCleanup(content, db, now),
 			SearchIndex:           indexer,
@@ -97,9 +99,6 @@ func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gm
 	a.api.Labels = label.NewService(db, accounts, gmail, a.logger)
 
 	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, accounts, gmail, now)
-	a.jobs.FullSyncs = mailsync.NewFullSync(db, gmail, accounts, now)
-	a.jobs.Polls = mailsync.NewPoll(db, gmail, accounts, now)
-	a.jobs.SyncSchedule = mailsync.NewSchedule(db, gmail, accounts, now)
 	a.jobs.MessageBodies = fetcher
 }
 
