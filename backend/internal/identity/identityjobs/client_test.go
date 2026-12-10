@@ -63,7 +63,7 @@ func TestClientRecoveryNotice(t *testing.T) {
 
 	// When an administrator is recovered.
 	recoveredAt := microtime.Now().UTC()
-	err := recovery.NewService(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	err := recovery.NewCommand(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	// Then its notice waits in the queue until a worker sends it.
@@ -96,7 +96,7 @@ func TestClientRecoveryRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// When an administrator is recovered.
-	err = recovery.NewService(db, microtime.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	err = recovery.NewCommand(db, microtime.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
 
 	// Then the recovery fails and no notice is saved.
 	require.ErrorContains(t, err, "recovery rejected")
@@ -128,7 +128,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		err := recovery.NewService(db, microtime.Now).Recover(ctx, "admin@example.com", "a new recovery password")
+		err := recovery.NewCommand(db, microtime.Now).Recover(ctx, "admin@example.com", "a new recovery password")
 		return err
 	}, "the recovery did not wait for the workflow table")
 

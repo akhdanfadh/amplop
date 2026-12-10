@@ -70,9 +70,9 @@ type Service struct {
 	now       func() time.Time
 }
 
-// NewService uses an empty token or one whose length was checked at
+// New uses an empty token or one whose length was checked at
 // startup, and dates the first administrator by now.
-func NewService(storage Storage, token string, now func() time.Time) *Service {
+func New(storage Storage, token string, now func() time.Time) *Service {
 	service := &Service{storage: storage, now: now}
 	if token != "" {
 		digest := sha256.Sum256([]byte(token))

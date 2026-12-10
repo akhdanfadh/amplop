@@ -69,7 +69,7 @@ func TestReadSetup(t *testing.T) {
 func TestUpdateSetup(t *testing.T) {
 	db, conn := setupStorage(t)
 	setupAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
-	service := setup.NewService(db, setupTestToken, func() time.Time { return setupAt })
+	service := setup.New(db, setupTestToken, func() time.Time { return setupAt })
 
 	user, err := service.Setup(t.Context(), setup.Input{
 		Token: setupTestToken, Email: " ADMIN@Example.COM ", Password: "a long setup password",
@@ -133,7 +133,7 @@ func TestUpdateSetupSerializes(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	db, conn := setupStorage(t)
-	service := setup.NewService(db, setupTestToken, microtime.Now)
+	service := setup.New(db, setupTestToken, microtime.Now)
 	emails := []string{"first@example.com", "second@example.com"}
 	results := make([]setupResult, len(emails))
 	start := make(chan struct{})

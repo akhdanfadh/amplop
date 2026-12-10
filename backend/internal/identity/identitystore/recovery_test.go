@@ -128,7 +128,7 @@ func TestRecoveryPersistence(t *testing.T) {
 	f := newRecovery(t)
 	foreign := recoverySnapshot(t, f.conn, f.foreign.UserID)
 
-	err := recovery.NewService(f.db, f.clock).Recover(t.Context(), " \tADMIN@EXAMPLE.COM\t", "a new recovery password")
+	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), " \tADMIN@EXAMPLE.COM\t", "a new recovery password")
 
 	require.NoError(t, err)
 	credentials, err := f.db.ReadCredentials(t.Context(), "admin@example.com")
@@ -151,7 +151,7 @@ func TestRecoveryPersistence(t *testing.T) {
 
 	assert.Equal(t, []int64{f.state.UserID}, recoveryNotices(t, f.conn), "the notice commits with the recovery")
 
-	err = recovery.NewService(f.db, f.clock).Recover(t.Context(), "admin@example.com", "another recovery password")
+	err = recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", "another recovery password")
 	require.NoError(t, err, "recovery also works without a factor or sessions")
 	assert.Len(t, recoveryNotices(t, f.conn), 2, "each recovery saves its own notice")
 }
@@ -160,7 +160,7 @@ func TestRecoveryPersistence(t *testing.T) {
 func TestRecoveryTime(t *testing.T) {
 	f := newRecovery(t)
 
-	err := recovery.NewService(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	var occurred, reported time.Time
@@ -324,7 +324,7 @@ func TestUpdateRecoveryClears(t *testing.T) {
 func TestRecoveryEndsResetLinks(t *testing.T) {
 	f := newRecovery(t)
 	secret, _ := saveResetLink(t, f.conn, f.state.UserID, "admin@example.com")
-	err := recovery.NewService(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
+	err := recovery.NewCommand(f.db, f.clock).Recover(t.Context(), "admin@example.com", "a new recovery password")
 	require.NoError(t, err)
 
 	_, err = resetCompletion(t, f.db, func() time.Time { return resetNow }).Complete(t.Context(), secret, "admin@example.com", resetPassword)

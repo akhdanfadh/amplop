@@ -72,7 +72,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	sessions := session.NewService(db, account.New(db), throttle, now)
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
-	setups := setup.NewService(db, setupToken.Reveal(), now)
+	setups := setup.New(db, setupToken.Reveal(), now)
 
 	return &Area{
 		api: identityapi.Services{
@@ -118,7 +118,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, email string, input io.Reader, output io.Writer, readPassword func() (sensitive.Text, error), now func() time.Time) error {
 	// Only the database and the job client, so the command works when
 	// another setting is wrong.
-	command := recovery.NewService(newStore(pool, client), now)
+	command := recovery.NewCommand(newStore(pool, client), now)
 	return identitycli.RecoverAdmin(ctx, command, email, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 

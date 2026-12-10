@@ -65,7 +65,7 @@ func TestRecovery(t *testing.T) {
 	storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}}
 	password := "a new recovery password"
 
-	err := NewService(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
+	err := NewCommand(storage, recoveryClock).Recover(t.Context(), " \tADMIN@Example.COM\t", password)
 
 	require.NoError(t, err)
 	assert.Equal(t, "admin@example.com", storage.email)
@@ -100,7 +100,7 @@ func TestRecoveryRejected(t *testing.T) {
 
 			password := cmp.Or(c.password, "a new recovery password")
 
-			err := NewService(storage, recoveryClock).Recover(t.Context(), email, password)
+			err := NewCommand(storage, recoveryClock).Recover(t.Context(), email, password)
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, storage.hash)
@@ -110,7 +110,7 @@ func TestRecoveryRejected(t *testing.T) {
 
 func TestRecoveryAdministrator(t *testing.T) {
 	storage := &recoveryStorage{user: account.User{ID: memberid.From(1), Email: "admin@example.com", Role: account.RoleAdmin}}
-	service := NewService(storage, recoveryClock)
+	service := NewCommand(storage, recoveryClock)
 
 	user, err := service.Administrator(t.Context(), " \tADMIN@Example.COM\t")
 
@@ -140,7 +140,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			blocker, err := NewService(&recoveryStorage{settings: c.settings}, recoveryClock).NoticeBlocker(t.Context())
+			blocker, err := NewCommand(&recoveryStorage{settings: c.settings}, recoveryClock).NoticeBlocker(t.Context())
 			require.NoError(t, err)
 
 			assert.Equal(t, c.want, blocker)
@@ -152,7 +152,7 @@ func TestRecoveryNoticeBlocker(t *testing.T) {
 func TestRecoveryNoticeBlockerError(t *testing.T) {
 	lost := errors.New("connection lost")
 
-	_, err := NewService(&recoveryStorage{settingsErr: lost}, recoveryClock).NoticeBlocker(t.Context())
+	_, err := NewCommand(&recoveryStorage{settingsErr: lost}, recoveryClock).NoticeBlocker(t.Context())
 
 	require.ErrorIs(t, err, lost)
 }

@@ -72,7 +72,7 @@ func TestSetupStatus(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage := &fakeStorage{state: c.state}
 
-			status, err := NewService(storage, c.token, setupClock).Status(t.Context())
+			status, err := New(storage, c.token, setupClock).Status(t.Context())
 
 			require.NoError(t, err)
 			assert.Equal(t, c.want, status)
@@ -82,7 +82,7 @@ func TestSetupStatus(t *testing.T) {
 
 func TestSetup(t *testing.T) {
 	storage := &fakeStorage{}
-	service := NewService(storage, testSetupToken, setupClock)
+	service := New(storage, testSetupToken, setupClock)
 	input := Input{
 		Token:    testSetupToken,
 		Email:    " \tADMIN@Example.COM \t",
@@ -110,7 +110,7 @@ func TestSetupEmail(t *testing.T) {
 	storage := &fakeStorage{}
 	input := Input{Token: testSetupToken, Email: "Mixed.Case+Tag@Example.COM", Password: "a long setup password"}
 
-	user, err := NewService(storage, testSetupToken, setupClock).Setup(t.Context(), input)
+	user, err := New(storage, testSetupToken, setupClock).Setup(t.Context(), input)
 
 	require.NoError(t, err)
 	assert.Equal(t, "mixed.case+tag@example.com", user.Email)
@@ -122,7 +122,7 @@ func TestSetupInvalidEmail(t *testing.T) {
 	storage := &fakeStorage{}
 	input := Input{Token: testSetupToken, Email: "Admin <admin@example.com>", Password: "a long setup password"}
 
-	user, err := NewService(storage, testSetupToken, setupClock).Setup(t.Context(), input)
+	user, err := New(storage, testSetupToken, setupClock).Setup(t.Context(), input)
 
 	require.ErrorIs(t, err, emailaddress.ErrInvalid)
 	assert.Zero(t, user)
@@ -131,7 +131,7 @@ func TestSetupInvalidEmail(t *testing.T) {
 
 func TestSetupClaimedWhileHashing(t *testing.T) {
 	storage := &fakeStorage{lockedState: &State{AdminExists: true}}
-	service := NewService(storage, testSetupToken, setupClock)
+	service := New(storage, testSetupToken, setupClock)
 
 	user, err := service.Setup(t.Context(), Input{
 		Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password",
@@ -165,7 +165,7 @@ func TestSetupRejected(t *testing.T) {
 			storage := &fakeStorage{state: c.state}
 			input := Input{Token: c.submitted, Email: "admin@example.com"}
 
-			user, err := NewService(storage, c.configured, setupClock).Setup(t.Context(), input)
+			user, err := New(storage, c.configured, setupClock).Setup(t.Context(), input)
 
 			require.ErrorIs(t, err, c.err)
 			assert.Zero(t, user)
@@ -177,7 +177,7 @@ func TestSetupRejected(t *testing.T) {
 func TestSetupStorageErrors(t *testing.T) {
 	lost := errors.New("connection lost")
 	storage := &fakeStorage{readErr: lost}
-	service := NewService(storage, testSetupToken, setupClock)
+	service := New(storage, testSetupToken, setupClock)
 	input := Input{Token: testSetupToken, Email: "admin@example.com", Password: "a long setup password"}
 
 	status, err := service.Status(t.Context())
