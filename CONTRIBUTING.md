@@ -367,7 +367,11 @@ day's run.
 
 A red pull request is a notice to finish it: push the fix onto its
 branch. Renovate then leaves that branch alone and lists it as edited,
-where a tick starts it over. Closing a pull request refuses what it
+where a tick starts it over. If the fix finishes an issue, link the
+issue under Development in the pull request's sidebar, since Renovate
+writes the description. Also recheck the comments that name a version
+of a library the pull request moves.
+Closing a pull request refuses what it
 proposes: Renovate does not open it again until a newer version, and the
 Dashboard keeps it under a tick. A group that moves libraries to more
 than one version, e.g. the week's npm packages, is the exception: it
