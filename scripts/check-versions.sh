@@ -1,6 +1,7 @@
 #!/bin/sh
-# Fails if versions that must move together differ, and prints what
-# differs and the commands that fix it; never edits files. Renovate
+# Fails if versions that must move together differ, or if web's
+# pnpm-workspace.yaml exempts more than exact versions from pnpm's 7-day
+# wait, and prints each problem and how to fix it; never edits files. Renovate
 # moves Go and pnpm in one pull request each, but Vite+ and Meilisearch
 # only in part (.github/renovate.jsonc), and a change by hand can miss a
 # place, so the checks hold each upgrade to all its places:
@@ -158,11 +159,26 @@ if [ -n "$differs" ]; then
 	fail "web/pnpm-workspace.yaml's catalog has vite-plus $vite_plus, but:$differs" \
 		"Upgrade Vite+ as one, in web/:" \
 		"  pnpm update vite-plus@$vite_plus" \
-		"  pnpm exec vp migrate" \
-		"then set @vitest/browser-playwright in pnpm-workspace.yaml's catalog to the vitest that vp migrate set."
+		"  pnpm exec vp migrate --no-interactive" \
+		"then, in pnpm-workspace.yaml, keep only the catalog lines vp migrate changed: delete the peerDependencyRules and minimumReleaseAgeExclude blocks it adds, since pnpm's 7-day wait covers the toolchain too, and run pnpm install, which checks every locked version against that wait again."
 elif [ "$browser_playwright" != "$vitest_wanted" ]; then
 	fail "web/pnpm-workspace.yaml's catalog has @vitest/browser-playwright $browser_playwright, but vitest $vitest_wanted." \
 		"Set @vitest/browser-playwright in the catalog to $vitest_wanted."
+fi
+
+# amplop exempts only exact versions from pnpm's 7-day wait
+# (CONTRIBUTING.md, "Dependency updates"), but each vp migrate run exempts
+# the Vite+ toolchain by name and by scope.
+broad=$("$node" -e '
+	const { parse } = require("./web/node_modules/yaml");
+	const text = require("fs").readFileSync("web/pnpm-workspace.yaml", "utf8");
+	const entries = parse(text).minimumReleaseAgeExclude ?? [];
+	// pnpm reads the version after the first @ past the start, since an @
+	// in first place opens a scope. A leading ! exempts every other name.
+	console.log(entries.filter((entry) => entry.startsWith("!") || entry.indexOf("@", 1) === -1).join(" "));')
+if [ -n "$broad" ]; then
+	fail "web/pnpm-workspace.yaml's minimumReleaseAgeExclude exempts more than exact versions: $broad" \
+		"Delete those entries. To take one release before its 7 days, exempt its exact version, e.g. vite-plus@1.9.0, under a comment giving the day it turns 7 days old, and drop it that day."
 fi
 
 # Meilisearch: a version refuses to open data another version wrote, so
