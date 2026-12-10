@@ -108,6 +108,31 @@ func (q *Queries) LockSignInUser(ctx context.Context, userID int64) (LockSignInU
 	return i, err
 }
 
+const lockUser = `-- name: LockUser :one
+SELECT id, email, role, deactivated_at FROM users WHERE id = $1 FOR UPDATE
+`
+
+type LockUserRow struct {
+	ID            int64
+	Email         string
+	Role          string
+	DeactivatedAt *time.Time
+}
+
+// Locks one member's row for a write that must see the account as it is
+// now and keep it so until commit, e.g. a role checked before a recovery.
+func (q *Queries) LockUser(ctx context.Context, userID int64) (LockUserRow, error) {
+	row := q.db.QueryRow(ctx, lockUser, userID)
+	var i LockUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Role,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
 const lockUsers = `-- name: LockUsers :exec
 LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE
 `

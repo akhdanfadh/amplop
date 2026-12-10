@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
@@ -33,18 +34,20 @@ var (
 	ErrTokenInvalid = errors.New("setup token is invalid")
 )
 
-// Input carries the token and credentials for [Service.Setup].
+// Input carries the token and credentials for [Service.Setup], and the
+// device the first administrator signs in from.
 type Input struct {
-	Token    string
+	Token    sensitive.Text
 	Email    string
-	Password string
+	Password sensitive.Text
+	Device   session.Device
 }
 
 // Admin is the normalized email and password hash to save, and when
 // the administrator is created.
 type Admin struct {
 	Email        string
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	CreatedAt    time.Time
 }
 
@@ -53,35 +56,25 @@ type State struct {
 	AdminExists bool
 }
 
-// Storage keeps the first-admin claim.
-type Storage interface {
-	ReadSetup(ctx context.Context) (State, error)
-
-	// UpdateSetup locks user writes, reads setup state, then calls update.
-	// It saves the returned administrator only if update and the write succeed.
-	UpdateSetup(ctx context.Context, update func(State) (Admin, error)) (account.User, error)
-}
-
-// Service holds the first administrator's setup rules. Only the setup
-// token's digest is kept.
+// Service holds the first administrator's setup rules.
 type Service struct {
-	storage   Storage
-	tokenHash *[sha256.Size]byte // nil: no setup token configured
-	now       func() time.Time
+	storage  Storage
+	sessions *session.Service
+	throttle *session.Throttle
+	token    sensitive.Text // zero: no setup token configured
+	now      func() time.Time
 }
 
-// NewService uses an empty token or one whose length was checked at
-// startup, and dates the first administrator by now.
-func NewService(storage Storage, token string, now func() time.Time) *Service {
-	service := &Service{storage: storage, now: now}
-	if token != "" {
-		digest := sha256.Sum256([]byte(token))
-		service.tokenHash = &digest
-	}
-	return service
+// New returns a [Service] that saves through storage, counts attempts with
+// throttle, signs the first administrator in with sessions, and dates them
+// by now. token is empty, or one whose length was checked at startup.
+func New(storage Storage, sessions *session.Service, throttle *session.Throttle, token sensitive.Text, now func() time.Time) *Service {
+	return &Service{storage: storage, sessions: sessions, throttle: throttle, token: token, now: now}
 }
 
-// Status reports done before checking whether the token is still configured.
+// Status returns [StatusDone] once an administrator exists, even after the
+// token is removed, and otherwise [StatusUnconfigured] without a setup
+// token or [StatusOpen] with one. It returns storage's error.
 func (s *Service) Status(ctx context.Context) (Status, error) {
 	state, err := s.storage.ReadSetup(ctx)
 	if err != nil {
@@ -90,24 +83,61 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if state.AdminExists {
 		return StatusDone, nil
 	}
-	if s.tokenHash == nil {
+	if s.token.IsZero() {
 		return StatusUnconfigured, nil
 	}
 	return StatusOpen, nil
 }
 
-// Setup claims the first administrator without creating a session and returns
-// it. It returns [emailaddress.ErrInvalid] for an invalid email, and
-// [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid] when setup
-// is not open to input's token.
-func (s *Service) Setup(ctx context.Context, input Input) (account.User, error) {
-	// 1. Refuse an invalid email.
+// Setup creates the first administrator and signs them in from
+// input.Device. It returns the administrator and their session. It returns
+// session's throttle error, [emailaddress.ErrInvalid] for an invalid
+// email, [account.ErrPasswordInvalid] for a password that breaks the rule,
+// and [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid] when setup is not
+// open to input's token.
+func (s *Service) Setup(ctx context.Context, input Input) (account.User, session.SignedIn, error) {
+	// 1. Refuse an invalid email or password before anything is stored:
+	// input alone decides it, so it reserves no attempt.
 	email, err := emailaddress.Parse(input.Email)
 	if err != nil {
-		return account.User{}, err
+		return account.User{}, session.SignedIn{}, err
+	}
+	if err := account.ValidatePassword(input.Password); err != nil {
+		return account.User{}, session.SignedIn{}, err
 	}
 
-	// 2. Refuse when setup is done or not configured.
+	// 2. Reserve a throttle attempt from the client's address. A refusal
+	// below keeps it, so a failed attempt counts.
+	attempt, err := s.throttle.BeginSetup(ctx, input.Device.Addr)
+	if err != nil {
+		return account.User{}, session.SignedIn{}, err
+	}
+
+	// 3. Claim setup, then give the attempt back: only a claim that
+	// succeeds stops counting against the address.
+	user, err := s.claim(ctx, email, input)
+	if err != nil {
+		return account.User{}, session.SignedIn{}, err
+	}
+	if err := s.throttle.Succeed(ctx, attempt); err != nil {
+		return account.User{}, session.SignedIn{}, err
+	}
+
+	// 4. Sign the administrator in, only once they exist. If this fails,
+	// they stay saved and sign in as usual.
+	signedIn, err := s.sessions.SignInFirstAdmin(ctx, user.ID.Int64(), input.Device)
+	if err != nil {
+		return account.User{}, session.SignedIn{}, err
+	}
+	return user, signedIn, nil
+}
+
+// claim saves the administrator with email and input's password when
+// setup is open to input's token. It returns the administrator, or
+// [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid].
+func (s *Service) claim(ctx context.Context, email string, input Input) (account.User, error) {
+	// 1. Refuse when setup is done or not configured, before the token, so
+	// either answers the same to any token.
 	status, err := s.Status(ctx)
 	if err != nil {
 		return account.User{}, err
@@ -119,22 +149,26 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, error) 
 		return account.User{}, ErrUnconfigured
 	}
 
-	// 3. Compare the token before the password hash. Equal-size digests
-	// avoid revealing the configured token's length.
-	token := sha256.Sum256([]byte(input.Token))
-	if subtle.ConstantTimeCompare(token[:], s.tokenHash[:]) != 1 {
+	// 2. Compare the token before the password hash, as configured,
+	// whitespace included. Equal-size digests compared in constant time
+	// reveal neither the configured token's length nor how much of it
+	// matched.
+	given := sha256.Sum256([]byte(input.Token.Reveal()))
+	configured := sha256.Sum256([]byte(s.token.Reveal()))
+	if subtle.ConstantTimeCompare(given[:], configured[:]) != 1 {
 		return account.User{}, ErrTokenInvalid
 	}
 
-	// 4. Hash the password: Argon2id must finish before storage takes the
+	// 3. Hash the password: Argon2id must finish before storage takes the
 	// table lock.
-	passwordHash, err := passwordhash.New(ctx, sensitive.NewText(input.Password))
+	passwordHash, err := passwordhash.New(ctx, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}
 
-	// 5. Under the lock, insert the administrator unless one exists.
-	admin := Admin{Email: email, PasswordHash: passwordHash.Reveal()}
+	// 4. Under the lock, insert the administrator unless one exists, so
+	// concurrent claims cannot create a second one.
+	admin := Admin{Email: email, PasswordHash: passwordHash}
 	return s.storage.UpdateSetup(ctx, func(state State) (Admin, error) {
 		if state.AdminExists {
 			return Admin{}, ErrDone

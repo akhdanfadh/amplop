@@ -236,3 +236,21 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 		EmailVerified: row.EmailVerified,
 	}, nil
 }
+
+// endSignIns ends every way the member with userID is signed in or signing
+// in, through queries, the caller's transaction: their sessions, their
+// unfinished sign-ins, and the failed sign-in attempts counted against
+// email, their address as emailaddress.Parse returns it.
+func endSignIns(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, email string) error {
+	if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
+		return fmt.Errorf("end sessions: %w", err)
+	}
+	if _, err := queries.DeleteUserSignInChallenges(ctx, userID.Int64()); err != nil {
+		return fmt.Errorf("end sign-in challenges: %w", err)
+	}
+	// Saved emails and throttle keys share emailaddress.Parse's form.
+	if err := queries.DeleteSignInAttemptsByEmail(ctx, &email); err != nil {
+		return fmt.Errorf("clear sign-in attempts: %w", err)
+	}
+	return nil
+}

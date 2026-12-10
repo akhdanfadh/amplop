@@ -3,7 +3,6 @@ package identityapi
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,15 +30,6 @@ func TestRetryAfter(t *testing.T) {
 		send func() *httptest.ResponseRecorder
 		typ  string
 	}{
-		{"setup", func() *httptest.ResponseRecorder {
-			api := newAPI(discard, Services{Setup: &fakeSetup{}, Throttle: &fakeThrottle{beginErr: refused(session.ErrThrottled)}})
-			request := httptest.NewRequest(http.MethodPost, "/api/v0/setup", strings.NewReader(setupBody(t, setupFields())))
-			request.Header.Set("Origin", "http://"+request.Host)
-			request.Header.Set("Content-Type", jsonContentType)
-			response := httptest.NewRecorder()
-			api.Handler().ServeHTTP(response, request)
-			return response
-		}, "sign-in-throttled"},
 		{"sign-in", func() *httptest.ResponseRecorder {
 			return postSession(newAPI(discard, Services{Session: &fakeSessions{err: refused(session.ErrThrottled)}}), signInHTTPBody)
 		}, "sign-in-throttled"},

@@ -7,9 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/stretchr/testify/require"
-
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -48,18 +45,3 @@ func newWorker(url, id string, services Services, waits Waits, logger *slog.Logg
 
 // wait bounds every wait for a workflow in these tests.
 const wait = 10 * time.Second
-
-// workflowStatus returns the status DBOS recorded for workflow id at url,
-// e.g. PENDING.
-func workflowStatus(t *testing.T, url, id string) string {
-	t.Helper()
-
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-
-	var status string
-	err = conn.QueryRow(t.Context(), "SELECT status FROM dbos.workflow_status WHERE workflow_uuid = $1", id).Scan(&status)
-	require.NoError(t, err)
-	return status
-}

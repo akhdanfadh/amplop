@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/access"
 	"amplop/internal/util/microtime"
 )
@@ -21,8 +22,8 @@ func TestCurrentPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
 	accounts := account.New(db)
 	const password = "a long sign-in password"
-	user, err := setup.NewService(db, setupTestToken, microtime.Now).Setup(t.Context(), setup.Input{
-		Token: setupTestToken, Email: "Admin@example.com", Password: password,
+	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
+		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(hashPassword(t, password)), CreatedAt: microtime.Now()}, nil
 	})
 	require.NoError(t, err)
 	now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)

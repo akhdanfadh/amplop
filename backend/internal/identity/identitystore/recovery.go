@@ -20,65 +20,49 @@ const adminRecoveredAction = "admin-recovered"
 // together, and saves the recovery notice for the worker in the same
 // transaction, so both commit or neither does. The callback sees the
 // current account under the same lock as TOTP writes.
-func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(account.User) (recovery.Change, error)) (recovery.Result, error) {
-	var result recovery.Result
-	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+func (db *DB) UpdateRecovery(ctx context.Context, userID memberid.ID, update func(account.User) (recovery.Change, error)) error {
+	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user, as TOTP writes do.
-		row, err := queries.LockRecoveryUser(ctx, userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return account.ErrUserNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock recovery owner: %w", err)
-		}
-
-		// 2. Let update check the account and return the new hash.
-		change, err := update(account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)})
+		// 1. Lock the user, as a sign-in and every two-factor write do. A sign-in
+		// saves its session under this lock too, so one that verified the
+		// old password either ends before this recovery, which deletes its
+		// session, or waits and reads the new hash, which a new salt makes
+		// differ even when the password is the same.
+		user, err := lockUser(ctx, queries, userID)
 		if err != nil {
 			return err
 		}
-		result.BackupCodes, err = queries.CountUserBackupCodes(ctx, userID)
+
+		// 2. Let update check the account and return the new hash.
+		change, err := update(user.User)
 		if err != nil {
-			return fmt.Errorf("count recovery backup codes: %w", err)
+			return err
 		}
 
 		// 3. Replace the password and clear every other way in.
-		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID, PasswordHash: change.PasswordHash}); err != nil {
+		if err := queries.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{UserID: userID.Int64(), PasswordHash: change.PasswordHash.Reveal()}); err != nil {
 			return fmt.Errorf("replace recovery password: %w", err)
 		}
 		// Removing the factor cascades to backup codes, without decrypting secrets.
-		result.Factors, err = queries.DeleteRecoveryUserTOTP(ctx, userID)
-		if err != nil {
+		if err := queries.DeleteUserTOTP(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("remove recovery factor: %w", err)
 		}
-		result.Sessions, err = queries.DeleteRecoverySessions(ctx, userID)
-		if err != nil {
-			return fmt.Errorf("end recovery sessions: %w", err)
-		}
-		result.Challenges, err = queries.DeleteUserSignInChallenges(ctx, userID)
-		if err != nil {
-			return fmt.Errorf("remove recovery challenges: %w", err)
-		}
-		result.TOTPAttempts, err = queries.DeleteRecoveryTOTPAttempts(ctx, userID)
-		if err != nil {
+		if err := queries.DeleteUserTOTPAttempts(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("clear recovery TOTP attempts: %w", err)
 		}
-		// Saved emails and throttle keys share emailaddress.Parse's form.
-		result.SignInAttempts, err = queries.DeleteRecoverySignInAttempts(ctx, &row.Email)
-		if err != nil {
-			return fmt.Errorf("clear recovery sign-in attempts: %w", err)
+		if err := endSignIns(ctx, queries, userID, user.Email); err != nil {
+			return fmt.Errorf("end recovery sign-ins: %w", err)
 		}
 		// A link sent before recovery could otherwise set a password the
 		// operator did not choose, before the administrator enrolls TOTP.
-		result.ResetLinks, err = queries.DeleteUserPasswordResetLinks(ctx, userID)
-		if err != nil {
+		if _, err := queries.DeleteUserPasswordResetLinks(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete recovery reset links: %w", err)
 		}
 
 		// 4. Record the event; the notice reports its time.
-		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &userID); err != nil {
+		id := userID.Int64()
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, adminRecoveredAction, nil, &id); err != nil {
 			return fmt.Errorf("record administrator recovery: %w", err)
 		}
 
@@ -89,18 +73,14 @@ func (db *DB) UpdateRecovery(ctx context.Context, userID int64, update func(acco
 		}
 		return nil
 	})
-	if err != nil {
-		return recovery.Result{}, err
-	}
-	return result, nil
 }
 
 // ReadRecoveryNotice implements the recovery notice's storage: the current
 // email of the user with recipientID and whether they are active, and the
 // email of the user with recoveredID, empty when that user is gone. A
 // missing recipient returns [account.ErrUserNotFound].
-func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID int64) (recovery.NoticeState, error) {
-	row, err := sqlc.New(db.pool).ReadRecoveryNotice(ctx, sqlc.ReadRecoveryNoticeParams{RecoveredID: recoveredID, RecipientID: recipientID})
+func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID memberid.ID) (recovery.NoticeState, error) {
+	row, err := sqlc.New(db.pool).ReadRecoveryNotice(ctx, sqlc.ReadRecoveryNoticeParams{RecoveredID: recoveredID.Int64(), RecipientID: recipientID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recovery.NoticeState{}, account.ErrUserNotFound
 	}
@@ -116,10 +96,14 @@ func (db *DB) ReadRecoveryNotice(ctx context.Context, recoveredID, recipientID i
 
 // ListActiveAdministrators implements the recovery notice's storage: the
 // IDs of the administrators that are not deactivated, oldest first.
-func (db *DB) ListActiveAdministrators(ctx context.Context) ([]int64, error) {
+func (db *DB) ListActiveAdministrators(ctx context.Context) ([]memberid.ID, error) {
 	ids, err := sqlc.New(db.pool).ListActiveAdministrators(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list active administrators: %w", err)
 	}
-	return ids, nil
+	admins := make([]memberid.ID, 0, len(ids))
+	for _, id := range ids {
+		admins = append(admins, memberid.From(id))
+	}
+	return admins, nil
 }

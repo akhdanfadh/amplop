@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"amplop/internal/util/memberid"
 )
 
 // DB stores the identity area's data in PostgreSQL. Each feature adds its
@@ -39,5 +41,5 @@ type Jobs interface {
 	// EnqueueRecoveryNotice saves, in tx, the workflow that emails every
 	// active administrator about the recovery of the one with userID at
 	// recoveredAt.
-	EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID int64, recoveredAt time.Time) error
+	EnqueueRecoveryNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID, recoveredAt time.Time) error
 }

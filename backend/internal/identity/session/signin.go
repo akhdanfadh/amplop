@@ -186,12 +186,12 @@ type issuedSignIn struct {
 
 // signedIn issues a complete sign-in's session for userID with state's
 // role and factor. An administrator without a confirmed factor gets
-// enrollment access, so the session lives only [enrollmentSessionLifetime];
+// enrollment access, so the session lives only [EnrollmentSessionLifetime];
 // finishing enrollment replaces it with a full session.
 func (s *Service) signedIn(userID int64, state SignInState, device Device) issuedSignIn {
 	lifetime := maxLifetime
 	if state.Role == account.RoleAdmin && !factorConfirmed(state.Factor) {
-		lifetime = enrollmentSessionLifetime
+		lifetime = EnrollmentSessionLifetime
 	}
 	issued := newSession(userID, device, lifetime, s.now)
 	return issuedSignIn{

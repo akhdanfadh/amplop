@@ -1,6 +1,7 @@
 // Package server runs amplop: [Run] runs one process, a copy, in a role,
 // which answers the API and serves the web app, runs background work, or
-// does both.
+// does both. [RecoverAdmin] runs amplop recover-admin on a console it is
+// handed.
 //
 // DESIGN: Run takes its settings, clock, logger, and listener as values,
 // and amplop's code under it reads the process's environment only to

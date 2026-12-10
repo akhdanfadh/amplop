@@ -123,6 +123,9 @@ components:
   identityjobs:        { in: internal/identity/identityjobs }
   mailjobs:            { in: internal/mail/mailjobs }
 
+  # Identity's command-line flows, e.g. recover-admin.
+  identitycli:         { in: internal/identity/identitycli }
+
   # Machinery that knows no feature: the settings, the job kit, the HTTP
   # kit, the loggers, the database kit with its generated queries, and
   # the built web app. Each package has its own entry, because each has
@@ -166,8 +169,6 @@ deps:
     mayDependOn:
       - config
       - dbosutil
-      - identity
-      - identity-rules
       - logging
       - mailjobs
       - postgres
@@ -198,6 +199,7 @@ deps:
       - httpapi
       - identity-rules
       - identityapi
+      - identitycli
       - identityjobs
       - identitystore
       - smtp
@@ -255,6 +257,9 @@ deps:
   mailapi:
     mayDependOn: [httpapi, mail-rules]
     canUse: [huma]
+  # The command-line package imports its own area's rules packages alone.
+  identitycli:
+    mayDependOn: [identity-rules]
   # An area's jobs package imports its own area's rules packages and the
   # job kit. Not its store: the store declares the interface, and the
   # area's own package hands the jobs package's client to it.

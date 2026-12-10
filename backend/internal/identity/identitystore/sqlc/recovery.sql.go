@@ -9,17 +9,6 @@ import (
 	"context"
 )
 
-const countUserBackupCodes = `-- name: CountUserBackupCodes :one
-SELECT count(*) FROM totp_backup_codes WHERE user_id = $1
-`
-
-func (q *Queries) CountUserBackupCodes(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserBackupCodes, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const listActiveAdministrators = `-- name: ListActiveAdministrators :many
 SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id
 `
@@ -45,24 +34,6 @@ func (q *Queries) ListActiveAdministrators(ctx context.Context) ([]int64, error)
 	return items, nil
 }
 
-const lockRecoveryUser = `-- name: LockRecoveryUser :one
-SELECT id, email, role FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockRecoveryUserRow struct {
-	ID    int64
-	Email string
-	Role  string
-}
-
-// The owner lock is shared with enrollment and sign-in writes.
-func (q *Queries) LockRecoveryUser(ctx context.Context, userID int64) (LockRecoveryUserRow, error) {
-	row := q.db.QueryRow(ctx, lockRecoveryUser, userID)
-	var i LockRecoveryUserRow
-	err := row.Scan(&i.ID, &i.Email, &i.Role)
-	return i, err
-}
-
 const readRecoveryNotice = `-- name: ReadRecoveryNotice :one
 SELECT recipient.email AS recipient_email,
        (recipient.deactivated_at IS NULL)::boolean AS recipient_active,
@@ -70,7 +41,6 @@ SELECT recipient.email AS recipient_email,
 FROM users recipient
 LEFT JOIN users recovered ON recovered.id = $1
 WHERE recipient.id = $2
-FOR SHARE OF recipient
 `
 
 type ReadRecoveryNoticeParams struct {
@@ -86,8 +56,7 @@ type ReadRecoveryNoticeRow struct {
 
 // One recovery notice: the recipient's current email and whether they are
 // active, and the recovered account's email, NULL when it is gone. The two
-// IDs may be the same. The share lock waits for a deactivation in progress,
-// so the flag is read after it, before mail goes out.
+// IDs may be the same.
 func (q *Queries) ReadRecoveryNotice(ctx context.Context, arg ReadRecoveryNoticeParams) (ReadRecoveryNoticeRow, error) {
 	row := q.db.QueryRow(ctx, readRecoveryNotice, arg.RecoveredID, arg.RecipientID)
 	var i ReadRecoveryNoticeRow

@@ -30,7 +30,7 @@ func TestCheckSettings(t *testing.T) {
 		{"tested, tested required", &Record{TestedAt: &tested, Revision: 3}, true, 3, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			revision, err := checkSettings(c.saved, c.requireTested)
+			revision, err := CheckSettings(c.saved, c.requireTested)
 
 			assert.Equal(t, c.want, err)
 			assert.Equal(t, c.revision, revision)

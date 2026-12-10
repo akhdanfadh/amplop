@@ -17,8 +17,7 @@ func quick(policy dbosutil.Retries) dbosutil.Retries {
 }
 
 // Notices are retried 5 more times, waiting 1, 2, 4, 8, then 15 minutes;
-// the docs promise it for the recovery notice and the password changed
-// notice.
+// the docs promise it for the password changed notice.
 func TestNoticeRetryPolicy(t *testing.T) {
 	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().NoticeRetries)
 }

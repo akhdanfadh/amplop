@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -26,5 +27,30 @@ func (db *DB) ReadCredentials(ctx context.Context, email string) (account.Creden
 	}
 	return account.Credentials{
 		User: account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)}, PasswordHash: passwordhash.From(row.PasswordHash),
+	}, nil
+}
+
+// lockedUser is a member's account as [lockUser] reads it under the lock,
+// with when it was deactivated, nil while active.
+type lockedUser struct {
+	account.User
+	DeactivatedAt *time.Time
+}
+
+// lockUser locks the row of the member with userID through queries, which
+// must be the caller's transaction's: a row lock holds only until that
+// transaction ends. It returns the account as it is under the lock, or
+// [account.ErrUserNotFound] when there is none.
+func lockUser(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (lockedUser, error) {
+	row, err := queries.LockUser(ctx, userID.Int64())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return lockedUser{}, account.ErrUserNotFound
+	}
+	if err != nil {
+		return lockedUser{}, fmt.Errorf("lock user: %w", err)
+	}
+	return lockedUser{
+		User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
+		DeactivatedAt: row.DeactivatedAt,
 	}, nil
 }

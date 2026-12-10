@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"time"
 
@@ -19,35 +18,17 @@ import (
 
 const setupPath = "/setup"
 
-// setupService reports whether the first administrator can be created,
-// and creates it.
-type setupService interface {
-	Status(ctx context.Context) (setup.Status, error)
-	Setup(ctx context.Context, input setup.Input) (account.User, error)
-}
-
-// firstAdminSignIn signs in the administrator setup just created.
-type firstAdminSignIn interface {
-	SignInFirstAdmin(ctx context.Context, userID int64, device session.Device) (session.SignedIn, error)
-}
-
 // setupHandler holds the dependencies shared by setup HTTP handlers.
 type setupHandler struct {
-	service  setupService
-	throttle setupThrottle
-	signIn   firstAdminSignIn
-	now      func() time.Time // counts the session cookie's lifetime
+	service *setup.Service
+	now     func() time.Time // counts the session cookie's lifetime
 }
 
-func registerSetup(api *httpapi.API, service setupService, throttle setupThrottle, signIn firstAdminSignIn, now func() time.Time) {
-	handler := setupHandler{service: service, throttle: throttle, signIn: signIn, now: now}
+func registerSetup(api *httpapi.API, service *setup.Service, now func() time.Time) {
+	handler := setupHandler{service: service, now: now}
 	registerSetupStatus(api, handler)
 	registerFirstAdmin(api, handler)
 }
-
-// ========================
-// Setup status
-// ========================
 
 type setupStatus struct {
 	Status setup.Status `json:"status" enum:"unconfigured,open,done"`
@@ -74,27 +55,17 @@ func (h setupHandler) handleGetSetupStatus(ctx context.Context, _ *struct{}) (*h
 	return httpapi.Data(setupStatus{Status: status}), nil
 }
 
-// ========================
-// First administrator
-// ========================
-
 const (
 	setupDoneType         = httpapi.ProblemPrefix + "setup-done"
 	setupUnconfiguredType = httpapi.ProblemPrefix + "setup-unconfigured"
 	setupTokenInvalidType = httpapi.ProblemPrefix + "setup-token-invalid"
 )
 
-// setupThrottle reserves setup failures against the shared address limit.
-type setupThrottle interface {
-	BeginSetup(ctx context.Context, addr netip.Addr) (int64, error)
-	Succeed(ctx context.Context, id int64) error
-}
-
 // newSetup is the request body. Huma checks its fields before calling Setup.
 type newSetup struct {
-	Token    string `json:"token" writeOnly:"true"`
-	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
-	Password string `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
+	Token    httpapi.SecretText `json:"token" writeOnly:"true"`
+	Email    string             `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
 }
 
 // setupInput combines setup fields with the requesting browser's details.
@@ -129,7 +100,7 @@ func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
 		Path:          setupPath,
 		Summary:       "Create First Administrator",
 		Tags:          []string{tagSetup},
-		Description:   "Creates the first administrator with the setup token and signs them in with a 15-minute session that can only set up two-factor authentication. Works once, and only while a setup token is configured.",
+		Description:   "Creates the first administrator with the setup token and signs them in with a session that lasts " + httpapi.Span(session.EnrollmentSessionLifetime) + " and can only set up two-factor authentication. Works once, and only while a setup token is configured.",
 		DefaultStatus: http.StatusCreated,
 		Responses:     firstAdminResponses(api),
 	}, handler.handleCreateFirstAdmin)
@@ -137,30 +108,14 @@ func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
 
 // handleCreateFirstAdmin creates the first administrator and signs them in.
 func (h setupHandler) handleCreateFirstAdmin(ctx context.Context, in *setupInput) (*firstAdminOutput, error) {
-	// 1. Reserve a throttle attempt before claiming setup.
-	id, err := h.throttle.BeginSetup(ctx, in.device.Addr)
-	if err != nil {
-		return nil, throttleProblem(err)
-	}
-
-	// 2. Claim setup. A failure keeps the attempt, so it counts.
-	user, err := h.service.Setup(ctx, setup.Input{
-		Token:    in.Body.Token,
+	user, signedIn, err := h.service.Setup(ctx, setup.Input{
+		Token:    in.Body.Token.Text,
 		Email:    in.Body.Email,
-		Password: in.Body.Password,
+		Password: in.Body.Password.Text,
+		Device:   in.device,
 	})
 	if err != nil {
 		return nil, firstAdminProblem(err)
-	}
-	if err := h.throttle.Succeed(ctx, id); err != nil {
-		return nil, err
-	}
-
-	// 3. Sign the administrator in, only once they exist. If this fails,
-	// they sign in as usual.
-	signedIn, err := h.signIn.SignInFirstAdmin(ctx, user.ID.Int64(), in.device)
-	if err != nil {
-		return nil, err
 	}
 	maxAge := int(signedIn.ExpiresAt.Sub(h.now()) / time.Second)
 	return &firstAdminOutput{
@@ -201,7 +156,9 @@ func firstAdminProblem(err error) error {
 		return httpapi.NewProblem(http.StatusForbidden, setupTokenInvalidType, "Setup token invalid", "The setup token is invalid.")
 	case errors.Is(err, emailaddress.ErrInvalid):
 		return httpapi.InvalidEmail("body.email")
+	case errors.Is(err, account.ErrPasswordInvalid):
+		return invalidPasswordProblem("body.password")
 	default:
-		return err
+		return throttleProblem(err)
 	}
 }

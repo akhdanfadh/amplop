@@ -89,8 +89,5 @@ DELETE FROM totp_attempts WHERE id = @id;
 -- Confirmation removes only its owner's successful reservation.
 DELETE FROM totp_attempts WHERE user_id = @user_id AND id = @id;
 
--- name: DeleteRecoveryUserTOTP :execrows
-DELETE FROM user_totp WHERE user_id = @user_id;
-
--- name: DeleteRecoveryTOTPAttempts :execrows
+-- name: DeleteUserTOTPAttempts :exec
 DELETE FROM totp_attempts WHERE user_id = @user_id;

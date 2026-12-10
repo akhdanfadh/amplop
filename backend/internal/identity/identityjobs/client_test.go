@@ -19,6 +19,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // clientStack returns a migrated database with an administrator,
@@ -42,65 +43,6 @@ func clientStack(t *testing.T) (*identitystore.DB, *pgx.Conn, string) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return identitystore.New(pool, client), conn, url
-}
-
-// noticeWorkflows lists the recovery notice workflows saved in DBOS's
-// tables, by status.
-func noticeWorkflows(t *testing.T, conn *pgx.Conn) []string {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "SELECT status FROM dbos.workflow_status WHERE name = $1", recoveryNoticeWorkflow)
-	require.NoError(t, err)
-	statuses, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	return statuses
-}
-
-// A recovery saves its notice for the worker, which then sends it about
-// that administrator and the time of the recovery's audit event.
-func TestClientRecoveryNotice(t *testing.T) {
-	// Given a recovery through storage that saves workflows with a Client.
-	db, conn, url := clientStack(t)
-
-	// When an administrator is recovered.
-	recoveredAt := microtime.Now().UTC()
-	_, err := recovery.NewService(db, func() time.Time { return recoveredAt }).Recover(t.Context(), "admin@example.com", "a new recovery password")
-	require.NoError(t, err)
-
-	// Then its notice waits in the queue until a worker sends it.
-	assert.Equal(t, []string{"ENQUEUED"}, noticeWorkflows(t, conn))
-	var admin int64
-	var occurredAt time.Time
-	require.NoError(t, conn.QueryRow(t.Context(),
-		"SELECT target_user_id, occurred_at FROM audit_events WHERE action = 'admin-recovered'").Scan(&admin, &occurredAt))
-	notices := &fakeNotices{admins: []int64{admin}}
-	worker := noticeWorker(t, url, notices, DefaultWaits())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	require.Eventually(t, func() bool {
-		_, sends := notices.calls()
-		return len(sends) == 1
-	}, wait, 50*time.Millisecond)
-	recovered := notices.recovered()
-	assert.Equal(t, admin, recovered[0].UserID)
-	assert.Equal(t, recoveredAt, occurredAt.UTC())
-	assert.Equal(t, recoveredAt, recovered[0].RecoveredAt.UTC())
-}
-
-// A recovery that fails rolls its notice back with it: no workflow is
-// saved, so no administrator hears of a recovery that did not happen.
-func TestClientRecoveryRollback(t *testing.T) {
-	// Given a recovery that fails as it commits, after the notice is saved.
-	db, conn, _ := clientStack(t)
-	_, err := conn.Exec(t.Context(), `CREATE FUNCTION reject_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'recovery rejected'; END $$`)
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_recovery()")
-	require.NoError(t, err)
-
-	// When an administrator is recovered.
-	_, err = recovery.NewService(db, microtime.Now).Recover(t.Context(), "admin@example.com", "a new recovery password")
-
-	// Then the recovery fails and no notice is saved.
-	require.ErrorContains(t, err, "recovery rejected")
-	assert.Empty(t, noticeWorkflows(t, conn))
 }
 
 // Cancelling a recovery stops an enqueue waiting on a lock, which DBOS
@@ -128,7 +70,7 @@ func TestClientRecoveryCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := postgrestest.Blocked(t, observer, func() error {
-		_, err := recovery.NewService(db, microtime.Now).Recover(ctx, "admin@example.com", "a new recovery password")
+		err := recovery.NewCommand(db, microtime.Now).Recover(ctx, "admin@example.com", sensitive.NewText("a new recovery password"))
 		return err
 	}, "the recovery did not wait for the workflow table")
 

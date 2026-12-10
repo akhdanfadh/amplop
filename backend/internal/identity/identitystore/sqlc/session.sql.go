@@ -37,30 +37,6 @@ func (q *Queries) DeleteOldSignInAttempts(ctx context.Context, cutoff time.Time)
 	return err
 }
 
-const deleteRecoverySessions = `-- name: DeleteRecoverySessions :execrows
-DELETE FROM sessions WHERE user_id = $1
-`
-
-func (q *Queries) DeleteRecoverySessions(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoverySessions, userID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRecoverySignInAttempts = `-- name: DeleteRecoverySignInAttempts :execrows
-DELETE FROM sign_in_attempts WHERE email = $1
-`
-
-func (q *Queries) DeleteRecoverySignInAttempts(ctx context.Context, email *string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRecoverySignInAttempts, email)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1
 `

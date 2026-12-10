@@ -109,11 +109,5 @@ RETURNING token_hash;
 DELETE FROM sign_in_challenges
 WHERE user_id = @user_id AND expires_at <= @cutoff;
 
--- name: DeleteRecoverySessions :execrows
-DELETE FROM sessions WHERE user_id = @user_id;
-
 -- name: DeleteUserSignInChallenges :execrows
 DELETE FROM sign_in_challenges WHERE user_id = @user_id;
-
--- name: DeleteRecoverySignInAttempts :execrows
-DELETE FROM sign_in_attempts WHERE email = @email;
