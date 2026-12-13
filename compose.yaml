@@ -94,7 +94,7 @@ services:
   # Holds message content behind an S3 API. Pinned like
   # deploy/compose.yaml's; change both together.
   seaweedfs:
-    image: chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     # One process runs every SeaweedFS part. A command replaces the image's
     # whole default, so -dir=/data, which keeps the data in the volume, is
     # repeated. The usage report SeaweedFS sends by default is off.
