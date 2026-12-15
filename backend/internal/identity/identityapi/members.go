@@ -157,8 +157,10 @@ func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
 		Path:        membersPath + "/{id}/deactivate",
 		Summary:     "Deactivate Member",
 		Tags:        []string{tagMembers},
-		Description: "Ends the member's sessions and stops them from signing in until they are reactivated. " +
-			"Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. " +
+		Description: "Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. " +
+			"Verification and password reset links already emailed to them stop working for good. " +
+			"Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. " +
+			"Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. " +
 			"The change is recorded in the audit log.",
 		Responses: memberChangeResponses(api),
 	}, handler.handleDeactivateMember)

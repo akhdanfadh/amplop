@@ -54,6 +54,8 @@ func Actions() []Action {
 // and reactivating a member, either of which may change nothing, and none
 // for an administrator.
 func (s State) AllowedActions() []Action {
+	// No administrator can be deactivated, the acting one included, so an
+	// instance never loses its last administrator this way.
 	if s.Role != account.RoleMember {
 		return nil
 	}
@@ -88,10 +90,9 @@ func (m *Service) List(ctx context.Context) ([]Member, error) {
 }
 
 // Deactivate deactivates the member with memberID on behalf of the
-// administrator with actorID, ending the member's sessions, and returns the
-// updated member. A member already deactivated is returned unchanged. It
-// returns [ErrAdminTarget] for an administrator and
-// [account.ErrUserNotFound] for an unknown account.
+// administrator with actorID and returns the updated member. A member
+// already deactivated is returned unchanged. It returns [ErrAdminTarget]
+// for an administrator and [account.ErrUserNotFound] for an unknown account.
 func (m *Service) Deactivate(ctx context.Context, actorID, memberID memberid.ID) (Member, error) {
 	return m.storage.UpdateMember(ctx, actorID, memberID, func(state State) (Change, error) {
 		if !slices.Contains(state.AllowedActions(), ActionDeactivate) {
