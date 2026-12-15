@@ -211,9 +211,9 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 ##@ Lint
 
-.PHONY: lint lint-backend lint-web lint-scripts lint-versions lint-api lint-workflows
+.PHONY: lint lint-backend lint-web lint-scripts lint-versions lint-pnpm-policy lint-api lint-workflows
 
-lint: lint-scripts lint-versions lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
+lint: lint-scripts lint-versions lint-pnpm-policy lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters, import rules, and which query file may touch which table
 	$(GOLANGCI_LINT) run ./...
@@ -246,6 +246,11 @@ lint-scripts: ## Every file that starts with #! is executable
 # Docker's CLI too: docker compose config reads the Compose files.
 lint-versions: ## Versions that must move together, e.g. Go in the Dockerfile and go.mod
 	scripts/check-versions.sh
+
+# Needs web's packages installed, for yaml, semver, and npm-package-arg,
+# and git, which lists the projects.
+lint-pnpm-policy: ## pnpm's 7-day wait and trust policy in every pnpm project
+	scripts/check-pnpm-policy.sh
 
 # Needs the release tags, which a shallow clone lacks, and, once a release
 # exists, Node: web's or the one on PATH.
@@ -332,15 +337,15 @@ check-web: fresh-web ## Generated code, build, format, and tests
 	$(WEB_TESTS)
 
 # The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
-# each rule of lint-versions on a copy of the files it reads with one
-# value changed, each rule of lint-api in a throwaway repository with
-# tags, scripts/check-fresh.sh with a fake generator, and
+# each rule of lint-versions and lint-pnpm-policy on a copy of the files
+# it reads with one value changed, each rule of lint-api in a throwaway
+# repository with tags, scripts/check-fresh.sh with a fake generator, and
 # scripts/fuzz-corpus.sh with a fake gh and go. They need what
 # lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, API, and freshness checks, the fuzz corpus
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, and freshness checks, the fuzz corpus
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

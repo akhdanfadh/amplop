@@ -121,19 +121,20 @@ out because the detector makes the tests much slower
 ([Checks](backend/README.md#checks)). `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
 `npx` fetches on a machine's first run: `deploy/upgrade.sh`'s order and
-rollback, that each rule of `make lint`'s version check still fails on
-its drift, that its API check picks the right release and catches each
-kind of change, that the check for out-of-date generated code fails for
-each stale path a command writes, and the weekly run's fuzz corpus
-download; the
-`Makefile` says how to run one file alone. `make check-app` builds the
+rollback, that each rule of `make lint`'s version and pnpm policy checks
+still fails on what it guards against, that its API check picks the
+right release and catches each kind of change, that the check for
+out-of-date generated code fails for each stale path a command writes,
+and the weekly run's fuzz corpus download; the `Makefile` says how to
+run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
 one background job in it, the search index's rebuild, and walks the
 first administrator's setup, two-factor setup, and every page that
 needs no mail in Chromium, failing on anything the browser blocks;
 `make check` leaves it out, since it takes minutes. `make lint` runs the
 linters alone, checks that versions which must match do, e.g. Go's in
-the Dockerfile and `backend/go.mod`, compares the API with the last
+the Dockerfile and `backend/go.mod`, checks that no pnpm project weakens
+pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the GitHub workflows (`make lint-workflows`), checks
 which query file may write or name which table, and checks that every
 file starting with `#!` is executable (`make lint-scripts`); its first
