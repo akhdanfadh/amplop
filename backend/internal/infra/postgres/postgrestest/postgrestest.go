@@ -324,11 +324,12 @@ type Querier interface {
 // Blocked runs op in a goroutine and returns once a session in db's
 // database that was not waiting for a lock when op started waits for one,
 // e.g. for a row the test holds. The channel it returns gives op's error
-// when op ends. It fails the test at once if op ends before that, giving
-// op's error, and after timeLimit if op does neither, listing what the
-// database's sessions do. db is any connection to that database; it only
-// names it, and the waits are read on another connection. msgAndArgs says
-// what did not wait, as in testify's checks.
+// when op ends. op runs on a goroutine of its own, so it returns its error
+// and never fails the test. Blocked fails the test at once if op ends
+// before that, giving op's error, and after timeLimit if op does neither,
+// listing what the database's sessions do. db is any connection to that
+// database; it only names it, and the waits are read on another
+// connection. msgAndArgs says what did not wait, as in testify's checks.
 //
 // DESIGN: The wait proves only that the test's transactions overlap; the
 // test's own checks say what the overlap must produce. Which statement

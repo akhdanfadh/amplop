@@ -282,9 +282,19 @@ func TestSetupConcurrent(t *testing.T) {
 	statuses := make([]int, 2)
 	var waits []<-chan error
 	for i, email := range []string{"first@example.com", "second@example.com"} {
+		client := servertest.NewClient(t)
+		request := setupRequest(t, api, setupToken, email, setupPassword)
 		waits = append(waits, postgrestest.Blocked(t, deployment.DB, func() error {
-			var body []byte
-			statuses[i], body, _ = postSetup(t, api, setupToken, email, setupPassword)
+			resp, err := client.Do(request)
+			if err != nil {
+				return err
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return err
+			}
+			statuses[i] = resp.StatusCode
 			if statuses[i] == http.StatusConflict && !strings.Contains(string(body), setupDoneType) {
 				statuses[i] = 0
 			}
