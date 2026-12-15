@@ -126,10 +126,6 @@ func memberChangeProblem(err error) error {
 	}
 }
 
-// ========================
-// Member list
-// ========================
-
 type listedMembers struct {
 	Members []member `json:"members" nullable:"false" doc:"Every account, oldest first."`
 }
@@ -157,10 +153,6 @@ func (h membersHandler) handleListMembers(ctx context.Context, _ *struct{}) (*ht
 	return httpapi.Data(listed), nil
 }
 
-// ========================
-// Member deactivation
-// ========================
-
 func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
 		OperationID: "deactivateMember",
@@ -184,10 +176,6 @@ func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberCh
 	}
 	return httpapi.Data(changedMember{Member: memberOf(changed)}), nil
 }
-
-// ========================
-// Member reactivation
-// ========================
 
 func registerMemberReactivation(api *httpapi.API, handler membersHandler) {
 	huma.Register(api.Admin(), huma.Operation{
