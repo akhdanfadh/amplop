@@ -151,6 +151,12 @@ failed_with() {
 	failed_with "theme not found"
 }
 
+@test "a path that does not exist fails as a wrong call, with what to do" {
+	check client missing.ts -- ./generate
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"missing.ts does not exist. Create it with: ./generate, and commit it, or correct the path."* ]]
+}
+
 @test "a call without -- fails with its usage" {
 	check client make generate
 	[ "$status" -eq 2 ]

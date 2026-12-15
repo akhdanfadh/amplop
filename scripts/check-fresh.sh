@@ -22,6 +22,20 @@ if [ "$count" -eq 0 ] || [ "$count" -ge $(($# - 1)) ]; then
 	exit 2
 fi
 
+# A path that does not exist cannot be compared: it was never generated
+# and committed, or the call names it wrong. Like the usage, a call that
+# cannot be checked exits 2, as diff does, so 1 keeps meaning stale.
+for word in "$@"; do
+	if [ "$word" = -- ]; then
+		break
+	fi
+	if [ ! -e "$word" ]; then
+		command=$(shift $((count + 1)) && echo "$*")
+		echo "$word does not exist. Create it with: $command, and commit it, or correct the path." >&2
+		exit 2
+	fi
+done
+
 saved=$(mktemp -d)
 
 # restore puts back each path that has a copy.
