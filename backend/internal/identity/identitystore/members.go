@@ -48,65 +48,82 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 		if err != nil {
 			return fmt.Errorf("lock member: %w", err)
 		}
-		member = memberFromRow(row)
 
-		// 2. Let update decide. Keeping the member writes nothing.
-		change, err := update(member.State)
+		// 2. Let update decide, and save its change.
+		change, err := update(memberFromRow(row).State)
 		if err != nil {
 			return err
 		}
-		var action string
-		var deactivatedAt *time.Time
+		if err := saveMemberChange(ctx, tx, actorID, memberID, change); err != nil {
+			return err
+		}
+
+		// 3. Return the time as saved, which pgx cuts to whole microseconds,
+		// so the result equals what a later read finds.
 		switch change.Action {
 		case members.ActionKeep:
-			return nil
 		case members.ActionDeactivate:
-			action, deactivatedAt = memberDeactivatedAction, &change.At
+			saved := change.At.Truncate(time.Microsecond)
+			row.DeactivatedAt = &saved
 		case members.ActionReactivate:
-			action = memberReactivatedAction
-		default:
-			return fmt.Errorf("unknown member action %d", change.Action)
+			row.DeactivatedAt = nil
 		}
-
-		// 3. Save the status. Return the saved time, which pgx truncates to
-		// microseconds, so the result equals what a later read finds.
-		saved, err := queries.UpdateUserDeactivatedAt(ctx, sqlc.UpdateUserDeactivatedAtParams{
-			UserID: memberID.Int64(), DeactivatedAt: deactivatedAt,
-		})
-		if err != nil {
-			return fmt.Errorf("save member status: %w", err)
-		}
-		row.DeactivatedAt = saved
 		member = memberFromRow(row)
-		if change.Action == members.ActionDeactivate {
-			// 4. On deactivation, end every way in the member has. The
-			// password and factor stay, so reactivating restores the account
-			// as it was.
-			if err := queries.DeleteUserSessions(ctx, memberID.Int64()); err != nil {
-				return fmt.Errorf("end member sessions: %w", err)
-			}
-			if _, err := queries.DeleteUserSignInChallenges(ctx, memberID.Int64()); err != nil {
-				return fmt.Errorf("remove member challenges: %w", err)
-			}
-			if err := queries.DeleteUserEmailVerificationLinks(ctx, memberID.Int64()); err != nil {
-				return fmt.Errorf("remove member verification links: %w", err)
-			}
-			if _, err := queries.DeleteUserPasswordResetLinks(ctx, memberID.Int64()); err != nil {
-				return fmt.Errorf("remove member reset links: %w", err)
-			}
-		}
-
-		// 5. Record the event.
-		actor, target := actorID.Int64(), memberID.Int64()
-		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actor, &target); err != nil {
-			return fmt.Errorf("record member status: %w", err)
-		}
 		return nil
 	})
 	if err != nil {
 		return members.Member{}, err
 	}
 	return member, nil
+}
+
+// saveMemberChange saves change, made by the administrator with actorID to
+// the member with memberID, through tx, which holds the member's lock.
+// [members.ActionKeep] saves nothing.
+func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid.ID, change members.Change) error {
+	queries := sqlc.New(tx)
+
+	var action string
+	var deactivatedAt *time.Time
+	switch change.Action {
+	case members.ActionKeep:
+		return nil
+	case members.ActionDeactivate:
+		action, deactivatedAt = memberDeactivatedAction, &change.At
+	case members.ActionReactivate:
+		action = memberReactivatedAction
+	default:
+		return fmt.Errorf("unknown member action %d", change.Action)
+	}
+
+	// 1. Save the status.
+	if _, err := queries.UpdateUserDeactivatedAt(ctx, sqlc.UpdateUserDeactivatedAtParams{UserID: memberID.Int64(), DeactivatedAt: deactivatedAt}); err != nil {
+		return fmt.Errorf("save member status: %w", err)
+	}
+
+	// 2. On deactivation, end the sessions, unfinished sign-ins, and emailed
+	// links, which would all work again after a reactivation. The password
+	// and factor stay, so a reactivation restores the account as it was, and
+	// so do the counts of failed sign-ins and codes: deactivating replaces
+	// no password, so it gives a guesser no new tries.
+	if change.Action == members.ActionDeactivate {
+		if err := endSessions(ctx, queries, memberID); err != nil {
+			return fmt.Errorf("end member sign-ins: %w", err)
+		}
+		if err := queries.DeleteUserEmailVerificationLinks(ctx, memberID.Int64()); err != nil {
+			return fmt.Errorf("remove member verification links: %w", err)
+		}
+		if _, err := queries.DeleteUserPasswordResetLinks(ctx, memberID.Int64()); err != nil {
+			return fmt.Errorf("remove member reset links: %w", err)
+		}
+	}
+
+	// 3. Record the event.
+	actor, target := actorID.Int64(), memberID.Int64()
+	if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actor, &target); err != nil {
+		return fmt.Errorf("record member status: %w", err)
+	}
+	return nil
 }
 
 // memberFromRow returns the member a row describes, with times in UTC.

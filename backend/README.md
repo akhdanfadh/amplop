@@ -3226,7 +3226,7 @@ every feature of the area, for `server` to mount.
   feature as its `*Service`, e.g. `systememail` or `conversation`, unless
   their own tests answer with fixed results instead of running the
   feature's rules; for those they declare an interface for what its
-  operations call, e.g. `identityapi`'s `membersService`.
+  operations call, e.g. `identityapi`'s `totpService`.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its

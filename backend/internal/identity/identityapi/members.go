@@ -22,17 +22,11 @@ const (
 	memberIsAdministratorType = httpapi.ProblemPrefix + "member-is-administrator"
 )
 
-type membersService interface {
-	List(ctx context.Context) ([]members.Member, error)
-	Deactivate(ctx context.Context, actorID, memberID memberid.ID) (members.Member, error)
-	Reactivate(ctx context.Context, actorID, memberID memberid.ID) (members.Member, error)
-}
-
 type membersHandler struct {
-	service membersService
+	service *members.Service
 }
 
-func registerMembers(api *httpapi.API, service membersService) {
+func registerMembers(api *httpapi.API, service *members.Service) {
 	handler := membersHandler{service: service}
 
 	registerMemberList(api, handler)
