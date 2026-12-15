@@ -1241,15 +1241,16 @@ changes emulate where amplop needs Gmail's behavior: it adds
 as the Go client decodes them, lets a seed fix an account's `sub`,
 refuses a code exchanged by another client or with another redirect URI
 than its authorization request's, returns a sent message's other headers,
-e.g. `X-Amplop-Message-Id`, matches `metadataHeaders` in any case, and
+e.g. `X-Amplop-Message-Id`, matches `metadataHeaders` in any case,
 refuses a label name as Gmail does: a taken one, in any case, with 409,
 and one Gmail keeps or longer than 225 characters with 400 "Invalid
-label name", after collapsing its white space. The
-install fails if the patch no longer applies, e.g. after a version change;
-`google-emulator/pnpm-workspace.yaml` says how to change it. Unpatched,
-emulate puts a sent message in the `threadId` it is given, and without one
-threads it by `In-Reply-To` and `References` alone, where Gmail starts a
-new thread.
+label name", after collapsing its white space, sends a long text body by
+`attachmentId`, in the sender's bytes and charset, and keeps a text body's
+`Content-Type`. The install fails if the patch no longer applies, e.g.
+after a version change; `google-emulator/pnpm-workspace.yaml` says how to
+change it. Unpatched, emulate puts a sent message in the `threadId` it is
+given, and without one threads it by `In-Reply-To` and `References`
+alone, where Gmail starts a new thread.
 
 Where it still differs from Google, a test that needs Google's behavior
 uses a small `httptest` stub instead:
@@ -1264,9 +1265,13 @@ uses a small `httptest` stub instead:
 - A history record of a message left with no label carries
   `labelIds: []`, where Gmail leaves the field out, so the connector's
   reread of such a message is never reached through the emulator.
-- `messages.get` matches `metadataHeaders` only as written, e.g.
-  `Message-ID`, and its snippets carry no HTML escaping unless a seed
-  sets one.
+- Its snippets carry no HTML escaping unless a seed sets one.
+- Only a message seeded with its raw form keeps a text body's
+  `Content-Type`, and sends a long one by `attachmentId`; the size it
+  starts at is amplop's pick, since Gmail documents none. That part's ID
+  is the same in every message, e.g. `long-text-html`.
+- It rebuilds a message's structure: the text bodies first, then every
+  file, under `multipart/mixed`. It never sends `multipart/related`.
 - `messages.send` keeps the `Message-ID` a client sets, where Gmail
   replaces it with its own (tested 2026-11-09), and it never times out
   or drops a send by itself, so the [send job](#sending-a-message)'s
