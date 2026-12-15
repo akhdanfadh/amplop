@@ -6,6 +6,8 @@
 # a temporary folder. The fake gh runs the script's --jq filter with jq,
 # as gh does with its own copy. Needs jq. make check-scripts runs it.
 
+load on-failure
+
 setup() {
 	WORK="$BATS_TEST_TMPDIR/repo"
 	FAKE="$BATS_TEST_TMPDIR/fake"

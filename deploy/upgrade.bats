@@ -6,6 +6,8 @@
 # It checks only the script's decisions; what Docker does with each call
 # is a trial stack's to check. make check-scripts runs it.
 
+load ../scripts/on-failure
+
 setup() {
 	SCRIPT="$BATS_TEST_DIRNAME/upgrade.sh"
 	export WORK="$BATS_TEST_TMPDIR"
