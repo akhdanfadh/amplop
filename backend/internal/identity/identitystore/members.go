@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -29,7 +28,7 @@ func (db *DB) ReadMembers(ctx context.Context) ([]members.Member, error) {
 	listed := make([]members.Member, len(rows))
 	for i, row := range rows {
 		// Both queries select the same columns, so one mapping serves them.
-		listed[i] = memberFromRow(sqlc.LockMemberUserRow(row))
+		listed[i] = memberFromRow(sqlc.ReadMemberUserRow(row))
 	}
 	return listed, nil
 }
@@ -40,17 +39,16 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the member.
-		row, err := queries.LockMemberUser(ctx, memberID.Int64())
-		if errors.Is(err, pgx.ErrNoRows) {
-			return account.ErrUserNotFound
-		}
+		// 1. Lock the member's row. Sign-in, two-factor, link, and password
+		// writes lock it too, so they wait for this change, and the role and
+		// status passed to update cannot change before it commits.
+		locked, err := lockUser(ctx, queries, memberID)
 		if err != nil {
-			return fmt.Errorf("lock member: %w", err)
+			return err
 		}
 
 		// 2. Let update decide, and save its change.
-		change, err := update(memberFromRow(row).State)
+		change, err := update(members.State(locked))
 		if err != nil {
 			return err
 		}
@@ -58,15 +56,10 @@ func (db *DB) UpdateMember(ctx context.Context, actorID, memberID memberid.ID, u
 			return err
 		}
 
-		// 3. Return the time as saved, which pgx cuts to whole microseconds,
-		// so the result equals what a later read finds.
-		switch change.Action {
-		case members.ActionKeep:
-		case members.ActionDeactivate:
-			saved := change.At.Truncate(time.Microsecond)
-			row.DeactivatedAt = &saved
-		case members.ActionReactivate:
-			row.DeactivatedAt = nil
+		// 3. Read the member last, so the answer shows what was saved.
+		row, err := queries.ReadMemberUser(ctx, memberID.Int64())
+		if err != nil {
+			return fmt.Errorf("read member: %w", err)
 		}
 		member = memberFromRow(row)
 		return nil
@@ -97,7 +90,7 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 	}
 
 	// 1. Save the status.
-	if _, err := queries.UpdateUserDeactivatedAt(ctx, sqlc.UpdateUserDeactivatedAtParams{UserID: memberID.Int64(), DeactivatedAt: deactivatedAt}); err != nil {
+	if err := queries.UpdateUserDeactivatedAt(ctx, sqlc.UpdateUserDeactivatedAtParams{UserID: memberID.Int64(), DeactivatedAt: deactivatedAt}); err != nil {
 		return fmt.Errorf("save member status: %w", err)
 	}
 
@@ -127,7 +120,7 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 }
 
 // memberFromRow returns the member a row describes, with times in UTC.
-func memberFromRow(row sqlc.LockMemberUserRow) members.Member {
+func memberFromRow(row sqlc.ReadMemberUserRow) members.Member {
 	member := members.Member{
 		State:         members.State{User: account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)}},
 		JoinedAt:      row.CreatedAt.UTC(),

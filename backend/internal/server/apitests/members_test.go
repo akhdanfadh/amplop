@@ -394,6 +394,29 @@ func TestMembersChangeWaits(t *testing.T) {
 		assert.JSONEq(t, string(got[0].body), string(got[1].body))
 		assert.Len(t, statusEvents(t, deployment), 1)
 	})
+
+	// The answer shows an authenticator confirmed while the deactivation
+	// waited.
+	t.Run("factor confirmed meanwhile", func(t *testing.T) {
+		t.Parallel()
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		id := memberID(t, deployment, servertest.MemberEmail)
+		holder := takeLocks(t, deployment, "SELECT id FROM users WHERE id = $1 FOR UPDATE", id)
+
+		var got awayAnswer
+		changed := postgrestest.Blocked(t, deployment.DB,
+			sendInto(&got, deployment.Admin(t), changeRequest(t, api, id, "deactivate")),
+			"the deactivation did not wait for the member's row")
+		_, err := holder.Exec(t.Context(),
+			"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", id, deployment.Clock.Now())
+		require.NoError(t, err)
+		require.NoError(t, holder.Commit(t.Context()))
+		require.NoError(t, postgrestest.Receive(t, changed, "the deactivation did not end"))
+
+		require.Equal(t, http.StatusOK, got.status, "body: %s", got.body)
+		assert.True(t, changedMemberOf(t, got.body).TOTPEnabled)
+	})
 }
 
 // A deactivation that fails at its last write, or only at its commit,
