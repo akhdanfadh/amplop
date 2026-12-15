@@ -1,7 +1,10 @@
 #!/bin/sh
 # Fails if a command would change any of the given paths of generated
 # code, i.e. its committed copy is out of date, and names each one that
-# would. Leaves every path as it was either way. Example:
+# would. Leaves every path as it was either way. Also fails on each file
+# outside the paths that changes, appears, or goes while the command runs,
+# and names it, but leaves it as it is: it may hold an edit made meanwhile.
+# Example:
 #   scripts/check-fresh.sh web/src/api/generated web/src/lib/generated/cn-tables.ts -- make generate-web
 set -eu
 
@@ -21,7 +24,7 @@ fi
 
 saved=$(mktemp -d)
 
-# restore puts back each path that has a copy, and deletes the copies.
+# restore puts back each path that has a copy.
 restore() {
 	for folder in "$saved"/*/; do
 		if [ ! -f "$folder/path" ]; then
@@ -32,11 +35,17 @@ restore() {
 		rm -rf "$path"
 		cp -R "$folder/copy" "$path"
 	done
-	rm -rf "$saved"
+}
+
+# changes lists each file git sees changed or new, one a line, e.g.
+# " M web/src/routeTree.gen.ts". --untracked-files=all names each new file,
+# not only its folder, so one added beside an uncommitted file shows.
+changes() {
+	git status --porcelain --untracked-files=all
 }
 
 # Put the paths back however this script ends, e.g. Ctrl+C.
-trap restore EXIT
+trap 'restore; rm -rf "$saved"' EXIT
 trap 'exit 130' INT TERM
 
 # Save a copy of each path before --.
@@ -53,6 +62,12 @@ while [ "$1" != -- ]; do
 done
 shift
 
+# What git sees before the command, e.g. a laptop's uncommitted edits, so
+# that only a change made during the run counts. A file already listed here
+# is not checked, since its line stays whatever the command writes; a fresh
+# checkout, as on GitHub, has none.
+changes > "$saved/before"
+
 # Generators print progress; show it only if the command fails.
 if ! "$@" > "$saved/log" 2>&1; then
 	cat "$saved/log" >&2
@@ -68,6 +83,18 @@ for folder in "$saved"/*/; do
 		stale=1
 	fi
 done
+
+# The paths go back first, so git then sees only what changed outside
+# them, e.g. a new generated file its Makefile line misses.
+restore
+changes > "$saved/after"
+if grep -Fxv -f "$saved/before" "$saved/after" > "$saved/unlisted"; then
+	echo "These files changed while $* ran, outside the paths before --, so nothing compared them:" >&2
+	cat "$saved/unlisted" >&2
+	echo "Add each the command wrote to the paths and put it back (git restore, or delete it if new). Until then, a second run passes." >&2
+	stale=1
+fi
+
 if [ "$stale" -ne 0 ]; then
 	exit 1
 fi

@@ -269,7 +269,8 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 # Go tests need Docker running.
 
 # Fails if regenerating code would change it, e.g. after editing a query
-# without `make generate`; never edits files.
+# without `make generate`, or would change a file its paths miss; puts the
+# paths back.
 FRESH := scripts/check-fresh.sh
 
 # The web tests take about a minute. A browser test that hangs Chromium's
