@@ -9,6 +9,8 @@
 # copy's files as they were. Needs web's packages installed and git. make
 # check-scripts runs it.
 
+load on-failure
+
 setup() {
 	# A git hook or a rebase -x sets these, which would point the copy's git
 	# commands at the real repository.

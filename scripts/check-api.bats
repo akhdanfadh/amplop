@@ -7,6 +7,8 @@
 # a test that names a schema or an operation the contract no longer has
 # fails on its edit. make check-scripts runs it and sets OASDIFF.
 
+load on-failure
+
 setup() {
 	ROOT="$BATS_TEST_DIRNAME/.."
 	WORK="$BATS_TEST_TMPDIR/repo"

@@ -4,6 +4,8 @@
 # they were. Each test runs a copy of the script in a temporary folder
 # with a fake generator. make check-scripts runs it.
 
+load on-failure
+
 setup() {
 	WORK="$BATS_TEST_TMPDIR/repo"
 	mkdir -p "$WORK/client" "$WORK/lib" "$WORK/theme"

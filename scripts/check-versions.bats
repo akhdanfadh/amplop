@@ -10,6 +10,8 @@
 # needs: web's packages installed, Go, and Docker's CLI. make
 # check-scripts runs it.
 
+load on-failure
+
 setup() {
 	ROOT="$BATS_TEST_DIRNAME/.."
 	WORK="$BATS_TEST_TMPDIR/repo"
