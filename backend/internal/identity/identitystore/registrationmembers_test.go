@@ -125,7 +125,9 @@ func TestDeactivationWaitsForCompletion(t *testing.T) {
 	for _, event := range auditEvents(t, f.conn) {
 		actions = append(actions, event.Action)
 	}
-	assert.Equal(t, []string{"member-registered", "member-deactivated"}, actions)
+	// Without their order: the deactivation records its event, and takes its
+	// number, before it waits for the completion.
+	assert.ElementsMatch(t, []string{"member-registered", "member-deactivated"}, actions)
 }
 
 // A completion does not wait for a deactivation that holds a member's row

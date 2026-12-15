@@ -2,12 +2,14 @@ package identitystore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/members"
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
 )
 
@@ -77,4 +79,52 @@ func TestUpdateMemberUnknownAction(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
+}
+
+// A status change records its event before it writes users: while its event
+// waits, another transaction can still lock the users table.
+func TestUpdateMemberRecordsEventFirst(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		action        members.Action
+		deactivatedAt *time.Time
+	}{
+		{"deactivate", members.ActionDeactivate, nil},
+		{"reactivate", members.ActionReactivate, &requestNow},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newMemberAccounts(t)
+			_, err := f.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", c.deactivatedAt, f.member)
+			require.NoError(t, err)
+
+			// Given a transaction whose lock on audit_events an insert waits
+			// for: SHARE conflicts with the ROW EXCLUSIVE an INSERT takes
+			// (PostgreSQL, "Explicit Locking").
+			holder, err := f.db.pool.Begin(t.Context())
+			require.NoError(t, err)
+			defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+			_, err = holder.Exec(t.Context(), "LOCK TABLE audit_events IN SHARE MODE")
+			require.NoError(t, err)
+
+			// When a change waits to record its event.
+			changed := postgrestest.Blocked(t, f.db.pool, func() error {
+				_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
+					return members.Change{Action: c.action, At: requestNow}, nil
+				})
+				return err
+			}, "the change did not wait to record its event")
+
+			// Then it has not written users: an UPDATE takes ROW EXCLUSIVE,
+			// which refuses this lock.
+			locker, err := f.db.pool.Begin(t.Context())
+			require.NoError(t, err)
+			defer locker.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
+			_, err = locker.Exec(t.Context(), "LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE NOWAIT")
+			require.NoError(t, err, "the change wrote users before it recorded its event")
+
+			require.NoError(t, locker.Commit(t.Context()))
+			require.NoError(t, holder.Commit(t.Context()))
+			require.NoError(t, postgrestest.Receive(t, changed, "the change did not end"))
+		})
+	}
 }

@@ -89,32 +89,35 @@ func saveMemberChange(ctx context.Context, tx pgx.Tx, actorID, memberID memberid
 		return fmt.Errorf("unknown member action %d", change.Action)
 	}
 
-	// 1. Save the status.
+	// Record the event before any other write. Its foreign key reaches a
+	// second users row, the acting administrator's, which the lock order in
+	// infra/postgres allows only before this change writes users or the
+	// rows the member owns.
+	actor, target := actorID.Int64(), memberID.Int64()
+	if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actor, &target); err != nil {
+		return fmt.Errorf("record member status: %w", err)
+	}
+
 	if err := queries.UpdateUserDeactivatedAt(ctx, sqlc.UpdateUserDeactivatedAtParams{UserID: memberID.Int64(), DeactivatedAt: deactivatedAt}); err != nil {
 		return fmt.Errorf("save member status: %w", err)
 	}
+	if change.Action != members.ActionDeactivate {
+		return nil
+	}
 
-	// 2. On deactivation, end the sessions, unfinished sign-ins, and emailed
+	// On deactivation, end the sessions, unfinished sign-ins, and emailed
 	// links, which would all work again after a reactivation. The password
 	// and factor stay, so a reactivation restores the account as it was, and
 	// so do the counts of failed sign-ins and codes: deactivating replaces
 	// no password, so it gives a guesser no new tries.
-	if change.Action == members.ActionDeactivate {
-		if err := endSessions(ctx, queries, memberID); err != nil {
-			return fmt.Errorf("end member sign-ins: %w", err)
-		}
-		if err := queries.DeleteUserEmailVerificationLinks(ctx, memberID.Int64()); err != nil {
-			return fmt.Errorf("remove member verification links: %w", err)
-		}
-		if _, err := queries.DeleteUserPasswordResetLinks(ctx, memberID.Int64()); err != nil {
-			return fmt.Errorf("remove member reset links: %w", err)
-		}
+	if err := endSessions(ctx, queries, memberID); err != nil {
+		return fmt.Errorf("end member sign-ins: %w", err)
 	}
-
-	// 3. Record the event.
-	actor, target := actorID.Int64(), memberID.Int64()
-	if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actor, &target); err != nil {
-		return fmt.Errorf("record member status: %w", err)
+	if err := queries.DeleteUserEmailVerificationLinks(ctx, memberID.Int64()); err != nil {
+		return fmt.Errorf("remove member verification links: %w", err)
+	}
+	if _, err := queries.DeleteUserPasswordResetLinks(ctx, memberID.Int64()); err != nil {
+		return fmt.Errorf("remove member reset links: %w", err)
 	}
 	return nil
 }
