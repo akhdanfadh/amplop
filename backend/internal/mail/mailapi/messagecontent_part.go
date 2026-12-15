@@ -50,7 +50,10 @@ func registerMessagePartRead(api *httpapi.API, handler messageContentHandler) {
 	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
 	responses["200"] = &huma.Response{
 		Description: "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of.",
-		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
+		// Any type: the answer carries the part's own, as the sender wrote it.
+		// A media range may name a response's content (OpenAPI 3.1,
+		// https://spec.openapis.org/oas/v3.1.1.html#response-object).
+		Content: map[string]*huma.MediaType{"*/*": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
 	}
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "getMessagePart",
