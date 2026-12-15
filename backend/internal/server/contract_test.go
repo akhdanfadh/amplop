@@ -54,6 +54,26 @@ func TestContractData(t *testing.T) {
 	assert.NotZero(t, bodies, "the contract has no JSON success body: the test reads it wrongly")
 }
 
+// Every answer of every operation declares Cache-Control: no-store as
+// required, so the spec check holds each answer to it.
+func TestContractNoStore(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	responses := 0
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			for status, response := range op.Responses.Map() {
+				responses++
+				header := response.Value.Headers["Cache-Control"]
+				require.NotNil(t, header, "%s (%s %s) answers %s without Cache-Control", op.OperationID, method, path, status)
+				assert.True(t, header.Value.Required, "%s (%s %s) answers %s with Cache-Control optional", op.OperationID, method, path, status)
+				assert.Equal(t, []any{"no-store"}, header.Value.Schema.Value.Enum, "%s (%s %s) answers %s with another Cache-Control", op.OperationID, method, path, status)
+			}
+		}
+	}
+	assert.NotZero(t, responses, "the contract has no response: the test reads it wrongly")
+}
+
 // memberWords are the words amplop's contract and code call a member by.
 var memberWords = []string{
 	"member", "members", "user", "users", "owner", "owners",

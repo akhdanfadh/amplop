@@ -172,8 +172,8 @@ and administrators, including a session with enrollment access. It takes no
 body and selects the owner from the checked session. HTTP 200 returns
 `data.status: "off"`, `data.backupCodesLeft: 0`, and
 `data.backupCodesWaiting: false`, including repeated cancellation. A confirmed authenticator returns HTTP 409
-(`totp-already-on`); a missing account returns HTTP 401. Responses use
-`Cache-Control: no-store` and do not replace the session cookie.
+(`totp-already-on`); a missing account returns HTTP 401. Responses do not
+replace the session cookie.
 
 ## Enrollment steps
 
@@ -379,7 +379,7 @@ The owner lock serializes proof checks with sign-in and replacement.
 
 Signed-in members can call `POST /api/v0/totp/disable` with `code`. HTTP 200
 returns `data.status: "off"` and `data.backupCodesLeft: 0`, without changing
-session cookies. The response uses `Cache-Control: no-store`.
+session cookies.
 
 Administrators receive HTTP 403 (`totp-disable-forbidden`), based on the role
 loaded by the transaction. Missing or pending TOTP returns HTTP 409

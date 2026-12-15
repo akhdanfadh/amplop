@@ -85,11 +85,12 @@ func New(logger *slog.Logger, checker Checker, options Options) *API {
 	router.SetTrustedProxies(nil) //nolint:errcheck // An empty list cannot fail parsing.
 
 	// Request ID runs first so every log line has it. Security headers
-	// come next, so even a rejected or failed request carries them.
+	// and no-store come next, so even a rejected or failed request carries
+	// them.
 	// Recovery runs inside the request log, so a panic is logged as 500.
 	// Cross-origin rejection is logged before the timeout wraps the
 	// handler's own work.
-	router.Use(withRequestID(), withSecurityHeaders(), withRequestLog(logger), withRecovery(logger), withCrossOrigin(), withTimeout(timeout))
+	router.Use(withRequestID(), withSecurityHeaders(), withNoStore(), withRequestLog(logger), withRecovery(logger), withCrossOrigin(), withTimeout(timeout))
 	router.HandleMethodNotAllowed = true
 	// Gin would answer /health/ with a 301 to /health before any
 	// middleware runs: no request ID, no log line, and a Location built
@@ -200,10 +201,12 @@ func (a *API) close() {
 	doc.Info.Description = a.overview()
 
 	// 2. Document the shared problems, whose examples the problem types
-	// below are read from.
+	// below are read from, then the no-store header, which needs every
+	// response in place.
 	shared := sharedProblems(a.refusals)
 	documentSharedProblems(a.api, shared)
 	requireRedirectLocations(doc)
+	documentNoStore(doc)
 
 	// 3. Document the problem types and append their table.
 	registerProblemTypes(a.api, shared)

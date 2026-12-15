@@ -122,7 +122,6 @@ func registerSignIn(api *httpapi.API, handler sessionHandler) {
 		Summary:       "Sign In",
 		Tags:          []string{tagSessions},
 		Description:   "Checks the email and password. An account without a confirmed authenticator is signed in; one with an authenticator gets step totp and a challenge cookie instead, and Sign In with Code finishes the sign-in.",
-		Middlewares:   huma.Middlewares{httpapi.WithNoStore},
 		DefaultStatus: http.StatusCreated,
 		Responses:     signInResponses(api),
 	}, handler.handleCreateSession)
@@ -228,7 +227,6 @@ func registerCodeSignIn(api *httpapi.API, handler sessionHandler) {
 		Description:   "Completes a sign-in that needs a second factor, with an authenticator code or a backup code.",
 		DefaultStatus: http.StatusCreated,
 		Security:      []map[string][]string{{challengeSecuritySchemeName: {}}},
-		Middlewares:   huma.Middlewares{httpapi.WithNoStore},
 		Responses:     codeSignInResponses(api),
 	}, handler.handleCreateSessionWithCode)
 }

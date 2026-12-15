@@ -746,10 +746,10 @@ the operation; each request's context then holds the caller, the member's
 and the session's IDs, which `CallerFrom` reads, and identity's checked
 session, which identity's own handlers read.
 
-Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
-caches do not retain account data or reuse stale authentication responses.
-This does not prevent storing the session cookie or clear the web app's
-TanStack Query cache.
+Every answer is `Cache-Control: no-store`, except the web app's files,
+which set their own; `httpapi`'s `nostore.go` sets it and adds it to the
+contract. This does not prevent storing the session cookie or clear the web
+app's TanStack Query cache.
 
 Write requests must include `Sec-Fetch-Site` or `Origin`. Modern browsers
 send these headers. For manual requests to the local API, send
@@ -1506,8 +1506,8 @@ The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `mailapi`'s `messageBody` builds that response.
 It sanitizes the whole copy first, so a store that fails midway gets an
 error answer rather than a message cut short, then sends it as
-`text/html; charset=utf-8` with `Cache-Control: no-store` and a
-Content-Security-Policy of its own, a second layer behind the sanitizer:
+`text/html; charset=utf-8` with a Content-Security-Policy of its own, a
+second layer behind the sanitizer:
 
 ```text
 sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
@@ -1625,7 +1625,6 @@ sign-in. Saving a new session, after a password or a code, also deletes that
 user's expired sessions in the same transaction. There is no scheduled
 cleanup; idle users' expired rows remain unusable until removed. Both cookies
 use Secure, HttpOnly, SameSite=Lax, and Path=/, without Domain.
-Authentication responses use Cache-Control: no-store.
 
 `GET /api/v0/sessions/current` returns the current email, role,
 `totpRequired`, and `emailVerified`. An administrator with confirmed TOTP receives admin access

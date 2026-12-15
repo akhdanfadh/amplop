@@ -138,7 +138,6 @@ func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerification
 		Summary:     "Verify Email Address",
 		Tags:        []string{tagEmailVerification},
 		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.",
-		Middlewares: huma.Middlewares{httpapi.WithNoStore},
 		Responses:   emailVerificationRedeemResponses(api),
 	}, handler.handleRedeemEmailVerification)
 }
