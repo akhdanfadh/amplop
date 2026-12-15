@@ -32,6 +32,10 @@ allowBuilds:
 # Renovate adds a security fix's version to it too.
 minimumReleaseAge: 10080
 
+# pnpm skips the wait and the trust policy for a release whose registry
+# gives no publish date, e.g. a mirror; false fails the install instead.
+minimumReleaseAgeIgnoreMissingTime: false
+
 # NOTE: @tanstack/db 1.0.0-rc.1.4 (and rc.1.5) answers a row that leaves a
 # list before the list's first page has answered with a read of the whole
 # place, which amplop refuses (WholePlaceRefused), so the
