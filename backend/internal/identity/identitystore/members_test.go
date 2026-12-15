@@ -42,7 +42,7 @@ func newMemberAccounts(t *testing.T) memberAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	f := memberAccounts{db: db, conn: conn, service: members.NewService(db, func() time.Time { return membersNow })}
+	f := memberAccounts{db: db, conn: conn, service: members.New(db, func() time.Time { return membersNow })}
 	insert := func(email, role, joined string) int64 {
 		var id int64
 		require.NoError(t, conn.QueryRow(t.Context(),
@@ -140,9 +140,9 @@ func TestMembersRead(t *testing.T) {
 
 	deactivated := membersSaved
 	want := []members.Member{
-		{User: account.User{ID: memberid.From(f.admin), Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
-		{User: account.User{ID: memberid.From(f.bystander), Email: "bystander@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), DeactivatedAt: &deactivated},
-		{User: account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember}, JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true},
+		{State: members.State{User: account.User{ID: memberid.From(f.admin), Email: "admin@example.com", Role: account.RoleAdmin}}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
+		{State: members.State{User: account.User{ID: memberid.From(f.bystander), Email: "bystander@example.com", Role: account.RoleMember}, DeactivatedAt: &deactivated}, JoinedAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
+		{State: members.State{User: account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember}}, JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true},
 	}
 	assert.Equal(t, want, listed)
 }
@@ -155,13 +155,16 @@ func TestMembersDeactivatePersistence(t *testing.T) {
 	admin, bystander := memberSnapshot(t, f.conn, f.admin), memberSnapshot(t, f.conn, f.bystander)
 	hash, factor := memberCredentials(t, f.conn, f.member)
 
-	member, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+	member, err := f.service.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 
 	deactivated := membersSaved
 	assert.Equal(t, members.Member{
-		User:     account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
-		JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
+		State: members.State{
+			User:          account.User{ID: memberid.From(f.member), Email: "member@example.com", Role: account.RoleMember},
+			DeactivatedAt: &deactivated,
+		},
+		JoinedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), EmailVerified: true, TOTPEnabled: true,
 	}, member)
 	listed, err := f.service.List(t.Context())
 	require.NoError(t, err)
@@ -182,11 +185,11 @@ func TestMembersDeactivatePersistence(t *testing.T) {
 // second event.
 func TestMembersDeactivateRepeated(t *testing.T) {
 	f := newMemberAccounts(t)
-	first, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+	first, err := f.service.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 	before := memberSnapshot(t, f.conn, f.member)
 
-	again, err := members.NewService(f.db, func() time.Time { return membersNow.Add(time.Hour) }).Deactivate(t.Context(), f.admin, f.member)
+	again, err := members.New(f.db, func() time.Time { return membersNow.Add(time.Hour) }).Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 
 	assert.Equal(t, first, again)
@@ -198,14 +201,14 @@ func TestMembersDeactivateRepeated(t *testing.T) {
 func TestMembersReactivatePersistence(t *testing.T) {
 	// Given a deactivated member.
 	f := newMemberAccounts(t)
-	deactivated, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+	deactivated, err := f.service.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 
 	// When they are reactivated, and then reactivated again.
-	member, err := f.service.Reactivate(t.Context(), f.admin, f.member)
+	member, err := f.service.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 	before := memberSnapshot(t, f.conn, f.member)
-	again, err := f.service.Reactivate(t.Context(), f.admin, f.member)
+	again, err := f.service.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 
 	// Then the first reactivation is saved and recorded, and the second
@@ -232,7 +235,7 @@ func TestMembersRoleRecheck(t *testing.T) {
 	_, err = tx.Exec(t.Context(), "UPDATE users SET role = 'admin' WHERE id = $1", f.member)
 	require.NoError(t, err)
 	results := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+		_, err := f.service.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		return err
 	})
 	require.NoError(t, tx.Commit(t.Context()))
@@ -260,7 +263,7 @@ func TestMembersRollback(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			member, err := f.service.Deactivate(t.Context(), f.admin, f.member)
+			member, err := f.service.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 
 			require.Error(t, err)
 			assert.Zero(t, member)
@@ -274,7 +277,7 @@ func TestUpdateMemberUnknownAction(t *testing.T) {
 	f := newMemberAccounts(t)
 	before := memberSnapshot(t, f.conn, f.member)
 
-	_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+	_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
 		return members.Change{Action: members.ActionReactivate + 1, At: requestNow}, nil
 	})
 
@@ -287,7 +290,7 @@ func TestMembersMissingUser(t *testing.T) {
 	f := newMemberAccounts(t)
 	called := false
 
-	_, err := f.db.UpdateMember(t.Context(), f.admin, f.bystander+1, func(members.Member) (members.Change, error) {
+	_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.bystander+1), func(members.State) (members.Change, error) {
 		called = true
 		return members.Change{}, nil
 	})

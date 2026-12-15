@@ -12,6 +12,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/memberid"
 )
 
 const membersPath = "/members"
@@ -23,8 +24,8 @@ const (
 
 type membersService interface {
 	List(ctx context.Context) ([]members.Member, error)
-	Deactivate(ctx context.Context, actorID, memberID int64) (members.Member, error)
-	Reactivate(ctx context.Context, actorID, memberID int64) (members.Member, error)
+	Deactivate(ctx context.Context, actorID, memberID memberid.ID) (members.Member, error)
+	Reactivate(ctx context.Context, actorID, memberID memberid.ID) (members.Member, error)
 }
 
 type membersHandler struct {
@@ -56,8 +57,9 @@ type member struct {
 
 // TransformSchema lists allowedActions' values from [members.Actions].
 func (member) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	values := make([]any, 0, len(members.Actions))
-	for _, action := range members.Actions {
+	actions := members.Actions()
+	values := make([]any, 0, len(actions))
+	for _, action := range actions {
 		values = append(values, memberActionNames[action])
 	}
 	s.Properties["allowedActions"].Items.Enum = values
@@ -73,8 +75,9 @@ var memberActionNames = map[members.Action]string{
 // memberOf returns the response form of m.
 func memberOf(m members.Member) member {
 	// Empty, not nil: the contract promises a list, never null.
-	actions := make([]string, 0, len(members.Actions))
-	for _, action := range m.AllowedActions() {
+	allowed := m.AllowedActions()
+	actions := make([]string, 0, len(allowed))
+	for _, action := range allowed {
 		actions = append(actions, memberActionNames[action])
 	}
 	return member{
@@ -170,7 +173,7 @@ func registerMemberDeactivation(api *httpapi.API, handler membersHandler) {
 func (h membersHandler) handleDeactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
-	changed, err := h.service.Deactivate(ctx, actor.ID.Int64(), in.ID)
+	changed, err := h.service.Deactivate(ctx, actor.ID, memberid.From(in.ID))
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}
@@ -193,7 +196,7 @@ func registerMemberReactivation(api *httpapi.API, handler membersHandler) {
 func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
-	changed, err := h.service.Reactivate(ctx, actor.ID.Int64(), in.ID)
+	changed, err := h.service.Reactivate(ctx, actor.ID, memberid.From(in.ID))
 	if err != nil {
 		return nil, memberChangeProblem(err)
 	}

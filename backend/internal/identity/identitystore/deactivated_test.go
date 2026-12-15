@@ -23,6 +23,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -53,7 +54,7 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now),
-		members:  members.NewService(db, microtime.Now),
+		members:  members.New(db, microtime.Now),
 	}
 	// The accounts joined before a member a test registers at requestNow.
 	joined := requestNow.Add(-time.Hour)
@@ -115,7 +116,7 @@ func TestDeactivatedSignIn(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newDeactivatedAccounts(t, c.withTOTP)
-			_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
 			_, wrongErr := f.sessions.StartSignIn(t.Context(), "member@example.com", "a wrong password", deactivatedDevice)
@@ -145,9 +146,9 @@ func TestDeactivatedSignInReactivated(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newDeactivatedAccounts(t, c.withTOTP)
-			_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
-			_, err = f.members.Reactivate(t.Context(), f.admin, f.member)
+			_, err = f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
 			signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
@@ -280,7 +281,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 			window := 2 * time.Since(started)
 
 			for round := range rounds {
-				_, err := f.members.Reactivate(t.Context(), f.admin, f.member)
+				_, err := f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 				require.NoError(t, err)
 				var delay time.Duration
 				if round%2 == 1 {
@@ -293,7 +294,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 				})
 				wg.Go(func() {
 					time.Sleep(delay)
-					_, deactivateErr = f.members.Deactivate(t.Context(), f.admin, f.member)
+					_, deactivateErr = f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 				})
 				wg.Wait()
 
@@ -395,7 +396,7 @@ func TestDeactivatedHTTP(t *testing.T) {
 func TestReactivatedHTTP(t *testing.T) {
 	// Given a deactivated member and an administrator with admin access.
 	f := newDeactivatedAccounts(t, false)
-	_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+	_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 	admin, send := deactivatedAPI(t, f)
 

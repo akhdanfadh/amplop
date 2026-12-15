@@ -34,8 +34,8 @@ type fakeMembers struct {
 	err     error
 
 	calls    int
-	actorID  int64
-	memberID int64
+	actorID  memberid.ID
+	memberID memberid.ID
 	action   string // "deactivate" or "reactivate"
 }
 
@@ -44,13 +44,13 @@ func (f *fakeMembers) List(context.Context) ([]members.Member, error) {
 	return f.members, f.err
 }
 
-func (f *fakeMembers) Deactivate(_ context.Context, actorID, memberID int64) (members.Member, error) {
+func (f *fakeMembers) Deactivate(_ context.Context, actorID, memberID memberid.ID) (members.Member, error) {
 	f.calls++
 	f.actorID, f.memberID, f.action = actorID, memberID, "deactivate"
 	return f.member, f.err
 }
 
-func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (members.Member, error) {
+func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID memberid.ID) (members.Member, error) {
 	f.calls++
 	f.actorID, f.memberID, f.action = actorID, memberID, "reactivate"
 	return f.member, f.err
@@ -61,8 +61,11 @@ func (f *fakeMembers) Reactivate(_ context.Context, actorID, memberID int64) (me
 func deactivatedMember() members.Member {
 	deactivated := membersDeactivated
 	return members.Member{
-		User:     account.User{ID: memberid.From(7), Email: "member@example.com", Role: account.RoleMember},
-		JoinedAt: membersJoined, EmailVerified: true, TOTPEnabled: true, DeactivatedAt: &deactivated,
+		State: members.State{
+			User:          account.User{ID: memberid.From(7), Email: "member@example.com", Role: account.RoleMember},
+			DeactivatedAt: &deactivated,
+		},
+		JoinedAt: membersJoined, EmailVerified: true, TOTPEnabled: true,
 	}
 }
 
@@ -72,7 +75,7 @@ const deactivatedMemberJSON = `{"id":7,"email":"member@example.com","role":"memb
 
 func TestListMembers(t *testing.T) {
 	service := &fakeMembers{members: []members.Member{
-		{User: account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin}, JoinedAt: membersJoined.Add(-time.Hour)},
+		{State: members.State{User: account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin}}, JoinedAt: membersJoined.Add(-time.Hour)},
 		deactivatedMember(),
 	}}
 	api := newAPI(discard, Services{Members: service, Session: adminSessions()})
@@ -110,8 +113,8 @@ func TestChangeMember(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.Equal(t, action, service.action)
-			assert.Equal(t, int64(42), service.actorID, "the actor is the signed-in administrator")
-			assert.Equal(t, int64(7), service.memberID)
+			assert.Equal(t, memberid.From(42), service.actorID, "the actor is the signed-in administrator")
+			assert.Equal(t, memberid.From(7), service.memberID)
 			assert.JSONEq(t, `{"data":{"member":`+deactivatedMemberJSON+`}}`, response.Body.String())
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		})
