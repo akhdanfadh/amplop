@@ -270,12 +270,12 @@ func TestMembersRollback(t *testing.T) {
 }
 
 // An action storage does not know rolls back without saving anything.
-func TestMembersUnknownAction(t *testing.T) {
+func TestUpdateMemberUnknownAction(t *testing.T) {
 	f := newMemberAccounts(t)
 	before := memberSnapshot(t, f.conn, f.member)
 
 	_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
-		return members.Change{Action: members.ActionReactivate + 1}, nil
+		return members.Change{Action: members.ActionReactivate + 1, At: requestNow}, nil
 	})
 
 	require.Error(t, err)

@@ -74,6 +74,23 @@ func TestContractNoStore(t *testing.T) {
 	assert.NotZero(t, responses, "the contract has no response: the test reads it wrongly")
 }
 
+// Every allowedActions names its values, so a client can draw one control
+// per value; the spec check refuses a value outside them.
+func TestContractAllowedActions(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	lists := 0
+	for name, schema := range spec.Components.Schemas {
+		actions := schema.Value.Properties["allowedActions"]
+		if actions == nil {
+			continue
+		}
+		lists++
+		assert.NotEmpty(t, actions.Value.Items.Value.Enum, "%s lists allowedActions without their values", name)
+	}
+	assert.NotZero(t, lists, "no schema has allowedActions: the test reads the contract wrongly")
+}
+
 // memberWords are the words amplop's contract and code call a member by.
 var memberWords = []string{
 	"member", "members", "user", "users", "owner", "owners",
