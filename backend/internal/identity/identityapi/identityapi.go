@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
@@ -33,7 +34,7 @@ const (
 // registering an operation calls none of them.
 type Services struct {
 	EmailVerification       emailVerificationService
-	Members                 membersService
+	Members                 *members.Service
 	SystemEmail             *systememail.Service
 	Registration            registrationService
 	RegistrationRequests    registrationRequestService

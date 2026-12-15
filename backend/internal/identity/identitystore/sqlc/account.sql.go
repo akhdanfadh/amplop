@@ -167,9 +167,8 @@ func (q *Queries) ReadUserCredentials(ctx context.Context, email string) (ReadUs
 	return i, err
 }
 
-const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :one
+const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :exec
 UPDATE users SET deactivated_at = $1 WHERE id = $2
-RETURNING deactivated_at
 `
 
 type UpdateUserDeactivatedAtParams struct {
@@ -177,11 +176,9 @@ type UpdateUserDeactivatedAtParams struct {
 	UserID        int64
 }
 
-func (q *Queries) UpdateUserDeactivatedAt(ctx context.Context, arg UpdateUserDeactivatedAtParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, updateUserDeactivatedAt, arg.DeactivatedAt, arg.UserID)
-	var deactivated_at *time.Time
-	err := row.Scan(&deactivated_at)
-	return deactivated_at, err
+func (q *Queries) UpdateUserDeactivatedAt(ctx context.Context, arg UpdateUserDeactivatedAtParams) error {
+	_, err := q.db.Exec(ctx, updateUserDeactivatedAt, arg.DeactivatedAt, arg.UserID)
+	return err
 }
 
 const updateUserEmailVerifiedAt = `-- name: UpdateUserEmailVerifiedAt :exec

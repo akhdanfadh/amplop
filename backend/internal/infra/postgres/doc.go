@@ -20,8 +20,9 @@
 //     that conflicts with it, so a transaction that has written users
 //     takes no other users row after that write.
 //  4. The member's users row. A second users row, the acting
-//     administrator's, is only ever taken as a key-share lock, by the
-//     foreign key of an audit event.
+//     administrator's, is only ever reached by the foreign key of the
+//     audit event that identitystore's UpdateMember records, before it
+//     writes users.
 //  5. The member's sessions rows and the rows a member owns (challenges,
 //     two-factor rows, links, two-factor and password-reset attempts), in
 //     any order, under the member's row. A session alone may be locked
@@ -52,9 +53,7 @@
 // administrator's row, which is safe because a registration request takes
 // none of those. mailstore's InsertOutgoingMessageCopy links the original
 // message to its copy last, after the copy's job, which is safe because no
-// transaction holding a message row waits for a job row. One does not fit
-// yet: identitystore's UpdateMember writes the member's users row and only
-// then takes the acting administrator's, through its audit event.
+// transaction holding a message row waits for a job row.
 //
 // DESIGN: A session's advisory lock, which [HoldLock] takes, stands outside
 // this order: no transaction holds it, and it is taken with

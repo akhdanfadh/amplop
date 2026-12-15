@@ -234,8 +234,7 @@ func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) 
 		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
 			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
 			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
-		Middlewares: huma.Middlewares{httpapi.WithNoStore},
-		Responses:   registrationRequestResponses(api),
+		Responses: registrationRequestResponses(api),
 	}, handler.handleRequestRegistrationLink)
 }
 
@@ -315,7 +314,6 @@ func registerRegistrationComplete(api *httpapi.API, handler registrationHandler)
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
 			"Uses up every link sent to that email. Needs no session and signs no one in.",
-		Middlewares:   huma.Middlewares{httpapi.WithNoStore},
 		DefaultStatus: http.StatusCreated,
 		Responses:     registrationCompleteResponses(api),
 	}, handler.handleRedeemRegistrationLink)

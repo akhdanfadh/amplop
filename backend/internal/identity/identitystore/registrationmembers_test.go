@@ -18,6 +18,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -90,7 +91,7 @@ func TestRegisteredMemberDeactivation(t *testing.T) {
 func TestRegistrationRequestDeactivated(t *testing.T) {
 	f := newDeactivatedAccounts(t, false)
 	openRegistration(t, f.conn)
-	_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+	_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 	require.NoError(t, err)
 	mailer := &verificationMailer{}
 	requests := registration.NewRequests(f.db, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, func() time.Time { return requestNow }, discard)
@@ -114,7 +115,7 @@ func TestDeactivationWaitsForCompletion(t *testing.T) {
 
 	finish := holdCompletion(t, f.db, hash, registeredEmail)
 	deactivated := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+		_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		return err
 	}, "the deactivation did not wait for the completion")
 
@@ -124,7 +125,9 @@ func TestDeactivationWaitsForCompletion(t *testing.T) {
 	for _, event := range auditEvents(t, f.conn) {
 		actions = append(actions, event.Action)
 	}
-	assert.Equal(t, []string{"member-registered", "member-deactivated"}, actions)
+	// Without their order: the deactivation records its event, and takes its
+	// number, before it waits for the completion.
+	assert.ElementsMatch(t, []string{"member-registered", "member-deactivated"}, actions)
 }
 
 // A completion does not wait for a deactivation that holds a member's row
@@ -137,7 +140,7 @@ func TestCompletionPassesMemberLock(t *testing.T) {
 
 	// Given a deactivation that holds the member's row lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: requestNow}, pause()
 		})
 		return err
@@ -170,7 +173,7 @@ func TestRegistrationDeactivationRace(t *testing.T) {
 	window := 2 * time.Since(started)
 
 	for round := range rounds {
-		_, err := f.members.Reactivate(t.Context(), f.admin, f.member)
+		_, err := f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		require.NoError(t, err)
 		email := "visitor" + strconv.Itoa(round) + "@example.org"
 		secret, _ := saveRegistrationLink(t, f.conn, email)
@@ -185,7 +188,7 @@ func TestRegistrationDeactivationRace(t *testing.T) {
 		})
 		wg.Go(func() {
 			time.Sleep(delay)
-			_, deactivateErr = f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, deactivateErr = f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		})
 		wg.Wait()
 

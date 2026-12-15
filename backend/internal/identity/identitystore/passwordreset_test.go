@@ -332,7 +332,7 @@ func TestPasswordChangedNoticeWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: microtime.Now()}, pause()
 		})
 		return err
@@ -431,7 +431,7 @@ func TestPasswordResetWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: microtime.Now()}, pause()
 		})
 		return err
@@ -468,7 +468,7 @@ func TestDeactivationWaitsForPasswordReset(t *testing.T) {
 
 	// When a deactivation waits for the lock, and the completion commits.
 	deactivateDone := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+		_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		return err
 	}, "the deactivation did not wait for the completion")
 	resetErr := finish()
@@ -499,7 +499,7 @@ func TestPasswordResetDeactivationRace(t *testing.T) {
 	window := 2 * time.Since(started)
 
 	for round := range rounds {
-		_, err := f.members.Reactivate(t.Context(), f.admin, f.member)
+		_, err := f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		require.NoError(t, err)
 		secret, hash := randomsecret.New()
 		_, err = f.conn.Exec(t.Context(), `INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
@@ -518,7 +518,7 @@ func TestPasswordResetDeactivationRace(t *testing.T) {
 		})
 		wg.Go(func() {
 			time.Sleep(delay)
-			_, deactivateErr = f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, deactivateErr = f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 		})
 		wg.Wait()
 
@@ -894,7 +894,7 @@ func TestPasswordResetLinkWaitsForDeactivation(t *testing.T) {
 
 	// Given a deactivation that holds the member's lock.
 	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), f.admin, f.member, func(members.Member) (members.Change, error) {
+		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
 			return members.Change{Action: members.ActionDeactivate, At: microtime.Now()}, pause()
 		})
 		return err

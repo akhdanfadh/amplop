@@ -151,8 +151,7 @@ func (in *googleCallbackInput) Resolve(ctx huma.Context) []error {
 
 // landing is the redirect to the landing route.
 type landing struct {
-	Location     string `header:"Location" doc:"The web app's /connected-accounts page with an outcome parameter."`
-	CacheControl string `header:"Cache-Control"`
+	Location string `header:"Location" doc:"The web app's /connected-accounts page with an outcome parameter."`
 }
 
 func registerGoogleCallback(api *httpapi.API, handler connectedAccountHandler) {
@@ -199,9 +198,7 @@ func (h connectedAccountHandler) handleGoogleCallback(ctx context.Context, in *g
 	// A relative reference: the browser resolves it against amplop's own
 	// address, whatever the request's Host header says.
 	location := connectLandingPath + "?" + url.Values{outcomeParam: {string(outcome)}}.Encode()
-	// The redirect is the only record of a code's use; caching it would
-	// replay a stale outcome.
-	return &landing{Location: location, CacheControl: "no-store"}, nil
+	return &landing{Location: location}, nil
 }
 
 // finish ends the flow in's state started and returns its outcome. It logs

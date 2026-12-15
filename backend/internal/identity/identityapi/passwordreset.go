@@ -84,7 +84,6 @@ func registerPasswordResetRequest(api *httpapi.API, handler passwordResetHandler
 		Description: "Answers at once, the same for every email. Afterwards, an active account with that verified email gets a link that expires in 1 hour, " +
 			"unless 3 links were sent to it in the last hour or 5 in 24 hours; any other email gets nothing. " +
 			"Earlier links keep working. One client may ask 10 times in 15 minutes.",
-		Middlewares:   huma.Middlewares{httpapi.WithNoStore},
 		DefaultStatus: http.StatusAccepted,
 		Responses:     passwordResetRequestResponses(api),
 	}, handler.handleRequestPasswordResetLink)
@@ -149,8 +148,7 @@ func registerPasswordResetComplete(api *httpapi.API, handler passwordResetHandle
 		Description: "Sets the password of the account the link was sent to, when the email given is the one the link was sent to; " +
 			"signs that account out everywhere and uses up all of its reset links. " +
 			"TOTP stays on. Needs no session and signs no one in; the account's owner is emailed that the password changed.",
-		Middlewares: huma.Middlewares{httpapi.WithNoStore},
-		Responses:   passwordResetCompleteResponses(api),
+		Responses: passwordResetCompleteResponses(api),
 	}, handler.handleRedeemPasswordResetLink)
 }
 

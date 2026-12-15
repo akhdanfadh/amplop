@@ -372,8 +372,6 @@ func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *mes
 		ctx.SetHeader("Content-Disposition", disposition)
 		// A browser takes the type as sent, never guessing a script.
 		ctx.SetHeader("X-Content-Type-Options", "nosniff")
-		// The member's mail, which no cache may keep.
-		ctx.SetHeader("Cache-Control", "no-store")
 
 		// A large part to a slow client outlasts the server's write limit.
 		// A server without write deadlines, e.g. in tests, has nothing to

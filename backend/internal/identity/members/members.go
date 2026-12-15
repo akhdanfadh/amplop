@@ -1,8 +1,5 @@
-// Package members lets administrators list accounts and deactivate or
-// reactivate members.
-//
-// DESIGN: The name is plural because its callers need member as the name
-// for one member, as strings leaves string free.
+// Package members, plural so its callers keep member for one member, lets
+// administrators list accounts and deactivate or reactivate members.
 package members
 
 import (
@@ -12,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/util/memberid"
 )
 
 // ErrAdminTarget means a change targets an administrator, the acting one
@@ -22,10 +20,16 @@ var ErrAdminTarget = errors.New("administrators cannot be deactivated or reactiv
 // includes administrators. It holds nothing about the account's mail or
 // activity.
 type Member struct {
-	account.User
+	State
 	JoinedAt      time.Time
 	EmailVerified bool
-	TOTPEnabled   bool       // a confirmed factor; an unconfirmed enrollment is not one
+	TOTPEnabled   bool // a confirmed factor; an unconfirmed enrollment is not one
+}
+
+// State is what a status change is decided from: the account and when it
+// was deactivated.
+type State struct {
+	account.User
 	DeactivatedAt *time.Time // nil: the account is active
 }
 
@@ -40,18 +44,22 @@ const (
 	ActionReactivate               // the member is active again
 )
 
-// Actions are the actions an administrator can ask of an account, in the
-// order the API lists them; [ActionKeep] is none.
-var Actions = []Action{ActionDeactivate, ActionReactivate}
+// Actions returns a new slice of the actions an administrator can ask of an
+// account, in the order the API lists them; [ActionKeep] is none.
+func Actions() []Action {
+	return []Action{ActionDeactivate, ActionReactivate}
+}
 
-// AllowedActions returns the actions [Service] accepts for m: deactivating
+// AllowedActions returns the actions [Service] accepts for s: deactivating
 // and reactivating a member, either of which may change nothing, and none
 // for an administrator.
-func (m Member) AllowedActions() []Action {
-	if m.Role != account.RoleMember {
+func (s State) AllowedActions() []Action {
+	// No administrator can be deactivated, the acting one included, so an
+	// instance never loses its last administrator this way.
+	if s.Role != account.RoleMember {
 		return nil
 	}
-	return []Action{ActionDeactivate, ActionReactivate}
+	return Actions()
 }
 
 // Change is what [Storage.UpdateMember] saves. The zero value saves
@@ -63,22 +71,6 @@ type Change struct {
 	At time.Time
 }
 
-// Storage keeps accounts' status for administrators.
-type Storage interface {
-	// ReadMembers lists every account, oldest first.
-	ReadMembers(ctx context.Context) ([]Member, error)
-
-	// UpdateMember locks the member's account, reads it, and calls update.
-	// For [ActionDeactivate] it saves the time and deletes the member's
-	// sessions, sign-in challenges, email verification links, and password
-	// reset links; for [ActionReactivate] it clears the time. Either change
-	// records an audit event at the change's time, with actorID as actor and
-	// the member as target, all in one transaction. It returns the member as
-	// saved. A missing member returns [account.ErrUserNotFound]. An error
-	// from update rolls back and is returned unchanged.
-	UpdateMember(ctx context.Context, actorID, memberID int64, update func(Member) (Change, error)) (Member, error)
-}
-
 // Service lets administrators list accounts and deactivate or reactivate
 // members.
 type Service struct {
@@ -86,9 +78,9 @@ type Service struct {
 	now     func() time.Time
 }
 
-// NewService returns a [Service] that saves through storage and dates
-// status changes with now.
-func NewService(storage Storage, now func() time.Time) *Service {
+// New returns a [Service] that saves through storage and dates status
+// changes with now.
+func New(storage Storage, now func() time.Time) *Service {
 	return &Service{storage: storage, now: now}
 }
 
@@ -98,16 +90,15 @@ func (m *Service) List(ctx context.Context) ([]Member, error) {
 }
 
 // Deactivate deactivates the member with memberID on behalf of the
-// administrator with actorID, ending the member's sessions, and returns the
-// updated member. A member already deactivated is returned unchanged. It
-// returns [ErrAdminTarget] for an administrator and
-// [account.ErrUserNotFound] for an unknown account.
-func (m *Service) Deactivate(ctx context.Context, actorID, memberID int64) (Member, error) {
-	return m.storage.UpdateMember(ctx, actorID, memberID, func(member Member) (Change, error) {
-		if !slices.Contains(member.AllowedActions(), ActionDeactivate) {
+// administrator with actorID and returns the updated member. A member
+// already deactivated is returned unchanged. It returns [ErrAdminTarget]
+// for an administrator and [account.ErrUserNotFound] for an unknown account.
+func (m *Service) Deactivate(ctx context.Context, actorID, memberID memberid.ID) (Member, error) {
+	return m.storage.UpdateMember(ctx, actorID, memberID, func(state State) (Change, error) {
+		if !slices.Contains(state.AllowedActions(), ActionDeactivate) {
 			return Change{}, ErrAdminTarget
 		}
-		if member.DeactivatedAt != nil {
+		if state.DeactivatedAt != nil {
 			return Change{}, nil
 		}
 		return Change{Action: ActionDeactivate, At: m.now().UTC()}, nil
@@ -118,12 +109,12 @@ func (m *Service) Deactivate(ctx context.Context, actorID, memberID int64) (Memb
 // administrator with actorID and returns the updated member. An active
 // member is returned unchanged. It returns [ErrAdminTarget] for an
 // administrator and [account.ErrUserNotFound] for an unknown account.
-func (m *Service) Reactivate(ctx context.Context, actorID, memberID int64) (Member, error) {
-	return m.storage.UpdateMember(ctx, actorID, memberID, func(member Member) (Change, error) {
-		if !slices.Contains(member.AllowedActions(), ActionReactivate) {
+func (m *Service) Reactivate(ctx context.Context, actorID, memberID memberid.ID) (Member, error) {
+	return m.storage.UpdateMember(ctx, actorID, memberID, func(state State) (Change, error) {
+		if !slices.Contains(state.AllowedActions(), ActionReactivate) {
 			return Change{}, ErrAdminTarget
 		}
-		if member.DeactivatedAt == nil {
+		if state.DeactivatedAt == nil {
 			return Change{}, nil
 		}
 		return Change{Action: ActionReactivate, At: m.now().UTC()}, nil

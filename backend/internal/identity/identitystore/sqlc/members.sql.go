@@ -10,16 +10,15 @@ import (
 	"time"
 )
 
-const lockMemberUser = `-- name: LockMemberUser :one
+const readMemberUser = `-- name: ReadMemberUser :one
 SELECT u.id, u.email, u.role, u.created_at, u.deactivated_at,
     (u.email_verified_at IS NOT NULL)::boolean AS email_verified,
     EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp_enabled
 FROM users u
 WHERE u.id = $1
-FOR UPDATE OF u
 `
 
-type LockMemberUserRow struct {
+type ReadMemberUserRow struct {
 	ID            int64
 	Email         string
 	Role          string
@@ -29,11 +28,12 @@ type LockMemberUserRow struct {
 	TotpEnabled   bool
 }
 
-// The account lock is shared with sign-in, enrollment, and recovery, so
-// their writes for this account wait until a status change commits.
-func (q *Queries) LockMemberUser(ctx context.Context, userID int64) (LockMemberUserRow, error) {
-	row := q.db.QueryRow(ctx, lockMemberUser, userID)
-	var i LockMemberUserRow
+// One account as ReadMemberUsers lists it, without a lock. A statement that
+// waits for a lock reads user_totp as it was before the wait, so a status
+// change locks with LockUser first and runs this last.
+func (q *Queries) ReadMemberUser(ctx context.Context, userID int64) (ReadMemberUserRow, error) {
+	row := q.db.QueryRow(ctx, readMemberUser, userID)
+	var i ReadMemberUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,

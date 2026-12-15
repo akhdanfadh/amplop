@@ -2031,7 +2031,7 @@ export const getDeactivateMemberUrl = (id: number,) => {
 }
 
 /**
- * Ends the member's sessions and stops them from signing in until they are reactivated. Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
+ * Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
  * @summary Deactivate Member
  */
 export const deactivateMember = async (id: number, options?: Parameters<typeof transport>[1]): Promise<ResponseChangedMember> => {
@@ -2085,7 +2085,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeactivateMemberMutationVariables = {id: number}
 
     /**
- * Ends the member's sessions and stops them from signing in until they are reactivated. Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
+ * Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.
  * @summary Deactivate Member
  */
 export const useDeactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,

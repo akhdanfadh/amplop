@@ -746,10 +746,10 @@ the operation; each request's context then holds the caller, the member's
 and the session's IDs, which `CallerFrom` reads, and identity's checked
 session, which identity's own handlers read.
 
-Protected responses use `Cache-Control: no-store` so browser and proxy HTTP
-caches do not retain account data or reuse stale authentication responses.
-This does not prevent storing the session cookie or clear the web app's
-TanStack Query cache.
+Every answer is `Cache-Control: no-store`, except the web app's files,
+which set their own; `httpapi`'s `nostore.go` sets it and adds it to the
+contract. This does not prevent storing the session cookie or clear the web
+app's TanStack Query cache.
 
 Write requests must include `Sec-Fetch-Site` or `Origin`. Modern browsers
 send these headers. For manual requests to the local API, send
@@ -1506,8 +1506,8 @@ The web app shows each HTML body in a sandboxed iframe that loads the
 body from its own URL; `mailapi`'s `messageBody` builds that response.
 It sanitizes the whole copy first, so a store that fails midway gets an
 error answer rather than a message cut short, then sends it as
-`text/html; charset=utf-8` with `Cache-Control: no-store` and a
-Content-Security-Policy of its own, a second layer behind the sanitizer:
+`text/html; charset=utf-8` with a Content-Security-Policy of its own, a
+second layer behind the sanitizer:
 
 ```text
 sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
@@ -1602,7 +1602,7 @@ so finishing two-factor enrollment cannot race a password-only session into
 existence afterward. Unknown email and wrong password return the same HTTP
 401; unknown users still incur an Argon2id password check. A deactivated
 account with the right password returns HTTP 403 `account-deactivated`
-instead; see [Member management](#member-management).
+instead.
 
 `POST /api/v0/sessions/totp` accepts a string `code` and the challenge cookie.
 Six ASCII digits select an authenticator code; other input is checked as a
@@ -1625,7 +1625,6 @@ sign-in. Saving a new session, after a password or a code, also deletes that
 user's expired sessions in the same transaction. There is no scheduled
 cleanup; idle users' expired rows remain unusable until removed. Both cookies
 use Secure, HttpOnly, SameSite=Lax, and Path=/, without Domain.
-Authentication responses use Cache-Control: no-store.
 
 `GET /api/v0/sessions/current` returns the current email, role,
 `totpRequired`, and `emailVerified`. An administrator with confirmed TOTP receives admin access
@@ -1678,10 +1677,13 @@ ended, which can be 0. Both are safe to repeat. Ending a session stops its
 next request, not one already running, and does not stop someone who knows
 the password from signing in again; there is no password change yet.
 
-An administrator can deactivate a member, which ends all of that member's
-sessions; see [Member management](#member-management). Member recovery is
-not implemented yet. For administrators, see [Administrator
-recovery](../deploy/README.md#administrator-recovery).
+Deactivating a member through the API deletes all their sessions and sign-in
+challenges. The session check and the code step also refuse a deactivated
+account, which matters only when `deactivated_at` is set directly in the
+database. Such a deactivation deletes nothing, so its sessions and links work
+again after a reactivation. Member recovery is not implemented yet. For
+administrators, see
+[Administrator recovery](../deploy/README.md#administrator-recovery).
 
 The cookie is `__Host-amplop-session`, with `Secure`, `HttpOnly`,
 `SameSite=Lax`, `Path=/`, and no `Domain`. `Max-Age` is the remaining maximum
@@ -1810,64 +1812,6 @@ To list verifications:
 SELECT id, occurred_at, target_user_id
 FROM audit_events
 WHERE action = 'email-verified'
-ORDER BY id DESC;
-```
-
-## Member management
-
-An administrator with admin access lists every account and deactivates or
-reactivates members. Administrators themselves, the signed-in one included,
-cannot be deactivated or reactivated, so an instance never loses its last
-administrator this way. Deactivation keeps the account; nothing deletes a
-user.
-
-`GET /api/v0/members` returns every account, oldest first, in
-`data.members`. Each has its `id` (the user ID), `email`, `role`,
-`joinedAt`, `emailVerified`, `totpEnabled`, `deactivatedAt`, null while
-active, and `allowedActions`: `deactivate` and `reactivate` for a member
-(either may change nothing), none for an administrator. Deactivate and
-Reactivate refuse through the same rule (`members.Member.AllowedActions`).
-It holds nothing about mail, sessions, or activity. There is no paging.
-
-`POST /api/v0/members/{id}/deactivate` and `.../reactivate` return HTTP 200
-with the member as saved in `data.member`. An unknown ID answers 404
-`member-not-found`, an administrator 409 `member-is-administrator`, and an
-ID that is not a positive whole number 422 at `path.id`. Both are safe to
-repeat: a member already in the asked state is returned unchanged, with no
-second audit event.
-
-Deactivation locks the user, the same lock sign-in, TOTP, email
-verification, and password reset take, and checks the member's role under it.
-In one transaction it sets `users.deactivated_at`, deletes the member's
-sessions, pending sign-in challenges, unused email verification links, and
-unused password reset links, and records a
-`member-deactivated` event with the administrator as `actor_user_id` and
-the member as `target_user_id`. It keeps the password, the TOTP factor and
-backup codes, and the verified address, so reactivation, which clears the
-column and records `member-reactivated`, restores the account as it was.
-
-A deactivated account is kept out at each step:
-
-- Sign-in hashes the password before taking the user lock, then reads the
-  flag under it, so a deactivation that commits in between still counts. The
-  right password answers HTTP 403 `account-deactivated`, "This account is
-  deactivated. Ask your administrator."; a wrong one still answers 401 and
-  counts toward the throttle. Only someone who knows the password learns the
-  account is deactivated.
-- TOTP changes and asking for a verification link answer HTTP 401 if a
-  deactivation committed after their session check. Redeeming a link answers
-  404.
-- The session check requires an active account, and the code step answers
-  the same 403 and deletes the challenge. Deactivating through the API deletes
-  every session and challenge, so these two matter only when
-  `deactivated_at` is set directly in the database.
-
-To list deactivations and reactivations:
-
-```sql
-SELECT id, occurred_at, action, actor_user_id, target_user_id
-FROM audit_events
-WHERE action IN ('member-deactivated', 'member-reactivated')
 ORDER BY id DESC;
 ```
 
@@ -3227,7 +3171,7 @@ every feature of the area, for `server` to mount.
   feature as its `*Service`, e.g. `systememail` or `conversation`, unless
   their own tests answer with fixed results instead of running the
   feature's rules; for those they declare an interface for what its
-  operations call, e.g. `identityapi`'s `membersService`.
+  operations call, e.g. `identityapi`'s `totpService`.
 - `httpapi`, the HTTP kit, knows no feature. Identity's session check
   reaches it as a value of the kit's `Checker` interface.
 - `identitystore` implements each identity feature's `Storage` on its

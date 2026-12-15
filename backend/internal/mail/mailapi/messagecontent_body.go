@@ -63,8 +63,6 @@ func messageBody(html io.Reader, policy messagecontent.Policy) (*huma.StreamResp
 		// Replaces the DENY of [withSecurityHeaders]: the web app frames the
 		// body. frame-ancestors says the same to browsers with CSP Level 2.
 		ctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
-		// The member's mail, which no cache may keep.
-		ctx.SetHeader("Cache-Control", "no-store")
 		ctx.SetStatus(http.StatusOK)
 		// A failed write means the browser left; there is no one to tell.
 		_, _ = ctx.BodyWriter().Write(body.Bytes())

@@ -119,6 +119,18 @@
         }
       }
     },
+    "headers": {
+      "NoStore": {
+        "description": "No browser or proxy cache may keep the answer.",
+        "required": true,
+        "schema": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      }
+    },
     "responses": {
       "FetchDestinationRefused": {
         "content": {
@@ -133,7 +145,12 @@
             }
           }
         },
-        "description": "A browser loads the answer as something this operation does not answer."
+        "description": "A browser loads the answer as something this operation does not answer.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "InternalError": {
         "content": {
@@ -148,7 +165,12 @@
             }
           }
         },
-        "description": "Something unexpected failed on amplop's side."
+        "description": "Something unexpected failed on amplop's side.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "InvalidRequest": {
         "content": {
@@ -163,7 +185,12 @@
             }
           }
         },
-        "description": "The body is missing or cannot be read as JSON."
+        "description": "The body is missing or cannot be read as JSON.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "RequestTimeout": {
         "content": {
@@ -178,7 +205,12 @@
             }
           }
         },
-        "description": "Receiving the body took too long."
+        "description": "Receiving the body took too long.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "RequestTooLarge": {
         "content": {
@@ -193,7 +225,12 @@
             }
           }
         },
-        "description": "The body is too large."
+        "description": "The body is too large.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "ServiceBusy": {
         "content": {
@@ -210,6 +247,9 @@
         },
         "description": "The request's time ran out.",
         "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
           "Retry-After": {
             "description": "Seconds to wait before trying again.",
             "required": true,
@@ -235,6 +275,9 @@
         },
         "description": "Too many requests from this client in a short time.",
         "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
           "Retry-After": {
             "description": "Seconds until one more attempt fits every limit, rounded up.",
             "required": true,
@@ -258,7 +301,12 @@
             }
           }
         },
-        "description": "No valid session identifies a current account. The session cookie is cleared."
+        "description": "No valid session identifies a current account. The session cookie is cleared.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "UnsupportedMediaType": {
         "content": {
@@ -273,7 +321,12 @@
             }
           }
         },
-        "description": "The body is not sent as JSON."
+        "description": "The body is not sent as JSON.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       },
       "ValidationError": {
         "content": {
@@ -288,7 +341,12 @@
             }
           }
         },
-        "description": "An input is refused, e.g. one that breaks its schema."
+        "description": "An input is refused, e.g. one that breaks its schema.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
       }
     },
     "schemas": {
@@ -3439,7 +3497,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3463,7 +3526,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -3491,7 +3559,12 @@
                 }
               }
             },
-            "description": "The address is already verified, or no system email settings are saved."
+            "description": "The address is already verified, or no system email settings are saved.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -3509,6 +3582,9 @@
             },
             "description": "Too many links were sent recently.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -3536,7 +3612,12 @@
                 }
               }
             },
-            "description": "Sending failed or timed out. The link was saved and counts toward the limit; after a timeout the message may still arrive."
+            "description": "Sending failed or timed out. The link was saved and counts toward the limit; after a timeout the message may still arrive.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/ServiceBusy"
@@ -3566,7 +3647,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3587,7 +3673,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -3620,7 +3711,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3644,7 +3740,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -3660,7 +3761,12 @@
                 }
               }
             },
-            "description": "No Google client is configured, so Gmail is not offered."
+            "description": "No Google client is configured, so Gmail is not offered.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -3678,6 +3784,9 @@
             },
             "description": "Too many connections are unfinished.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -3747,9 +3856,7 @@
             "description": "See Other",
             "headers": {
               "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/NoStore"
               },
               "Location": {
                 "required": true,
@@ -3797,7 +3904,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3818,7 +3930,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -3865,7 +3982,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -3889,7 +4011,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -3905,7 +4032,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no connected account with this id."
+            "description": "The signed-in account has no connected account with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -3963,7 +4095,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -3990,7 +4127,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4006,7 +4148,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no connected account with this id."
+            "description": "The signed-in account has no connected account with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -4065,7 +4212,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4089,7 +4241,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4105,7 +4262,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no connected account with this id."
+            "description": "The signed-in account has no connected account with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -4121,7 +4283,12 @@
                 }
               }
             },
-            "description": "No Google client is configured, so Gmail is not offered."
+            "description": "No Google client is configured, so Gmail is not offered.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -4142,6 +4309,9 @@
             },
             "description": "Too many connections are unfinished.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -4197,7 +4367,12 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4221,7 +4396,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4237,7 +4417,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no connected account with this id."
+            "description": "The signed-in account has no connected account with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -4265,7 +4450,12 @@
                 }
               }
             },
-            "description": "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
+            "description": "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -4286,6 +4476,9 @@
             },
             "description": "The account's sync was requested in the last 15 seconds.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -4388,7 +4581,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4409,7 +4607,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4437,7 +4640,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id."
+            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -4483,7 +4691,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -4510,7 +4723,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -4529,7 +4747,12 @@
                 }
               }
             },
-            "description": "No Google client is configured, so amplop can't reach Gmail."
+            "description": "No Google client is configured, so amplop can't reach Gmail.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -4581,7 +4804,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -4608,7 +4836,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4624,7 +4857,12 @@
                 }
               }
             },
-            "description": "A label is not one of the member's in a conversation's account, e.g. deleted since."
+            "description": "A label is not one of the member's in a conversation's account, e.g. deleted since.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -4643,7 +4881,12 @@
                 }
               }
             },
-            "description": "No Google client is configured, so amplop can't reach Gmail."
+            "description": "No Google client is configured, so amplop can't reach Gmail.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -4722,7 +4965,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4743,7 +4991,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4771,7 +5024,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id."
+            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -4926,7 +5184,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -4947,7 +5210,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -4975,7 +5243,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id."
+            "description": "The signed-in account has no label with the place's id, or no connected account with the account filter's id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -4996,6 +5269,9 @@
             },
             "description": "The signed-in account already has as many searches running as it may; Retry-After says when to try again.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -5032,6 +5308,9 @@
             },
             "description": "The search index is not answering, e.g. while it restarts. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -5080,7 +5359,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -5101,7 +5385,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -5117,7 +5406,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no conversation with this id."
+            "description": "The signed-in account has no conversation with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -5163,7 +5457,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -5184,7 +5483,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -5200,7 +5504,12 @@
                 }
               }
             },
-            "description": "The link is unknown, used, expired, or was sent to an address the account no longer has."
+            "description": "The link is unknown, used, expired, or was sent to an address the account no longer has.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -5243,7 +5552,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/FetchDestinationRefused"
@@ -5284,7 +5598,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -5311,7 +5630,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -5327,7 +5651,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no connected account with this id."
+            "description": "The signed-in account has no connected account with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -5358,7 +5687,12 @@
                 }
               }
             },
-            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
+            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -5449,7 +5783,12 @@
                 }
               }
             },
-            "description": "The name or parent is refused, by amplop or by the provider; errors[].location names the field. Or for one of the reasons its other examples show."
+            "description": "The name or parent is refused, by amplop or by the provider; errors[].location names the field. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -5477,6 +5816,9 @@
             },
             "description": "The mail provider refuses requests for now, or took too long. Part of a change may be done; List Places shows the labels as the provider has them. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -5525,7 +5867,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -5549,7 +5896,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -5565,7 +5917,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no label with this id, e.g. deleted since."
+            "description": "The signed-in account has no label with this id, e.g. deleted since.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -5593,7 +5950,12 @@
                 }
               }
             },
-            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
+            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -5624,6 +5986,9 @@
             },
             "description": "The mail provider refuses requests for now, or took too long. Part of a change may be done; List Places shows the labels as the provider has them. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -5680,7 +6045,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -5707,7 +6077,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -5723,7 +6098,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no label with this id, e.g. deleted since."
+            "description": "The signed-in account has no label with this id, e.g. deleted since.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -5754,7 +6134,12 @@
                 }
               }
             },
-            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
+            "description": "The account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -5845,7 +6230,12 @@
                 }
               }
             },
-            "description": "The name or parent is refused, by amplop or by the provider; errors[].location names the field. Or for one of the reasons its other examples show."
+            "description": "The name or parent is refused, by amplop or by the provider; errors[].location names the field. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -5873,6 +6263,9 @@
             },
             "description": "The mail provider refuses requests for now, or took too long. Part of a change may be done; List Places shows the labels as the provider has them. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -5908,7 +6301,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -5932,7 +6330,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -5954,7 +6357,7 @@
     },
     "/members/{id}/deactivate": {
       "post": {
-        "description": "Ends the member's sessions and stops them from signing in until they are reactivated. Their account, password, and authenticator are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.",
+        "description": "Ends the member's sessions and unfinished sign-ins, and stops them from signing in until they are reactivated. Verification and password reset links already emailed to them stop working for good. Until they are reactivated, their mail does not sync, and a message waiting to be sent fails. Their account, password, authenticator, and mail are kept. Deactivating a deactivated member changes nothing. The change is recorded in the audit log.",
         "operationId": "deactivateMember",
         "parameters": [
           {
@@ -5979,7 +6382,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6006,7 +6414,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6022,7 +6435,12 @@
                 }
               }
             },
-            "description": "No account has this ID."
+            "description": "No account has this ID.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -6038,7 +6456,12 @@
                 }
               }
             },
-            "description": "The account is an administrator's. Administrators can't be deactivated or reactivated."
+            "description": "The account is an administrator's. Administrators can't be deactivated or reactivated.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "content": {
@@ -6053,7 +6476,12 @@
                 }
               }
             },
-            "description": "The ID is not a positive whole number. Or for one of the reasons its other examples show."
+            "description": "The ID is not a positive whole number. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -6100,7 +6528,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6127,7 +6560,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6143,7 +6581,12 @@
                 }
               }
             },
-            "description": "No account has this ID."
+            "description": "No account has this ID.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -6159,7 +6602,12 @@
                 }
               }
             },
-            "description": "The account is an administrator's. Administrators can't be deactivated or reactivated."
+            "description": "The account is an administrator's. Administrators can't be deactivated or reactivated.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "content": {
@@ -6174,7 +6622,12 @@
                 }
               }
             },
-            "description": "The ID is not a positive whole number. Or for one of the reasons its other examples show."
+            "description": "The ID is not a positive whole number. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -6247,7 +6700,12 @@
                 }
               }
             },
-            "description": "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else."
+            "description": "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6268,7 +6726,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6284,7 +6747,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no such message, or its mail provider no longer has it."
+            "description": "The signed-in account has no such message, or its mail provider no longer has it.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -6300,7 +6768,12 @@
                 }
               }
             },
-            "description": "The message's account needs reconnecting before its content can be fetched."
+            "description": "The message's account needs reconnecting before its content can be fetched.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -6322,7 +6795,12 @@
                 }
               }
             },
-            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same."
+            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "503": {
             "content": {
@@ -6347,6 +6825,9 @@
             },
             "description": "The mail provider refuses requests for now. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -6395,7 +6876,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6416,7 +6902,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6432,7 +6923,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no such message, or its mail provider no longer has it."
+            "description": "The signed-in account has no such message, or its mail provider no longer has it.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -6448,7 +6944,12 @@
                 }
               }
             },
-            "description": "The message's account needs reconnecting before its content can be fetched."
+            "description": "The message's account needs reconnecting before its content can be fetched.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -6470,7 +6971,12 @@
                 }
               }
             },
-            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same."
+            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "503": {
             "content": {
@@ -6495,6 +7001,9 @@
             },
             "description": "The mail provider refuses requests for now. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -6557,7 +7066,12 @@
                 }
               }
             },
-            "description": "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of."
+            "description": "The part's bytes, as the sender sent them; a text body's in UTF-8. PNG, JPEG, GIF, and WebP images come inline; anything else as a download a browser runs nothing of.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6578,7 +7092,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6594,7 +7113,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no such message, or its mail provider no longer has it."
+            "description": "The signed-in account has no such message, or its mail provider no longer has it.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -6610,7 +7134,12 @@
                 }
               }
             },
-            "description": "The message's account needs reconnecting before its content can be fetched."
+            "description": "The message's account needs reconnecting before its content can be fetched.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -6632,7 +7161,12 @@
                 }
               }
             },
-            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same."
+            "description": "The mail provider's answer is too large or cannot be read; asking again gives the same.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "503": {
             "content": {
@@ -6657,6 +7191,9 @@
             },
             "description": "The mail provider refuses requests for now. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
                 "required": true,
@@ -6726,7 +7263,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -6753,7 +7295,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -6769,7 +7316,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no message with this id, e.g. a sync deleted it."
+            "description": "The signed-in account has no message with this id, e.g. a sync deleted it.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -6808,7 +7360,12 @@
                 }
               }
             },
-            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now."
+            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -6865,7 +7422,12 @@
                 }
               }
             },
-            "description": "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request. Or for one of the reasons its other examples show."
+            "description": "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -6883,6 +7445,9 @@
             },
             "description": "Too many messages were sent recently.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -6925,7 +7490,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -6946,7 +7516,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -7000,7 +7575,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -7027,7 +7607,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -7066,7 +7651,12 @@
                 }
               }
             },
-            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now."
+            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -7137,7 +7727,12 @@
                 }
               }
             },
-            "description": "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request. Or for one of the reasons its other examples show."
+            "description": "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -7155,6 +7750,9 @@
             },
             "description": "Too many messages were sent recently.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -7210,7 +7808,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -7231,7 +7834,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -7247,7 +7855,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no outgoing message with this id."
+            "description": "The signed-in account has no outgoing message with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -7296,7 +7909,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -7320,7 +7938,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -7336,7 +7959,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no outgoing message with this id."
+            "description": "The signed-in account has no outgoing message with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -7352,7 +7980,12 @@
                 }
               }
             },
-            "description": "The message is waiting, sending, or sent, so it never needed dismissing."
+            "description": "The message is waiting, sending, or sent, so it never needed dismissing.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -7411,7 +8044,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -7438,7 +8076,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -7454,7 +8097,12 @@
                 }
               }
             },
-            "description": "The signed-in account has no outgoing message with this id."
+            "description": "The signed-in account has no outgoing message with this id.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -7509,7 +8157,12 @@
                 }
               }
             },
-            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now. Or the message is waiting, sending, or sent, so only a failed or unknown one is sent again. Or it was already sent again with other content than the body's; sentAgainAs names that copy."
+            "description": "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now. Or the message is waiting, sending, or sent, so only a failed or unknown one is sent again. Or it was already sent again with other content than the body's; sentAgainAs names that copy.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -7572,7 +8225,12 @@
                 }
               }
             },
-            "description": "The body's inputs are invalid, or change a reply's subject. Or for one of the reasons its other examples show."
+            "description": "The body's inputs are invalid, or change a reply's subject. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -7590,6 +8248,9 @@
             },
             "description": "Too many messages were sent recently.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -7642,7 +8303,12 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -7663,7 +8329,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -7701,7 +8372,12 @@
                 }
               }
             },
-            "description": "The email is not valid. Or for one of the reasons its other examples show."
+            "description": "The email is not valid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -7726,6 +8402,9 @@
             },
             "description": "This client asked for too many reset links recently. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -7772,7 +8451,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -7793,7 +8477,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -7809,7 +8498,12 @@
                 }
               }
             },
-            "description": "The link is unknown, used, or expired, or its account is deactivated or no longer has the email it was sent to."
+            "description": "The link is unknown, used, or expired, or its account is deactivated or no longer has the email it was sent to.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -7861,7 +8555,12 @@
                 }
               }
             },
-            "description": "The request inputs are invalid, or the link was sent to a different email. Or for one of the reasons its other examples show."
+            "description": "The request inputs are invalid, or the link was sent to a different email. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -7892,7 +8591,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -7913,7 +8617,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -7946,7 +8655,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/FetchDestinationRefused"
@@ -7987,7 +8701,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -8008,7 +8727,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -8027,7 +8751,12 @@
                 }
               }
             },
-            "description": "Registration is closed, or paused until the system email settings pass a test."
+            "description": "Registration is closed, or paused until the system email settings pass a test.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -8062,7 +8791,12 @@
                 }
               }
             },
-            "description": "The email is not valid. Or for one of the reasons its other examples show."
+            "description": "The email is not valid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -8087,6 +8821,9 @@
             },
             "description": "This client, or everyone together, asked for too many registration emails recently. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -8114,7 +8851,12 @@
                 }
               }
             },
-            "description": "Sending failed or timed out. A link was saved and counts toward the limits; after a timeout the message may still arrive."
+            "description": "Sending failed or timed out. A link was saved and counts toward the limits; after a timeout the message may still arrive.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/ServiceBusy"
@@ -8149,7 +8891,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -8170,7 +8917,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -8186,7 +8938,12 @@
                 }
               }
             },
-            "description": "The link is unknown, used, or expired."
+            "description": "The link is unknown, used, or expired.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -8217,7 +8974,12 @@
                 }
               }
             },
-            "description": "Registration is closed or paused, or the email already has an account."
+            "description": "Registration is closed or paused, or the email already has an account.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -8266,7 +9028,12 @@
                 }
               }
             },
-            "description": "The request inputs are invalid, or the link was sent to a different email. Or for one of the reasons its other examples show."
+            "description": "The request inputs are invalid, or the link was sent to a different email. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -8296,7 +9063,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -8320,7 +9092,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8361,7 +9138,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -8391,7 +9173,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -8410,7 +9197,12 @@
                 }
               }
             },
-            "description": "The system email settings in use have not passed a test."
+            "description": "The system email settings in use have not passed a test.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -8452,7 +9244,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -8473,7 +9270,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8516,6 +9318,9 @@
             },
             "description": "Created",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Set-Cookie": {
                 "schema": {
                   "type": "string"
@@ -8540,7 +9345,12 @@
                 }
               }
             },
-            "description": "The email or password is incorrect."
+            "description": "The email or password is incorrect.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "403": {
             "content": {
@@ -8566,7 +9376,12 @@
                 }
               }
             },
-            "description": "The password is right, but an administrator has deactivated the account. Or for one of the reasons its other examples show."
+            "description": "The password is right, but an administrator has deactivated the account. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -8603,6 +9418,9 @@
             },
             "description": "Too many recent sign-in failures from this address. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -8634,6 +9452,9 @@
           "204": {
             "description": "No Content",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Set-Cookie": {
                 "schema": {
                   "type": "string"
@@ -8660,7 +9481,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8691,7 +9517,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -8730,7 +9561,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -8754,7 +9590,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8799,6 +9640,9 @@
             },
             "description": "Created",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Set-Cookie": {
                 "schema": {
                   "type": "string"
@@ -8823,7 +9667,12 @@
                 }
               }
             },
-            "description": "The challenge is missing, expired, consumed, or exhausted. Enter the password again."
+            "description": "The challenge is missing, expired, consumed, or exhausted. Enter the password again.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "403": {
             "content": {
@@ -8849,7 +9698,12 @@
                 }
               }
             },
-            "description": "An administrator deactivated the account after the password step. The challenge is discarded. Or for one of the reasons its other examples show."
+            "description": "An administrator deactivated the account after the password step. The challenge is discarded. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -8887,7 +9741,12 @@
                 }
               }
             },
-            "description": "The request inputs or second-factor code are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or second-factor code are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -8912,6 +9771,9 @@
             },
             "description": "Too many recent failed code attempts for this account. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -8966,7 +9828,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -8990,7 +9857,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "404": {
             "content": {
@@ -9006,7 +9878,12 @@
                 }
               }
             },
-            "description": "The session has ended, expired, or is not one of this account's."
+            "description": "The session has ended, expired, or is not one of this account's.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -9022,7 +9899,12 @@
                 }
               }
             },
-            "description": "The session is the one making this request. Sign out instead."
+            "description": "The session is the one making this request. Sign out instead.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -9058,7 +9940,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/FetchDestinationRefused"
@@ -9099,6 +9986,9 @@
             },
             "description": "Created",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Set-Cookie": {
                 "schema": {
                   "type": "string"
@@ -9133,7 +10023,12 @@
                 }
               }
             },
-            "description": "The setup token is invalid. Or for one of the reasons its other examples show."
+            "description": "The setup token is invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9164,7 +10059,12 @@
                 }
               }
             },
-            "description": "Setup is complete or no setup token is configured."
+            "description": "Setup is complete or no setup token is configured.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9198,6 +10098,9 @@
             },
             "description": "Too many recent failed attempts from this address. Or for one of the reasons its other examples show.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -9234,7 +10137,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -9258,7 +10166,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -9299,7 +10212,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -9329,7 +10247,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9395,7 +10318,12 @@
                 }
               }
             },
-            "description": "The request inputs are invalid or do not fit together. Or for one of the reasons its other examples show."
+            "description": "The request inputs are invalid or do not fit together. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -9438,7 +10366,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -9468,7 +10401,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9487,7 +10425,12 @@
                 }
               }
             },
-            "description": "No system email settings are saved."
+            "description": "No system email settings are saved.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9508,7 +10451,12 @@
                 }
               }
             },
-            "description": "The recipient is missing or not a single email address. Or for one of the reasons its other examples show."
+            "description": "The recipient is missing or not a single email address. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -9540,7 +10488,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -9587,7 +10540,12 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -9611,7 +10569,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9642,7 +10605,12 @@
                 }
               }
             },
-            "description": "Two-factor authentication is already on, or the enrollment's code was already checked."
+            "description": "Two-factor authentication is already on, or the enrollment's code was already checked.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9677,7 +10645,12 @@
                 }
               }
             },
-            "description": "The request inputs or the password are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or the password are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -9695,6 +10668,9 @@
             },
             "description": "Too many recent wrong passwords for this account from this address.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -9746,7 +10722,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -9773,7 +10754,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9792,7 +10778,12 @@
                 }
               }
             },
-            "description": "No confirmed authenticator is available."
+            "description": "No confirmed authenticator is available.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9827,7 +10818,12 @@
                 }
               }
             },
-            "description": "The request inputs or authenticator code are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or authenticator code are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -9845,6 +10841,9 @@
             },
             "description": "Too many recent failed code attempts for this account.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -9896,7 +10895,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -9923,7 +10927,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -9954,7 +10963,12 @@
                 }
               }
             },
-            "description": "No new backup codes wait for this token, or two-factor authentication is off."
+            "description": "No new backup codes wait for this token, or two-factor authentication is off.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -10006,7 +11020,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -10030,7 +11049,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -10069,7 +11093,12 @@
                 }
               }
             },
-            "description": "No backup codes are waiting, the enrollment they belong to expired, or two-factor authentication is on."
+            "description": "No backup codes are waiting, the enrollment they belong to expired, or two-factor authentication is on.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -10104,7 +11133,12 @@
                 }
               }
             },
-            "description": "The request inputs or the password are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or the password are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -10122,6 +11156,9 @@
             },
             "description": "Too many recent wrong passwords for this account from this address.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -10173,7 +11210,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -10208,7 +11250,12 @@
                 }
               }
             },
-            "description": "Administrators cannot turn off two-factor authentication. Or for one of the reasons its other examples show."
+            "description": "Administrators cannot turn off two-factor authentication. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -10227,7 +11274,12 @@
                 }
               }
             },
-            "description": "No confirmed authenticator is available."
+            "description": "No confirmed authenticator is available.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -10262,7 +11314,12 @@
                 }
               }
             },
-            "description": "The request inputs or second-factor proof are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or second-factor proof are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -10280,6 +11337,9 @@
             },
             "description": "Too many recent failed code attempts for this account.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -10321,7 +11381,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -10342,7 +11407,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "409": {
             "content": {
@@ -10358,7 +11428,12 @@
                 }
               }
             },
-            "description": "Two-factor authentication is already on."
+            "description": "Two-factor authentication is already on.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -10401,7 +11476,12 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -10425,7 +11505,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -10472,7 +11557,12 @@
                 }
               }
             },
-            "description": "No live enrollment awaits a code: none started, it expired, its code was already checked, or two-factor authentication is on."
+            "description": "No live enrollment awaits a code: none started, it expired, its code was already checked, or two-factor authentication is on.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -10507,7 +11597,12 @@
                 }
               }
             },
-            "description": "The request inputs or authenticator code are invalid. Or for one of the reasons its other examples show."
+            "description": "The request inputs or authenticator code are invalid. Or for one of the reasons its other examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "429": {
             "content": {
@@ -10525,6 +11620,9 @@
             },
             "description": "Too many recent failed code attempts for this account.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Retry-After": {
                 "description": "Seconds until one more attempt fits every limit, rounded up.",
                 "required": true,
@@ -10578,6 +11676,9 @@
             },
             "description": "OK",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
               "Set-Cookie": {
                 "schema": {
                   "type": "string"
@@ -10607,7 +11708,12 @@
                 }
               }
             },
-            "description": "Refused for one of the reasons its examples show."
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "408": {
             "$ref": "#/components/responses/RequestTimeout"
@@ -10654,7 +11760,12 @@
                 }
               }
             },
-            "description": "No live enrollment has codes waiting for this token, or two-factor authentication is already on."
+            "description": "No live enrollment has codes waiting for this token, or two-factor authentication is already on.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"

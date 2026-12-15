@@ -2,12 +2,10 @@ package identitystore
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +21,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -53,7 +52,7 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	f := deactivatedAccounts{
 		db: db, conn: conn,
 		sessions: session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now),
-		members:  members.NewService(db, microtime.Now),
+		members:  members.New(db, microtime.Now),
 	}
 	// The accounts joined before a member a test registers at requestNow.
 	joined := requestNow.Add(-time.Hour)
@@ -115,7 +114,7 @@ func TestDeactivatedSignIn(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newDeactivatedAccounts(t, c.withTOTP)
-			_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
 			_, wrongErr := f.sessions.StartSignIn(t.Context(), "member@example.com", "a wrong password", deactivatedDevice)
@@ -145,9 +144,9 @@ func TestDeactivatedSignInReactivated(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newDeactivatedAccounts(t, c.withTOTP)
-			_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
+			_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
-			_, err = f.members.Reactivate(t.Context(), f.admin, f.member)
+			_, err = f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
 			signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
@@ -280,7 +279,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 			window := 2 * time.Since(started)
 
 			for round := range rounds {
-				_, err := f.members.Reactivate(t.Context(), f.admin, f.member)
+				_, err := f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 				require.NoError(t, err)
 				var delay time.Duration
 				if round%2 == 1 {
@@ -293,7 +292,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 				})
 				wg.Go(func() {
 					time.Sleep(delay)
-					_, deactivateErr = f.members.Deactivate(t.Context(), f.admin, f.member)
+					_, deactivateErr = f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 				})
 				wg.Wait()
 
@@ -342,69 +341,4 @@ func deactivatedAPI(t *testing.T, f deactivatedAccounts) (*http.Cookie, func(met
 		return response
 	}
 	return admin, send
-}
-
-// Over HTTP, an administrator's deactivation signs the member out at once
-// and refuses their sign-in.
-func TestDeactivatedHTTP(t *testing.T) {
-	// Given an administrator with admin access and a signed-in member.
-	f := newDeactivatedAccounts(t, false)
-	admin, send := deactivatedAPI(t, f)
-	signIn := `{"email":"member@example.com","password":"` + deactivatedPassword + `"}`
-	signedIn := send(http.MethodPost, "/sessions", signIn, nil)
-	require.Equal(t, http.StatusCreated, signedIn.Code, signedIn.Body.String())
-	cookies := signedIn.Result().Cookies()
-	require.Len(t, cookies, 2)
-	member := cookies[0]
-	require.Equal(t, "__Host-amplop-session", member.Name)
-	require.Equal(t, http.StatusOK, send(http.MethodGet, "/sessions/current", "", member).Code)
-	memberPath := "/members/" + strconv.FormatInt(f.member, 10)
-
-	// When the administrator deactivates the member, who then uses their
-	// session and both a wrong and the right password.
-	deactivated := send(http.MethodPost, memberPath+"/deactivate", "", admin)
-	current := send(http.MethodGet, "/sessions/current", "", member)
-	wrong := send(http.MethodPost, "/sessions", `{"email":"member@example.com","password":"a wrong password"}`, nil)
-	refused := send(http.MethodPost, "/sessions", signIn, nil)
-
-	// Then the session has ended and only the right password learns why.
-	require.Equal(t, http.StatusOK, deactivated.Code, deactivated.Body.String())
-	var body struct {
-		Data struct {
-			Member struct {
-				ID            int64      `json:"id"`
-				DeactivatedAt *time.Time `json:"deactivatedAt"`
-			} `json:"member"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(deactivated.Body.Bytes(), &body))
-	assert.Equal(t, f.member, body.Data.Member.ID)
-	assert.NotNil(t, body.Data.Member.DeactivatedAt)
-	assert.Equal(t, http.StatusUnauthorized, current.Code, current.Body.String())
-	cleared := current.Result().Cookies()
-	require.Len(t, cleared, 1)
-	assert.Equal(t, "__Host-amplop-session", cleared[0].Name)
-	assert.Negative(t, cleared[0].MaxAge)
-	assert.Equal(t, http.StatusUnauthorized, wrong.Code, wrong.Body.String())
-	assert.Contains(t, wrong.Body.String(), `"type":"/api/v0/problems/invalid-credentials"`)
-	assert.Equal(t, http.StatusForbidden, refused.Code, refused.Body.String())
-	assert.Contains(t, refused.Body.String(), `"type":"/api/v0/problems/account-deactivated"`)
-}
-
-// Over HTTP, a reactivated member signs in again.
-func TestReactivatedHTTP(t *testing.T) {
-	// Given a deactivated member and an administrator with admin access.
-	f := newDeactivatedAccounts(t, false)
-	_, err := f.members.Deactivate(t.Context(), f.admin, f.member)
-	require.NoError(t, err)
-	admin, send := deactivatedAPI(t, f)
-
-	// When the administrator reactivates the member, who signs in.
-	reactivated := send(http.MethodPost, "/members/"+strconv.FormatInt(f.member, 10)+"/reactivate", "", admin)
-	signedIn := send(http.MethodPost, "/sessions", `{"email":"member@example.com","password":"`+deactivatedPassword+`"}`, nil)
-
-	// Then the sign-in succeeds.
-	require.Equal(t, http.StatusOK, reactivated.Code, reactivated.Body.String())
-	assert.Contains(t, reactivated.Body.String(), `"deactivatedAt":null`)
-	assert.Equal(t, http.StatusCreated, signedIn.Code, signedIn.Body.String())
 }

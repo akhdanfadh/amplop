@@ -51,8 +51,6 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 			return
 		}
 
-		// Keep account-specific responses out of browser and proxy HTTP caches.
-		ctx.SetHeader("Cache-Control", "no-store")
 		secret := SessionSecret(ctx)
 		if secret == "" {
 			refuse(ctx, Unauthenticated())
