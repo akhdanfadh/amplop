@@ -128,7 +128,8 @@ downloaded() {
 @test "a GitHub Actions step gets the corpus folder as its output" {
 	run env PATH="$FAKE/bin:$PATH" GITHUB_OUTPUT="$FAKE/output" /bin/sh "$WORK/scripts/fuzz-corpus.sh"
 	[ "$status" -eq 0 ]
-	[ "$(cat "$FAKE/output")" = "corpus=$CORPUS" ]
+	written=$(cat "$FAKE/output")
+	[ "$written" = "corpus=$CORPUS" ]
 }
 
 @test "with no corpus kept it fuzzes from the seeds" {

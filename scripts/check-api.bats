@@ -10,6 +10,9 @@
 load on-failure
 
 setup() {
+	# A pipeline fails when any command in it fails, not only its last.
+	set -o pipefail
+
 	ROOT="$BATS_TEST_DIRNAME/.."
 	WORK="$BATS_TEST_TMPDIR/repo"
 	# The edits run in Node, found as check-versions.bats finds it.
@@ -61,8 +64,10 @@ edit() {
 # the copy has no web/node_modules, then fails the test if the run changed
 # any file in the copy: the script must never write.
 check() {
+	local changes
 	run env PATH="$(dirname "$NODE"):$PATH" /bin/sh "$WORK/scripts/check-api.sh"
-	[ -z "$(git -C "$WORK" status --porcelain)" ]
+	changes=$(git -C "$WORK" status --porcelain)
+	[ -z "$changes" ]
 }
 
 # passed_with passes if the last check passed and printed $1.
@@ -184,7 +189,8 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	commit "mention the type"
 	check
 	failed_with "problem type"
-	printf '%s Reason: a test.\n' "$(printf '%s\n' "$output" | grep -F "problem type")" >> "$WORK/api/accepted-changes.md"
+	line=$(printf '%s\n' "$output" | grep -F "problem type")
+	printf '%s Reason: a test.\n' "$line" >> "$WORK/api/accepted-changes.md"
 	commit "accept the change"
 	check
 	passed_with "No breaking changes"
@@ -202,7 +208,8 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	printf '%s\n' "$output" |
 		grep -F -e "[response-property-enum-value-added]" -e "[request-property-removed]" |
 		sed 's/$/ Reason: a test./' >> "$WORK/api/accepted-changes.md"
-	[ "$(grep -c "Reason: a test." "$WORK/api/accepted-changes.md")" -eq 2 ]
+	entries=$(grep -c "Reason: a test." "$WORK/api/accepted-changes.md")
+	[ "$entries" -eq 2 ]
 	commit "accept the change"
 	check
 	passed_with "No breaking changes"
@@ -259,7 +266,8 @@ remove_optional_response_field='delete doc.components.schemas.SystemEmailTestMes
 	commit "a later change"
 	mkdir "$BATS_TEST_TMPDIR/bin"
 	for tool in git sed dirname; do
-		ln -s "$(command -v "$tool")" "$BATS_TEST_TMPDIR/bin/$tool"
+		path=$(command -v "$tool")
+		ln -s "$path" "$BATS_TEST_TMPDIR/bin/$tool"
 	done
 	run env PATH="$BATS_TEST_TMPDIR/bin" /bin/sh "$WORK/scripts/check-api.sh"
 	[ "$status" -eq 1 ]

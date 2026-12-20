@@ -93,8 +93,9 @@ fi
 # to act on the reason, so a type the release listed that is gone, e.g.
 # renamed, is a break too. Each gone type prints a line that an entry in
 # api/accepted-changes.md accepts as it accepts oasdiff's.
+released=$(git show "$tag:api/generated/openapi.json")
 # shellcheck disable=SC2016 # ${type} is the Node program's, not the shell's
-gone=$(git show "$tag:api/generated/openapi.json" | "$node" -e '
+gone=$(printf '%s\n' "$released" | "$node" -e '
 	const fs = require("fs");
 	const types = (doc) => doc.components?.schemas?.ProblemType?.enum ?? [];
 	const now = types(JSON.parse(fs.readFileSync("api/generated/openapi.json", "utf8")));

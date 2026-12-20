@@ -8,6 +8,9 @@
 load on-failure
 
 setup() {
+	# A pipeline fails when any command in it fails, not only its last.
+	set -o pipefail
+
 	WORK="$BATS_TEST_TMPDIR/repo"
 	mkdir -p "$WORK/client" "$WORK/lib" "$WORK/theme"
 	cp "$BATS_TEST_DIRNAME/check-fresh.sh" "$WORK/"
@@ -30,8 +33,9 @@ setup() {
 	# point git at amplop's own. The developer's git settings stay out,
 	# e.g. commit signing, and commits need a name, which GitHub's runner
 	# lacks.
-	# shellcheck disable=SC2046 # One variable name a word.
-	unset $(git rev-parse --local-env-vars)
+	variables=$(git rev-parse --local-env-vars)
+	# shellcheck disable=SC2086 # One variable name a word.
+	unset $variables
 	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 	export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 	export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -41,9 +45,10 @@ setup() {
 	# The script's mktemp makes its folder of copies in temp, so check can
 	# see that a run leaves none behind.
 	mkdir "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/temp"
+	mktemp=$(command -v mktemp)
 	cat > "$BATS_TEST_TMPDIR/bin/mktemp" <<-EOF
 		#!/bin/sh
-		exec $(command -v mktemp) -d "$BATS_TEST_TMPDIR/temp/saved.XXXXXX"
+		exec $mktemp -d "$BATS_TEST_TMPDIR/temp/saved.XXXXXX"
 	EOF
 	chmod +x "$BATS_TEST_TMPDIR/bin/mktemp"
 	PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -65,11 +70,13 @@ fingerprint() {
 # check runs the copied script with the given arguments, then fails the
 # test if the run changed any file or left its folder of copies.
 check() {
-	local before
+	local before after left
 	before=$(fingerprint)
 	run /bin/sh ./check-fresh.sh "$@"
-	[ "$(fingerprint)" = "$before" ]
-	[ -z "$(find "$BATS_TEST_TMPDIR/temp" -mindepth 1)" ]
+	after=$(fingerprint)
+	[ "$after" = "$before" ]
+	left=$(find "$BATS_TEST_TMPDIR/temp" -mindepth 1)
+	[ -z "$left" ]
 }
 
 # failed_with passes if the last check failed and printed $1.

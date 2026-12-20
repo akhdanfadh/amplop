@@ -12,6 +12,9 @@
 load on-failure
 
 setup() {
+	# A pipeline fails when any command in it fails, not only its last.
+	set -o pipefail
+
 	# A git hook or a rebase -x sets these, which would point the copy's git
 	# commands at the real repository.
 	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
@@ -48,10 +51,11 @@ project() {
 # check runs the copied script, then fails the test if the run changed any
 # file in the copy: the script must never write.
 check() {
-	local before
+	local before after
 	before=$(cd "$WORK" && find . -type f -exec cksum {} + | sort)
 	run /bin/sh "$WORK/scripts/check-pnpm-policy.sh"
-	[ "$(cd "$WORK" && find . -type f -exec cksum {} + | sort)" = "$before" ]
+	after=$(cd "$WORK" && find . -type f -exec cksum {} + | sort)
+	[ "$after" = "$before" ]
 }
 
 # failed_with passes if the last check failed and printed $1.
@@ -329,13 +333,15 @@ pnpm_engine() {
 
 # pnpm 10.15 knows neither setting and installed a 6-day-old release.
 @test "a pnpm too old for the settings fails" {
-	set_manifest site/landing/package.json devEngines "$(pnpm_engine 10.15.0)"
+	engine=$(pnpm_engine 10.15.0)
+	set_manifest site/landing/package.json devEngines "$engine"
 	check
 	failed_with "site/landing/package.json lets pnpm 10.15.0 run the install"
 }
 
 @test "a pnpm range that allows an old pnpm fails" {
-	set_manifest web/package.json devEngines "$(pnpm_engine '>=10.0.0')"
+	engine=$(pnpm_engine '>=10.0.0')
+	set_manifest web/package.json devEngines "$engine"
 	check
 	failed_with "web/package.json lets pnpm 10.0.0 run the install"
 }
@@ -363,7 +369,8 @@ pnpm_engine() {
 }
 
 @test "a newer pnpm passes" {
-	set_manifest site/landing/package.json devEngines "$(pnpm_engine 12.29.0)"
+	engine=$(pnpm_engine 12.29.0)
+	set_manifest site/landing/package.json devEngines "$engine"
 	set_manifest google-emulator/package.json packageManager '"pnpm@12.26.0"'
 	check
 	[ "$status" -eq 0 ]
@@ -386,9 +393,10 @@ pnpm_engine() {
 }
 
 @test "a package.json5 or package.yaml fails" {
-	project tools/demo "$(cat "$WORK/web/pnpm-workspace.yaml")"
+	workspace=$(cat "$WORK/web/pnpm-workspace.yaml")
+	project tools/demo "$workspace"
 	git -C "$WORK" mv tools/demo/package.json tools/demo/package.json5
-	project tools/other "$(cat "$WORK/web/pnpm-workspace.yaml")"
+	project tools/other "$workspace"
 	git -C "$WORK" mv tools/other/package.json tools/other/package.yaml
 	check
 	failed_with "tools/demo/package.json5, which this check does not read"

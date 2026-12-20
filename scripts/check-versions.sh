@@ -175,8 +175,8 @@ fi
 # space-separated, as Compose itself reads the file. Without interpolation
 # Compose needs none of the file's settings.
 meili() {
-	docker compose -f "$1" config --no-interpolate --format json |
-		"$node" -e '
+	config=$(docker compose -f "$1" config --no-interpolate --format json)
+	printf '%s\n' "$config" | "$node" -e '
 			let text = "";
 			process.stdin.on("data", (chunk) => (text += chunk));
 			process.stdin.on("end", () => {
