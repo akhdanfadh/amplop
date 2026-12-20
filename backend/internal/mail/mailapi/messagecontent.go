@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -35,9 +36,9 @@ const providerBusyRetry = 30 * time.Second
 // messageContentService reads members' messages' content, e.g.
 // [messagecontent.Reader].
 type messageContentService interface {
-	View(ctx context.Context, userID int64, messageID uuid.UUID, partURL messagecontent.PartURL) (messagecontent.View, error)
-	Body(ctx context.Context, userID int64, messageID uuid.UUID, path []int, partURL messagecontent.PartURL) (messagecontent.HTMLBody, error)
-	Part(ctx context.Context, userID int64, messageID uuid.UUID, path []int) (messagecontent.Part, io.ReadCloser, error)
+	View(ctx context.Context, userID memberid.ID, messageID uuid.UUID, partURL messagecontent.PartURL) (messagecontent.View, error)
+	Body(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL messagecontent.PartURL) (messagecontent.HTMLBody, error)
+	Part(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (messagecontent.Part, io.ReadCloser, error)
 }
 
 type messageContentHandler struct {
@@ -108,7 +109,20 @@ func messageContentResponses(api *httpapi.API, notFound error) map[string]*huma.
 	return responses
 }
 
-// partPathText returns path as a [messagePartInput.Part].
+// partPlace is a part's place in its message, as a path segment: 0 for the
+// top part, then each index on the way down, e.g. 0.1.2.
+type partPlace string
+
+// Schema returns the schema of a place in a tree of at most
+// [messagecontent.MaxParts] parts. It implements [huma.SchemaProvider].
+func (partPlace) Schema(huma.Registry) *huma.Schema {
+	// The deepest part is under every other: 0, then .0 at each level.
+	maxLength := 2*messagecontent.MaxParts - 1
+	// No index passes the last part's, which has three digits.
+	return &huma.Schema{Type: huma.TypeString, MaxLength: &maxLength, Pattern: `^0(\.(0|[1-9][0-9]{0,2}))*$`}
+}
+
+// partPathText returns path as a [partPlace].
 func partPathText(path []int) string {
 	var text strings.Builder
 	text.WriteString("0")
@@ -119,11 +133,11 @@ func partPathText(path []int) string {
 	return text.String()
 }
 
-// parsePartPath returns the path text names, as [messagePartInput.Part]'s
-// pattern allows it.
-func parsePartPath(text string) []int {
+// parsePartPath returns the path place names, as [partPlace]'s pattern
+// allows it.
+func parsePartPath(place partPlace) []int {
 	path := []int{}
-	for _, index := range strings.Split(text, ".")[1:] {
+	for _, index := range strings.Split(string(place), ".")[1:] {
 		// The pattern allows at most three digits.
 		i, _ := strconv.Atoi(index)
 		path = append(path, i)

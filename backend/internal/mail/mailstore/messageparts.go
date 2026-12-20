@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // errPartIndex means a part has more parts than a path's integer holds.
@@ -236,8 +237,8 @@ func (db *DB) MessageProviderID(ctx context.Context, accountID int64, messageID 
 // UserMessageAccount returns the connected account of user userID's
 // message messageID, or [messagecontent.ErrMessageNotFound] when none of
 // the user's accounts has it.
-func (db *DB) UserMessageAccount(ctx context.Context, userID int64, messageID uuid.UUID) (int64, error) {
-	accountID, err := sqlc.New(db.pool).GetUserMessageAccount(ctx, sqlc.GetUserMessageAccountParams{ID: messageID, UserID: userID})
+func (db *DB) UserMessageAccount(ctx context.Context, userID memberid.ID, messageID uuid.UUID) (int64, error) {
+	accountID, err := sqlc.New(db.pool).GetUserMessageAccount(ctx, sqlc.GetUserMessageAccountParams{ID: messageID, UserID: userID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, messagecontent.ErrMessageNotFound
 	}

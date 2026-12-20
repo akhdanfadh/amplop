@@ -11,6 +11,14 @@ type Display struct {
 	Inline []Part
 }
 
+// HasAttachment reports whether a view offers a part as a download, e.g. a
+// PDF or a photo, but not a logo its HTML shows. An inline part that the
+// HTML never shows, which [Display.Downloads] also offers, does not count:
+// telling it apart takes the sanitized HTML.
+func (d Display) HasAttachment() bool {
+	return len(d.Attachments) > 0
+}
+
 // Choose returns what a view shows of the message whose part tree is
 // root: in multipart/alternative, the last alternative that has HTML,
 // else the last one that has text; in multipart/related, the part its

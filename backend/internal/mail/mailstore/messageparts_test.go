@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // fakeContentJobs saves each content deletion job as rows of
@@ -415,12 +416,12 @@ func TestUserMessageAccount(t *testing.T) {
 	message := s.save(t, "m1")[0]
 	stranger := insertConnectingMember(t, s.conn, "stranger@example.com")
 
-	accountID, err := s.db.UserMessageAccount(t.Context(), s.member, message)
+	accountID, err := s.db.UserMessageAccount(t.Context(), memberid.From(s.member), message)
 	require.NoError(t, err)
 	assert.Equal(t, s.account, accountID)
-	_, err = s.db.UserMessageAccount(t.Context(), stranger, message)
+	_, err = s.db.UserMessageAccount(t.Context(), memberid.From(stranger), message)
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-	_, err = s.db.UserMessageAccount(t.Context(), s.member, uuid.New())
+	_, err = s.db.UserMessageAccount(t.Context(), memberid.From(s.member), uuid.New())
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
 }
 

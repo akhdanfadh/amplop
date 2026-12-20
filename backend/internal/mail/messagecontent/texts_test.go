@@ -32,7 +32,7 @@ var roomy = messagecontent.TextLimits{Parts: 64, Bytes: 1 << 20}
 // readOf returns texts' texts of [fetchAccount]'s message id within limits.
 func readOf(t *testing.T, texts *messagecontent.Texts, id uuid.UUID, limits messagecontent.TextLimits) messagecontent.MessageTexts {
 	t.Helper()
-	read, err := texts.Read(t.Context(), fetchAccount, id, limits)
+	read, err := texts.Texts(t.Context(), fetchAccount, id, limits)
 	require.NoError(t, err)
 	return read
 }

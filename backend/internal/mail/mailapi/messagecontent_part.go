@@ -39,11 +39,8 @@ const (
 // NOTE: Huma reads no parameter of an embedded struct whose type is
 // unexported, so each input repeats the message ID.
 type messagePartInput struct {
-	ID uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
-	// A place in a tree of at most 1000 parts, the parser's limit, has at
-	// most 1999 characters, 0 and then .0 at each of 999 levels, and no
-	// index past 999.
-	Part string `path:"part" maxLength:"1999" pattern:"^0(\\.(0|[1-9][0-9]{0,2}))*$" doc:"The part's place in the message, from the message's content: 0 is the whole message, 0.1 its second part, and so on."`
+	ID   uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
+	Part partPlace `path:"part" doc:"The part's place in the message, from the message's content: 0 is the whole message, 0.1 its second part, and so on."`
 }
 
 func registerMessagePartRead(api *httpapi.API, handler messageContentHandler) {
@@ -74,8 +71,7 @@ func registerMessagePartRead(api *httpapi.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *messagePartInput) (*huma.StreamResponse, error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
-	part, content, err := h.contents.Part(ctx, memberID, in.ID, parsePartPath(in.Part))
+	part, content, err := h.contents.Part(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part))
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}

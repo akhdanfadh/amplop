@@ -55,9 +55,9 @@ const (
 	paramStart        = "start"
 )
 
-// maxParts is the most parts [Parse] reads in one message. amplop's own
+// MaxParts is the most parts [Parse] reads in one message. amplop's own
 // limit: each part becomes a row, and real mail has tens at most.
-const maxParts = 1000
+const MaxParts = 1000
 
 // ErrTooManyParts means a message has more parts than amplop reads.
 var ErrTooManyParts = errors.New("messagecontent: too many parts")
@@ -124,9 +124,9 @@ type Text struct {
 // a text part inside an attachment, e.g. a forwarded message, which no
 // view shows. Strings from the sender come back as valid UTF-8 without
 // control or bidirectional formatting characters. It returns
-// [ErrTooManyParts] when root's tree has more than 1000 parts.
+// [ErrTooManyParts] when root's tree has more than [MaxParts] parts.
 func Parse(root Received) (Part, []Text, error) {
-	if count(root) > maxParts {
+	if count(root) > MaxParts {
 		return Part{}, nil, ErrTooManyParts
 	}
 	var texts []Text

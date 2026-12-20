@@ -15,17 +15,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
-// readUser is the user whose [fetchAccount] holds the messages.
-const readUser int64 = 3
+// readUser is the user whose [fetchAccount] holds the messages, and
+// otherUser one who has none.
+var readUser, otherUser = memberid.From(3), memberid.From(4)
 
 // readMemory is a [fetchMemory] whose messages all belong to [readUser].
 type readMemory struct {
 	*fetchMemory
 }
 
-func (m readMemory) UserMessageAccount(_ context.Context, userID int64, messageID uuid.UUID) (int64, error) {
+func (m readMemory) UserMessageAccount(_ context.Context, userID memberid.ID, messageID uuid.UUID) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	accountID, ok := m.messages[messageID]
@@ -138,13 +140,13 @@ func TestReadViewText(t *testing.T) {
 func TestReadViewNotFound(t *testing.T) {
 	s, id := newReadStack(alternative("Hello"), nil)
 
-	_, err := s.reader.View(t.Context(), readUser+1, id, partURL)
+	_, err := s.reader.View(t.Context(), otherUser, id, partURL)
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
 	_, err = s.reader.View(t.Context(), readUser, uuid.New(), partURL)
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-	_, _, err = s.reader.Part(t.Context(), readUser+1, id, []int{0})
+	_, _, err = s.reader.Part(t.Context(), otherUser, id, []int{0})
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-	_, err = s.reader.Body(t.Context(), readUser+1, id, []int{1}, partURL)
+	_, err = s.reader.Body(t.Context(), otherUser, id, []int{1}, partURL)
 	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
 	assert.Empty(t, s.provider.called())
 }

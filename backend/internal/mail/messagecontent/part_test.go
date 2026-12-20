@@ -288,7 +288,7 @@ func TestParseTextInsideAttachment(t *testing.T) {
 }
 
 func TestParseTooManyParts(t *testing.T) {
-	root := Received{MediaType: "multipart/mixed", Parts: make([]Received, maxParts)}
+	root := Received{MediaType: "multipart/mixed", Parts: make([]Received, MaxParts)}
 
 	_, _, err := Parse(root)
 
@@ -298,7 +298,7 @@ func TestParseTooManyParts(t *testing.T) {
 // Parts are counted through the whole tree, not one level.
 func TestParseTooManyNestedParts(t *testing.T) {
 	root := Received{MediaType: "multipart/mixed"}
-	for range maxParts {
+	for range MaxParts {
 		root = Received{MediaType: "multipart/mixed", Parts: []Received{root}}
 	}
 
@@ -308,12 +308,12 @@ func TestParseTooManyNestedParts(t *testing.T) {
 }
 
 func TestParseMostParts(t *testing.T) {
-	root := Received{MediaType: "multipart/mixed", Parts: make([]Received, maxParts-1)}
+	root := Received{MediaType: "multipart/mixed", Parts: make([]Received, MaxParts-1)}
 
 	tree, _, err := Parse(root)
 
 	require.NoError(t, err)
-	assert.Len(t, tree.Parts, maxParts-1)
+	assert.Len(t, tree.Parts, MaxParts-1)
 }
 
 // Strings from the sender lose what PostgreSQL refuses or what disguises

@@ -8,19 +8,21 @@ import (
 	"slices"
 	"unicode/utf8"
 	"uuid"
+
+	"amplop/internal/util/memberid"
 )
 
-// textClip is how much of a plain-text body a view gets, amplop's choice
-// after Gmail, which clips a message past about 102 KB: a view stays quick
-// to load and show, and the whole text remains a download.
-const textClip = 102 << 10
+// TextClip is how many bytes of a plain-text body a view gets, amplop's
+// choice after Gmail, which clips a message past about 102 KB: a view stays
+// quick to load and show, and the whole text remains a download.
+const TextClip = 102 << 10
 
 // ReadStorage finds members' messages and the parts saved for them.
 type ReadStorage interface {
 	// UserMessageAccount returns the connected account of user userID's
 	// message messageID, or [ErrMessageNotFound] when none of the user's
 	// accounts has it.
-	UserMessageAccount(ctx context.Context, userID int64, messageID uuid.UUID) (int64, error)
+	UserMessageAccount(ctx context.Context, userID memberid.ID, messageID uuid.UUID) (int64, error)
 	// MessageParts returns the part tree of account accountID's message
 	// messageID, and false when it has none, or no such message.
 	MessageParts(ctx context.Context, accountID int64, messageID uuid.UUID) (Part, bool, error)
@@ -91,7 +93,7 @@ func NewReader(store Store, storage ReadStorage, fetches fetches) *Reader {
 // does. It returns [ErrMessageNotFound] when none of the user's accounts
 // has the message, an error of [Fetcher.FetchMessage], or a store's or
 // storage's error.
-func (r *Reader) View(ctx context.Context, userID int64, messageID uuid.UUID, partURL PartURL) (View, error) {
+func (r *Reader) View(ctx context.Context, userID memberid.ID, messageID uuid.UUID, partURL PartURL) (View, error) {
 	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
 	if err != nil {
 		return View{}, err
@@ -143,7 +145,7 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 			view.Blocked = view.Blocked || found.Blocked
 		} else {
 			// One byte past the clip says whether there is more.
-			text, err := io.ReadAll(io.LimitReader(content, textClip+1))
+			text, err := io.ReadAll(io.LimitReader(content, TextClip+1))
 			content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 			if err != nil {
 				return View{}, fmt.Errorf("read part %q: %w", part.ID, err)
@@ -165,7 +167,7 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 // none of the user's accounts has the message, [ErrPartNotFound] when no
 // HTML body its view shows is at path, an error of [Fetcher.FetchMessage],
 // or a store's or storage's error. The caller closes the content.
-func (r *Reader) Body(ctx context.Context, userID int64, messageID uuid.UUID, path []int, partURL PartURL) (HTMLBody, error) {
+func (r *Reader) Body(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL PartURL) (HTMLBody, error) {
 	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
 	if err != nil {
 		return HTMLBody{}, err
@@ -220,7 +222,7 @@ func (r *Reader) body(ctx context.Context, accountID int64, messageID uuid.UUID,
 // to a slow client outlasts the time a request has for its work; the
 // store bounds a read, and closing the content stops it. Fetching keeps
 // ctx's deadline.
-func (r *Reader) Part(ctx context.Context, userID int64, messageID uuid.UUID, path []int) (Part, io.ReadCloser, error) {
+func (r *Reader) Part(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (Part, io.ReadCloser, error) {
 	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
 	if err != nil {
 		return Part{}, nil, err
@@ -309,13 +311,13 @@ func inView(root Part, shown []Part, part Part, path []int) bool {
 		slices.ContainsFunc(shown, func(other Part) bool { return other.ID == part.ID })
 }
 
-// clip returns text cut at a character boundary to at most [textClip]
+// clip returns text cut at a character boundary to at most [TextClip]
 // bytes, and whether it cut.
 func clip(text []byte) ([]byte, bool) {
-	if len(text) <= textClip {
+	if len(text) <= TextClip {
 		return text, false
 	}
-	end := textClip
+	end := TextClip
 	for end > 0 && !utf8.RuneStart(text[end]) {
 		end--
 	}

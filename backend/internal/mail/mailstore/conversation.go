@@ -409,8 +409,8 @@ func conversationMessageFromRow(row sqlc.ListConversationMessagesRow) (conversat
 
 // attachmentsByMessage returns which of the messages whose parts rows
 // list, by message then path, have an attachment: one their message view
-// offers as a download, as [messagecontent.Choose] decides, so the folded
-// row's paperclip and the opened message agree.
+// offers as a download, as [messagecontent.Display.HasAttachment] says, so
+// the folded row's paperclip and the opened message agree.
 func attachmentsByMessage(rows []sqlc.ListConversationMessagePartsRow) map[uuid.UUID]bool {
 	withAttachments := make(map[uuid.UUID]bool)
 	for start := 0; start < len(rows); {
@@ -424,7 +424,7 @@ func attachmentsByMessage(rows []sqlc.ListConversationMessagePartsRow) map[uuid.
 				RelatedStart: r.RelatedStart, Kind: r.Kind, BlobID: r.BlobID,
 			})
 		}
-		withAttachments[rows[start].MessageID] = len(messagecontent.Choose(partTree(message)).Attachments) > 0
+		withAttachments[rows[start].MessageID] = messagecontent.Choose(partTree(message)).HasAttachment()
 		start = end
 	}
 	return withAttachments

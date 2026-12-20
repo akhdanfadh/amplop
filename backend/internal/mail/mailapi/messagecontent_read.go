@@ -53,9 +53,8 @@ func registerMessageContentRead(api *httpapi.API, handler messageContentHandler)
 }
 
 func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *messageInput) (*httpapi.Output[messageContent], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	urls := messageURLs{id: in.ID}
-	view, err := h.contents.View(ctx, memberID, in.ID, urls.part)
+	view, err := h.contents.View(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}

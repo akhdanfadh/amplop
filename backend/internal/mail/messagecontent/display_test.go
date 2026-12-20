@@ -248,6 +248,7 @@ func TestChoose(t *testing.T) {
 			assert.Equal(t, tt.wantBodies, ids(shown.Bodies), "bodies")
 			assert.Equal(t, tt.wantAttachments, ids(shown.Attachments), "attachments")
 			assert.Equal(t, tt.wantInline, ids(shown.Inline), "inline")
+			assert.Equal(t, len(tt.wantAttachments) > 0, shown.HasAttachment(), "has an attachment")
 		})
 	}
 }

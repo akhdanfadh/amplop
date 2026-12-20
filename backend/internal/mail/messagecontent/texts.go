@@ -8,7 +8,7 @@ import (
 	"uuid"
 )
 
-// TextLimits bounds what [Texts.Read] reads of one message.
+// TextLimits bounds what [Texts.Texts] reads of one message.
 type TextLimits struct {
 	Parts int // the most text parts it opens, one the store lost included
 	Bytes int // the most bytes it reads, over all of them
@@ -29,13 +29,8 @@ type MessageTexts struct {
 	// Hidden is the text of every other text part, in the message's order,
 	// depth first: the alternatives a view does not pick, and a text part
 	// a multipart/related shows only as a download.
-	Hidden []StoredText
-	// HasAttachment is whether a view offers any of the message's parts as
-	// a download, as [Choose] picks them, e.g. a PDF or a photo, but not a
-	// logo its HTML shows. An inline part that the HTML never refers to,
-	// which [Display.Downloads] also offers, does not count: telling it
-	// apart takes the sanitized HTML.
-	HasAttachment bool
+	Hidden        []StoredText
+	HasAttachment bool // as [Display.HasAttachment] says
 }
 
 // TextStorage finds the parts saved for messages.
@@ -57,7 +52,7 @@ func NewTexts(store Store, storage TextStorage) *Texts {
 	return &Texts{store: store, storage: storage}
 }
 
-// Read returns the stored text of every text part of account accountID's
+// Texts returns the stored text of every text part of account accountID's
 // message messageID, shown and hidden apart, within limits shared by both:
 // the shown parts are read first, so the hidden ones get what they leave,
 // and the last part read may be cut short. It also returns whether a view
@@ -67,7 +62,7 @@ func NewTexts(store Store, storage TextStorage) *Texts {
 //
 // DESIGN: a part's [Part.BlobID] tells shown from hidden: every text part
 // with stored content has its own, and one without has no text to read.
-func (t *Texts) Read(ctx context.Context, accountID int64, messageID uuid.UUID, limits TextLimits) (MessageTexts, error) {
+func (t *Texts) Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits TextLimits) (MessageTexts, error) {
 	root, ok, err := t.storage.MessageParts(ctx, accountID, messageID)
 	if err != nil || !ok {
 		return MessageTexts{}, err
@@ -86,7 +81,7 @@ func (t *Texts) Read(ctx context.Context, accountID int64, messageID uuid.UUID, 
 	}
 
 	r := reader{texts: t, account: accountID, limits: limits}
-	texts := MessageTexts{HasAttachment: len(display.Attachments) > 0}
+	texts := MessageTexts{HasAttachment: display.HasAttachment()}
 	if texts.Shown, err = r.read(ctx, shown); err != nil {
 		return MessageTexts{}, err
 	}

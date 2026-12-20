@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -17,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // contentMessage is the message the content tests read.
@@ -35,18 +37,18 @@ type fakeContents struct {
 	content string
 	err     error
 
-	userID    int64
+	userID    memberid.ID
 	messageID uuid.UUID
 	path      []int
 	closed    bool
 }
 
-func (f *fakeContents) View(_ context.Context, userID int64, messageID uuid.UUID, _ messagecontent.PartURL) (messagecontent.View, error) {
+func (f *fakeContents) View(_ context.Context, userID memberid.ID, messageID uuid.UUID, _ messagecontent.PartURL) (messagecontent.View, error) {
 	f.userID, f.messageID = userID, messageID
 	return f.view, f.err
 }
 
-func (f *fakeContents) Body(_ context.Context, userID int64, messageID uuid.UUID, path []int, partURL messagecontent.PartURL) (messagecontent.HTMLBody, error) {
+func (f *fakeContents) Body(_ context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL messagecontent.PartURL) (messagecontent.HTMLBody, error) {
 	f.userID, f.messageID, f.path = userID, messageID, path
 	if f.err != nil {
 		return messagecontent.HTMLBody{}, f.err
@@ -55,7 +57,7 @@ func (f *fakeContents) Body(_ context.Context, userID int64, messageID uuid.UUID
 	return messagecontent.HTMLBody{Content: f.closer(f.body), Policy: policy}, nil
 }
 
-func (f *fakeContents) Part(_ context.Context, userID int64, messageID uuid.UUID, path []int) (messagecontent.Part, io.ReadCloser, error) {
+func (f *fakeContents) Part(_ context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (messagecontent.Part, io.ReadCloser, error) {
 	f.userID, f.messageID, f.path = userID, messageID, path
 	if f.err != nil {
 		return messagecontent.Part{}, nil, f.err
@@ -126,7 +128,7 @@ func TestGetMessageContent(t *testing.T) {
 		"attachments":[
 			{"partId":"0.2.10","filename":"report.pdf","mediaType":"application/pdf","size":1234,"url":"`+base+`/parts/0.2.10"}
 		]}}`, response.Body.String())
-	assert.Equal(t, int64(42), contents.userID)
+	assert.Equal(t, memberid.From(42), contents.userID)
 	assert.Equal(t, contentMessage, contents.messageID)
 }
 
@@ -352,6 +354,20 @@ func TestGetMessagePartDeep(t *testing.T) {
 func TestPartPathText(t *testing.T) {
 	for text, path := range map[string][]int{"0": {}, "0.1": {1}, "0.1.0.12": {1, 0, 12}} {
 		assert.Equal(t, text, partPathText(path))
-		assert.Equal(t, path, parsePartPath(text))
+		assert.Equal(t, path, parsePartPath(partPlace(text)))
 	}
+}
+
+// The schema takes the deepest and the widest place that
+// [messagecontent.MaxParts] parts allow, and nothing past them.
+func TestPartPlace(t *testing.T) {
+	schema := partPlace("").Schema(nil)
+	pattern := regexp.MustCompile(schema.Pattern)
+	deepest := partPathText(make([]int, messagecontent.MaxParts-1))
+
+	assert.Len(t, deepest, *schema.MaxLength)
+	assert.Regexp(t, pattern, deepest)
+	// The top part and one under it leave the last index two below.
+	assert.Regexp(t, pattern, partPathText([]int{messagecontent.MaxParts - 2}))
+	assert.NotRegexp(t, pattern, partPathText([]int{messagecontent.MaxParts}))
 }

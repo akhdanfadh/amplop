@@ -76,10 +76,9 @@ func messageBody(html io.Reader, policy messagecontent.Policy) (*huma.StreamResp
 const remoteAllowed = "allowed"
 
 type messageBodyInput struct {
-	ID uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
-	// As in [messagePartInput.Part].
-	Part   string `path:"part" maxLength:"1999" pattern:"^0(\\.(0|[1-9][0-9]{0,2}))*$" doc:"The body's partId from the message's content."`
-	Remote string `query:"remote" enum:"blocked,allowed" default:"blocked" doc:"allowed loads the remote images the body refers to, telling their sender the message was read; blocked leaves them out."`
+	ID     uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
+	Part   partPlace `path:"part" doc:"The body's partId from the message's content."`
+	Remote string    `query:"remote" enum:"blocked,allowed" default:"blocked" doc:"allowed loads the remote images the body refers to, telling their sender the message was read; blocked leaves them out."`
 }
 
 func registerMessageBodyRead(api *httpapi.API, handler messageContentHandler) {
@@ -104,9 +103,8 @@ func registerMessageBodyRead(api *httpapi.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *messageBodyInput) (*huma.StreamResponse, error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
 	urls := messageURLs{id: in.ID}
-	body, err := h.contents.Body(ctx, memberID, in.ID, parsePartPath(in.Part), urls.part)
+	body, err := h.contents.Body(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part), urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
