@@ -45,7 +45,10 @@ AMPLOP_IMAGE=amplop:candidate docker compose --project-directory "$dir" "$@" run
 # here, before the switch. Caddy waits for amplop, so it starts in step 4.
 # A service an override adds, or a profile turns off, is covered or left
 # out by config --services.
-others=$(docker compose --project-directory "$dir" "$@" config --services | grep -v -x -e migrate -e amplop -e caddy || true)
+# The list comes first, so its failure stops here; `|| true` is for a
+# grep that finds no other service.
+services=$(docker compose --project-directory "$dir" "$@" config --services)
+others=$(printf '%s\n' "$services" | grep -v -x -e migrate -e amplop -e caddy || true)
 # --remove-orphans=false keeps the container of a service this release
 # removed, e.g. the worker of an install from before amplop ran in one
 # container, even when COMPOSE_REMOVE_ORPHANS is set: a failure here then
