@@ -54,7 +54,8 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	// Shared by several features.
 	accounts := connectedaccount.New(db, keys, gmail, now)
 	syncs := mailsync.New(db, accounts, jobClient, gmail, now, logger)
-	indexer := search.NewIndexer(index, db, messagecontent.NewTexts(content, db))
+	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, now, logger)
+	indexer := search.NewIndexer(index, db, messageContent)
 
 	area := &Area{
 		api: mailapi.Services{
@@ -64,41 +65,32 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			Conversations:     conversation.New(db, accounts, syncs, gmail, logger),
 			Labels:            label.New(db, accounts, syncs, gmail, logger),
 			Search:            search.NewSearcher(index, db),
-			// Without Gmail, content is read from the store alone.
-			MessageContent: messagecontent.NewReader(content, db, nil),
+			MessageContent:    messageContent,
 		},
 		jobs: mailjobs.Services{
-			Accounts:              accounts,
-			Syncs:                 syncs,
-			MessageContent:        content,
-			MessageContentCleanup: messagecontent.NewCleanup(content, db, now),
-			SearchIndex:           indexer,
-			SearchRebuild:         search.NewRebuild(index, db, indexer),
+			Accounts:       accounts,
+			Syncs:          syncs,
+			ContentStore:   content,
+			MessageContent: messageContent,
+			SearchIndex:    indexer,
+			SearchRebuild:  search.NewRebuild(index, db, indexer),
 		},
 		logger: logger,
 	}
 
 	// Two sources of "Gmail is configured", accounts.Offers and the nil
-	// fields of the features not yet rebuilt, both from gmail.Configured,
-	// until each feature's rework removes its own nil check here.
+	// field of outgoing messages' jobs, both from gmail.Configured, until
+	// that feature's rework removes its own nil check here.
 	if gmail.Configured() {
-		area.addGmail(db, accounts, gmail, content, now)
+		area.addGmail(db, accounts, gmail, now)
 	}
 	return area
 }
 
-// addGmail builds the features that call Gmail through gmail, which has
-// credentials, with accounts' access tokens, and sets them in a's
-// services.
-func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gmail *google.Client, content *s3.Store, now func() time.Time) {
-	fetcher := messagecontent.NewFetcher(messagecontent.NewContents(content, db), db, gmail, accounts, now, a.logger)
-
-	// Content a member opens before the worker stored it is fetched in the
-	// request, at this process's own Gmail pace.
-	a.api.MessageContent = messagecontent.NewReader(content, db, fetcher)
-
+// addGmail builds what sends members' messages through gmail, which has
+// credentials, with accounts' access tokens, and sets it in a's services.
+func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gmail *google.Client, now func() time.Time) {
 	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, accounts, gmail, now)
-	a.jobs.MessageBodies = fetcher
 }
 
 // MountAPI adds mail's operations to api.

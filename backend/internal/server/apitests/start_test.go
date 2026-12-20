@@ -20,9 +20,9 @@ import (
 // gmail-not-configured before it reads or saves anything, a reconnect of
 // an account that does not exist included, refuses a change of
 // conversations wrong in itself with 422 first, still answers a list of
-// conversations, and lands Google's redirect on a failure; its jobs save
-// none of Gmail's two schedules, so no run asks a Gmail that is not set
-// up. [TestGmail] holds the start with a client.
+// conversations and looks a message up, and lands Google's redirect on a
+// failure; its jobs save none of Gmail's two schedules, so no run asks a
+// Gmail that is not set up. [TestGmail] holds the start with a client.
 func TestStartWithoutGmail(t *testing.T) {
 	t.Parallel()
 
@@ -93,6 +93,9 @@ func TestStartWithoutGmail(t *testing.T) {
 		Data struct{ Conversations []struct{ ID string } }
 	}
 	getJSON(t, member, api.URL.JoinPath("/api/v0/conversations").String()+"?place=inbox", http.StatusOK, &inbox)
+	// Reading a message asks for Gmail only once it has to fetch one the
+	// member has.
+	unknown, raw := sendJSON(t, member, http.MethodGet, api.URL.JoinPath(messagePath(message, "content")).String(), "")
 	back := &url.URL{Path: "/api/v0/connected-accounts/google/callback", RawQuery: "state=unused&code=unused"}
 	landed := finishConnect(t, api, member, back)
 	landedAnonymous := finishConnect(t, api, deployment.Client, back)
@@ -110,6 +113,9 @@ func TestStartWithoutGmail(t *testing.T) {
 	}
 	assert.Len(t, refused, 11)
 	assert.Empty(t, inbox.Data.Conversations)
+	require.Equal(t, http.StatusNotFound, unknown, string(raw))
+	missing, _ := problemOf(t, raw)
+	assert.Equal(t, "/api/v0/problems/message-not-found", missing)
 	for location, got := range invalid {
 		assert.Equal(t, location, got)
 	}

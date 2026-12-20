@@ -226,6 +226,6 @@ SELECT (count(*) > 0)::boolean AS found,
 FROM messages
 WHERE connected_account_id = @connected_account_id;
 
--- name: MarkMessageBodyFailed :execrows
+-- name: MarkMessageBodyFailed :exec
 UPDATE messages SET body_failed_at = @failed_at
 WHERE connected_account_id = @connected_account_id AND id = @id;

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/mail/mailstore/sqlc"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/util/memberid"
 )
@@ -30,21 +31,12 @@ func (db *DB) SaveMessageParts(ctx context.Context, accountID int64, messageID u
 		return false, err
 	}
 	saved := false
-	err = pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err = db.withSyncStateLock(ctx, accountID, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the sync state, as every write to the account's mail does
-		// first: a sync write deleting the message then waits, and two saves
-		// of one message run one after the other.
-		_, err := queries.LockSyncState(ctx, accountID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return messagecontent.ErrMessageNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock sync state: %w", err)
-		}
-
-		// 2. Keep parts saved before.
+		// 1. Keep parts saved before. The lock held closes the gap between
+		// this check and the insert: two saves of one message run one after
+		// the other, so the second finds the first one's parts.
 		hasParts, err := queries.MessageHasParts(ctx, sqlc.MessageHasPartsParams{ConnectedAccountID: accountID, ID: messageID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return messagecontent.ErrMessageNotFound
@@ -58,7 +50,7 @@ func (db *DB) SaveMessageParts(ctx context.Context, accountID int64, messageID u
 			return db.indexAfter(ctx, tx, accountID, []uuid.UUID{messageID})
 		}
 
-		// 3. Insert the parts.
+		// 2. Insert the parts.
 		var batchErr error
 		queries.InsertMessagePart(ctx, params).Exec(func(_ int, err error) {
 			batchErr = errors.Join(batchErr, err)
@@ -67,7 +59,7 @@ func (db *DB) SaveMessageParts(ctx context.Context, accountID int64, messageID u
 			return fmt.Errorf("insert message parts: %w", batchErr)
 		}
 
-		// 4. Save the job that indexes the message's body, so it commits
+		// 3. Save the job that indexes the message's body, so it commits
 		// with the text it indexes.
 		if err := db.indexAfter(ctx, tx, accountID, []uuid.UUID{messageID}); err != nil {
 			return err
@@ -220,32 +212,18 @@ func (db *DB) deleteBlobsAfter(ctx context.Context, tx pgx.Tx, accountID int64, 
 	return nil
 }
 
-// MessageProviderID returns the provider's ID of account accountID's
-// message messageID, or [messagecontent.ErrMessageNotFound] when there is
-// no such message.
-func (db *DB) MessageProviderID(ctx context.Context, accountID int64, messageID uuid.UUID) (string, error) {
-	id, err := sqlc.New(db.pool).GetMessageProviderID(ctx, sqlc.GetMessageProviderIDParams{ConnectedAccountID: accountID, ID: messageID})
+// MemberMessage returns user userID's message messageID, or
+// [messagecontent.ErrMessageNotFound] when none of the user's accounts has
+// it.
+func (db *DB) MemberMessage(ctx context.Context, userID memberid.ID, messageID uuid.UUID) (messagecontent.Message, error) {
+	row, err := sqlc.New(db.pool).GetMemberMessage(ctx, sqlc.GetMemberMessageParams{ID: messageID, UserID: userID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", messagecontent.ErrMessageNotFound
+		return messagecontent.Message{}, messagecontent.ErrMessageNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("read message provider id: %w", err)
+		return messagecontent.Message{}, fmt.Errorf("read message: %w", err)
 	}
-	return id, nil
-}
-
-// UserMessageAccount returns the connected account of user userID's
-// message messageID, or [messagecontent.ErrMessageNotFound] when none of
-// the user's accounts has it.
-func (db *DB) UserMessageAccount(ctx context.Context, userID memberid.ID, messageID uuid.UUID) (int64, error) {
-	accountID, err := sqlc.New(db.pool).GetUserMessageAccount(ctx, sqlc.GetUserMessageAccountParams{ID: messageID, UserID: userID.Int64()})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, messagecontent.ErrMessageNotFound
-	}
-	if err != nil {
-		return 0, fmt.Errorf("read message account: %w", err)
-	}
-	return accountID, nil
+	return messagecontent.Message{ID: row.ID, AccountID: row.ConnectedAccountID, ProviderID: row.ProviderMessageID}, nil
 }
 
 // SavePartBlob names blobID as the content of the part at path of account
@@ -292,22 +270,23 @@ func (db *DB) SavePartBlob(ctx context.Context, accountID int64, messageID uuid.
 	return named, err
 }
 
-// withSyncStateLock runs write in a transaction that first locks account
-// accountID's sync state. It returns [messagecontent.ErrMessageNotFound]
-// when the account has no sync state, and write's error.
+// withSyncStateLock runs write, which names blobs in account accountID's
+// part rows, in a transaction that first locks the account's sync state.
+// It returns [messagecontent.ErrMessageNotFound] when the account has no
+// sync state, and write's error.
 func (db *DB) withSyncStateLock(ctx context.Context, accountID int64, write func(tx pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		queries := sqlc.New(tx)
-
-		// 1. Lock the sync state, as every write to the account's mail does
-		// first, so a sync write waits, rather than deadlocks, on the rows
-		// the write takes after it.
-		_, err := queries.LockSyncState(ctx, accountID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		// 1. Lock the sync state, which a sync write holds while it deletes
+		// messages. Its delete reads the blob IDs the parts name in the
+		// statement that deletes them, and sees only rows committed before
+		// that statement began (PostgreSQL, 13.2.1, Read Committed): a blob
+		// named during it would be left in the store with no job to delete it.
+		_, err := lockSyncState(ctx, sqlc.New(tx), accountID)
+		if errors.Is(err, mailsync.ErrNotFound) {
 			return messagecontent.ErrMessageNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("lock sync state: %w", err)
+			return err
 		}
 
 		// 2. Write.

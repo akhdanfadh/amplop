@@ -41,9 +41,9 @@ const (
 )
 
 // messageBody returns the response that sends html, a stored HTML part, as the
-// sanitized document the message view shows in its iframe, under policy. It
-// returns the error that stopped reading html. The operation that returns it
-// lists [httpapi.FetchDestIframe] under [httpapi.FetchDestKey].
+// sanitized document the message view shows in its iframe, under policy, and
+// closes html. It returns the error that stopped reading html. The operation
+// that returns it lists [httpapi.FetchDestIframe] under [httpapi.FetchDestKey].
 //
 // DESIGN: the body has a URL of its own rather than the iframe's srcdoc: a
 // srcdoc document takes the web app's policy, which refuses the message's
@@ -51,7 +51,8 @@ const (
 // the answer starts, so a store that fails midway gets an error answer, which
 // the view shows as a failure, rather than a message cut short that reads as
 // complete; the copy is about the size of the stored HTML.
-func messageBody(html io.Reader, policy messagecontent.Policy) (*huma.StreamResponse, error) {
+func messageBody(html io.ReadCloser, policy messagecontent.Policy) (*huma.StreamResponse, error) {
+	defer html.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	var body bytes.Buffer
 	if _, err := messagecontent.Sanitize(&body, html, policy); err != nil {
 		return nil, err
@@ -104,11 +105,10 @@ func registerMessageBodyRead(api *httpapi.API, handler messageContentHandler) {
 
 func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *messageBodyInput) (*huma.StreamResponse, error) {
 	urls := messageURLs{id: in.ID}
-	body, err := h.contents.Body(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part), urls.part)
+	body, err := h.messageContent.Body(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part), urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
-	defer body.Content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	policy := body.Policy
 	policy.Remote = messagecontent.RemoteBlocked
 	if in.Remote == remoteAllowed {

@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 )
@@ -133,25 +132,10 @@ func TestMarkBodyFailed(t *testing.T) {
 	at := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
 	require.NoError(t, s.db.MarkBodyFailed(t.Context(), s.account, message, at))
+	require.NoError(t, s.db.MarkBodyFailed(t.Context(), s.other, message, at.Add(time.Hour)), "another account's")
+	require.NoError(t, s.db.MarkBodyFailed(t.Context(), s.account, uuid.New(), at.Add(time.Hour)), "no such message")
 
 	var failedAt time.Time
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT body_failed_at FROM messages WHERE id = $1", message).Scan(&failedAt))
-	assert.True(t, at.Equal(failedAt))
-	require.ErrorIs(t, s.db.MarkBodyFailed(t.Context(), s.other, message, at), messagecontent.ErrMessageNotFound)
-	require.ErrorIs(t, s.db.MarkBodyFailed(t.Context(), s.account, uuid.New(), at), messagecontent.ErrMessageNotFound)
-}
-
-// A failed fetch's mark during a sync write that deletes the message waits
-// for the write, then finds the message gone.
-func TestMarkBodyFailedDuringSyncWrite(t *testing.T) {
-	s := newMessagePartsTest(t)
-	message := s.save(t, "m1")[0]
-	finish := s.holdDeletion(t, "m1")
-
-	marked := postgrestest.Blocked(t, s.conn, func() error {
-		return s.db.MarkBodyFailed(t.Context(), s.account, message, time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC))
-	}, "the mark waits for the sync write")
-	require.NoError(t, finish())
-
-	require.ErrorIs(t, postgrestest.Receive(t, marked), messagecontent.ErrMessageNotFound)
+	assert.True(t, at.Equal(failedAt), failedAt)
 }

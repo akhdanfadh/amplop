@@ -71,10 +71,18 @@ func registerMessagePartRead(api *httpapi.API, handler messageContentHandler) {
 }
 
 func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *messagePartInput) (*huma.StreamResponse, error) {
-	part, content, err := h.contents.Part(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part))
+	part, content, err := h.messageContent.Part(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part))
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}
+	return messagePart(part, content), nil
+}
+
+// messagePart returns the response that sends content, part's stored
+// content, and closes it: an image of [inlineImageTypes] to show, anything
+// else to download. When reading content fails midway, it cuts the answer
+// off.
+func messagePart(part messagecontent.Part, content io.ReadCloser) *huma.StreamResponse {
 	return &huma.StreamResponse{Body: func(ctx huma.Context) {
 		defer content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 		inline := slices.Contains(inlineImageTypes, part.MediaType)
@@ -105,7 +113,7 @@ func (h messageContentHandler) handleGetMessagePart(ctx context.Context, in *mes
 		if _, err := io.Copy(ctx.BodyWriter(), content); err != nil {
 			panic(http.ErrAbortHandler)
 		}
-	}}, nil
+	}}
 }
 
 // partType returns the Content-Type of part's stored content: a text body

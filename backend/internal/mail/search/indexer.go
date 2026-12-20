@@ -47,7 +47,7 @@ type IndexStorage interface {
 }
 
 // texts reads the stored text of a message's text parts, the ones a view
-// shows apart from the rest, e.g. [messagecontent.Texts].
+// shows apart from the rest, e.g. [messagecontent.Service].
 type texts interface {
 	Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits messagecontent.TextLimits) (messagecontent.MessageTexts, error)
 }

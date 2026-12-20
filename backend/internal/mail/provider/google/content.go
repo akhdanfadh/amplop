@@ -78,7 +78,8 @@ func (c *Client) Message(ctx context.Context, token connectedaccount.AccessToken
 //
 // DESIGN: The attachmentId comes from a messages.get made now, never from
 // storage or a request: Gmail does not promise an old one keeps working,
-// and one from a request could name another message's attachment.
+// and reports say it changes between calls, while one from a request could
+// name another message's attachment.
 func (c *Client) PartContent(ctx context.Context, token connectedaccount.AccessToken, accountID int64, providerID, partID string) ([]byte, string, error) {
 	pace := c.paces.take(accountID)
 	defer c.paces.release(accountID)

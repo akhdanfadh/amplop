@@ -20,6 +20,11 @@ var errNoPart = errors.New("gmail message: no part")
 // messages.get in the full format, with its children, as the
 // [messagecontent.Received] that [messagecontent.Parse] reads. It returns
 // an error when a part is missing or its data is not base64url.
+//
+// NOTE: Gmail decodes a file name written as RFC 2047 or RFC 2231 says,
+// and rewrites the part's header fields to match. It nests a forwarded
+// message's parts under its message/rfc822 part (observed on real Gmail,
+// 2026-11-12).
 func receivedPart(part *gmail.MessagePart) (messagecontent.Received, error) {
 	if part == nil {
 		return messagecontent.Received{}, errNoPart
@@ -59,7 +64,8 @@ func receivedPart(part *gmail.MessagePart) (messagecontent.Received, error) {
 // bodyContent returns the data of body, from messages.get, decoded: empty
 // when it has none, or nil when Gmail sends it through
 // messages.attachments.get instead. An attachment's bytes may come as
-// data too.
+// data too, though real Gmail sent every file and inline image, however
+// small, by attachmentId (observed 2026-11-12).
 func bodyContent(body *gmail.MessagePartBody) ([]byte, error) {
 	if body.AttachmentId != "" {
 		return nil, nil

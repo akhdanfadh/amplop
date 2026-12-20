@@ -148,7 +148,7 @@ Each links to the section that holds the details.
   with it. See [Background work](backend/README.md#background-work).
 - amplop treats every message as untrusted: it sanitizes its HTML and shows
   it in a sandboxed frame with a strict Content-Security-Policy. See
-  [Showing HTML](backend/README.md#showing-html).
+  [Message content](backend/internal/mail/messagecontent/README.md#a-strangers-html).
 - The search index can be rebuilt from PostgreSQL and the stored message
   text, so losing it costs only time. See [Search
   index](backend/README.md#search-index).

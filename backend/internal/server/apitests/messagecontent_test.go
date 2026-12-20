@@ -389,7 +389,8 @@ func TestMessageContent(t *testing.T) {
 		}
 	})
 
-	// Without a Google client, what is stored is read as before.
+	// Without a Google client, what is stored is read as before, and only
+	// what has to come from Gmail is refused.
 	t.Run("without Gmail", func(t *testing.T) {
 		noGmail := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{
 			"AMPLOP_GOOGLE_CLIENT_ID": "", "AMPLOP_GOOGLE_CLIENT_SECRET": "", "AMPLOP_GOOGLE_BASE_URL": "",
@@ -405,7 +406,10 @@ func TestMessageContent(t *testing.T) {
 			status     int
 			problem    string
 		}{
-			"its part, which no view named": {messagePath(ids["m2"], "parts/0"), "empty", http.StatusNotFound, "message-part-not-found"},
+			"a message not stored":                 {messagePath(ids["m2"], "content"), "empty", http.StatusConflict, "gmail-not-configured"},
+			"its body":                             {messagePath(ids["m2"], "bodies/0"), "iframe", http.StatusConflict, "gmail-not-configured"},
+			"its part, which no view named":        {messagePath(ids["m2"], "parts/0"), "empty", http.StatusNotFound, "message-part-not-found"},
+			"a stored message's file never opened": {partURLs["spare.gif"], "empty", http.StatusConflict, "gmail-not-configured"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				got, raw := load(t, noGmail, member, c.path, c.dest)
@@ -592,6 +596,20 @@ func TestMessageContentRefused(t *testing.T) {
 		noStore := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_S3_ENDPOINT": "http://127.0.0.1:1"}})
 
 		assert.Equal(t, "internal-error", refused(t, noStore, http.StatusInternalServerError))
+		assert.Zero(t, partRows(t, deployment, id))
+	})
+
+	// Gmail slower than the budget is told apart from amplop running out of
+	// time: a copy whose requests have 4 seconds keeps 3 for what follows
+	// the fetch, so Gmail has 1.
+	t.Run("busy", func(t *testing.T) {
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
+
+		problem := refused(t, short, http.StatusServiceUnavailable)
+		held.Release(t)
+
+		assert.Equal(t, "mail-provider-busy", problem)
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 

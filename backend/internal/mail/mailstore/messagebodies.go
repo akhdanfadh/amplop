@@ -4,10 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"time"
-	"uuid"
-
-	"github.com/jackc/pgx/v5"
 
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
@@ -29,7 +25,7 @@ func (db *DB) AccountsWithDueBodies(ctx context.Context, filter messagecontent.D
 
 // MessagesNeedingBodies returns up to limit of account accountID's
 // messages without parts that filter keeps, newest first.
-func (db *DB) MessagesNeedingBodies(ctx context.Context, accountID int64, filter messagecontent.DueFilter, limit int) ([]messagecontent.PendingBody, error) {
+func (db *DB) MessagesNeedingBodies(ctx context.Context, accountID int64, filter messagecontent.DueFilter, limit int) ([]messagecontent.Message, error) {
 	rows, err := sqlc.New(db.pool).ListMessagesNeedingBodies(ctx, sqlc.ListMessagesNeedingBodiesParams{
 		ConnectedAccountID: accountID,
 		Since:              filter.Since,
@@ -40,9 +36,9 @@ func (db *DB) MessagesNeedingBodies(ctx context.Context, accountID int64, filter
 	if err != nil {
 		return nil, fmt.Errorf("list messages needing bodies: %w", err)
 	}
-	pending := make([]messagecontent.PendingBody, len(rows))
+	pending := make([]messagecontent.Message, len(rows))
 	for i, row := range rows {
-		pending[i] = messagecontent.PendingBody{ID: row.ID, ProviderID: row.ProviderMessageID}
+		pending[i] = messagecontent.Message{ID: row.ID, AccountID: accountID, ProviderID: row.ProviderMessageID}
 	}
 	return pending, nil
 }
@@ -55,24 +51,4 @@ func roleTexts(roles []mailsync.Role) []string {
 		texts[i] = string(role)
 	}
 	return texts
-}
-
-// MarkBodyFailed records at as when fetching account accountID's message
-// messageID's body last failed for good, in one transaction that first
-// locks the account's sync state. It returns
-// [messagecontent.ErrMessageNotFound] when the account has no such
-// message.
-func (db *DB) MarkBodyFailed(ctx context.Context, accountID int64, messageID uuid.UUID, at time.Time) error {
-	return db.withSyncStateLock(ctx, accountID, func(tx pgx.Tx) error {
-		marked, err := sqlc.New(tx).MarkMessageBodyFailed(ctx, sqlc.MarkMessageBodyFailedParams{
-			FailedAt: &at, ConnectedAccountID: accountID, ID: messageID,
-		})
-		if err != nil {
-			return fmt.Errorf("mark message body failed: %w", err)
-		}
-		if marked == 0 {
-			return messagecontent.ErrMessageNotFound
-		}
-		return nil
-	})
 }

@@ -17,24 +17,6 @@ import (
 // quick to load and show, and the whole text remains a download.
 const TextClip = 102 << 10
 
-// ReadStorage finds members' messages and the parts saved for them.
-type ReadStorage interface {
-	// UserMessageAccount returns the connected account of user userID's
-	// message messageID, or [ErrMessageNotFound] when none of the user's
-	// accounts has it.
-	UserMessageAccount(ctx context.Context, userID memberid.ID, messageID uuid.UUID) (int64, error)
-	// MessageParts returns the part tree of account accountID's message
-	// messageID, and false when it has none, or no such message.
-	MessageParts(ctx context.Context, accountID int64, messageID uuid.UUID) (Part, bool, error)
-}
-
-// fetches fetches from the provider content a view needs that is not
-// stored, e.g. [Fetcher].
-type fetches interface {
-	FetchMessage(ctx context.Context, accountID int64, messageID uuid.UUID) error
-	FetchPart(ctx context.Context, accountID int64, messageID uuid.UUID, path []int) (Part, error)
-}
-
 // PartURL returns the URL that serves the part at path of the message a
 // view shows.
 type PartURL func(path []int) string
@@ -52,9 +34,9 @@ type View struct {
 // Body is one body a view shows.
 type Body struct {
 	Part Part
-	Path []int // the part's place, as [Fetcher.FetchPart] takes it
-	// Text is a plain-text body's text, clipped past about 100 KB; nil
-	// for HTML, which the view loads by URL.
+	Path []int // the part's place, as [Service.Part] takes it
+	// Text is a plain-text body's text, clipped past [TextClip]; nil for
+	// HTML, which the view loads by URL.
 	Text    []byte
 	Clipped bool // whether Text is only the start of the text
 }
@@ -62,7 +44,7 @@ type Body struct {
 // Download is one part a view offers as a download.
 type Download struct {
 	Part Part
-	Path []int // the part's place, as [Fetcher.FetchPart] takes it
+	Path []int // the part's place, as [Service.Part] takes it
 }
 
 // HTMLBody is an HTML body's stored content, with the policy that
@@ -72,49 +54,33 @@ type HTMLBody struct {
 	Policy  Policy
 }
 
-// Reader reads members' messages' content for their views, fetching from
-// the provider what is not stored.
-type Reader struct {
-	store   Store
-	storage ReadStorage
-	fetches fetches
-}
-
-// NewReader returns a reader of content kept in store and storage, which
-// fetches what is missing with fetches; with fetches nil, as when no
-// provider is configured, content not stored is [ErrNotStored].
-func NewReader(store Store, storage ReadStorage, fetches fetches) *Reader {
-	return &Reader{store: store, storage: storage, fetches: fetches}
-}
-
 // View returns what the view of user userID's message messageID shows,
 // with partURL building its inline images' URLs. A message whose content
-// is not stored, or only partly, is fetched first, as [Fetcher.FetchMessage]
-// does. It returns [ErrMessageNotFound] when none of the user's accounts
-// has the message, an error of [Fetcher.FetchMessage], or a store's or
-// storage's error.
-func (r *Reader) View(ctx context.Context, userID memberid.ID, messageID uuid.UUID, partURL PartURL) (View, error) {
-	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
+// is not stored, or only partly, is fetched first, as fetchMessage does.
+// It returns [ErrMessageNotFound] when none of the user's accounts has the
+// message, an error of fetchMessage, or a store's or storage's error.
+func (s *Service) View(ctx context.Context, userID memberid.ID, messageID uuid.UUID, partURL PartURL) (View, error) {
+	message, err := s.storage.MemberMessage(ctx, userID, messageID)
 	if err != nil {
 		return View{}, err
 	}
-	view, err := r.view(ctx, accountID, messageID, partURL)
-	if !errors.Is(err, ErrNotStored) || r.fetches == nil {
+	view, err := s.view(ctx, message, partURL)
+	if !errors.Is(err, ErrNotStored) {
 		return view, err
 	}
 	// Content the background fetch has not reached yet, e.g. older than
 	// its window, or that the store lost: fetching it again restores it.
-	if err := r.fetches.FetchMessage(ctx, accountID, messageID); err != nil {
+	if err := s.fetchMessage(ctx, message); err != nil {
 		return View{}, err
 	}
-	return r.view(ctx, accountID, messageID, partURL)
+	return s.view(ctx, message, partURL)
 }
 
-// view returns what the view of account accountID's message messageID
-// shows, from what is stored. It returns [ErrNotStored] when the message
-// has no parts saved, or a body's content is not stored.
-func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID, partURL PartURL) (View, error) {
-	root, ok, err := r.storage.MessageParts(ctx, accountID, messageID)
+// view returns what the view of message shows, from what is stored. It
+// returns [ErrNotStored] when the message has no parts saved, or a body's
+// content is not stored.
+func (s *Service) view(ctx context.Context, message Message, partURL PartURL) (View, error) {
+	root, ok, err := s.storage.MessageParts(ctx, message.AccountID, message.ID)
 	if err != nil {
 		return View{}, fmt.Errorf("read message parts: %w", err)
 	}
@@ -129,7 +95,7 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 	var shown []string
 	for _, part := range display.Bodies {
 		body := Body{Part: part, Path: paths[part.ID]}
-		content, err := r.open(ctx, accountID, part)
+		content, err := s.open(ctx, message.AccountID, part)
 		if err != nil {
 			return View{}, err
 		}
@@ -163,31 +129,31 @@ func (r *Reader) view(ctx context.Context, accountID int64, messageID uuid.UUID,
 // Body returns the stored content of the HTML body at path of user
 // userID's message messageID, with the policy that sanitizes it, whose
 // inline images' URLs partURL builds. A body not stored is fetched first,
-// as [Fetcher.FetchMessage] does. It returns [ErrMessageNotFound] when
-// none of the user's accounts has the message, [ErrPartNotFound] when no
-// HTML body its view shows is at path, an error of [Fetcher.FetchMessage],
-// or a store's or storage's error. The caller closes the content.
-func (r *Reader) Body(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL PartURL) (HTMLBody, error) {
-	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
+// as fetchMessage does. It returns [ErrMessageNotFound] when none of the
+// user's accounts has the message, [ErrPartNotFound] when no HTML body its
+// view shows is at path, an error of fetchMessage, or a store's or
+// storage's error. The caller closes the content.
+func (s *Service) Body(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL PartURL) (HTMLBody, error) {
+	message, err := s.storage.MemberMessage(ctx, userID, messageID)
 	if err != nil {
 		return HTMLBody{}, err
 	}
-	body, err := r.body(ctx, accountID, messageID, path, partURL)
-	if !errors.Is(err, ErrNotStored) || r.fetches == nil {
+	body, err := s.body(ctx, message, path, partURL)
+	if !errors.Is(err, ErrNotStored) {
 		return body, err
 	}
-	// As in [Reader.View].
-	if err := r.fetches.FetchMessage(ctx, accountID, messageID); err != nil {
+	// As in [Service.View].
+	if err := s.fetchMessage(ctx, message); err != nil {
 		return HTMLBody{}, err
 	}
-	return r.body(ctx, accountID, messageID, path, partURL)
+	return s.body(ctx, message, path, partURL)
 }
 
-// body returns the stored HTML body at path of account accountID's
-// message messageID. It returns [ErrNotStored] when the message has no
-// parts saved, or the body's content is not stored.
-func (r *Reader) body(ctx context.Context, accountID int64, messageID uuid.UUID, path []int, partURL PartURL) (HTMLBody, error) {
-	root, ok, err := r.storage.MessageParts(ctx, accountID, messageID)
+// body returns the stored HTML body at path of message. It returns
+// [ErrNotStored] when the message has no parts saved, or the body's
+// content is not stored.
+func (s *Service) body(ctx context.Context, message Message, path []int, partURL PartURL) (HTMLBody, error) {
+	root, ok, err := s.storage.MessageParts(ctx, message.AccountID, message.ID)
 	if err != nil {
 		return HTMLBody{}, fmt.Errorf("read message parts: %w", err)
 	}
@@ -201,7 +167,7 @@ func (r *Reader) body(ctx context.Context, accountID int64, messageID uuid.UUID,
 	if !found || !isHTML(part) || !inView(root, display.Bodies, part, path) {
 		return HTMLBody{}, ErrPartNotFound
 	}
-	content, err := r.open(ctx, accountID, part)
+	content, err := s.open(ctx, message.AccountID, part)
 	if err != nil {
 		return HTMLBody{}, err
 	}
@@ -212,22 +178,22 @@ func (r *Reader) body(ctx context.Context, accountID int64, messageID uuid.UUID,
 // Part returns the part at path of user userID's message messageID, and
 // its stored content: a text part's in UTF-8, any other's as received. A
 // part not stored yet, e.g. an attachment on its first download, is
-// fetched first, as [Fetcher.FetchPart] does. It returns
-// [ErrMessageNotFound] when none of the user's accounts has the message,
-// [ErrPartNotFound] when the message's view neither shows nor offers a
-// part at path, an error of [Fetcher.FetchPart], or a store's or
-// storage's error. The caller closes the content.
+// fetched first, as fetchPart does. It returns [ErrMessageNotFound] when
+// none of the user's accounts has the message, [ErrPartNotFound] when the
+// message's view neither shows nor offers a part at path, an error of
+// fetchPart, or a store's or storage's error. The caller closes the
+// content.
 //
 // DESIGN: The content is read without ctx's deadline, so a large download
 // to a slow client outlasts the time a request has for its work; the
 // store bounds a read, and closing the content stops it. Fetching keeps
 // ctx's deadline.
-func (r *Reader) Part(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (Part, io.ReadCloser, error) {
-	accountID, err := r.storage.UserMessageAccount(ctx, userID, messageID)
+func (s *Service) Part(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (Part, io.ReadCloser, error) {
+	message, err := s.storage.MemberMessage(ctx, userID, messageID)
 	if err != nil {
 		return Part{}, nil, err
 	}
-	root, ok, err := r.storage.MessageParts(ctx, accountID, messageID)
+	root, ok, err := s.storage.MessageParts(ctx, message.AccountID, message.ID)
 	if err != nil {
 		return Part{}, nil, fmt.Errorf("read message parts: %w", err)
 	}
@@ -240,37 +206,26 @@ func (r *Reader) Part(ctx context.Context, userID memberid.ID, messageID uuid.UU
 	}
 
 	read := context.WithoutCancel(ctx)
-	if part.BlobID != uuid.Nil() {
-		content, err := r.open(read, accountID, part)
-		if err == nil {
-			return part, content, nil
-		}
-		if !errors.Is(err, ErrNotStored) {
-			return Part{}, nil, err
-		}
-	}
-	if r.fetches == nil {
-		return Part{}, nil, fmt.Errorf("part %q: %w", part.ID, ErrNotStored)
+	content, err := s.open(read, message.AccountID, part)
+	if !errors.Is(err, ErrNotStored) {
+		return part, content, err
 	}
 	// Not stored yet, or the store lost it: fetching stores it again.
-	part, err = r.fetches.FetchPart(ctx, accountID, messageID, path)
+	part, err = s.fetchPart(ctx, message, path, part)
 	if err != nil {
 		return Part{}, nil, err
 	}
-	content, err := r.open(read, accountID, part)
-	if err != nil {
-		return Part{}, nil, err
-	}
-	return part, content, nil
+	content, err = s.open(read, message.AccountID, part)
+	return part, content, err
 }
 
 // open returns the stored content of part, of account accountID's
 // message, or [ErrNotStored] when it has none.
-func (r *Reader) open(ctx context.Context, accountID int64, part Part) (io.ReadCloser, error) {
+func (s *Service) open(ctx context.Context, accountID int64, part Part) (io.ReadCloser, error) {
 	if part.BlobID == uuid.Nil() {
 		return nil, fmt.Errorf("part %q: %w", part.ID, ErrNotStored)
 	}
-	content, err := r.store.Get(ctx, Ref{Account: accountID, ID: part.BlobID})
+	content, err := s.store.Get(ctx, Ref{Account: accountID, ID: part.BlobID})
 	if err != nil {
 		return nil, fmt.Errorf("get part %q: %w", part.ID, err)
 	}

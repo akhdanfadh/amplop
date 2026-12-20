@@ -12,42 +12,31 @@ import (
 	"uuid"
 )
 
-const getMessageProviderID = `-- name: GetMessageProviderID :one
-SELECT provider_message_id FROM messages
-WHERE connected_account_id = $1 AND id = $2
-`
-
-type GetMessageProviderIDParams struct {
-	ConnectedAccountID int64
-	ID                 uuid.UUID
-}
-
-func (q *Queries) GetMessageProviderID(ctx context.Context, arg GetMessageProviderIDParams) (string, error) {
-	row := q.db.QueryRow(ctx, getMessageProviderID, arg.ConnectedAccountID, arg.ID)
-	var provider_message_id string
-	err := row.Scan(&provider_message_id)
-	return provider_message_id, err
-}
-
-const getUserMessageAccount = `-- name: GetUserMessageAccount :one
-SELECT m.connected_account_id
+const getMemberMessage = `-- name: GetMemberMessage :one
+SELECT m.id, m.connected_account_id, m.provider_message_id
 FROM messages m
 JOIN connected_accounts a ON a.id = m.connected_account_id
 WHERE m.id = $1 AND a.user_id = $2
 `
 
-type GetUserMessageAccountParams struct {
+type GetMemberMessageParams struct {
 	ID     uuid.UUID
 	UserID int64
 }
 
-// The connected account of the user's message; no row when none of the
-// user's accounts has it.
-func (q *Queries) GetUserMessageAccount(ctx context.Context, arg GetUserMessageAccountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, getUserMessageAccount, arg.ID, arg.UserID)
-	var connected_account_id int64
-	err := row.Scan(&connected_account_id)
-	return connected_account_id, err
+type GetMemberMessageRow struct {
+	ID                 uuid.UUID
+	ConnectedAccountID int64
+	ProviderMessageID  string
+}
+
+// Where the user's message lives; no row when none of the user's accounts
+// has it.
+func (q *Queries) GetMemberMessage(ctx context.Context, arg GetMemberMessageParams) (GetMemberMessageRow, error) {
+	row := q.db.QueryRow(ctx, getMemberMessage, arg.ID, arg.UserID)
+	var i GetMemberMessageRow
+	err := row.Scan(&i.ID, &i.ConnectedAccountID, &i.ProviderMessageID)
+	return i, err
 }
 
 const listAccountsWithDueBodies = `-- name: ListAccountsWithDueBodies :many

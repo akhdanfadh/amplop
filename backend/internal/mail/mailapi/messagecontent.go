@@ -1,9 +1,7 @@
 package mailapi
 
 import (
-	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +14,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/util/memberid"
 )
 
 const (
@@ -33,20 +30,12 @@ const (
 // within about a minute, while a member waits for the message.
 const providerBusyRetry = 30 * time.Second
 
-// messageContentService reads members' messages' content, e.g.
-// [messagecontent.Reader].
-type messageContentService interface {
-	View(ctx context.Context, userID memberid.ID, messageID uuid.UUID, partURL messagecontent.PartURL) (messagecontent.View, error)
-	Body(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int, partURL messagecontent.PartURL) (messagecontent.HTMLBody, error)
-	Part(ctx context.Context, userID memberid.ID, messageID uuid.UUID, path []int) (messagecontent.Part, io.ReadCloser, error)
-}
-
 type messageContentHandler struct {
-	contents messageContentService
+	messageContent *messagecontent.Service
 }
 
-func registerMessageContent(api *httpapi.API, contents messageContentService) {
-	handler := messageContentHandler{contents: contents}
+func registerMessageContent(api *httpapi.API, messageContent *messagecontent.Service) {
+	handler := messageContentHandler{messageContent: messageContent}
 	registerMessageContentRead(api, handler)
 	registerMessageBodyRead(api, handler)
 	registerMessagePartRead(api, handler)
@@ -66,6 +55,11 @@ func messageContentProblem(err error) error {
 	case errors.Is(err, messagecontent.ErrMessageNotFound), errors.Is(err, messagecontent.ErrGone),
 		errors.Is(err, connectedaccount.ErrNotFound):
 		return messageNotFound()
+	// The member was deactivated after the session was checked.
+	case errors.Is(err, connectedaccount.ErrDeactivated):
+		return connectedAccountProblem(err)
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
+		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "The message can't be loaded until an administrator sets up a Google client.")
 	case errors.Is(err, messagecontent.ErrPartNotFound):
 		return httpapi.NewProblem(http.StatusNotFound, messagePartNotFoundType, "Part not found", "The message has no such part to show.")
 	case errors.Is(err, messagecontent.ErrTooLarge), errors.Is(err, messagecontent.ErrUnreadable),
@@ -97,14 +91,20 @@ func messageContentResponses(api *httpapi.API, notFound error) map[string]*huma.
 		example     error
 	}{
 		http.StatusNotFound:           {"The signed-in account has no such message, or its mail provider no longer has it.", messageContentProblem(notFound)},
-		http.StatusConflict:           {"The message's account needs reconnecting before its content can be fetched.", messageContentProblem(connectedaccount.ErrNeedsReconnect)},
 		http.StatusBadGateway:         {"The mail provider's answer is too large or cannot be read; asking again gives the same.", messageContentProblem(messagecontent.ErrUnreadable)},
-		http.StatusServiceUnavailable: {"The mail provider refuses requests for now.", mailProviderBusyProblem()},
+		http.StatusServiceUnavailable: {"The mail provider refuses requests for now, or took too long.", mailProviderBusyProblem()},
 	}
 	for status, example := range examples {
 		response := responses[strconv.Itoa(status)]
 		response.Description = example.description
 		response.Content[httpapi.ProblemContentType].Example = example.example
+	}
+
+	conflict := responses[strconv.Itoa(http.StatusConflict)]
+	conflict.Description = "The message's account needs reconnecting before its content can be fetched, or no Google client is configured to fetch it with. Content already stored needs neither."
+	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"needsReconnect":     {Value: messageContentProblem(connectedaccount.ErrNeedsReconnect)},
+		"gmailNotConfigured": {Value: messageContentProblem(connectedaccount.ErrNotConfigured)},
 	}
 	return responses
 }

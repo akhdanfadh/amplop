@@ -19,7 +19,6 @@ import (
 // OutgoingMessages, and only the jobs' one is left nil.
 var gmailFields = map[string]bool{
 	"mailjobs.Services.OutgoingMessages": true,
-	"mailjobs.Services.MessageBodies":    true,
 }
 
 // [New] sets every field of the services each role mounts, so no

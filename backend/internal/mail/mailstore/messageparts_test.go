@@ -14,7 +14,6 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/util/memberid"
 )
 
 // fakeContentJobs saves each content deletion job as rows of
@@ -396,33 +395,6 @@ func TestMessagePartsChecks(t *testing.T) {
 			assert.NoError(t, err, "the same row without its fault")
 		})
 	}
-}
-
-// A message's provider ID is read for its own account only.
-func TestMessageProviderID(t *testing.T) {
-	s := newMessagePartsTest(t)
-	message := s.save(t, "m1")[0]
-
-	id, err := s.db.MessageProviderID(t.Context(), s.account, message)
-	require.NoError(t, err)
-	assert.Equal(t, "m1", id)
-	_, err = s.db.MessageProviderID(t.Context(), s.other, message)
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-}
-
-// A message is found only through its own member's accounts.
-func TestUserMessageAccount(t *testing.T) {
-	s := newMessagePartsTest(t)
-	message := s.save(t, "m1")[0]
-	stranger := insertConnectingMember(t, s.conn, "stranger@example.com")
-
-	accountID, err := s.db.UserMessageAccount(t.Context(), memberid.From(s.member), message)
-	require.NoError(t, err)
-	assert.Equal(t, s.account, accountID)
-	_, err = s.db.UserMessageAccount(t.Context(), memberid.From(stranger), message)
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-	_, err = s.db.UserMessageAccount(t.Context(), memberid.From(s.member), uuid.New())
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
 }
 
 // A part's blob is named once: a later save keeps the first and returns

@@ -2,12 +2,14 @@ package mailapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 )
 
@@ -24,7 +26,15 @@ type shownBody struct {
 	URL       string  `json:"url" doc:"html: the body, sanitized, with remote images left out, for a frame. text: the whole text as a file."`
 	RemoteURL *string `json:"remoteUrl" nullable:"true" doc:"html: the body with its remote images loaded. Null for text."`
 	Text      *string `json:"text" nullable:"true" doc:"text: the text, its start only when clipped. Null for html."`
-	Clipped   bool    `json:"clipped" doc:"Whether text holds only the start of a long text, about its first 100 KB; url has the rest. False for html."`
+	Clipped   bool    `json:"clipped"`
+}
+
+// TransformSchema describes clipped with [messagecontent.TextClip].
+func (shownBody) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["clipped"].Description = fmt.Sprintf(
+		"Whether text holds only the start of a long text, its first %d KiB; url has the rest. False for html.",
+		messagecontent.TextClip>>10)
+	return s
 }
 
 type messageAttachment struct {
@@ -47,14 +57,14 @@ func registerMessageContentRead(api *httpapi.API, handler messageContentHandler)
 		Summary:     "Get Message Content",
 		Tags:        []string{tagMessages},
 		Description: "Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. " +
-			"Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.",
+			"Content not stored yet, e.g. of a message older than the " + httpapi.Span(mailsync.Window) + " kept in the background, is fetched from the mail provider first, which can take a few seconds.",
 		Responses: messageContentResponses(api, messagecontent.ErrMessageNotFound),
 	}, handler.handleGetMessageContent)
 }
 
 func (h messageContentHandler) handleGetMessageContent(ctx context.Context, in *messageInput) (*httpapi.Output[messageContent], error) {
 	urls := messageURLs{id: in.ID}
-	view, err := h.contents.View(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, urls.part)
+	view, err := h.messageContent.View(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, urls.part)
 	if err != nil {
 		return nil, messageContentProblem(err)
 	}

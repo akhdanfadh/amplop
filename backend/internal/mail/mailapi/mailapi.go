@@ -10,6 +10,7 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // Each of mail's operations lists one of these tags, or the kit's
@@ -31,7 +32,7 @@ type Services struct {
 	ConnectedAccounts *connectedaccount.Service
 	OutgoingMessages  outgoingMessageService
 	Syncs             *mailsync.Service
-	MessageContent    messageContentService
+	MessageContent    *messagecontent.Service
 	Conversations     *conversation.Service
 	Search            searchService
 	Labels            *label.Service

@@ -153,7 +153,6 @@ components:
   # package directly under testkit, the kits that serve several packages'
   # tests and know no feature.
   googleemulator:      { in: internal/mail/provider/google/googleemulator }
-  messagecontenttest:  { in: internal/mail/messagecontent/messagecontenttest }
   postgrestest:        { in: internal/infra/postgres/postgrestest }
   searchtest:          { in: internal/mail/search/searchtest }
   servertest:          { in: internal/server/servertest }
@@ -303,9 +302,6 @@ deps:
 
   googleemulator:
     canUse: [docker, testcontainers, testify]
-  messagecontenttest:
-    mayDependOn: [mail-rules]
-    canUse: [testify]
   postgrestest:
     mayDependOn: [testkit]
     canUse: [pgx, testcontainers, testify]

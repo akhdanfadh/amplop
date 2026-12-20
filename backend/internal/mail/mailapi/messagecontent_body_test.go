@@ -20,7 +20,7 @@ import (
 
 // bodyAPI adds a test operation that answers with [messageBody] of body
 // under remote, as a frame loads it.
-func bodyAPI(body io.Reader, remote messagecontent.Remote) *httpapi.API {
+func bodyAPI(body io.ReadCloser, remote messagecontent.Remote) *httpapi.API {
 	a := newAPI(discard, nil, Services{})
 	huma.Register(a.Public(), huma.Operation{
 		OperationID: "getTestBody",
@@ -68,11 +68,13 @@ func TestMessageBody(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
+			content := &closeNoter{Reader: strings.NewReader(html)}
 
-			bodyAPI(strings.NewReader(html), c.remote).Handler().ServeHTTP(response, frameRequest())
+			bodyAPI(content, c.remote).Handler().ServeHTTP(response, frameRequest())
 
 			require.Equal(t, http.StatusOK, response.Code)
 			assert.Equal(t, c.body, response.Body.String())
+			assert.True(t, content.closed, "the store's stream is closed")
 			header := response.Header()
 			assert.Equal(t, "text/html; charset=utf-8", header.Get("Content-Type"))
 			assert.Equal(t, "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; "+
@@ -81,7 +83,6 @@ func TestMessageBody(t *testing.T) {
 			// One value: a second X-Frame-Options would make browsers refuse the frame.
 			assert.Equal(t, []string{"SAMEORIGIN"}, header.Values("X-Frame-Options"))
 			assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
-			assert.Equal(t, "no-store", header.Get("Cache-Control"))
 		})
 	}
 }
@@ -90,11 +91,12 @@ func TestMessageBody(t *testing.T) {
 // frame refuses, not a message cut short.
 func TestMessageBodyReadError(t *testing.T) {
 	response := httptest.NewRecorder()
+	content := &closeNoter{Reader: iotest.ErrReader(errors.New("store failed"))}
 
-	bodyAPI(iotest.ErrReader(errors.New("store failed")), messagecontent.RemoteBlocked).Handler().
-		ServeHTTP(response, frameRequest())
+	bodyAPI(content, messagecontent.RemoteBlocked).Handler().ServeHTTP(response, frameRequest())
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
+	assert.True(t, content.closed, "the store's stream is closed")
 	assert.Equal(t, httpapi.ProblemContentType, response.Header().Get("Content-Type"))
 	assert.Equal(t, []string{"DENY"}, response.Header().Values("X-Frame-Options"))
 }
