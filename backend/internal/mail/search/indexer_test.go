@@ -56,7 +56,7 @@ func (m *indexMemory) IndexSources(_ context.Context, owner int64, ids []uuid.UU
 	return out, nil
 }
 
-func (m *indexMemory) Read(_ context.Context, _ int64, messageID uuid.UUID, _ messagecontent.TextLimits) (messagecontent.MessageTexts, error) {
+func (m *indexMemory) Texts(_ context.Context, _ int64, messageID uuid.UUID, _ messagecontent.TextLimits) (messagecontent.MessageTexts, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {

@@ -504,7 +504,7 @@ connected, and fetch only the messages made for the purpose:
    `attachmentId`, and save the answer under `recorded`.
 4. Add a case to `receivedpart_test.go` saying what the answer shows.
 
-[Message parts](backend/README.md#message-parts) lists what the
+The comments in `receivedpart.go`, beside that test, say what the
 recordings showed about Gmail.
 
 ## Changing the API

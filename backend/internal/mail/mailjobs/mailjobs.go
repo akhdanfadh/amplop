@@ -6,7 +6,6 @@
 package mailjobs
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 
@@ -15,12 +14,13 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
-// fills it, beside mailapi.Services. A nil field other than Syncs leaves
-// its part of a workflow out, e.g. in tests, or a Gmail one without a
-// Google client.
+// fills it, beside mailapi.Services. A nil field other than Syncs and
+// MessageContent leaves its part of a workflow out, e.g. in tests, or a
+// Gmail one without a Google client.
 type Services struct {
 	// Accounts cleans up connect states and, while it offers Gmail, revokes
 	// disconnected accounts' tokens; the worker then takes runs from
@@ -32,12 +32,13 @@ type Services struct {
 	// check, so with Accounts offering Gmail a nil Syncs fails the first
 	// run.
 	Syncs *mailsync.Service
-	// MessageContent is the store the content deletions delete from.
-	MessageContent        contentStore
-	MessageContentCleanup expired
-	// MessageBodies fetches messages' bodies in the background, for the
-	// accounts the minute's body schedule finds them due.
-	MessageBodies bodyFetches
+	// ContentStore is the store the content deletions delete from.
+	ContentStore contentStore
+	// MessageContent cleans up content no message uses and, while Accounts
+	// offers Gmail, fetches messages' bodies in the background, for the
+	// accounts the minute's body schedule finds them due. Register does not
+	// check the second, as for Syncs.
+	MessageContent *messagecontent.Service
 	// SearchIndex keeps members' search indexes in step with their mail.
 	SearchIndex searchIndex
 	// SearchRebuild rebuilds members' search indexes, when asked and
@@ -69,29 +70,34 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := addConnectStateCleanup(w, services.Accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addUnusedContentCleanup(w, services.MessageContentCleanup); err != nil {
+	if err := addUnusedContentCleanup(w, services.MessageContent); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	// Elsewhere the sync schedule an earlier start may have saved is
-	// deleted, so no run fires for a workflow this worker lacks.
+	// Elsewhere the schedules an earlier start may have saved are deleted,
+	// so no run fires for a workflow this worker lacks.
 	if offersGmail {
 		if err := registerSyncSchedule(w, services.Syncs); err != nil {
 			return fmt.Errorf("schedule sync: %w", err)
 		}
-	} else if err := w.RemoveSchedule(syncSchedule); err != nil {
-		return fmt.Errorf("schedule sync: %w", err)
-	}
-	if err := registerMessageBodiesSchedule(w, services.MessageBodies, logger); err != nil {
-		return fmt.Errorf("schedule message bodies: %w", err)
+		if err := registerMessageBodiesSchedule(w, services.MessageContent, logger); err != nil {
+			return fmt.Errorf("schedule message bodies: %w", err)
+		}
+	} else {
+		if err := w.RemoveSchedule(syncSchedule); err != nil {
+			return fmt.Errorf("schedule sync: %w", err)
+		}
+		if err := w.RemoveSchedule(messageBodiesSchedule); err != nil {
+			return fmt.Errorf("schedule message bodies: %w", err)
+		}
 	}
 	if err := registerSearchRebuild(w, services.SearchRebuild, waits.SearchRetries, logger); err != nil {
 		return fmt.Errorf("schedule search rebuild: %w", err)
 	}
 
-	if err := registerContentDeletion(w, services.MessageContent, waits.ContentRetries, logger); err != nil {
+	if err := registerContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
 		return err
 	}
-	if err := registerAccountContentDeletion(w, services.MessageContent, waits.ContentRetries, logger); err != nil {
+	if err := registerAccountContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
 		return err
 	}
 	if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
@@ -99,8 +105,8 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	}
 	if offersGmail {
 		registerSync(w, services.Syncs, waits.SyncRetries, logger)
+		registerMessageBodies(w, services.MessageContent, logger)
 	}
-	registerMessageBodies(w, services.MessageBodies, logger)
 	if err := registerSearch(w, services.SearchIndex, waits.SearchRetries, logger); err != nil {
 		return err
 	}
@@ -112,14 +118,6 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	}
 	registerAccountRemoval(w, services.Accounts, waits.RevokeRetries, logger)
 	return w.Listen(googleQueue)
-}
-
-// expired deletes one bounded batch of a feature's expired rows, e.g.
-// messagecontent.Cleanup.
-type expired interface {
-	// DeleteExpired returns how many rows it deleted and whether more may
-	// remain.
-	DeleteExpired(ctx context.Context) (int, bool, error)
 }
 
 // Queues group workflows that share a limit. Enqueuers name them, so they

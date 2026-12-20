@@ -13,6 +13,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"amplop/internal/testkit/deployimage"
+	"amplop/internal/util/sensitive"
 )
 
 // testArgs are the compose files' command.
@@ -74,7 +75,7 @@ func testSettings() Settings {
 	return Settings{
 		Endpoint:        testEndpoint,
 		AccessKeyID:     testAccessKeyID,
-		SecretAccessKey: testSecretAccessKey,
+		SecretAccessKey: sensitive.NewText(testSecretAccessKey),
 		Bucket:          newBucketName(),
 	}
 }

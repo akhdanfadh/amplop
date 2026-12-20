@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  emulate@0.13.0: 797593fb72b43a21bf7ddd1184aa0fd87f1be14c80b66827adb9636928238224
+  emulate@0.13.0: e21e78584e2d09866d44825abfb450805d65111d71168086507c7f78a9778a85
 
 importers:
 
@@ -190,7 +190,7 @@ importers:
     dependencies:
       emulate:
         specifier: 0.13.0
-        version: 0.13.0(patch_hash=797593fb72b43a21bf7ddd1184aa0fd87f1be14c80b66827adb9636928238224)
+        version: 0.13.0(patch_hash=e21e78584e2d09866d44825abfb450805d65111d71168086507c7f78a9778a85)
 
 packages:
 
@@ -214,7 +214,7 @@ snapshots:
 
   commander@14.0.3: {}
 
-  emulate@0.13.0(patch_hash=797593fb72b43a21bf7ddd1184aa0fd87f1be14c80b66827adb9636928238224):
+  emulate@0.13.0(patch_hash=e21e78584e2d09866d44825abfb450805d65111d71168086507c7f78a9778a85):
     dependencies:
       commander: 14.0.3
       picocolors: 1.1.1

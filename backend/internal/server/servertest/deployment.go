@@ -202,7 +202,7 @@ func newStores(ctx context.Context) (prefix, bucket string, deleteIndexes func()
 	if _, err := s3.Open(ctx, s3.Settings{
 		Endpoint:        systems.store,
 		AccessKeyID:     storeAccessKeyID,
-		SecretAccessKey: storeSecretAccessKey,
+		SecretAccessKey: sensitive.NewText(storeSecretAccessKey),
 		Bucket:          bucket,
 	}); err != nil {
 		return "", "", nil, fmt.Errorf("create the test's bucket: %w", err)

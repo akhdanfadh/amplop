@@ -16,7 +16,7 @@ export const ResponseMessageContent = zod.object({
   "url": zod.string().describe('Downloads it.')
 })).describe('Parts offered as downloads, in message order: files, and images the HTML does not show.'),
   "bodies": zod.array(zod.object({
-  "clipped": zod.boolean().describe('Whether text holds only the start of a long text, about its first 100 KB; url has the rest. False for html.'),
+  "clipped": zod.boolean().describe('Whether text holds only the start of a long text, its first 102 KiB; url has the rest. False for html.'),
   "partId": zod.string().describe('The part\'s place in the message.'),
   "remoteUrl": zod.string().nullable().describe('html: the body with its remote images loaded. Null for text.'),
   "text": zod.string().nullable().describe('text: the text, its start only when clipped. Null for html.'),

@@ -2,7 +2,7 @@
 
 `mailsync` keeps amplop's copy of each connected account's mail metadata and mailboxes equal to its provider's; the provider stays authoritative, so a message gone there is deleted here.
 Its one `Service` answers a member's request to sync now, reports where each account's sync stands, picks the accounts the minute's schedule syncs, and runs each step of a full sync or a poll.
-It also writes what a member changed at the provider: `UpdateMessages` the messages a conversation action changed, and `RefreshMailboxes` the mailboxes after a label change.
+It also writes for other features: `UpdateMessages` the messages a conversation action changed at the provider, `RefreshMailboxes` the mailboxes after a label change, and `MarkBodyFailed` when fetching a message's content last failed for good.
 Three other packages do the rest: `mailjobs` runs those steps in order as DBOS workflows, `mailstore` implements `Storage` on PostgreSQL, and `provider/google` implements `Provider` for Gmail.
 The backend README's [Synchronization](../../../README.md#synchronization) and [Synchronized mail](../../../README.md#synchronized-mail) say what an operator sees: the workflows, the schedule, the tables, the retries, and the log lines.
 
@@ -62,7 +62,7 @@ The others take none; `DeleteEarlier`'s comment says why.
 ## Why it works this way
 
 **One lock, at READ COMMITTED.**
-Every write of an account's mail goes through `Storage.UpdateSyncedMail`, which locks the account's sync state before any of its mail rows, then passes the locked state to a rule that returns the change to write.
+Every write of an account's mail but one ("A failed body is marked without the lock", below) goes through `Storage.UpdateSyncedMail`, which locks the account's sync state before any of its mail rows, then passes the locked state to a rule that returns the change to write.
 Sync's steps write this way, and so do label changes and conversation actions, through `RefreshMailboxes` and `UpdateMessages`, so one account's writes run one after another without `SERIALIZABLE`'s retries.
 Both take the access token from their caller, which took one for its own provider calls within the request's budget, and both keep the sync state as they found it.
 The lock order every transaction follows, and why READ COMMITTED, is in `internal/infra/postgres/doc.go`.
@@ -106,6 +106,10 @@ Its probes run at most `probeConcurrency` at once, each read within `probeTimeou
 A quiet account is confirmed by its own one-row statement right after its probe, under the run's budget, only forward and only while the account is still complete at the probed position with no failure.
 A confirmation that fails or that the budget cuts short is logged as `sync confirmation skipped` and skipped: the next minute's probe confirms the account again, and the accounts this run found due still start.
 Failing the run instead would hold back every account's sync for one account's bookkeeping.
+
+**A failed body is marked without the lock.**
+`MarkBodyFailed` is the one write of a message that goes around `Storage.UpdateSyncedMail`: a single statement that sets `body_failed_at`.
+Synchronization neither reads nor writes that column, and a mark on a message deleted meanwhile changes no row, so there is nothing to hold a sync back for.
 
 **The window reaches back to the oldest stored message.**
 A full sync copies `Window` back, or from just before the oldest message the copy holds when that is older (`windowStart` says why).

@@ -56,13 +56,6 @@ type MessageBodiesOutput struct {
 	Failed int
 }
 
-// bodyFetches picks the accounts whose bodies are due and fetches them,
-// e.g. [messagecontent.Fetcher].
-type bodyFetches interface {
-	DueAccounts(ctx context.Context) ([]int64, error)
-	FetchDue(ctx context.Context, accountID int64) (messagecontent.Batch, error)
-}
-
 // bodyStep is one batch's recorded result: the batch, and whether the
 // account's provider work has stopped, e.g. it needs a reconnect.
 type bodyStep struct {
@@ -77,14 +70,10 @@ func messageBodiesDeduplication(accountID int64) string {
 	return "message-bodies-" + strconv.FormatInt(accountID, 10)
 }
 
-// registerMessageBodies registers the body fetch workflow with bodies, or
-// nothing when bodies is nil, as when no Google client is configured.
-func registerMessageBodies(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) {
-	if bodies == nil {
-		return
-	}
+// registerMessageBodies registers the body fetch workflow with messageContent.
+func registerMessageBodies(w *dbosutil.Worker, messageContent *messagecontent.Service, logger *slog.Logger) {
 	run := func(ctx dbos.Context, input MessageBodiesInput) (MessageBodiesOutput, error) {
-		return runMessageBodies(ctx, bodies, input, logger)
+		return runMessageBodies(ctx, messageContent, input, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(messageBodiesWorkflow))
 }
@@ -93,13 +82,13 @@ func registerMessageBodies(w *dbosutil.Worker, bodies bodyFetches, logger *slog.
 // per step, until none are due, the account's provider work stops, or
 // [maxBodyBatches] ran. It returns what it did, and a batch's error,
 // logged to logger, which ends the run: the next minute's body schedule
-// starts another.
-// It returns the context's error when the worker is stopping.
-func runMessageBodies(ctx dbos.Context, bodies bodyFetches, input MessageBodiesInput, logger *slog.Logger) (MessageBodiesOutput, error) {
-	var output MessageBodiesOutput
-	for range maxBodyBatches {
+// starts another. It returns the context's error when the worker is
+// stopping.
+func runMessageBodies(ctx dbos.Context, messageContent *messagecontent.Service, input MessageBodiesInput, logger *slog.Logger) (MessageBodiesOutput, error) {
+	var steps []bodyStep
+	for runsOn(steps) {
 		step, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (bodyStep, error) {
-			batch, err := bodies.FetchDue(stepCtx, input.AccountID)
+			batch, err := messageContent.FetchDue(stepCtx, input.AccountID)
 			// An account that needs a reconnect, or went, ends the run as the
 			// sync's would; the sync records why.
 			if err != nil && stepCtx.Err() == nil && mailsync.EndingOf(err) != mailsync.EndingRetry {
@@ -111,40 +100,51 @@ func runMessageBodies(ctx dbos.Context, bodies bodyFetches, input MessageBodiesI
 			if ctx.Err() == nil {
 				logger.WarnContext(ctx, "message body fetch failed", "account_id", input.AccountID, "err", err)
 			}
-			return output, err
+			return bodiesOutput(steps), err
 		}
+		steps = append(steps, step)
+	}
+	return bodiesOutput(steps), nil
+}
+
+// runsOn reports whether a run whose batches so far are steps takes
+// another.
+func runsOn(steps []bodyStep) bool {
+	if len(steps) == 0 {
+		return true
+	}
+	last := steps[len(steps)-1]
+	return len(steps) < maxBodyBatches && !last.Stopped && last.Batch.More
+}
+
+// bodiesOutput returns what a run whose batches were steps did.
+func bodiesOutput(steps []bodyStep) MessageBodiesOutput {
+	var output MessageBodiesOutput
+	for _, step := range steps {
 		output.Saved += step.Batch.Saved
 		output.Failed += step.Batch.Failed
-		if step.Stopped || !step.Batch.More {
-			break
-		}
 	}
-	return output, nil
+	return output
 }
 
 // registerMessageBodiesSchedule registers the workflow that starts the
-// body fetches bodies picks, and schedules it every minute; with bodies
-// nil, as when no Google client is configured, it deletes the schedule
-// instead, which an earlier start may have saved. It returns DBOS's error
-// saving or deleting the schedule.
+// body fetches messageContent picks, and schedules it every minute. It returns
+// DBOS's error saving the schedule.
 //
 // DESIGN: A schedule of its own, not a step of the sync schedule's run,
 // whose success is the heartbeat that tells members syncing works: body
 // work that stalls, e.g. behind a lock on message_parts, must not make
 // healthy syncing look stopped.
-func registerMessageBodiesSchedule(w *dbosutil.Worker, bodies bodyFetches, logger *slog.Logger) error {
-	if bodies == nil {
-		return w.RemoveSchedule(messageBodiesSchedule)
-	}
+func registerMessageBodiesSchedule(w *dbosutil.Worker, messageContent *messagecontent.Service, logger *slog.Logger) error {
 	run := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (int, error) {
-		return startDueBodies(ctx, bodies, logger)
+		return startDueBodies(ctx, messageContent, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), run, dbos.WithWorkflowName(messageBodiesScheduleWorkflow))
 	return w.AddSchedule(messageBodiesScheduleSpec)
 }
 
 // startDueBodies starts a body fetch on [googleQueue] for each account
-// bodies picks, keeping one queued or running, as steps of the schedule
+// messageContent picks, keeping one queued or running, as steps of the schedule
 // run ctx, and returns how many it asked for. It returns the error
 // picking, logged to logger; an enqueue that fails is logged and the rest
 // go on. Either is left for the next minute's run.
@@ -153,9 +153,9 @@ func registerMessageBodiesSchedule(w *dbosutil.Worker, bodies bodyFetches, logge
 // saved with each page: bodies never share the account's pace with a full
 // sync's copy, and a quiet account, which gets no sync run, still has a
 // run that ended at its limit or failed started again within a minute.
-func startDueBodies(ctx dbos.Context, bodies bodyFetches, logger *slog.Logger) (int, error) {
+func startDueBodies(ctx dbos.Context, messageContent *messagecontent.Service, logger *slog.Logger) (int, error) {
 	accounts, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
-		return bodies.DueAccounts(stepCtx)
+		return messageContent.DueAccounts(stepCtx)
 	}, dbos.WithStepName("pick due bodies"))
 	if err != nil {
 		if ctx.Err() == nil {

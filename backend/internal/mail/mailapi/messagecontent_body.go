@@ -2,11 +2,14 @@ package mailapi
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
+	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/messagecontent"
 )
 
@@ -38,9 +41,9 @@ const (
 )
 
 // messageBody returns the response that sends html, a stored HTML part, as the
-// sanitized document the message view shows in its iframe, under policy. It
-// returns the error that stopped reading html. The operation that returns it
-// lists [httpapi.FetchDestIframe] under [httpapi.FetchDestKey].
+// sanitized document the message view shows in its iframe, under policy, and
+// closes html. It returns the error that stopped reading html. The operation
+// that returns it lists [httpapi.FetchDestIframe] under [httpapi.FetchDestKey].
 //
 // DESIGN: the body has a URL of its own rather than the iframe's srcdoc: a
 // srcdoc document takes the web app's policy, which refuses the message's
@@ -48,7 +51,8 @@ const (
 // the answer starts, so a store that fails midway gets an error answer, which
 // the view shows as a failure, rather than a message cut short that reads as
 // complete; the copy is about the size of the stored HTML.
-func messageBody(html io.Reader, policy messagecontent.Policy) (*huma.StreamResponse, error) {
+func messageBody(html io.ReadCloser, policy messagecontent.Policy) (*huma.StreamResponse, error) {
+	defer html.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	var body bytes.Buffer
 	if _, err := messagecontent.Sanitize(&body, html, policy); err != nil {
 		return nil, err
@@ -67,4 +71,48 @@ func messageBody(html io.Reader, policy messagecontent.Policy) (*huma.StreamResp
 		// A failed write means the browser left; there is no one to tell.
 		_, _ = ctx.BodyWriter().Write(body.Bytes())
 	}}, nil
+}
+
+// remoteAllowed is the remote query value that loads remote images.
+const remoteAllowed = "allowed"
+
+type messageBodyInput struct {
+	ID     uuid.UUID `path:"id" format:"uuid" doc:"Message ID from a conversation."`
+	Part   partPlace `path:"part" doc:"The body's partId from the message's content."`
+	Remote string    `query:"remote" enum:"blocked,allowed" default:"blocked" doc:"allowed loads the remote images the body refers to, telling their sender the message was read; blocked leaves them out."`
+}
+
+func registerMessageBodyRead(api *httpapi.API, handler messageContentHandler) {
+	responses := messageContentResponses(api, messagecontent.ErrPartNotFound)
+	responses["200"] = &huma.Response{
+		Description: "The body as an HTML document, sanitized: no script, form, or frame, and only the images allowed. Its Content-Security-Policy refuses anything else.",
+		Content:     map[string]*huma.MediaType{"text/html": {Schema: &huma.Schema{Type: huma.TypeString}}},
+	}
+	huma.Register(api.Member(), huma.Operation{
+		OperationID: "getMessageBody",
+		Method:      http.MethodGet,
+		Path:        messagesPath + "/{id}/bodies/{part}",
+		Summary:     "Get Message Body",
+		Tags:        []string{tagMessages},
+		Description: "Returns an HTML body of one of the signed-in account's messages as a document for a frame on amplop's own pages; its url in the message's content names it. " +
+			"Only a frame loads it.",
+		Metadata: map[string]any{
+			httpapi.FetchDestKey: []string{httpapi.FetchDestIframe},
+		},
+		Responses: responses,
+	}, handler.handleGetMessageBody)
+}
+
+func (h messageContentHandler) handleGetMessageBody(ctx context.Context, in *messageBodyInput) (*huma.StreamResponse, error) {
+	urls := messageURLs{id: in.ID}
+	body, err := h.messageContent.Body(ctx, httpapi.CallerFrom(ctx).MemberID, in.ID, parsePartPath(in.Part), urls.part)
+	if err != nil {
+		return nil, messageContentProblem(err)
+	}
+	policy := body.Policy
+	policy.Remote = messagecontent.RemoteBlocked
+	if in.Remote == remoteAllowed {
+		policy.Remote = messagecontent.RemoteAllowed
+	}
+	return messageBody(body.Content, policy)
 }

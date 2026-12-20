@@ -538,43 +538,31 @@ its fetch has not failed for good in the last day (`body_failed_at`).
 
 The workflow `amplop.message-bodies-schedule` runs at the start of every
 minute, in UTC (the schedule `amplop.message-bodies.minutely`), and its
-step `pick due bodies` (`messagecontent.Fetcher.DueAccounts`) makes one
+step `pick due bodies` (`messagecontent.Service.DueAccounts`) makes one
 query for the accounts whose member is active, which need no reconnect,
 whose full sync is `complete`, and which have a message needing its body.
-The rule's policy is Go's: the window (`mailsync.Window`), the day's
-skip, and the mailboxes left out (`mailsync.MetadataOnlyRoles`), which
-the queries take as parameters.
 For each, it enqueues `amplop.message-bodies`, keeping one already queued
 or running (its deduplication ID, `message-bodies-<account ID>`); its
 output is how many it asked for. Bodies so wait for an account's first
 copy, which with the whole pace fills the mail list up to four times as
 fast. A later full sync, after Gmail dropped the account's history, can
 start while a body run is going; the run keeps on, sharing the pace
-(amplop accepts this). The accounts are found from their data
-each minute, not from events: a quiet account, which gets no sync run,
-still has a run that ended at its limit or failed, or a message whose day
-passed, picked up within a minute. A pick that fails fails the run, and
+(amplop accepts this). A pick that fails fails the run, and
 an enqueue that fails is skipped; they log `message body check failed`
 or `message body fetch not started`, and the next minute tries again.
-The schedule is apart from the sync schedule, whose successful runs tell
-members that syncing works (`syncStopped`, [Connected
-accounts](#connected-accounts)), so body work that stalls, e.g. behind a
-lock, never makes syncing look stopped.
 
-Each step, `fetch bodies` (`Fetcher.FetchDue`), takes an access token and
-the 20 newest messages that need their body, asked again each step, so
-mail arriving during a long fetch goes first. It fetches them one at a
+Each step, `fetch bodies` (`Service.FetchDue`), takes an access token and
+the 20 newest messages that need their body. It fetches them one at a
 time with `messages.get` in full format (60 units, on the account's pace
-that sync's fetches share: about 80 messages a minute), reads each part
-tree ([Message parts](#message-parts)), fetches a text part Gmail sends
-by `attachmentId` on its own, and saves the message as the
-[message content store](#message-content-store) describes. A message
-Gmail no longer has (404 or 410), whose answer passes 16 MiB, which
-Gmail refuses (a 4xx other than 401, 403, 408, or 429), whose answer
-does not decode or has no value, or with over 1,000 parts records
-`body_failed_at`, logs `message body fetch failed` with its `message_id`,
-and the step goes on; one synchronization deleted meanwhile is passed
-over. Any other error, e.g. Gmail's rate limits or a 5xx past their
+that sync's fetches share: about 80 messages a minute), fetches a text
+part Gmail sends by `attachmentId` on its own, and saves the message.
+[`messagecontent`'s README](internal/mail/messagecontent/README.md) says
+how. A message Gmail no longer has (404 or 410), whose answer passes
+16 MiB, which Gmail refuses (a 4xx other than 401, 403, 408, or 429),
+whose answer does not decode or has no value, or with over 1,000 parts
+records `body_failed_at`, logs `message body fetch failed` with its
+`message_id`, and the step goes on; one synchronization deleted meanwhile
+is passed over. Any other error, e.g. Gmail's rate limits or a 5xx past their
 retries, a network failure, or the store or database down, concerns the
 whole account: it ends the run, logged as `message body fetch failed`
 with the `account_id`, without retries, and the next minute starts
@@ -720,7 +708,8 @@ other inline script runs. Nothing in the policy names a part of the web
 app's code: whatever the build's shell holds is allowed, and the web app
 keeps to the rest. A message body is the exception to `DENY`: the web
 app frames it, so it sends `SAMEORIGIN` and a policy of its own (see
-[Showing HTML](#showing-html)). Other API responses get no
+[`messagecontent`'s README](internal/mail/messagecontent/README.md#a-strangers-html)).
+Other API responses get no
 Content-Security-Policy; Huma's docs page at `/api/v0/docs` sets its
 own, since it loads scripts from unpkg.com. HTTPS-only (HSTS) is the
 proxy's header, because Go itself serves plain HTTP. `web/AGENTS.md`,
@@ -1006,90 +995,15 @@ volume, and their gRPC ports) let anyone who reaches them read and write,
 so only the S3 port is published, to this machine only, and the deployment
 keeps SeaweedFS on a network of its own with amplop.
 
-What describes the content is in PostgreSQL's `message_parts`: one row
-per MIME part of each message whose content was fetched, a message having
-rows for all its parts or none. A row keeps the part's place in the tree
-(`path`, the index of each part on the way down from the top part),
-Gmail's `partId`, media type, charset, file name, size, disposition,
-`Content-ID`, a `multipart/related` part's `start`, its kind (see
-[Message parts](#message-parts)), and the blob ID its bytes are stored
-under: at once for a text part, and for an attachment or inline part once
-a member first asks for it. The blob ID is JMAP's `blobId` (RFC 8621,
-section 4.1.4), not the part's `Content-ID`, which is `mime_content_id`.
-Rows reference their message with the account,
-deleted with it.
+The rows that name the content, how it is written and deleted, and how it
+is shown are in
+[`internal/mail/messagecontent/README.md`](internal/mail/messagecontent/README.md).
+The `s3` package alone builds the object keys,
+`accounts/<account ID>/<blob ID>`, so keys hold no addresses, subjects,
+or file names.
 
-`messagecontent.Contents.Save` writes a message's content in this
-order, since the store and PostgreSQL share no transaction:
-
-1. Store each text part's content under a new random blob ID.
-2. Save the rows in one transaction (`SaveMessageParts`), which locks the
-   account's sync state first, as every write to its mail does, so a
-   sync write deleting the message waits for it rather than deadlocking.
-   A message whose parts are saved already keeps them.
-
-So a row never names content that was never stored. A failure between the
-two, or two saves of one message racing before either commits, leaves
-content no row names, which the [cleanup](#scheduled-cleanup) sweeps at
-its first daily run after the content is a day old; a save gives up after
-an hour, so none in progress outlasts that margin. The hour is the
-client's: in the rare case that a commit lands later still, e.g. after a
-database outage, a row may name a blob the sweep deleted, which opening
-the message repairs as below. A retry before the rows commit stores the
-content again under new IDs: a job's step output may hold no mail, so the
-IDs cannot be recorded before the fetch that tells how many parts there
-are. Saving a message whose rows are saved stores its content again under
-the IDs they name. A row naming content the store no longer has, e.g.
-after a lost volume, reads as not stored: fetching the message again and
-saving it puts the content back under the same ID. So a lost volume
-refills message by message as members open mail, not all at once in the
-background. Deleting goes the other way: rows first, then content.
-[Content deletion](#content-deletion) deletes the blobs deleted messages'
-rows named, after their transaction commits, and a disconnected account's
-whole key prefix after the disconnect commits.
-
-Content arrives through `messagecontent.Fetcher`, in three ways:
-
-- [Message bodies](#message-bodies) fetches recent mail in the
-  background.
-- `FetchMessage` fetches one message as when a member opens it: whatever
-  its date or mailbox, and even when its background fetch failed. Saved
-  rows stay, so fetching again only puts back text the store lost.
-- `FetchPart` fetches an attachment or inline part on first request, or
-  any part whose content the store lost. A fresh `messages.get` (60
-  units) gives the part's bytes when Gmail sends them in the answer, or
-  else its `attachmentId`, since Gmail does not promise an old one keeps
-  working, and none is ever taken from a request; then
-  `messages.attachments.get` (20 units more, answers up to 64 MiB)
-  returns them. A text part's are converted to UTF-8. `Contents.SavePart`
-  stores them first, then names the blob in the part's row in a
-  transaction that locks the account's sync state. A row that names a
-  blob already keeps it, leaving the other copy to the sweep.
-
-Code reaches the store through `messagecontent.Store`, never the SDK. A
-`Ref` names one content: the connected account it came from and a blob
-ID, which PostgreSQL keeps. The `s3` package alone builds object keys from
-it, `accounts/<account ID>/<blob ID>`, so keys hold no addresses,
-subjects, or file names. The rules every caller relies on:
-
-- `Put` takes content it can seek in, e.g. a `bytes.Reader` or an open
-  file, and stores it from the current offset to the end. A repeated
-  `Put` replaces the content, so a retried job may repeat it. After an
-  error the object holds the old content or all of the new, never part
-  of either, e.g. when an upload was stored but its answer lost; call
-  `Put` again until it succeeds.
-- `Get` returns a stream the caller closes, or `ErrNotStored` when the
-  object is missing. That can happen while a row still names the content,
-  e.g. after a lost volume: fetch the content from the provider again.
-- `Delete` takes refs, `DeleteAccount` removes an account's whole prefix,
-  and `ListOlder` yields the refs last written before a time, for a sweep
-  of content no row names. SeaweedFS keeps those times to the second.
-
-`Put` needs content it can seek in because, over plain `http`, the SDK
-reads the body once to sign its SHA-256 and again to send it, and seeks
-back to retry. SeaweedFS refuses a body that does not match the signed
-hash, so an upload is never stored corrupted or in part.
-
+An upload is signed with its content's SHA-256, and SeaweedFS refuses one
+that does not match, so content is never stored corrupted or in part.
 That does not protect against someone who can change the traffic. Over
 plain `http` nothing authenticates downloads, listings, or the store's
 answers, nor headers the signature leaves out, some of which SeaweedFS
@@ -1098,23 +1012,15 @@ other keys); and nothing encrypts content. The Compose files accept
 that, trusting the host and a network that only amplop and SeaweedFS
 share; anywhere else, use an `https` endpoint.
 
-The store's calls fail once a connection delivers no bytes for five
-minutes (the SDK's read timeout, which it never sets for S3 by itself),
-so a store that takes a request and never answers cannot hold a job or a
-request for good; a slow but moving download still ends. An upload taking
-over five minutes fails too, since the store sends nothing until the body
-is in: fine on a private network, not for a store far away. The timeout counts
+The store's calls fail once a connection delivers no bytes for
+`readTimeout` (`internal/mail/messagecontent/s3/s3.go`), so a store that
+never answers cannot hold a job or a request for good. An upload slower
+than that fails too, since the store sends nothing until the body is in:
+fine on a private network, not for a store far away. The timeout counts
 silence on a connection, not on one request: over HTTP/2, which Go uses
 only with an `https` endpoint, other requests on the connection can keep
-one that stalls alive. That can hold a content job, which the sweep
-backs up, or a member's download, whose read has no request deadline so
-a large file reaches a slow client. With an `https` store, though, a call
-whose answer never comes can hang for good.
-
-Feature tests use `messagecontenttest.Fake`, a store in memory.
-`messagecontenttest.RunContract` holds the tests both it and the `s3`
-package pass, so the fake behaves as SeaweedFS does; a behaviour every
-store must share goes there.
+one that stalls alive, so there a call whose answer never comes can hang
+for good.
 
 ### Public URL
 
@@ -1241,15 +1147,16 @@ changes emulate where amplop needs Gmail's behavior: it adds
 as the Go client decodes them, lets a seed fix an account's `sub`,
 refuses a code exchanged by another client or with another redirect URI
 than its authorization request's, returns a sent message's other headers,
-e.g. `X-Amplop-Message-Id`, matches `metadataHeaders` in any case, and
+e.g. `X-Amplop-Message-Id`, matches `metadataHeaders` in any case,
 refuses a label name as Gmail does: a taken one, in any case, with 409,
 and one Gmail keeps or longer than 225 characters with 400 "Invalid
-label name", after collapsing its white space. The
-install fails if the patch no longer applies, e.g. after a version change;
-`google-emulator/pnpm-workspace.yaml` says how to change it. Unpatched,
-emulate puts a sent message in the `threadId` it is given, and without one
-threads it by `In-Reply-To` and `References` alone, where Gmail starts a
-new thread.
+label name", after collapsing its white space, sends a long text body by
+`attachmentId`, in the sender's bytes and charset, and keeps a text body's
+`Content-Type`. The install fails if the patch no longer applies, e.g.
+after a version change; `google-emulator/pnpm-workspace.yaml` says how to
+change it. Unpatched, emulate puts a sent message in the `threadId` it is
+given, and without one threads it by `In-Reply-To` and `References`
+alone, where Gmail starts a new thread.
 
 Where it still differs from Google, a test that needs Google's behavior
 uses a small `httptest` stub instead:
@@ -1264,9 +1171,13 @@ uses a small `httptest` stub instead:
 - A history record of a message left with no label carries
   `labelIds: []`, where Gmail leaves the field out, so the connector's
   reread of such a message is never reached through the emulator.
-- `messages.get` matches `metadataHeaders` only as written, e.g.
-  `Message-ID`, and its snippets carry no HTML escaping unless a seed
-  sets one.
+- Its snippets carry no HTML escaping unless a seed sets one.
+- Only a message seeded with its raw form keeps a text body's
+  `Content-Type`, and sends a long one by `attachmentId`; the size it
+  starts at is amplop's pick, since Gmail documents none. That part's ID
+  is the same in every message, e.g. `long-text-html`.
+- It rebuilds a message's structure: the text bodies first, then every
+  file, under `multipart/mixed`. It never sends `multipart/related`.
 - `messages.send` keeps the `Message-ID` a client sets, where Gmail
   replaces it with its own (tested 2026-11-09), and it never times out
   or drops a send by itself, so the [send job](#sending-a-message)'s
@@ -1355,212 +1266,6 @@ clients. A container proxy has a different connection address; trust its
 actual range rather than copying the loopback range. With the Compose
 files in `deploy/`, [Using your own proxy](../deploy/README.md#using-your-own-proxy-instead-of-caddy)
 gives the address to trust.
-
-## Message parts
-
-An email's body is a tree of MIME parts: a `multipart/*` part holds
-others, and each leaf holds one thing, e.g. the text, the same text as
-HTML, a PDF, or an image the HTML shows with `<img src="cid:logo">`,
-naming the part whose `Content-ID` is `logo`. `messagecontent.Parse`
-reads that tree from `messagecontent.Received`, which a provider's
-technology package fills (`google` for Gmail), and returns:
-
-- the part tree PostgreSQL keeps, one `Part` per node: the provider's
-  part ID (Gmail's `partId`), media type, declared charset, file name,
-  size, disposition, `Content-ID`, kind, and, for `multipart/related`,
-  its `start` parameter;
-- the content of each text part that came with the message, converted to
-  UTF-8 by `DecodeFrom`: from the charset the provider says it already
-  converted the bytes to (`Received.ContentCharset`; Gmail's inline text
-  is UTF-8), or else the part's declared charset, through `DecodeText`. A
-  part whose bytes the provider sends separately (Gmail's `attachmentId`)
-  has none; decode it with `DecodeFrom` once fetched, with the charset
-  `Provider.PartContent` reports. Neither has a text part inside an
-  attachment, e.g. a forwarded message, which no view shows.
-
-These are amplop's own rules on top of a parsed tree. MIME libraries such
-as emersion's go-message or enmime read raw message bytes and decide no
-kinds or display; amplop reads Gmail's parsed `format=full` instead, which
-already splits the message into parts.
-
-Every string in a `Part` comes from the sender, so `Parse` makes it valid
-UTF-8 and drops control characters, which PostgreSQL refuses (NUL), and
-bidirectional formatting characters, which can make a program,
-`photo` U+202E `gpj.exe`, read as `photoexe.jpg`. A message of more
-than 1000 parts is `ErrTooManyParts`.
-
-A part's kind decides how a view treats it:
-
-| Kind | Rule |
-|-|-|
-| `multipart` | a `multipart/*` part, holding others |
-| `text` | `text/plain` or `text/html`, not marked `attachment`, no file name |
-| `inline` | an `image/*` part with a `Content-ID`, not marked `attachment` |
-| `attachment` | everything else, e.g. `text/calendar` or `message/rfc822` |
-
-`DecodeText` reads text as a browser reads a page, through
-`x/net/html/charset.DetermineEncoding` (the WHATWG Encoding Standard): a
-byte order mark first, then the declared charset, then a `<meta>`
-element in the first 1024 bytes, then UTF-8 if those bytes are valid
-UTF-8, else windows-1252. `us-ascii` and `iso-8859-1` read as
-windows-1252, which senders often mean. A charset the standard calls
-unsafe, e.g. `iso-2022-kr`, reads as one U+FFFD, as does each byte that
-cannot convert. Like a browser, it garbles UTF-8 labelled as
-windows-1252, or undeclared UTF-8 that starts after a first kilobyte of
-plain ASCII; both are rare in mail, which declares its charset.
-
-`messagecontent.Choose` picks what a view shows, when the message is
-shown, so a better rule reaches stored mail without fetching it again:
-
-- In `multipart/alternative`, the last alternative with HTML, else the
-  last with text. The others are the same message in another form, so
-  their parts, attachments included, are left out.
-- In `multipart/related`, the part its `start` parameter names, else the
-  first (RFC 2387). Its inline parts appear where its HTML refers to them
-  by `cid:`, listed in `Display.Inline`; when it has no HTML, they are
-  offered as downloads. `Display.Downloads` offers after the attachments
-  any inline part the HTML never showed. Its other parts are what the
-  shown part refers to, so nothing under them is a body: an image is
-  inline as above, anything else is offered as a download.
-- In any other multipart, every part in order: several text parts show
-  one after another, and attachments, plus inline parts outside
-  `multipart/related`, are offered as downloads.
-
-Reports say Gmail's `attachmentId` changes between `messages.get` calls,
-so a part is named by its message and part ID, and its bytes are fetched
-with the `attachmentId` of a fresh `messages.get`; an attachment's bytes
-may also come as `data` in that answer. Real Gmail, recorded from a Gmail
-account made for testing in
-`internal/mail/provider/google/testdata/recorded`:
-
-- converts a text part's inline `data` to UTF-8, from its declared
-  charset, its `<meta>` charset, or else Latin-1, yet keeps its
-  `Content-Type` and its `size` as sent, so the `google` package marks it
-  with `ContentCharset` `utf-8`;
-- sends a long text part, and every file and inline image however small,
-  by `attachmentId`, and `messages.attachments.get` returns those bytes as
-  sent;
-- decodes RFC 2047 and RFC 2231 file names, rewriting the part's header
-  fields to match;
-- nests a forwarded message's parts under its `message/rfc822` part.
-
-The other fixtures in `internal/mail/provider/google/testdata` are built
-in that shape.
-[Gmail fixtures](../CONTRIBUTING.md#gmail-fixtures) says how to record
-more.
-
-## Showing HTML
-
-Content storage keeps a message's HTML as the sender wrote it. Each time
-a view shows it, `messagecontent.Sanitize` streams a copy that is safe to
-show, so a better rule reaches stored mail at once. It takes a `Policy`:
-the inline parts the HTML may show (`Display.Inline`), a function that
-builds a part's URL from its part ID alone, and whether remote images
-load (`RemoteBlocked`, the zero value's behaviour, or `RemoteAllowed`).
-The copy:
-
-- keeps sectioning, text, list, table, and image elements and the
-  presentational ones mail still uses, e.g. `center` and `font`, with
-  layout attributes, `class`, `id`, and `aria-*`. Scripts, forms,
-  embedded content, SVG, MathML, comments, and the sender's `<meta>`,
-  `<base>`, and `<link>` are gone; an unknown element keeps its text.
-- keeps links, `href` on `a` only, with absolute `http`, `https`,
-  `mailto`, and `tel` URLs, opening in a new tab. A relative URL would
-  resolve against amplop, and a URL with a space in it is dropped, as
-  bluemonday drops it; a scheme-relative one, `//host/path`, reads as
-  `https`.
-- turns `cid:` images and backgrounds into the part's URL, and drops
-  remote ones unless allowed, reporting them in `Sanitized.Blocked` so the
-  view can offer to load them. Only `img`'s `src` and the `background`
-  of `body` and table elements load an image. `data:` URLs are dropped.
-- keeps `<style>` and `style` attributes, filtered to the CSS properties,
-  selectors, and media queries Gmail documents. A `url()` that may not
-  load becomes `none`, so a background color still applies. `@import`,
-  `@font-face`, escapes, and functions such as `var()` are dropped, and
-  so is a style sheet a screen would not apply, e.g. `media="print"`. A
-  style element's `media` keeps the queries an `@media` rule may have.
-  A length in units of the viewport's height or logical axes, e.g.
-  `min-height:100vh` or `100vi`, drops its declaration: the message view
-  sizes its frame to the body, so such a length would grow with the
-  frame and cut the body off.
-  CSS is written again with a space between tokens, so tokens the
-  parser read apart, e.g. across a comment it dropped, cannot join into
-  a comment or a name in the browser. At most 256 KiB of CSS is read per
-  document, since the parser holds a declaration's tokens at once.
-- starts with `<!DOCTYPE html>`, so the browser lays it out in standards
-  mode, as Gmail does.
-
-`Sanitized.Shown` lists the inline parts the HTML showed;
-`Display.Downloads` offers the rest as downloads after the attachments.
-Like `search.BodyText`, the sanitizer reads tokens. It writes every token
-again itself, so a browser reads the copy as the same tokens. A fuzz test
-checks that every copy parses into allowed elements only, that its CSS has
-no comment, at-rule but `@media`, or `url()` it may not load, that
-bluemonday's `UGCPolicy`, widened only by the extras mail needs, would
-remove nothing from it, and that sanitizing a copy without inline parts
-changes nothing (a second copy drops the relative part URLs of the
-first); run it longer with `make fuzz-backend`, e.g.
-`make fuzz-backend FUZZTIME=1h`.
-
-The web app shows each HTML body in a sandboxed iframe that loads the
-body from its own URL; `mailapi`'s `messageBody` builds that response.
-It sanitizes the whole copy first, so a store that fails midway gets an
-error answer rather than a message cut short, then sends it as
-`text/html; charset=utf-8` with a Content-Security-Policy of its own, a
-second layer behind the sanitizer:
-
-```text
-sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
-default-src 'none'; style-src 'unsafe-inline'; form-action 'none';
-base-uri 'none'; frame-ancestors 'self'; img-src 'self'
-```
-
-Nothing in the body runs, and it loads nothing but its own CSS and
-images from amplop's origin, which `withFetchDest` limits to part URLs
-(see [API contract](#api-contract)); when remote content is allowed for
-the view, `img-src` adds `http:` and `https:`. `allow-same-origin` keeps
-the body on amplop's origin, so inline images load with the session
-cookie and the web app can size the frame. The response replaces the
-`X-Frame-Options: DENY` of [Security headers](#security-headers) with
-`SAMEORIGIN`. A `srcdoc` frame would take the web app's policy instead,
-which refuses the message's CSS.
-
-Three operations under the Messages tag serve a message's content, each
-through `messagecontent.Reader`, which finds the message only in the
-signed-in member's own connected accounts:
-
-- `GET /messages/{id}/content` returns what the view shows, as
-  `messagecontent.Choose` picks it: the bodies in order, whether an HTML
-  body refers to remote images, and the downloads. An HTML body comes as
-  two body URLs, remote images blocked and allowed; the reader runs
-  `Sanitize` into `io.Discard` to learn `Blocked` and `Shown`, the inline
-  parts the HTML shows, which `Display.Downloads` leaves out. A plain-text
-  body comes inline, clipped at 102 KiB on a character boundary with
-  `clipped` set, and its part URL holds the whole text.
-- `GET /messages/{id}/bodies/{part}` returns `messageBody` for an HTML
-  part the view shows as a body, with `?remote=allowed` for the copy
-  that loads remote images. It lists `iframe` under `FetchDestKey`.
-- `GET /messages/{id}/parts/{part}` returns a part the view shows or
-  offers, as stored: a text body in UTF-8, anything else as received. It
-  serves PNG, JPEG, GIF, and WebP inline with `nosniff`, and anything
-  else, SVG included, as an attachment under
-  `Content-Security-Policy: sandbox; default-src 'none'`. It lists
-  `image`, `document`, and `empty` under `FetchDestKey`: an image in a
-  body, a part opened in a tab, and a download link and the web app's
-  calls, which both send `empty`.
-
-`{part}` is the part's place, `0` for the top part and then each index on
-the way down, e.g. `0.1.2`, the `path` of its row; Gmail's `partId` of
-the top part is empty, which a path segment cannot carry. Content not
-stored, e.g. of a message older than the background fetch's 90 days or
-an attachment never downloaded, is fetched in the request through
-`FetchMessage` or `FetchPart`, with the API's Google client at its
-own pace. That keeps the request's 10 seconds: a provider that keeps
-refusing answers 503 `mail-provider-busy` with `Retry-After: 30`, or the
-shared `service-busy` once the backoff outlasts the request. The part
-route reads the stored copy without that deadline and moves the write's
-deadline 5 minutes on, so a large attachment reaches a slow client; the
-store's read timeout still ends a read that stalls.
 
 ## Email addresses
 
@@ -2405,7 +2110,8 @@ Four tables hold it, each deleted with its account:
 The migration lists, as comments, the columns IMAP and Outlook will need,
 such as a folder's UID validity and a message's UID in each folder.
 
-Every write goes through one method, `UpdateSyncedMail`: it locks the
+Every write goes through one method, `UpdateSyncedMail`, but the one
+[`mailsync`'s README](internal/mail/mailsync/README.md) names: it locks the
 account's sync state, passes it to a function that returns a
 `mailsync.Change`, and writes the change in one transaction: the
 mailboxes, the messages and their mailboxes, the sweep of earlier
@@ -2596,17 +2302,14 @@ read re-reads its stored body text too.
   `deploy/upgrade.sh` replaces the one container, so no old copy is left
   writing beside a new one; with several copies, the order is the
   operator's.
-- `messagecontent.Texts` reads a message's stored text parts from
+- `messagecontent.Service.Texts` reads a message's stored text parts from
   content storage, apart by whether a view shows them: the bodies
   `messagecontent.Choose` picks, in that order, and every other text
   part in the message's order, e.g. the alternatives a view does not
   pick. It reads at most 64 parts and 1 MiB over both, the shown ones
-  first. It also says whether a view offers any part as a download, from
-  the whole part tree, whatever those limits leave: a PDF or a photo a
-  phone sends beside the text counts, a logo the HTML shows does not. An
-  image in the HTML's `multipart/related` that the HTML never refers to,
-  which the reading pane also offers, does not count: telling it apart
-  takes the sanitized HTML.
+  first. It also says whether a view offers any part as a download
+  (`messagecontent.Display.HasAttachment`), from the whole part tree,
+  whatever those limits leave.
 - `search.BodyText` turns each group into a field's text: plain text as
   it is, and the text of HTML that a reader sees, as the HTML Standard's
   default rendering decides it, read token by token, in order, cut
@@ -3234,8 +2937,8 @@ every feature of the area, for `server` to mount.
   `connectedaccount`'s `AccessToken`. It also implements
   `messagecontent`'s `Provider`, a message's content in full format and
   one part's bytes, turning a Gmail message's parts into
-  `messagecontent.Received`, the provider-neutral input of
-  [Message parts](#message-parts). It serves six mail features, so it
+  `messagecontent.Received`, the provider-neutral input of its `Parse`.
+  It serves six mail features, so it
   sits in `mail/provider/`, where a second mail provider's package would
   sit.
 - `googleemulator` starts the [Google emulator](#google-emulator) for
@@ -3257,9 +2960,8 @@ every feature of the area, for `server` to mount.
   feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
   `systememail/smtp/smtptest` plays the mail server `smtp` talks to,
-  `provider/google/googleemulator` Google, `search/searchtest` a
-  `search.Index`, and `messagecontent/messagecontenttest` a
-  `messagecontent.Store`.
+  `provider/google/googleemulator` Google, and `search/searchtest` a
+  `search.Index`.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` takes its `Build` and

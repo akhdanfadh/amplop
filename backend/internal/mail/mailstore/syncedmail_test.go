@@ -627,20 +627,6 @@ func TestSyncedMailWritesOneAfterAnother(t *testing.T) {
 	assert.Zero(t, s.generation(t, s.other), "the other account's state is untouched")
 }
 
-// holdDeletion starts a sync write that deletes the account's messages
-// with providerIDs and holds it in its update, the sync state locked and
-// nothing written yet, until the returned finish runs, or the test ends;
-// finish returns the write's error.
-func (s syncedMailTest) holdDeletion(t *testing.T, providerIDs ...string) func() error {
-	t.Helper()
-	return postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
-		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
-			return mailsync.Change{State: current, Deleted: providerIDs}, pause()
-		})
-		return err
-	})
-}
-
 func TestSyncedMailDisconnect(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
 	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{syncedMessage("m1")}})

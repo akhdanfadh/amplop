@@ -20,26 +20,6 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// expiredRows answers DeleteExpired with batches, one per call, then with
-// an empty batch. It counts its calls.
-type expiredRows struct {
-	batches []int
-	more    bool // every batch reports more, e.g. rows that never run out
-	err     error
-	calls   int
-}
-
-func (e *expiredRows) DeleteExpired(context.Context) (int, bool, error) {
-	e.calls++
-	if e.err != nil {
-		return 0, false, e.err
-	}
-	if e.calls > len(e.batches) {
-		return 0, e.more, nil
-	}
-	return e.batches[e.calls-1], e.calls < len(e.batches) || e.more, nil
-}
-
 // The cleanup deletes connect states that expired an hour or more ago.
 func TestCleanupConnectStates(t *testing.T) {
 	// Given states that expired an hour or more ago, less than an hour ago,
@@ -82,17 +62,6 @@ func TestCleanupConnectStates(t *testing.T) {
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	assert.Equal(t, []string{"02", "03"}, left)
-}
-
-// The cleanup sweeps content no part names.
-func TestCleanupUnusedContent(t *testing.T) {
-	unused := &expiredRows{batches: []int{2}}
-	worker := cleanupWorker(t, postgrestest.Migrated(t), Services{MessageContentCleanup: unused})
-
-	deleted, err := triggerCleanup(t, worker, "unused-message-content")
-	require.NoError(t, err)
-
-	assert.Equal(t, 2, deleted)
 }
 
 // cleanupWorker launches a worker on url calling services, with its

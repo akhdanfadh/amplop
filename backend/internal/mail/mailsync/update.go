@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+	"uuid"
 
 	"amplop/internal/mail/connectedaccount"
 )
@@ -68,4 +70,12 @@ func (s *Service) writeListed(ctx context.Context, token func() (connectedaccoun
 	change.Mailboxes = mailboxes
 	change.Saved, change.Updated = withKnownMailboxes(mailboxes, change.Saved, change.Updated)
 	return write(change)
+}
+
+// MarkBodyFailed records at as when fetching the content of accountID's
+// message messageID last failed for good, which message content's
+// background fetch reads. It changes nothing when the account no longer
+// has the message.
+func (s *Service) MarkBodyFailed(ctx context.Context, accountID int64, messageID uuid.UUID, at time.Time) error {
+	return s.storage.MarkBodyFailed(ctx, accountID, messageID, at)
 }

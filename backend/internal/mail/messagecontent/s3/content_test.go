@@ -20,20 +20,15 @@ import (
 	"uuid"
 
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/messagecontenttest"
 	"amplop/internal/util/microtime"
 )
-
-func TestContentContract(t *testing.T) {
-	messagecontenttest.RunContract(t, func(t *testing.T) messagecontent.Store { return openStore(t) })
-}
 
 // Put writes content at its [contentKey].
 func TestPutKey(t *testing.T) {
 	store := openStore(t)
 	ref := messagecontent.Ref{Account: 42, ID: uuid.New()}
 
-	putString(t, store, ref, "a")
+	put(t, store, ref, "a")
 
 	_, err := store.client.HeadObject(t.Context(), &s3api.HeadObjectInput{
 		Bucket: aws.String(store.bucket),
@@ -74,8 +69,8 @@ func TestDeleteAccountForeignListing(t *testing.T) {
 	store := openStore(t)
 	mine := messagecontent.Ref{Account: 1, ID: uuid.New()}
 	other := messagecontent.Ref{Account: 11, ID: mine.ID}
-	putString(t, store, mine, "a")
-	putString(t, store, other, "b")
+	put(t, store, mine, "a")
+	put(t, store, other, "b")
 	forged := &Store{
 		client: s3api.New(clientOptions(testSettings()), func(o *s3api.Options) {
 			o.HTTPClient = &http.Client{Transport: listingTransport{from: "<Key>accounts/1/", to: "<Key>accounts/11/"}}
@@ -97,7 +92,7 @@ func TestDeleteAccountForeignListing(t *testing.T) {
 func TestListOlderForeignKeys(t *testing.T) {
 	store := openStore(t)
 	ref := messagecontent.Ref{Account: 1, ID: uuid.New()}
-	putString(t, store, ref, "a")
+	put(t, store, ref, "a")
 	putObject(t, store, "accounts/1/not-a-uuid")
 	putObject(t, store, "accounts/01/"+ref.ID.String())
 
@@ -142,12 +137,6 @@ func TestContentLarge(t *testing.T) {
 	got, err := io.ReadAll(body)
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(content, got), "content differs")
-}
-
-// putString stores s under ref, failing the test on an error.
-func putString(t *testing.T, store *Store, ref messagecontent.Ref, s string) {
-	t.Helper()
-	require.NoError(t, store.Put(t.Context(), ref, strings.NewReader(s)))
 }
 
 // putObject writes an empty object at key directly, as another S3 client

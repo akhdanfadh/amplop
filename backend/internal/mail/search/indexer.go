@@ -47,9 +47,9 @@ type IndexStorage interface {
 }
 
 // texts reads the stored text of a message's text parts, the ones a view
-// shows apart from the rest, e.g. [messagecontent.Texts].
+// shows apart from the rest, e.g. [messagecontent.Service].
 type texts interface {
-	Read(ctx context.Context, accountID int64, messageID uuid.UUID, limits messagecontent.TextLimits) (messagecontent.MessageTexts, error)
+	Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits messagecontent.TextLimits) (messagecontent.MessageTexts, error)
 }
 
 // Indexer keeps a member's index in step with what storage holds.
@@ -141,7 +141,7 @@ func (x *Indexer) document(ctx context.Context, owner int64, source Source) (Doc
 	}
 	// No more than BodyText reads of one field, shared by both, so the
 	// store sends nothing it drops and a sender's message costs no more.
-	texts, err := x.texts.Read(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
+	texts, err := x.texts.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
 	if err != nil {
 		return Document{}, fmt.Errorf("read body text: %w", err)
 	}

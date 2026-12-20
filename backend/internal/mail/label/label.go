@@ -274,11 +274,11 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 	// here, changing nothing.
 	token, err := s.accounts.Token(budget, accountID)
 	if err != nil {
-		return nil, busy(ctx, budget, err)
+		return nil, busy(budget, err)
 	}
 
 	// 2. Change the mailboxes at the provider.
-	changeErr := busy(ctx, budget, change(budget, token))
+	changeErr := busy(budget, change(budget, token))
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -303,10 +303,10 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 }
 
 // busy returns err, from a call made within budget, as wrapping
-// [mailsync.ErrProviderBusy] when it failed because budget ran out while
-// ctx had not: the provider took too long.
-func busy(ctx, budget context.Context, err error) error {
-	if err != nil && ctx.Err() == nil && budget.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+// [mailsync.ErrProviderBusy] when the budget running out caused it: the
+// provider took too long.
+func busy(budget context.Context, err error) error {
+	if providerbudget.Exceeded(budget, err) {
 		return fmt.Errorf("%w: %w", mailsync.ErrProviderBusy, err)
 	}
 	return err

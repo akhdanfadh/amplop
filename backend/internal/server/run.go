@@ -302,7 +302,7 @@ func s3Settings(cfg config.S3) s3.Settings {
 	return s3.Settings{
 		Endpoint:        cfg.Endpoint,
 		AccessKeyID:     cfg.AccessKeyID,
-		SecretAccessKey: cfg.SecretAccessKey.Reveal(),
+		SecretAccessKey: cfg.SecretAccessKey,
 		Bucket:          cfg.Bucket,
 	}
 }

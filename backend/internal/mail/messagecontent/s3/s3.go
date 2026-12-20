@@ -18,6 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	s3api "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -45,7 +47,7 @@ const (
 type Settings struct {
 	Endpoint        *url.URL // e.g. http://seaweedfs:8333
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey sensitive.Text
 	Bucket          string // e.g. amplop
 }
 
@@ -84,7 +86,7 @@ func clientOptions(settings Settings) s3api.Options {
 		Region:       region,
 		// SeaweedFS serves buckets as paths, e.g. /amplop/<key>, not as host names.
 		UsePathStyle: true,
-		Credentials:  credentials.NewStaticCredentialsProvider(settings.AccessKeyID, settings.SecretAccessKey, ""),
+		Credentials:  credentials.NewStaticCredentialsProvider(settings.AccessKeyID, settings.SecretAccessKey.Reveal(), ""),
 		// NOTE: The SDK sets no read timeout for S3: its default (v1.49.0) is
 		// off, and S3 is exempt from it, since a timeout can fire while the
 		// caller's own upload is still being sent. amplop's uploads are small,

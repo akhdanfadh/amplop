@@ -1,5 +1,5 @@
 diff --git a/dist/dist-EESUF62H.js b/dist/dist-EESUF62H.js
-index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c84f35c967 100644
+index 6eacbd77fe56aeeaa681400b8806320060ad6206..4f6a60044695cff03ff1e5207261d18b68fe8b75 100644
 --- a/dist/dist-EESUF62H.js
 +++ b/dist/dist-EESUF62H.js
 @@ -89,7 +89,10 @@ function generateDraftId() {
@@ -47,6 +47,15 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    const base = {
      id: message.gmail_id,
      threadId: message.thread_id,
+@@ -629,7 +649,7 @@ function formatMessageResource(gs, message, format, metadataHeaders = []) {
+   if (format === "raw") return { ...base, raw: message.raw ?? void 0 };
+   return {
+     ...base,
+-    payload: buildPayload(gs, message, filteredHeaders, format)
++    payload: separateLongTexts(message, buildPayload(gs, message, filteredHeaders, format))
+   };
+ }
+ function formatThreadResource(gs, messages, format, metadataHeaders = []) {
 @@ -702,16 +722,19 @@ function trashLabelIds(labelIds) {
    const next = new Set(labelIds);
    next.add("TRASH");
@@ -104,7 +113,38 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
  }
  function buildPayload(gs, message, headers, format) {
    const textBody = message.body_text ?? null;
-@@ -2619,6 +2667,20 @@ function driveRoutes({ app, store }) {
+@@ -1123,6 +1171,30 @@ function createTextBodyPart(partId, mimeType, content, headers = []) {
+     }
+   };
+ }
++// amplop: Gmail sends a long text body by attachmentId, in the sender's bytes
++// and charset, a short one inline in UTF-8, and either with its Content-Type.
++// It stays a body: no file name, no disposition. emulate sent every text body
++// inline, without its header. Seen with a 1.5 MB HTML body, 2026-11-12 and
++// 2026-12-15; Gmail documents no size, so 256 KiB is amplop's pick. Only a
++// message with its raw form has the sender's bytes.
++var LONG_TEXT_BYTES = 256 * 1024;
++function longTextId(mimeType) {
++  return `long-${mimeType.replace("/", "-")}`;
++}
++function longTextNode(message, id) {
++  if (!message.raw) return void 0;
++  const root = parseMimeEntity(decodeBase64Like(message.raw).toString("utf8"));
++  return collectMimeNodes(root).find((part) => longTextId(part.mimeType) === id && !isAttachmentNode(part) && decodeTextNode(part).trim());
++}
++function separateLongTexts(message, part) {
++  for (const child of part.parts ?? []) separateLongTexts(message, child);
++  const node = part.body.data ? longTextNode(message, longTextId(part.mimeType)) : void 0;
++  if (!node) return part;
++  const contentType = node.headers.get("content-type");
++  if (part.headers.length === 0 && contentType) part.headers = [{ name: "Content-Type", value: contentType }];
++  if (node.body.length > LONG_TEXT_BYTES) part.body = { attachmentId: longTextId(part.mimeType), size: node.body.length };
++  return part;
++}
+ function createAttachmentPart(partId, attachment) {
+   const headers = [
+     {
+@@ -2619,6 +2691,20 @@ function driveRoutes({ app, store }) {
  var WATCH_STATE_KEY = "google.gmail.watchStates";
  function historyRoutes({ app, store }) {
    const gs = getGoogleStore(store);
@@ -125,7 +165,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    app.get("/gmail/v1/users/:userId/history", (c) => {
      const authEmail = requireGmailUser(c);
      if (authEmail instanceof Response) return authEmail;
-@@ -2702,13 +2764,9 @@ function labelRoutes({ app, store }) {
+@@ -2702,13 +2788,9 @@ function labelRoutes({ app, store }) {
      const authEmail = requireGmailUser(c);
      if (authEmail instanceof Response) return authEmail;
      const body = await parseGoogleBody(c);
@@ -142,7 +182,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
      const color = body.color && typeof body.color === "object" && !Array.isArray(body.color) ? body.color : void 0;
      const label = createLabelRecord(gs, {
        user_email: authEmail,
-@@ -2760,13 +2818,12 @@ async function saveLabel(c, gs, replaceMissingFields) {
+@@ -2760,13 +2842,12 @@ async function saveLabel(c, gs, replaceMissingFields) {
      return googleApiError(c, 400, "System labels cannot be modified.", "invalidArgument", "INVALID_ARGUMENT");
    }
    const body = await parseGoogleBody(c);
@@ -161,7 +201,16 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    }
    const updated = updateLabelRecord(gs, label, {
      name: name ?? (replaceMissingFields ? label.name : void 0),
-@@ -2940,7 +2997,7 @@ function messageRoutes({ app, store }) {
+@@ -2888,6 +2969,8 @@ function messageRoutes({ app, store }) {
+     if (!message) {
+       return googleApiError(c, 404, "Requested entity was not found.", "notFound", "NOT_FOUND");
+     }
++    const longText = longTextNode(message, c.req.param("id"));
++    if (longText && longText.body.length > LONG_TEXT_BYTES) return c.json({ size: longText.body.length, data: longText.body.toString("base64url") });
+     const attachment = getAttachmentById(gs, authEmail, message.gmail_id, c.req.param("id"));
+     if (!attachment) {
+       return googleApiError(c, 404, "Requested entity was not found.", "notFound", "NOT_FOUND");
+@@ -2940,7 +3023,7 @@ function messageRoutes({ app, store }) {
        message,
        applyLabelMutation(message.label_ids, addLabelIds, removeLabelIds)
      );
@@ -170,7 +219,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    });
    app.post("/gmail/v1/users/:userId/messages/:id/trash", (c) => {
      const authEmail = requireGmailUser(c);
-@@ -3636,6 +3693,12 @@ function oauthRoutes({ app, store, baseUrl, tokenMap }) {
+@@ -3636,6 +3719,12 @@ function oauthRoutes({ app, store, baseUrl, tokenMap }) {
        pendingMap.delete(code);
        return c.json({ error: "invalid_grant", error_description: "The code is incorrect or expired." }, 400);
      }
@@ -183,7 +232,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
      if (pending.codeChallenge != null) {
        if (code_verifier === void 0) {
          return c.json({ error: "invalid_grant", error_description: "PKCE verification failed." }, 400);
-@@ -3878,7 +3941,7 @@ function threadRoutes({ app, store }) {
+@@ -3878,7 +3967,7 @@ function threadRoutes({ app, store }) {
      const updated = messages.map(
        (message) => markMessageModified(gs, message, applyLabelMutation(message.label_ids, addLabelIds, removeLabelIds))
      );
@@ -192,7 +241,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    });
    app.post("/gmail/v1/users/:userId/threads/:id/trash", (c) => {
      const authEmail = requireGmailUser(c);
-@@ -3888,7 +3951,7 @@ function threadRoutes({ app, store }) {
+@@ -3888,7 +3977,7 @@ function threadRoutes({ app, store }) {
        return googleApiError(c, 404, "Requested entity was not found.", "notFound", "NOT_FOUND");
      }
      const updated = messages.map((message) => markMessageModified(gs, message, trashLabelIds(message.label_ids)));
@@ -201,7 +250,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    });
    app.post("/gmail/v1/users/:userId/threads/:id/untrash", (c) => {
      const authEmail = requireGmailUser(c);
-@@ -3898,7 +3961,7 @@ function threadRoutes({ app, store }) {
+@@ -3898,7 +3987,7 @@ function threadRoutes({ app, store }) {
        return googleApiError(c, 404, "Requested entity was not found.", "notFound", "NOT_FOUND");
      }
      const updated = messages.map((message) => markMessageModified(gs, message, untrashLabelIds(message.label_ids)));
@@ -210,7 +259,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    });
    app.delete("/gmail/v1/users/:userId/threads/:id", (c) => {
      const authEmail = requireGmailUser(c);
-@@ -3989,6 +4052,9 @@ var routeScopes = {
+@@ -3989,6 +4078,9 @@ var routeScopes = {
    "PATCH /gmail/v1/users/:userId/labels/:id": gmailLabels,
    "DELETE /gmail/v1/users/:userId/labels/:id": gmailLabels,
    "GET /gmail/v1/users/:userId/history": gmailRead,
@@ -220,7 +269,7 @@ index 6eacbd77fe56aeeaa681400b8806320060ad6206..fc6055984c9411f21988ddaef5d937c8
    "POST /gmail/v1/users/:userId/watch": gmailRead,
    "POST /gmail/v1/users/:userId/stop": gmailRead,
    "GET /gmail/v1/users/:userId/settings/filters": gmailSettingsRead,
-@@ -4200,7 +4266,10 @@ function seedFromConfig(store, _baseUrl, config) {
+@@ -4200,7 +4292,10 @@ function seedFromConfig(store, _baseUrl, config) {
        if (!existing) {
          const nameParts = (user.name ?? "").split(/\s+/).filter(Boolean);
          gs.users.insert({

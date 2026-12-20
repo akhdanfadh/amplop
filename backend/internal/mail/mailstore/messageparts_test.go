@@ -289,26 +289,71 @@ func TestMessagePartsUnused(t *testing.T) {
 	assert.Empty(t, unused)
 }
 
-// A save of a message's parts during a sync write that deletes the
-// message waits for the write, then finds the message gone, and saves no
-// part.
-func TestMessagePartsSaveDuringSyncWrite(t *testing.T) {
+// pausingJobs saves jobs as [fakeContentJobs] does, calling pause before it
+// saves a search job: inside the caller's transaction, whose writes are
+// made and not yet committed.
+type pausingJobs struct {
+	fakeContentJobs
+	pause func() error
+}
+
+func (w pausingJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
+	if err := w.pause(); err != nil {
+		return err
+	}
+	return w.fakeContentJobs.EnqueueSearchIndexing(ctx, tx, owner, ids)
+}
+
+// deleteDuring runs save on storage that holds it open before it commits,
+// deletes the account's message providerID by a sync write meanwhile,
+// which must wait for save, and lets save go. Both must succeed.
+func (s messagePartsTest) deleteDuring(t *testing.T, providerID string, save func(db *DB) error) {
+	t.Helper()
+	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
+		return save(New(s.db.pool, pausingJobs{pause: pause}))
+	})
+	deleted := postgrestest.Blocked(t, s.conn, func() error {
+		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
+			return mailsync.Change{State: current, Deleted: []string{providerID}}, nil
+		})
+		return err
+	}, "the delete waits for the save")
+	require.NoError(t, finish())
+	require.NoError(t, postgrestest.Receive(t, deleted))
+}
+
+// A sync write that deletes a message while its parts are saved deletes
+// the content they name too.
+func TestDeleteDuringMessagePartsSave(t *testing.T) {
 	s := newMessagePartsTest(t)
 	message := s.save(t, "m1")[0]
-	finish := s.holdDeletion(t, "m1")
+	tree := storedTree()
 
-	saved := postgrestest.Blocked(t, s.conn, func() error {
-		_, err := s.db.SaveMessageParts(t.Context(), s.account, message, storedTree())
+	s.deleteDuring(t, "m1", func(db *DB) error {
+		_, err := db.SaveMessageParts(t.Context(), s.account, message, tree)
 		return err
-	}, "the save waits for the sync write")
-	require.NoError(t, finish())
+	})
 
-	savedErr := postgrestest.Receive(t, saved)
-	var parts int
-	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM message_parts").Scan(&parts))
+	assert.Equal(t, blobIDs(tree), s.deletions(t))
+	assert.Empty(t, s.messages(t, s.account))
+}
 
-	require.ErrorIs(t, savedErr, messagecontent.ErrMessageNotFound)
-	assert.Zero(t, parts)
+// A sync write that deletes a message while one of its parts' content is
+// named deletes that content too.
+func TestDeleteDuringPartBlobSave(t *testing.T) {
+	s := newMessagePartsTest(t)
+	message := s.save(t, "m1")[0]
+	_, err := s.db.SaveMessageParts(t.Context(), s.account, message, messagecontent.Part{MediaType: "text/html", Kind: messagecontent.KindText})
+	require.NoError(t, err)
+	blob := uuid.New()
+
+	s.deleteDuring(t, "m1", func(db *DB) error {
+		_, err := db.SavePartBlob(t.Context(), s.account, message, []int{}, blob)
+		return err
+	})
+
+	assert.Equal(t, []uuid.UUID{blob}, s.deletions(t))
+	assert.Empty(t, s.messages(t, s.account))
 }
 
 // The table refuses what no part can be.
@@ -350,33 +395,6 @@ func TestMessagePartsChecks(t *testing.T) {
 			assert.NoError(t, err, "the same row without its fault")
 		})
 	}
-}
-
-// A message's provider ID is read for its own account only.
-func TestMessageProviderID(t *testing.T) {
-	s := newMessagePartsTest(t)
-	message := s.save(t, "m1")[0]
-
-	id, err := s.db.MessageProviderID(t.Context(), s.account, message)
-	require.NoError(t, err)
-	assert.Equal(t, "m1", id)
-	_, err = s.db.MessageProviderID(t.Context(), s.other, message)
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-}
-
-// A message is found only through its own member's accounts.
-func TestUserMessageAccount(t *testing.T) {
-	s := newMessagePartsTest(t)
-	message := s.save(t, "m1")[0]
-	stranger := insertConnectingMember(t, s.conn, "stranger@example.com")
-
-	accountID, err := s.db.UserMessageAccount(t.Context(), s.member, message)
-	require.NoError(t, err)
-	assert.Equal(t, s.account, accountID)
-	_, err = s.db.UserMessageAccount(t.Context(), stranger, message)
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
-	_, err = s.db.UserMessageAccount(t.Context(), s.member, uuid.New())
-	require.ErrorIs(t, err, messagecontent.ErrMessageNotFound)
 }
 
 // A part's blob is named once: a later save keeps the first and returns

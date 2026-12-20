@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 func TestOpenCreatesBucket(t *testing.T) {
@@ -70,7 +71,7 @@ func TestNew(t *testing.T) {
 
 func TestOpenWrongSecret(t *testing.T) {
 	settings := testSettings()
-	settings.SecretAccessKey = "wrong"
+	settings.SecretAccessKey = sensitive.NewText("wrong")
 
 	_, err := Open(t.Context(), settings)
 

@@ -35,6 +35,20 @@ func storedVersion(version uint64) (int64, error) {
 	return int64(version), nil
 }
 
+// lockSyncState locks account accountID's sync state with queries, whose
+// transaction holds it to its end, and returns it, or
+// [mailsync.ErrNotFound] when the account has none.
+func lockSyncState(ctx context.Context, queries *sqlc.Queries, accountID int64) (mailsync.SyncState, error) {
+	row, err := queries.LockSyncState(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mailsync.SyncState{}, mailsync.ErrNotFound
+	}
+	if err != nil {
+		return mailsync.SyncState{}, fmt.Errorf("lock sync state: %w", err)
+	}
+	return syncStateFromRow(row), nil
+}
+
 // UpdateSyncedMail locks accountID's sync state, calls update with it, and
 // writes the change update returns, in one transaction: the mailboxes, the
 // deletes, the saves with their mailboxes, the updates, the earlier
@@ -52,14 +66,10 @@ func (db *DB) UpdateSyncedMail(ctx context.Context, accountID int64, update func
 
 		// 1. Lock the state, so two steps for the account write one after
 		// the other and each sees what the one before saved.
-		row, err := queries.LockSyncState(ctx, accountID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return mailsync.ErrNotFound
-		}
+		current, err := lockSyncState(ctx, queries, accountID)
 		if err != nil {
-			return fmt.Errorf("lock sync state: %w", err)
+			return err
 		}
-		current := syncStateFromRow(row)
 
 		// 2. Let update decide, and refuse a state the columns cannot hold
 		// before writing anything stamped with it.
@@ -409,6 +419,23 @@ func (db *DB) ConfirmSynced(ctx context.Context, confirmed mailsync.Confirmed) e
 	params := sqlc.ConfirmSyncedParams{ConnectedAccountID: confirmed.AccountID, Position: confirmed.Position, ProbedAt: confirmed.At}
 	if err := sqlc.New(db.pool).ConfirmSynced(ctx, params); err != nil {
 		return fmt.Errorf("confirm synced: %w", err)
+	}
+	return nil
+}
+
+// MarkBodyFailed records at as when fetching the content of account
+// accountID's message messageID last failed for good. It changes nothing
+// when the account has no such message.
+func (db *DB) MarkBodyFailed(ctx context.Context, accountID int64, messageID uuid.UUID, at time.Time) error {
+	// One statement on one row, without the sync state's lock: it holds
+	// nothing while it waits, so it joins no deadlock, and no sync write
+	// sets this column. A row a sync write deletes meanwhile is ignored
+	// (PostgreSQL, 13.2.1, Read Committed).
+	err := sqlc.New(db.pool).MarkMessageBodyFailed(ctx, sqlc.MarkMessageBodyFailedParams{
+		FailedAt: &at, ConnectedAccountID: accountID, ID: messageID,
+	})
+	if err != nil {
+		return fmt.Errorf("mark message body failed: %w", err)
 	}
 	return nil
 }

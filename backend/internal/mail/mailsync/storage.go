@@ -3,6 +3,7 @@ package mailsync
 import (
 	"context"
 	"time"
+	"uuid"
 
 	"amplop/internal/util/memberid"
 )
@@ -36,6 +37,11 @@ type Storage interface {
 	// sync that finished meanwhile keeps its own. It locks that one row
 	// alone.
 	ConfirmSynced(ctx context.Context, confirmed Confirmed) error
+	// MarkBodyFailed records at as when fetching the content of accountID's
+	// message messageID last failed for good, writing that one row alone,
+	// without the sync state's lock. It changes nothing when the account
+	// has no such message.
+	MarkBodyFailed(ctx context.Context, accountID int64, messageID uuid.UUID, at time.Time) error
 	// Reports returns the reports of those of accountIDs that have a sync
 	// state, in account ID order.
 	Reports(ctx context.Context, accountIDs []int64) ([]Report, error)

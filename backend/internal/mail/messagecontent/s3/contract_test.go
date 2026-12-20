@@ -1,4 +1,4 @@
-package messagecontenttest
+package s3
 
 import (
 	"context"
@@ -23,13 +23,12 @@ const (
 	home int64 = 11
 )
 
-// RunContract tests the behaviour every [messagecontent.Store] shares:
-// reading back, replacing, read errors, deleting by ref and by account,
-// listing by age, and cancellation. open returns a new, empty store for
-// one test.
-func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
+// The store keeps what [messagecontent.Store] promises: reading back,
+// replacing, read errors, deleting by ref and by account, listing by age,
+// and cancellation.
+func TestContentContract(t *testing.T) {
 	t.Run("round trip", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 
 		put(t, store, ref, "<p>Hello</p>")
@@ -38,7 +37,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("empty", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 
 		put(t, store, ref, "")
@@ -47,7 +46,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("replace", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 
 		put(t, store, ref, "first")
@@ -57,7 +56,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("not stored", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		put(t, store, newRef(work), "other")
 
 		_, err := store.Get(t.Context(), newRef(work))
@@ -66,7 +65,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("offset", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 		content := strings.NewReader("skipped<p>Hello</p>")
 		_, err := content.Seek(int64(len("skipped")), io.SeekStart)
@@ -80,7 +79,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	// The content in the read error tests never reads whole, so a store,
 	// which keeps old content or all of the new, keeps none of it.
 	t.Run("read error", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 		lost := errors.New("disk read failed")
 
@@ -92,7 +91,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("read error keeps old content", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 		put(t, store, ref, "kept")
 		lost := errors.New("disk read failed")
@@ -104,7 +103,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("delete", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		gone, kept, alsoGone := newRef(work), newRef(work), newRef(home)
 		put(t, store, gone, "a")
 		put(t, store, kept, "b")
@@ -118,13 +117,13 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("delete none", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 
 		require.NoError(t, store.Delete(t.Context(), nil))
 	})
 
 	t.Run("delete account", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		first, second, other := newRef(work), newRef(work), newRef(home)
 		put(t, store, first, "a")
 		put(t, store, second, "b")
@@ -138,13 +137,13 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("delete account without content", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 
 		require.NoError(t, store.DeleteAccount(t.Context(), work))
 	})
 
 	t.Run("list older", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		first, second := newRef(work), newRef(home)
 		put(t, store, first, "a")
 		put(t, store, second, "b")
@@ -157,7 +156,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("list older by age", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		older := newRef(work)
 		put(t, store, older, "a")
 		// A store may keep times to the second, so the cutoff is a whole
@@ -172,7 +171,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("list older stops early", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		put(t, store, newRef(work), "a")
 		put(t, store, newRef(work), "b")
 
@@ -187,7 +186,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("canceled", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ref := newRef(work)
 		put(t, store, ref, "kept")
 		ctx, cancel := context.WithCancel(t.Context())
@@ -213,7 +212,7 @@ func RunContract(t *testing.T, open func(t *testing.T) messagecontent.Store) {
 	})
 
 	t.Run("canceled while reading", func(t *testing.T) {
-		store := open(t)
+		store := openStore(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		content := &cancelingReader{content: strings.NewReader("abc"), cancel: cancel}
 
@@ -288,7 +287,7 @@ func read(t *testing.T, store messagecontent.Store, ref messagecontent.Ref) stri
 	t.Helper()
 	content, err := store.Get(t.Context(), ref)
 	require.NoError(t, err)
-	defer content.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
+	defer content.Close()
 	b, err := io.ReadAll(content)
 	require.NoError(t, err)
 	return string(b)

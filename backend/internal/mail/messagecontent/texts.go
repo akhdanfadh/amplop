@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"uuid"
 )
 
-// TextLimits bounds what [Texts.Read] reads of one message.
+// TextLimits bounds what [Service.Texts] reads of one message.
 type TextLimits struct {
 	Parts int // the most text parts it opens, one the store lost included
 	Bytes int // the most bytes it reads, over all of them
@@ -29,53 +30,60 @@ type MessageTexts struct {
 	// Hidden is the text of every other text part, in the message's order,
 	// depth first: the alternatives a view does not pick, and a text part
 	// a multipart/related shows only as a download.
-	Hidden []StoredText
-	// HasAttachment is whether a view offers any of the message's parts as
-	// a download, as [Choose] picks them, e.g. a PDF or a photo, but not a
-	// logo its HTML shows. An inline part that the HTML never refers to,
-	// which [Display.Downloads] also offers, does not count: telling it
-	// apart takes the sanitized HTML.
-	HasAttachment bool
+	Hidden        []StoredText
+	HasAttachment bool // as [Display.HasAttachment] says
 }
 
-// TextStorage finds the parts saved for messages.
-type TextStorage interface {
-	// MessageParts returns the part tree of account accountID's message
-	// messageID, and false when it has none, or no such message.
-	MessageParts(ctx context.Context, accountID int64, messageID uuid.UUID) (Part, bool, error)
-}
-
-// Texts reads the stored text of messages, e.g. for the search index. It
-// never fetches from the provider.
-type Texts struct {
-	store   Store
-	storage TextStorage
-}
-
-// NewTexts returns a reader of text kept in store and storage.
-func NewTexts(store Store, storage TextStorage) *Texts {
-	return &Texts{store: store, storage: storage}
-}
-
-// Read returns the stored text of every text part of account accountID's
+// Texts returns the stored text of every text part of account accountID's
 // message messageID, shown and hidden apart, within limits shared by both:
 // the shown parts are read first, so the hidden ones get what they leave,
 // and the last part read may be cut short. It also returns whether a view
 // offers a download, from the whole part tree, whatever the limits leave.
 // It returns none when the message has no parts stored, and leaves out a
-// part whose content the store lacks.
-//
-// DESIGN: a part's [Part.BlobID] tells shown from hidden: every text part
-// with stored content has its own, and one without has no text to read.
-func (t *Texts) Read(ctx context.Context, accountID int64, messageID uuid.UUID, limits TextLimits) (MessageTexts, error) {
-	root, ok, err := t.storage.MessageParts(ctx, accountID, messageID)
+// part whose content the store lacks. It never fetches from the provider.
+func (s *Service) Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits TextLimits) (MessageTexts, error) {
+	root, ok, err := s.storage.MessageParts(ctx, accountID, messageID)
 	if err != nil || !ok {
 		return MessageTexts{}, err
 	}
 	display := Choose(root)
-	shown := display.Bodies
+	hidden := hiddenTexts(root, display.Bodies)
+	texts := MessageTexts{HasAttachment: display.HasAttachment()}
+
+	// Shown first, so the hidden parts get what those leave.
+	var read []int
+	for i, part := range slices.Concat(display.Bodies, hidden) {
+		most := limits.next(read)
+		if most == 0 {
+			break
+		}
+		content, err := s.get(ctx, accountID, part, most)
+		read = append(read, len(content))
+		// Content a row names but the store lost, e.g. with a volume: the
+		// message is still found by the rest.
+		if errors.Is(err, ErrNotStored) {
+			continue
+		}
+		if err != nil {
+			return MessageTexts{}, err
+		}
+		text := StoredText{MediaType: part.MediaType, Content: content}
+		if i < len(display.Bodies) {
+			texts.Shown = append(texts.Shown, text)
+		} else {
+			texts.Hidden = append(texts.Hidden, text)
+		}
+	}
+	return texts, nil
+}
+
+// hiddenTexts returns the text parts of root, in message order, that are
+// not among shown, the bodies a view shows.
+func hiddenTexts(root Part, shown []Part) []Part {
 	inView := make(map[uuid.UUID]bool, len(shown))
 	for _, part := range shown {
+		// The blob ID tells shown from hidden: every text part with stored
+		// content has its own, and one without has no text to read.
 		inView[part.BlobID] = true
 	}
 	var hidden []Part
@@ -84,61 +92,31 @@ func (t *Texts) Read(ctx context.Context, accountID int64, messageID uuid.UUID, 
 			hidden = append(hidden, part)
 		}
 	}
-
-	r := reader{texts: t, account: accountID, limits: limits}
-	texts := MessageTexts{HasAttachment: len(display.Attachments) > 0}
-	if texts.Shown, err = r.read(ctx, shown); err != nil {
-		return MessageTexts{}, err
-	}
-	if texts.Hidden, err = r.read(ctx, hidden); err != nil {
-		return MessageTexts{}, err
-	}
-	return texts, nil
+	return hidden
 }
 
-// reader reads parts of one account's message within limits, which it
-// spends as it reads.
-type reader struct {
-	texts   *Texts
-	account int64
-	limits  TextLimits
-}
-
-// read returns the stored text of parts, in order, until the limits run
-// out, leaving out a part whose content the store lacks.
-func (r *reader) read(ctx context.Context, parts []Part) ([]StoredText, error) {
-	var out []StoredText
-	for _, part := range parts {
-		// A sender can send hundreds of empty parts, each one more request
-		// to the store, which the byte budget alone would not stop.
-		if r.limits.Parts <= 0 || r.limits.Bytes <= 0 {
-			break
-		}
-		r.limits.Parts--
-		content, err := r.texts.get(ctx, r.account, part, r.limits.Bytes)
-		// Content a row names but the store lost, e.g. with a volume: the
-		// message is still found by the rest.
-		if errors.Is(err, ErrNotStored) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		r.limits.Bytes -= len(content)
-		out = append(out, StoredText{MediaType: part.MediaType, Content: content})
+// next returns the most bytes the next part may give once the parts before
+// it gave read, each its length, 0 for one the store lost. It returns 0
+// when either limit is spent.
+func (l TextLimits) next(read []int) int {
+	// A sender can send hundreds of empty parts, each one more request to
+	// the store, which the byte limit alone would not stop.
+	if len(read) >= l.Parts {
+		return 0
 	}
-	return out, nil
+	left := l.Bytes
+	for _, length := range read {
+		left -= length
+	}
+	return max(left, 0)
 }
 
 // get returns at most limit bytes of the stored content of part, of
 // account accountID's message, or [ErrNotStored] when it has none.
-func (t *Texts) get(ctx context.Context, accountID int64, part Part, limit int) ([]byte, error) {
-	if part.BlobID == uuid.Nil() {
-		return nil, fmt.Errorf("part %q: %w", part.ID, ErrNotStored)
-	}
-	stream, err := t.store.Get(ctx, Ref{Account: accountID, ID: part.BlobID})
+func (s *Service) get(ctx context.Context, accountID int64, part Part, limit int) ([]byte, error) {
+	stream, err := s.open(ctx, accountID, part)
 	if err != nil {
-		return nil, fmt.Errorf("get part %q: %w", part.ID, err)
+		return nil, err
 	}
 	defer stream.Close() //nolint:errcheck // Only read from: a failed close loses nothing.
 	content, err := io.ReadAll(io.LimitReader(stream, int64(limit)))

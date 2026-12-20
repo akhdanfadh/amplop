@@ -340,7 +340,7 @@ func (q *Queries) LockSyncState(ctx context.Context, connectedAccountID int64) (
 	return i, err
 }
 
-const markMessageBodyFailed = `-- name: MarkMessageBodyFailed :execrows
+const markMessageBodyFailed = `-- name: MarkMessageBodyFailed :exec
 UPDATE messages SET body_failed_at = $1
 WHERE connected_account_id = $2 AND id = $3
 `
@@ -351,12 +351,9 @@ type MarkMessageBodyFailedParams struct {
 	ID                 uuid.UUID
 }
 
-func (q *Queries) MarkMessageBodyFailed(ctx context.Context, arg MarkMessageBodyFailedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markMessageBodyFailed, arg.FailedAt, arg.ConnectedAccountID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) MarkMessageBodyFailed(ctx context.Context, arg MarkMessageBodyFailedParams) error {
+	_, err := q.db.Exec(ctx, markMessageBodyFailed, arg.FailedAt, arg.ConnectedAccountID, arg.ID)
+	return err
 }
 
 const oldestMessage = `-- name: OldestMessage :one

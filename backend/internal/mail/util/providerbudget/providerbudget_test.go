@@ -2,6 +2,8 @@ package providerbudget
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -43,6 +45,58 @@ func TestWithin(t *testing.T) {
 
 				assert.Equal(t, c.want, microtime.Now().Sub(start))
 				assert.ErrorIs(t, budget.Err(), context.DeadlineExceeded)
+			})
+		})
+	}
+}
+
+// Only a call the budget itself ended exceeds it: not one whose caller
+// left, whose caller's time ran out before the call, or that failed by
+// itself.
+func TestExceeded(t *testing.T) {
+	// late wraps the error of a call that waits until budget ends.
+	late := func(budget context.Context) error {
+		<-budget.Done()
+		return fmt.Errorf("get message: %w", budget.Err())
+	}
+	for name, c := range map[string]struct {
+		caller func(t *testing.T) context.Context
+		call   func(budget context.Context) error
+		want   bool
+	}{
+		"too slow, no deadline": {(*testing.T).Context, late, true},
+		// net/http fails a read of an answer that stalls with the cause.
+		"too slow, midway through the answer": {(*testing.T).Context, func(budget context.Context) error {
+			<-budget.Done()
+			return fmt.Errorf("read answer: %w", context.Cause(budget))
+		}, true},
+		"too slow, the reserve kept": {func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), Reserve+time.Second)
+			t.Cleanup(cancel)
+			return ctx
+		}, late, true},
+		"the caller left": {func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			time.AfterFunc(time.Second, cancel)
+			return ctx
+		}, late, false},
+		"the caller's time was over": {func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), 0)
+			t.Cleanup(cancel)
+			return ctx
+		}, late, false},
+		"its own failure": {(*testing.T).Context, func(budget context.Context) error {
+			<-budget.Done()
+			return errors.New("refused")
+		}, false},
+		"no failure": {(*testing.T).Context, func(context.Context) error { return nil }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				budget, cancel := Within(c.caller(t))
+				defer cancel()
+
+				assert.Equal(t, c.want, Exceeded(budget, c.call(budget)))
 			})
 		})
 	}
