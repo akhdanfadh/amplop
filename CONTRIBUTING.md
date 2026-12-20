@@ -12,7 +12,8 @@ contract, and docs, for people and coding agents alike.
 - Go, at the version `backend/go.mod` names or newer
 - pnpm, which downloads the pinned pnpm and Node.js versions itself
 - Docker, for PostgreSQL, Mailpit, Meilisearch, SeaweedFS, the Google
-  emulator, and the Go tests that start their own copies of them
+  emulator, the Go tests that start their own copies of them, and
+  ShellCheck, which `make lint` runs
 - A C compiler, e.g. gcc, for SQLC, which `make generate` and
   `make check` run, and for the query files' check `make lint` runs
 - GNU Make
@@ -125,6 +126,7 @@ rollback, that each rule of `make lint`'s version and pnpm policy checks
 still fails on what it guards against, that its API check picks the
 right release and catches each kind of change, that the check for
 out-of-date generated code fails for each stale path a command writes,
+that its shell check reads every shell file,
 and the weekly run's fuzz corpus download; the `Makefile` says how to
 run one file alone. `make check-app` builds the
 image, starts it with `deploy/compose.yaml` as a stack of its own, runs
@@ -136,10 +138,12 @@ linters alone, checks that versions which must match do, e.g. Go's in
 the Dockerfile and `backend/go.mod`, checks that no pnpm project weakens
 pnpm's 7-day wait or trust policy, compares the API with the last
 release's, checks the GitHub workflows (`make lint-workflows`), checks
-which query file may write or name which table, and checks that every
-file starting with `#!` is executable (`make lint-scripts`); its first
-run builds golangci-lint, go-arch-lint, and jactionlint, and oasdiff
-once a release exists.
+which query file may write or name which table, checks that every
+file starting with `#!` is executable (`make lint-scripts`), and checks
+the shell files with [ShellCheck](https://www.shellcheck.net)
+(`make lint-shell`); its first run builds golangci-lint, go-arch-lint,
+and jactionlint, pulls ShellCheck's image, and builds oasdiff once a
+release exists.
 `make check` also fails when generated
 code, e.g. `api/generated/openapi.json`, is out of date with its source,
 and names the command that updates it. The weekly run's checks

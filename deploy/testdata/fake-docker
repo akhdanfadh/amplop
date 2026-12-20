@@ -92,7 +92,6 @@ fi
 
 case $args in
 "tag "*)
-	set -- $args
 	echo "$2" > "$WORK/image"
 	;;
 esac

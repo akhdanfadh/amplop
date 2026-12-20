@@ -73,7 +73,7 @@ levels=$(mktemp)
 trap 'rm -f "$levels"' EXIT
 grep -v -e '^#' -e '^$' api/oasdiff-levels.txt > "$levels"
 status=0
-# shellcheck disable=SC2086 # OASDIFF is a command and its arguments
+# $OASDIFF is unquoted: it is a command and its arguments.
 changes=$($OASDIFF breaking "$tag:api/generated/openapi.json" - \
 	--format singleline \
 	--fail-on WARN \

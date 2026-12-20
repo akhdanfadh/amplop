@@ -56,8 +56,7 @@ others=$(printf '%s\n' "$services" | grep -v -x -e migrate -e amplop -e caddy ||
 # NOTE: Compose removes orphans of the whole project even when services
 # are named, and the flag wins over the variable; Docker's docs state
 # neither, Compose v5.5.0 does both.
-# $others is unquoted on purpose: service names have no spaces, so word
-# splitting passes one argument per service.
+# shellcheck disable=SC2086 # One service a word: Compose names have no space or *.
 if [ -n "$others" ] && ! docker compose --project-directory "$dir" "$@" up -d --wait --remove-orphans=false $others; then
 	echo "upgrade.sh: a service above is not healthy, so the amplop image is unchanged; docker compose logs <service> shows why" >&2
 	exit 1
