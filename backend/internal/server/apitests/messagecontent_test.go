@@ -78,7 +78,7 @@ func contentStore(api *servertest.Copy) *s3.Store {
 	return s3.New(s3.Settings{
 		Endpoint:        api.Config.S3.Endpoint,
 		AccessKeyID:     api.Config.S3.AccessKeyID,
-		SecretAccessKey: api.Config.S3.SecretAccessKey.Reveal(),
+		SecretAccessKey: api.Config.S3.SecretAccessKey,
 		Bucket:          api.Config.S3.Bucket,
 	})
 }

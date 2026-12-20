@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/server/servertest"
@@ -25,12 +24,7 @@ func TestOwnIndexesAndBucket(t *testing.T) {
 
 	t.Run("deployment", func(t *testing.T) {
 		api = servertest.NewDeployment(t, servertest.Options{}).StartCopy(t, servertest.CopyOptions{})
-		store := s3.New(s3.Settings{
-			Endpoint:        api.Config.S3.Endpoint,
-			AccessKeyID:     api.Config.S3.AccessKeyID,
-			SecretAccessKey: api.Config.S3.SecretAccessKey.Reveal(),
-			Bucket:          api.Config.S3.Bucket,
-		})
+		store := contentStore(api)
 		for _, err := range store.ListOlder(t.Context(), microtime.Now()) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
