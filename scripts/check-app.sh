@@ -36,6 +36,9 @@ stack() {
 # On failure the services' own logs say what the browser could not.
 finish() {
 	status=$?
+	# A second signal, e.g. Ctrl-C and then closing the terminal, would end
+	# the cleanup early: it still deletes the secrets, then stops.
+	trap 'rm -rf "$work"; exit 130' HUP INT TERM
 	if [ "$status" -ne 0 ] && [ -f "$settings" ]; then
 		stack logs --no-color --tail 100 >&2 || true
 	fi
@@ -47,7 +50,7 @@ finish() {
 	exit "$status"
 }
 trap finish EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM
 
 docker build --tag "$image" .
 
@@ -105,7 +108,8 @@ stack up --detach --no-build --wait --wait-timeout 300
 timeout -k 10s 2m docker compose -f "$compose_file" -p "$project" --env-file "$settings" exec -T amplop amplop rebuild-search </dev/null
 
 (
-	cd web
+	# An exported CDPATH could send cd to another folder named web.
+	CDPATH='' cd web
 	CHECK_APP_URL=$url CHECK_APP_SETUP_TOKEN=$setup_token \
 		pnpm exec playwright test --config e2e/playwright.config.ts
 )

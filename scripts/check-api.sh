@@ -10,7 +10,8 @@
 #   make lint-api
 set -eu
 
-cd "$(dirname "$0")/.."
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.."
 
 if [ -z "${OASDIFF:-}" ]; then
 	echo "OASDIFF is not set. Run this check with make lint-api, which sets it." >&2

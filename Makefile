@@ -86,6 +86,10 @@ BATS := npx --yes bats@$(BATS_VERSION)
 # version from the folder it starts in and does not read -C, so from the
 # root it ran another pnpm than web pins and rewrote web/pnpm-lock.yaml.
 
+# A CDPATH exported by the terminal could send a recipe's cd web to
+# another folder named web, whose commands would then run instead.
+unexport CDPATH
+
 .DEFAULT_GOAL := help
 
 ##@ Setup

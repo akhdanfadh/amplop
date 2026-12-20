@@ -14,7 +14,8 @@
 #   scripts/check-versions.sh
 set -eu
 
-cd "$(dirname "$0")/.."
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.."
 
 failed=0
 

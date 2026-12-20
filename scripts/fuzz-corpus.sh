@@ -13,7 +13,8 @@
 #   scripts/fuzz-corpus.sh
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.." || exit 1
 
 # seeds prints why there is no corpus to download, and ends the script.
 seeds() {
