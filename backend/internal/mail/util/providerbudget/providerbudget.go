@@ -4,6 +4,8 @@ package providerbudget
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 )
 
@@ -18,6 +20,12 @@ const (
 	Reserve = 3 * time.Second
 )
 
+// errSpent is why a context [Within] returned ended by its own budget,
+// rather than with its caller's context. It wraps
+// [context.DeadlineExceeded], as net/http fails a request, and the read
+// of its answer, with the context's cause rather than its Err.
+var errSpent = fmt.Errorf("provider budget spent: %w", context.DeadlineExceeded)
+
 // Within returns ctx ending after [Budget], or earlier to keep [Reserve]
 // of ctx's own deadline, and the function that releases it.
 func Within(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -26,11 +34,18 @@ func Within(ctx context.Context) (context.Context, context.CancelFunc) {
 	// the two ends wins without amplop reading a clock.
 	stopReserve := context.CancelFunc(func() {})
 	if deadline, ok := ctx.Deadline(); ok {
-		ctx, stopReserve = context.WithDeadline(ctx, deadline.Add(-Reserve))
+		ctx, stopReserve = context.WithDeadlineCause(ctx, deadline.Add(-Reserve), errSpent)
 	}
-	budget, stopBudget := context.WithTimeout(ctx, Budget)
+	budget, stopBudget := context.WithTimeoutCause(ctx, Budget, errSpent)
 	return budget, func() {
 		stopBudget()
 		stopReserve()
 	}
+}
+
+// Exceeded reports whether err, from a call made with budget, a context
+// [Within] returned, came from the budget running out: the provider took
+// too long. It is false when the caller's own context ended first.
+func Exceeded(budget context.Context, err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && context.Cause(budget) == errSpent
 }
