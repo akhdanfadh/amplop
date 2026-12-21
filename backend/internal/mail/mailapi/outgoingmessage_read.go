@@ -32,7 +32,7 @@ func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, 
 	}
 	listed := outgoingMessages{Messages: make([]outgoingMessageSummary, 0, len(messages))}
 	for _, message := range messages {
-		listed.Messages = append(listed.Messages, outgoingMessageSummaryOf(message, h.offered()))
+		listed.Messages = append(listed.Messages, outgoingMessageSummaryOf(message))
 	}
 	return httpapi.Data(listed), nil
 }
@@ -55,5 +55,5 @@ func (h outgoingMessageHandler) handleGetOutgoingMessage(ctx context.Context, in
 	if err != nil {
 		return nil, outgoingMessageProblem(err)
 	}
-	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message)), nil
 }

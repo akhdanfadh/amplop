@@ -14,19 +14,11 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// gmailFields names the fields [New] leaves nil without a Google client
-// that has credentials. Each struct has its own: both have an
-// OutgoingMessages, and only the jobs' one is left nil.
-var gmailFields = map[string]bool{
-	"mailjobs.Services.OutgoingMessages": true,
-}
-
-// [New] sets every field of the services each role mounts, so no
-// operation answers 500 and no job is left out for a service someone
-// forgot to build. With a Google client that has no credentials it leaves
-// Gmail's fields nil interfaces, which the operations and jobs read as
-// "Gmail is not set up". The compiler cannot hold this: a field missing
-// from a struct literal or from [addGmail] compiles.
+// [New] sets every field of the services each role mounts, with or
+// without a Google client that has credentials, so no operation answers 500
+// and no job is left out for a service someone forgot to build. The
+// compiler cannot hold this: a field missing from a struct literal
+// compiles.
 func TestNewBuildsEveryFeature(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	// Real connectors, built without asking anything: a nil store would sit
@@ -40,17 +32,6 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 	withGmail := New(nil, nil, nil, gmail, content, index, microtime.Now, logger)
 	withoutGmail := New(nil, nil, nil, noGmail, content, index, microtime.Now, logger)
 
-	// What the Gmail build sets, to tell an unlisted Gmail service from a
-	// missing one.
-	setWithGmail := map[string]bool{}
-	for name, state := range fieldStates(withGmail.api) {
-		setWithGmail["mailapi.Services."+name] = state == fieldSet
-	}
-	for name, state := range fieldStates(withGmail.jobs) {
-		setWithGmail["mailjobs.Services."+name] = state == fieldSet
-	}
-
-	gmailSeen := map[string]bool{}
 	for _, built := range []struct {
 		name     string
 		gmail    bool
@@ -62,21 +43,9 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 		{"mailjobs.Services", false, withoutGmail.jobs},
 	} {
 		for name, state := range fieldStates(built.services) {
-			field := built.name + "." + name
-			want := fieldSet
-			if gmailFields[field] && !built.gmail {
-				want = fieldNil
-				gmailSeen[field] = true
-			}
-			hint := ""
-			if want == fieldSet && state == fieldNil && setWithGmail[field] {
-				hint = " (a service that calls Gmail belongs in gmailFields)"
-			}
-			assert.Equal(t, want, state, "gmail=%t %s%s", built.gmail, field, hint)
+			assert.Equal(t, fieldSet, state, "gmail=%t %s.%s", built.gmail, built.name, name)
 		}
 	}
-	// A name in gmailFields that no field has would hold nothing.
-	assert.Len(t, gmailSeen, len(gmailFields))
 }
 
 // fieldState is what one field of a Services struct holds.

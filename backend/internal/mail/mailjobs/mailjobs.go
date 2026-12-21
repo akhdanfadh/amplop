@@ -15,18 +15,21 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
-// fills it, beside mailapi.Services. A nil field other than Syncs and
-// MessageContent leaves its part of a workflow out, e.g. in tests, or a
-// Gmail one without a Google client.
+// fills it, beside mailapi.Services. A nil field other than Syncs,
+// MessageContent and OutgoingMessages leaves its part of a workflow out,
+// e.g. in tests.
 type Services struct {
 	// Accounts cleans up connect states and, while it offers Gmail, revokes
 	// disconnected accounts' tokens; the worker then takes runs from
 	// googleQueue.
-	Accounts         *connectedaccount.Service
-	OutgoingMessages outgoingMessages
+	Accounts *connectedaccount.Service
+	// OutgoingMessages sends members' messages, while Accounts offers
+	// Gmail. Register does not check it, as for Syncs.
+	OutgoingMessages *outgoingmessage.Service
 	// Syncs runs synchronization's steps and picks the accounts due, while
 	// Accounts offers Gmail. mail.New always sets it; Register does not
 	// check, so with Accounts offering Gmail a nil Syncs fails the first
@@ -100,12 +103,12 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := registerAccountContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
 		return err
 	}
-	if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
-		return err
-	}
 	if offersGmail {
 		registerSync(w, services.Syncs, waits.SyncRetries, logger)
 		registerMessageBodies(w, services.MessageContent, logger)
+		if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
+			return err
+		}
 	}
 	if err := registerSearch(w, services.SearchIndex, waits.SearchRetries, logger); err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 // Each of mail's operations lists one of these tags, or the kit's
@@ -30,7 +31,7 @@ type Services struct {
 	// ConnectedAccounts says whether Gmail is offered, which the
 	// operations of connected accounts, sync-now and the sends ask.
 	ConnectedAccounts *connectedaccount.Service
-	OutgoingMessages  outgoingMessageService
+	OutgoingMessages  *outgoingmessage.Service
 	Syncs             *mailsync.Service
 	MessageContent    *messagecontent.Service
 	Conversations     *conversation.Service
@@ -48,7 +49,7 @@ func Register(api *httpapi.API, services Services, logger *slog.Logger) {
 	// leave the service out, and then Gmail is not offered.
 	providers := offeredProviders{gmail: services.ConnectedAccounts != nil && services.ConnectedAccounts.Offers(connectedaccount.ProviderGmail)}
 	registerConnectedAccounts(api, logger, services.ConnectedAccounts, providers, services.Syncs)
-	registerOutgoingMessages(api, services.OutgoingMessages, providers)
+	registerOutgoingMessages(api, services.OutgoingMessages)
 	registerMessageContent(api, services.MessageContent)
 	registerConversations(api, logger, services.Conversations)
 	registerSearch(api, logger, services.Search)

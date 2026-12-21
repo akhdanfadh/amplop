@@ -56,11 +56,12 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	syncs := mailsync.New(db, accounts, jobClient, gmail, now, logger)
 	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, now, logger)
 	indexer := search.NewIndexer(index, db, messageContent)
+	outgoingMessages := outgoingmessage.New(db, accounts, gmail, now)
 
-	area := &Area{
+	return &Area{
 		api: mailapi.Services{
 			ConnectedAccounts: accounts,
-			OutgoingMessages:  outgoingmessage.NewService(db, accounts, now),
+			OutgoingMessages:  outgoingMessages,
 			Syncs:             syncs,
 			Conversations:     conversation.New(db, accounts, syncs, gmail, logger),
 			Labels:            label.New(db, accounts, syncs, gmail, logger),
@@ -68,29 +69,16 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			MessageContent:    messageContent,
 		},
 		jobs: mailjobs.Services{
-			Accounts:       accounts,
-			Syncs:          syncs,
-			ContentStore:   content,
-			MessageContent: messageContent,
-			SearchIndex:    indexer,
-			SearchRebuild:  search.NewRebuild(index, db, indexer),
+			Accounts:         accounts,
+			OutgoingMessages: outgoingMessages,
+			Syncs:            syncs,
+			ContentStore:     content,
+			MessageContent:   messageContent,
+			SearchIndex:      indexer,
+			SearchRebuild:    search.NewRebuild(index, db, indexer),
 		},
 		logger: logger,
 	}
-
-	// Two sources of "Gmail is configured", accounts.Offers and the nil
-	// field of outgoing messages' jobs, both from gmail.Configured, until
-	// that feature's rework removes its own nil check here.
-	if gmail.Configured() {
-		area.addGmail(db, accounts, gmail, now)
-	}
-	return area
-}
-
-// addGmail builds what sends members' messages through gmail, which has
-// credentials, with accounts' access tokens, and sets it in a's services.
-func (a *Area) addGmail(db *mailstore.DB, accounts *connectedaccount.Service, gmail *google.Client, now func() time.Time) {
-	a.jobs.OutgoingMessages = outgoingmessage.NewSending(db, accounts, gmail, now)
 }
 
 // MountAPI adds mail's operations to api.

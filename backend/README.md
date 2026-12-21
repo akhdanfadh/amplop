@@ -380,7 +380,7 @@ Gmail's `messages.send` has no idempotency key, so the message's status
 records how far sending got, and each step reads it first; a step run
 again after a crash does only what is left:
 
-1. `prepare send` (`outgoingmessage.Sending.PrepareSend`) takes an access
+1. `prepare send` (`outgoingmessage.Service.PrepareSend`) takes an access
    token and reads `users.getProfile`, noting the mailbox's history ID for
    a later check. A token Google refused, one no key opens, or a
    deactivated member ends the message `failed` with `needs-reconnect`,
@@ -1873,11 +1873,11 @@ It then saves in one transaction (`InsertOutgoingMessage`), in this order:
    member's sends are counted one at a time and a repeated key finds the
    first request's message committed. A deactivated member is
    `connectedaccount.ErrDeactivated`.
-2. A request's `Idempotency-Key` the member already saved a message with is
-   `ErrKeyExists`, before the account or the limit, so a repeat is never
-   counted or refused for the attempt it repeats. The service then reads
-   that message: the same account and content return it, anything else is
-   `ErrKeyReused`. Keys are the member's own, in `outgoing_message_keys`
+2. A request's `Idempotency-Key` the member already saved a message with
+   returns that message, read with its key in one statement, before the
+   account or the limit, so a repeat is never counted or refused for the
+   attempt it repeats. The service then compares: the same account and
+   content return it, anything else is `ErrKeyReused`. Keys are the member's own, in `outgoing_message_keys`
    (member, key, message): another member's request with the same key is
    another request. A key whose message a disconnect deleted meanwhile is
    free again, and the request is saved as a new one.
@@ -3177,15 +3177,12 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   checks again where it acts.
 
 A job's service takes the area's one `connectedaccount.Service` where it
-needs a token. Sync's is built whatever the settings: its sync now
-refuses with `connectedaccount.ErrNotConfigured` while Gmail is not
-offered, and `mailjobs.Register` registers its jobs only while
-`Service.Offers` is true for Gmail. A job whose service is built only
-with Gmail sets its field in `addGmail` (`internal/mail/mail.go`), which
-runs only when the Google client has credentials, so the field stays nil
-otherwise. The worker listens to `amplop.google` only while
-`Service.Offers` is true for Gmail, so a job on that queue needs no
-listen of its own.
+needs a token. Each is built whatever the settings: it refuses with
+`connectedaccount.ErrNotConfigured` what needs Gmail while Gmail is not
+offered, and `mailjobs.Register` registers the jobs that call Gmail only
+while `Service.Offers` is true for Gmail. The worker listens to
+`amplop.google` only while `Service.Offers` is true for Gmail, so a job
+on that queue needs no listen of its own.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return

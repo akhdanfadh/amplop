@@ -1,8 +1,5 @@
-// Package outgoingmessage owns the messages members send from their connected
-// accounts, new ones and replies. [Service] checks a member's draft, gives it
-// a Message-ID, and saves it for the job that sends it, sends a failed
-// message again as a copy, and reads back a member's own messages with their
-// status.
+// Package outgoingmessage sends members' messages, new ones and replies,
+// from their connected accounts, and keeps what became of each.
 package outgoingmessage
 
 import (
@@ -62,10 +59,6 @@ const (
 
 // Actions are every [Action], in the order the API lists them.
 var Actions = []Action{ActionSendAgain, ActionDismiss}
-
-// ErrKeyExists is what [Storage] returns when the member already saved a
-// message with the idempotency key; [Service] reads it to compare.
-var ErrKeyExists = errors.New("a message with this idempotency key exists")
 
 // The member's send limit counts every message saved to send, from any of
 // their accounts, including one sent again.
@@ -195,40 +188,40 @@ type Message struct {
 	// DismissedAt is when the member dismissed this failed or unknown
 	// message, so it no longer waits on them; nil until then.
 	DismissedAt *time.Time
-	// Account is the sending account as [Service] read it with the message,
-	// never saved with it; the zero value once a disconnect deleted it.
-	Account connectedaccount.Account
+	// AllowedActions are the actions [Service] accepts for the message now,
+	// worked out when it was read, never saved.
+	AllowedActions []Action
 }
 
-// AllowedActions returns the actions accepted for m now; offered says
-// whether its provider's client is set up, which every send needs. Sending
-// it again needs it failed or unknown, and its account's
-// [connectedaccount.ActionSend], unless it was already sent again: that
-// returns the same copy before the account is read. Dismissing it needs it
-// [Message.Outstanding] and ended, and nothing of its account or provider,
-// as it sends nothing.
+// allowedActions returns the actions accepted for message now, sent from
+// account, the zero value once a disconnect deleted it; offered says whether
+// its provider's client is set up, which every send needs. Sending it again
+// needs it failed or unknown, and account's [connectedaccount.ActionSend],
+// unless it was already sent again: that returns the same copy before the
+// account is read. Dismissing it needs it [Message.Outstanding] and ended,
+// and nothing of its account or provider, as it sends nothing.
 //
 // DESIGN: the member's send limit and deactivation are left to the
 // refusal: both are the member's, not the message's, and the limit lifts
 // with time, which the refusal's wait says.
-func (m Message) AllowedActions(offered bool) []Action {
+func allowedActions(message Message, account connectedaccount.Account, offered bool) []Action {
 	var actions []Action
-	if m.sendableAgainNow(offered) {
+	if sendableAgainNow(message, account, offered) {
 		actions = append(actions, ActionSendAgain)
 	}
-	if sendableAgain(m.Status) && m.Outstanding() {
+	if sendableAgain(message.Status) && message.Outstanding() {
 		actions = append(actions, ActionDismiss)
 	}
 	return actions
 }
 
-// sendableAgainNow reports whether [Service.SendAgain] accepts m now, as
-// [Message.AllowedActions] describes.
-func (m Message) sendableAgainNow(offered bool) bool {
-	if !offered || !sendableAgain(m.Status) {
+// sendableAgainNow reports whether [Service.SendAgain] accepts message now,
+// as [allowedActions] describes.
+func sendableAgainNow(message Message, account connectedaccount.Account, offered bool) bool {
+	if !offered || !sendableAgain(message.Status) {
 		return false
 	}
-	return m.SentAgainAs != nil || slices.Contains(m.Account.AllowedActions(offered), connectedaccount.ActionSend)
+	return message.SentAgainAs != nil || slices.Contains(account.AllowedActions(offered), connectedaccount.ActionSend)
 }
 
 // sendableAgain reports whether a message in status can be sent again:
@@ -236,17 +229,6 @@ func (m Message) sendableAgainNow(offered bool) bool {
 // message reached its recipients.
 func sendableAgain(status Status) bool {
 	return status == StatusFailed || status == StatusUnknown
-}
-
-// Sender is the account a message is sent from, as storage reads it.
-type Sender struct {
-	ConnectedAccountID int64
-	Email              string
-	// NeedsReconnect is whether Google refused the account's token.
-	NeedsReconnect bool
-	// Credential is the account's sealed refresh token, only to check that a
-	// key still opens it.
-	Credential connectedaccount.Credential
 }
 
 // Reply reports whether m answers another message: it carries threading
@@ -285,170 +267,39 @@ type Threading struct {
 	References []string
 }
 
-// NewMessage is a message to save, before it has an ID.
-type NewMessage struct {
-	// From is the sending account's address.
-	From string
-	Content
-	AmplopMessageID string
-	Threading
-	// ProviderThreadID is the Gmail thread a reply is sent into, or empty.
-	ProviderThreadID string
-	// CreatedAt is when the member asked to send it, which dates it.
-	CreatedAt time.Time
-}
-
-// Answered is the synchronized message a reply answers, as storage reads it.
-type Answered struct {
-	// ConnectedAccountID is the account that holds the message.
-	ConnectedAccountID int64
-	// ProviderThreadID is Gmail's ID for its thread in that account.
-	ProviderThreadID string
-	Subject          string
-	// InternetMessageID, InReplyTo, and References are its own threading
-	// headers as synchronized, each msg-id with its angle brackets;
-	// InternetMessageID is empty when it has none.
-	InternetMessageID string
-	InReplyTo         []string
-	References        []string
-}
-
-// Request is what a request to send saves a message under: the sending
-// account, the request's idempotency key, and for a reply, the answered
-// message. A repeat with the key is the same request only when it names the
-// same account and answered message.
-type Request struct {
-	AccountID int64
-	Key       uuid.UUID
-	// AnsweredID is the member's synchronized message a reply answers; nil
-	// for a new message.
-	AnsweredID *uuid.UUID
-}
-
-// Attempt is a member's request to send, which the send limit counts.
-type Attempt struct {
-	MemberID memberid.ID
-	// At is when the member asked.
-	At time.Time
-	// Since is where the limit's longest window starts: earlier attempts no
-	// longer count.
-	Since time.Time
-}
-
-// CreateState is what storage reads, under the member's lock, for a new
-// message.
-type CreateState struct {
-	Sender Sender
-	// Attempts are the times of the member's attempts after [Attempt.Since].
-	Attempts []time.Time
-	// Answered is the message a reply answers; nil for a new message.
-	Answered *Answered
-}
-
-// CopyState is what storage reads, under the member's lock, for a message
-// sent again.
-type CopyState struct {
-	// Original is the message to send again.
-	Original Message
-	// Sender is the original's account as it is now.
-	Sender Sender
-	// Attempts are the times of the member's attempts after [Attempt.Since].
-	Attempts []time.Time
-}
-
-// Storage keeps outgoing messages.
-type Storage interface {
-	// InsertOutgoingMessage, in one transaction:
-	//  1. locks the member attempt.MemberID, so their attempts are counted
-	//     one at a time, returning [connectedaccount.ErrDeactivated] when
-	//     they are deactivated;
-	//  2. returns [ErrKeyExists] when the member saved a message with
-	//     request.Key;
-	//  3. reads the member's account request.AccountID, keeping it from
-	//     being disconnected until the transaction ends, or returns
-	//     [connectedaccount.ErrNotFound];
-	//  4. reads the member's synchronized message request.AnsweredID, when
-	//     set, or returns [ErrAnsweredNotFound], and calls build with it, the
-	//     account, and the member's attempts after attempt.Since;
-	//  5. saves the message build returns as waiting, with the job that sends
-	//     it, so no message waits without a job, an attempt at attempt.At,
-	//     deleting the member's attempts at or before attempt.Since, and
-	//     request.
-	//
-	// It returns the saved message. An error from build rolls back and is
-	// returned unchanged.
-	InsertOutgoingMessage(ctx context.Context, attempt Attempt, request Request, build func(CreateState) (NewMessage, error)) (Message, error)
-
-	// InsertOutgoingMessageCopy, in one transaction:
-	//  1. locks the member attempt.MemberID, returning
-	//     [connectedaccount.ErrDeactivated] when they are deactivated;
-	//  2. reads the member's message messageID, or returns [ErrNotFound];
-	//  3. returns the copy already sent again, when there is one, without
-	//     calling build;
-	//  4. reads the message's account, keeping it from being disconnected,
-	//     or returns [ErrNotFound] when it is gone;
-	//  5. calls build with both and the member's attempts after
-	//     attempt.Since;
-	//  6. saves the copy build returns as waiting, with the job that sends
-	//     it, the original's link to it, and an attempt as
-	//     [Storage.InsertOutgoingMessage] does, but no key.
-	//
-	// It returns the copy. An error from build rolls back and is returned
-	// unchanged.
-	InsertOutgoingMessageCopy(ctx context.Context, attempt Attempt, messageID uuid.UUID, build func(CopyState) (NewMessage, error)) (Message, error)
-
-	// DismissOutgoingMessage, in one transaction:
-	//  1. locks memberID's message messageID, or returns [ErrNotFound];
-	//  2. calls dismiss with it;
-	//  3. when dismiss returns true, saves the message dismissed at at.
-	//
-	// It returns the message as saved. An error from dismiss rolls back and
-	// is returned unchanged.
-	DismissOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, at time.Time, dismiss func(Message) (bool, error)) (Message, error)
-
-	// ReadOutgoingMessage returns memberID's message messageID, or
-	// [ErrNotFound] when memberID has no such message.
-	ReadOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (Message, error)
-
-	// ReadOutgoingMessageByKey returns memberID's message saved with key and
-	// the request that saved it, or [ErrNotFound] when memberID has none.
-	ReadOutgoingMessageByKey(ctx context.Context, memberID memberid.ID, key uuid.UUID) (Message, Request, error)
-
-	// ListOutgoingMessages returns memberID's messages, at most limit: the
-	// outstanding ones ([Message.Outstanding]) first, then the rest, each
-	// newest first, each with an empty [Content.Body].
-	ListOutgoingMessages(ctx context.Context, memberID memberid.ID, limit int) ([]Message, error)
-}
-
-// sendingAccounts reads the accounts messages are sent from;
-// [connectedaccount.Service] does.
-type sendingAccounts interface {
-	// CheckToken returns an error wrapping
-	// [connectedaccount.ErrTokenUnreadable] when no key opens credential,
-	// the token of memberID's account accountID.
-	CheckToken(memberID memberid.ID, accountID int64, credential connectedaccount.Credential) error
-	// List returns memberID's accounts, each with its status now.
-	List(ctx context.Context, memberID memberid.ID) ([]connectedaccount.Account, error)
-}
-
-// Service applies the rules for outgoing messages.
+// Service applies the rules for outgoing messages. It saves a member's
+// messages, and sends each in steps a job runs in order, repeating one that
+// returns an error: [Service.PrepareSend], then [Service.SendPrepared], and
+// after an unanswered send, [Service.CheckSent]; and [Service.GiveUpSend]
+// when a step keeps failing. A step takes a message's ID and no member, so
+// only the job calls it, never a member's request.
+//
+// DESIGN: the message's status is the record of where sending got, so each
+// step reads it first and a step run again after a crash does what is left.
+// [StatusSending] means a request may have reached Gmail: a send is never
+// repeated after it, only checked. What a step that sends relies on, the
+// sender's address and an active member, is checked in that step, since DBOS
+// reuses an earlier step's result after a restart however long ago it ran.
 type Service struct {
 	storage  Storage
-	accounts sendingAccounts
+	accounts *connectedaccount.Service
+	provider Provider
 	now      func() time.Time
 }
 
-// NewService supplies storage, what reads the sending accounts, and the
-// clock the send limit counts by.
-func NewService(storage Storage, accounts sendingAccounts, now func() time.Time) *Service {
-	return &Service{storage: storage, accounts: accounts, now: now}
+// New returns the service on storage, reading sending accounts and their
+// tokens through accounts, sending through provider, and counting the send
+// limit and dating messages by now.
+func New(storage Storage, accounts *connectedaccount.Service, provider Provider, now func() time.Time) *Service {
+	return &Service{storage: storage, accounts: accounts, provider: provider, now: now}
 }
 
 // Create saves draft as memberID's message, waiting to be sent, and returns
 // it. A repeat of a draft's idempotency key returns the message the first
 // saved, when it asks for the same content from the same account.
 //
-// It returns [connectedaccount.ErrNotFound] when memberID has no account
+// It returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [connectedaccount.ErrNotFound] when memberID has no account
 // draft.ConnectedAccountID, [connectedaccount.ErrNeedsReconnect] when that
 // account needs a reconnect, an error wrapping
 // [connectedaccount.ErrTokenUnreadable] when no key opens its token,
@@ -463,75 +314,58 @@ func (s *Service) Create(ctx context.Context, memberID memberid.ID, draft Draft)
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, memberID, message)
+	return s.withAllowedActions(ctx, memberID, message)
 }
 
 // create saves content as memberID's message for request, as
 // [Service.Create] and [Service.Reply] describe.
 func (s *Service) create(ctx context.Context, memberID memberid.ID, request Request, content Content) (Message, error) {
-	// 1. Refuse content that cannot be sent before any storage.
+	// 1. Refuse every send while Gmail is not offered, before anything
+	// else, so a request is refused alike whatever it holds: no worker would
+	// send a saved message.
+	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
+		return Message{}, connectedaccount.ErrNotConfigured
+	}
+
+	// 2. Refuse content that cannot be sent before any storage.
 	content, err := parseContent(content)
 	if err != nil {
 		return Message{}, err
 	}
 
+	// 3. With the member and account held, refuse what would only fail or
+	// go over the limit, and save. A repeated request, e.g. one whose answer
+	// was lost, gets the message the first saved, found before the limit,
+	// so a repeat is never refused for the attempt it repeats.
 	attempt := s.attempt(memberID)
-	for tries := 1; ; tries++ {
-		// 2. With the member and account held, refuse what would only fail
-		// or go over the limit, and save.
-		message, err := s.storage.InsertOutgoingMessage(ctx, attempt, request, func(state CreateState) (NewMessage, error) {
-			if err := s.checkSender(memberID, state.Sender); err != nil {
-				return NewMessage{}, err
-			}
-			next, err := newMessage(state.Sender, state.Attempts, attempt.At, content)
-			if err != nil || state.Answered == nil {
-				return next, err
-			}
-			return replyTo(next, state.Sender, *state.Answered), nil
-		})
-		if !errors.Is(err, ErrKeyExists) {
-			return message, err
+	message, repeated, err := s.storage.InsertOutgoingMessage(ctx, attempt, request, func(state CreateState) (NewMessage, error) {
+		if err := s.checkSender(memberID, state.Sender); err != nil {
+			return NewMessage{}, err
 		}
-
-		// 3. A repeated request, e.g. one whose answer was lost, gets the
-		// message the first saved; the key's check comes before the limit's,
-		// so a repeat is never refused for the attempt it repeats.
-		message, err = s.repeated(ctx, memberID, request, content)
-		// A disconnect that deleted the key's message since step 2 freed the
-		// key, so the request is a new one, as it would have been a moment
-		// later. Once: freeing it again needs the member to save and
-		// disconnect it meanwhile.
-		if !errors.Is(err, errKeyFreed) || tries == 2 {
-			return message, err
+		next, err := newMessage(state.Sender, state.Attempts, attempt.At, content)
+		if err != nil || state.Answered == nil {
+			return next, err
 		}
-	}
-}
-
-// errKeyFreed means the message an idempotency key saved was deleted after
-// the key was found, which deleted the key too.
-var errKeyFreed = errors.New("idempotency key's message was deleted")
-
-// repeated returns memberID's message saved with request's key when the
-// request that saved it is request with content, [ErrKeyReused], or
-// errKeyFreed when the message is gone.
-func (s *Service) repeated(ctx context.Context, memberID memberid.ID, request Request, content Content) (Message, error) {
-	earlier, saved, err := s.storage.ReadOutgoingMessageByKey(ctx, memberID, request.Key)
-	if errors.Is(err, ErrNotFound) {
-		return Message{}, errKeyFreed
-	}
+		return replyTo(next, state.Sender, *state.Answered), nil
+	})
 	if err != nil {
 		return Message{}, err
 	}
-	// A reply's subject is the answered message's, not the request's.
-	if request.AnsweredID != nil {
-		content.Subject = earlier.Subject
+	if repeated == nil {
+		return message, nil
 	}
-	// The IETF Idempotency-Key draft refuses a key reused with another
-	// payload (draft-ietf-httpapi-idempotency-key-header, section 2.2).
-	if saved.AccountID != request.AccountID || !sameAnswered(saved.AnsweredID, request.AnsweredID) || !sameContent(earlier.Content, content) {
+
+	// 4. Refuse a key that saved another message. A reply's subject is the
+	// answered message's, not the request's. The IETF Idempotency-Key draft
+	// refuses a key reused with another payload
+	// (draft-ietf-httpapi-idempotency-key-header, section 2.2).
+	if request.AnsweredID != nil {
+		content.Subject = message.Subject
+	}
+	if repeated.AccountID != request.AccountID || !sameAnswered(repeated.AnsweredID, request.AnsweredID) || !sameContent(message.Content, content) {
 		return Message{}, ErrKeyReused
 	}
-	return earlier, nil
+	return message, nil
 }
 
 // SendAgain saves a copy of memberID's failed or unknown message messageID,
@@ -540,21 +374,26 @@ func (s *Service) repeated(ctx context.Context, memberID memberid.ID, request Re
 // message's; nil copies the original's. A reply's copy keeps its threading
 // and subject. Sending a message again a second time returns the same copy.
 //
-// It returns [ErrNotFound] when memberID has no such message,
-// [ErrNotSendableAgain] when it did not end failed or unknown,
-// [ErrSentAgainOtherwise] when it was sent again with other content than
-// edits, [ErrReplySubject] when edits change a reply's subject,
-// [connectedaccount.ErrNeedsReconnect] when its account needs a reconnect,
-// an error wrapping [connectedaccount.ErrTokenUnreadable] when no key opens
-// its token, [connectedaccount.ErrDeactivated], an [*attemptlimit.Error]
-// wrapping [ErrThrottled], and the content errors of [Content]'s rules for
-// edits.
+// It returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [ErrNotFound] when memberID has no such message, [ErrNotSendableAgain]
+// when it did not end failed or unknown, [ErrSentAgainOtherwise] when it
+// was sent again with other content than edits, [ErrReplySubject] when edits
+// change a reply's subject, [connectedaccount.ErrNeedsReconnect] when its
+// account needs a reconnect, an error wrapping
+// [connectedaccount.ErrTokenUnreadable] when no key opens its token,
+// [connectedaccount.ErrDeactivated], an [*attemptlimit.Error] wrapping
+// [ErrThrottled], and the content errors of [Content]'s rules for edits.
 //
 // DESIGN: Edit and send is Send again with edits, so one operation links
 // a failed message to whatever replaced it, and its page and the Outbox
 // count follow that link.
 func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, edits *Content) (Message, error) {
-	// 1. Refuse content that cannot be sent before any storage.
+	// 1. Refuse while Gmail is not offered, as [Service.Create] does.
+	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
+		return Message{}, connectedaccount.ErrNotConfigured
+	}
+
+	// 2. Refuse content that cannot be sent before any storage.
 	if edits != nil {
 		parsed, err := parseContent(*edits)
 		if err != nil {
@@ -563,10 +402,10 @@ func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID
 		edits = &parsed
 	}
 
-	// 2. With the member and the account held, refuse what would only
+	// 3. With the member and the account held, refuse what would only
 	// fail or go over the limit, and save.
 	attempt := s.attempt(memberID)
-	copied, err := s.storage.InsertOutgoingMessageCopy(ctx, attempt, messageID, func(state CopyState) (NewMessage, error) {
+	copied, repeated, err := s.storage.InsertOutgoingMessageCopy(ctx, attempt, messageID, func(state CopyState) (NewMessage, error) {
 		original := state.Original
 		if !sendableAgain(original.Status) {
 			return NewMessage{}, ErrNotSendableAgain
@@ -598,14 +437,17 @@ func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID
 	if err != nil {
 		return Message{}, err
 	}
+	if !repeated {
+		return s.withAllowedActions(ctx, memberID, copied)
+	}
 
-	// 3. A copy saved earlier is returned for a repeat of the request that
+	// 4. A copy saved earlier is returned for a repeat of the request that
 	// saved it, e.g. one whose answer was lost; edits it doesn't hold
 	// would be lost.
 	if edits != nil && !sameContent(copied.Content, *edits) {
 		return Message{}, ErrSentAgainOtherwise
 	}
-	return s.withAccount(ctx, memberID, copied)
+	return s.withAllowedActions(ctx, memberID, copied)
 }
 
 // Dismiss marks memberID's failed or unknown message messageID dismissed, so
@@ -626,7 +468,7 @@ func (s *Service) Dismiss(ctx context.Context, memberID memberid.ID, messageID u
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, memberID, message)
+	return s.withAllowedActions(ctx, memberID, message)
 }
 
 // Get returns memberID's message messageID, or [ErrNotFound] when memberID
@@ -636,7 +478,7 @@ func (s *Service) Get(ctx context.Context, memberID memberid.ID, messageID uuid.
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, memberID, message)
+	return s.withAllowedActions(ctx, memberID, message)
 }
 
 // List returns at most [MaxListed] of memberID's messages, each with an
@@ -648,36 +490,39 @@ func (s *Service) List(ctx context.Context, memberID memberid.ID) ([]Message, er
 	if err != nil {
 		return nil, err
 	}
-	if err := s.withAccounts(ctx, memberID, messages); err != nil {
+	if err := s.withAllAllowedActions(ctx, memberID, messages); err != nil {
 		return nil, err
 	}
 	return messages, nil
 }
 
-// withAccount returns memberID's message with its [Message.Account] read
-// now, or the error of reading it.
-func (s *Service) withAccount(ctx context.Context, memberID memberid.ID, message Message) (Message, error) {
+// withAllowedActions returns memberID's message with its
+// [Message.AllowedActions] as of now, or the error of reading its account.
+func (s *Service) withAllowedActions(ctx context.Context, memberID memberid.ID, message Message) (Message, error) {
 	messages := []Message{message}
-	if err := s.withAccounts(ctx, memberID, messages); err != nil {
+	if err := s.withAllAllowedActions(ctx, memberID, messages); err != nil {
 		return Message{}, err
 	}
 	return messages[0], nil
 }
 
-// withAccounts sets each of memberID's messages' [Message.Account] to the
-// account as read now, in one read of memberID's accounts, or returns the
-// error of that read.
-func (s *Service) withAccounts(ctx context.Context, memberID memberid.ID, messages []Message) error {
+// withAllAllowedActions sets each of memberID's messages'
+// [Message.AllowedActions] as of now, from one read of memberID's accounts,
+// or returns the error of that read.
+func (s *Service) withAllAllowedActions(ctx context.Context, memberID memberid.ID, messages []Message) error {
 	accounts, err := s.accounts.List(ctx, memberID)
 	if err != nil {
 		return fmt.Errorf("read sending accounts: %w", err)
 	}
+	offered := s.accounts.Offers(connectedaccount.ProviderGmail)
 	for i := range messages {
+		var sender connectedaccount.Account
 		for _, account := range accounts {
 			if account.ID == messages[i].ConnectedAccountID {
-				messages[i].Account = account
+				sender = account
 			}
 		}
+		messages[i].AllowedActions = allowedActions(messages[i], sender, offered)
 	}
 	return nil
 }

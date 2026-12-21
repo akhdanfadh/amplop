@@ -52,7 +52,7 @@ func (s *Service) Reply(ctx context.Context, memberID memberid.ID, reply Reply) 
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, memberID, message)
+	return s.withAllowedActions(ctx, memberID, message)
 }
 
 // replyTo returns next, a message from sender, as a reply to answered: with

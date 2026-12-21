@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"sync"
 	"testing"
 	"time"
@@ -17,196 +18,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/dbosutil"
-	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
-
-// fakeSends answers each step as set and counts the calls. checkGate, when
-// set, holds Check until it is closed or the step's context ends.
-type fakeSends struct {
-	prepared   outgoingmessage.Preparation
-	prepareErr error
-	sent       outgoingmessage.Status
-	sendErr    error
-	checked    outgoingmessage.Status
-	checkErr   error
-	gaveUp     outgoingmessage.Status
-	// giveUpFails is how many GiveUp calls fail before one succeeds.
-	giveUpFails int
-
-	checkStarted chan struct{}
-	checkGate    chan struct{}
-
-	mu        sync.Mutex
-	calls     map[string]int
-	historyID string
-}
-
-func newFakeSends() *fakeSends {
-	return &fakeSends{
-		prepared: outgoingmessage.Preparation{Status: outgoingmessage.StatusWaiting, HistoryID: "1200"},
-		sent:     outgoingmessage.StatusSent,
-		checked:  outgoingmessage.StatusSent,
-		gaveUp:   outgoingmessage.StatusFailed,
-		calls:    map[string]int{},
-	}
-}
-
-func (f *fakeSends) count(step string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls[step]++
-}
-
-// called returns how many times step ran.
-func (f *fakeSends) called(step string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.calls[step]
-}
-
-func (f *fakeSends) PrepareSend(context.Context, uuid.UUID) (outgoingmessage.Preparation, error) {
-	f.count("prepare")
-	return f.prepared, f.prepareErr
-}
-
-func (f *fakeSends) SendPrepared(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
-	f.count("send")
-	return f.sent, f.sendErr
-}
-
-func (f *fakeSends) CheckSent(ctx context.Context, _ uuid.UUID, historyID string) (outgoingmessage.Status, error) {
-	f.count("check")
-	f.mu.Lock()
-	f.historyID = historyID
-	f.mu.Unlock()
-	if f.checkGate != nil {
-		f.checkStarted <- struct{}{}
-		select {
-		case <-f.checkGate:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
-	return f.checked, f.checkErr
-}
-
-func (f *fakeSends) GiveUpSend(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
-	f.count("give up")
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.calls["give up"] <= f.giveUpFails {
-		return "", errors.New("database unavailable")
-	}
-	return f.gaveUp, nil
-}
-
-// sendWorker launches a worker with id on url sending with sends, waiting
-// and retrying as jobs says.
-func sendWorker(t *testing.T, url, id string, sends outgoingMessages, jobs Waits) *dbosutil.Worker {
-	t.Helper()
-	worker, err := newWorker(url, id, Services{OutgoingMessages: sends}, jobs, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	return worker
-}
-
-// enqueueSend enqueues a send of a new message ID, as a client does, and
-// returns its handle.
-func enqueueSend(t *testing.T, worker *dbosutil.Worker) dbos.WorkflowHandle[outgoingmessage.Status] {
-	t.Helper()
-	id := uuid.New()
-	handle, err := dbos.Enqueue[outgoingmessage.Status](worker.Context(), googleSendQueue, outgoingMessageWorkflow,
-		OutgoingMessageInput{MessageID: id}, dbos.WithEnqueueWorkflowID(outgoingMessageWorkflowID(id)))
-	require.NoError(t, err)
-	return handle
-}
-
-func TestOutgoingMessage(t *testing.T) {
-	sends := newFakeSends()
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultWaits())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-
-	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, outgoingmessage.StatusSent, status)
-	assert.Equal(t, 1, sends.called("send"))
-	assert.Zero(t, sends.called("check"))
-}
-
-// A message that ended before sending, e.g. its sender changed, is not
-// sent.
-func TestOutgoingMessageEnded(t *testing.T) {
-	sends := newFakeSends()
-	sends.prepared = outgoingmessage.Preparation{Status: outgoingmessage.StatusFailed}
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, DefaultWaits())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-
-	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, outgoingmessage.StatusFailed, status)
-	assert.Zero(t, sends.called("send"))
-}
-
-// An unanswered send is checked from the position noted before it, after
-// the delay, and never sent again.
-func TestOutgoingMessageUnanswered(t *testing.T) {
-	jobs := DefaultWaits()
-	jobs.CheckDelay = time.Millisecond
-	sends := newFakeSends()
-	sends.sent = outgoingmessage.StatusSending
-	worker := sendWorker(t, postgrestest.Migrated(t), "worker", sends, jobs)
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-
-	status, err := enqueueSend(t, worker).GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, outgoingmessage.StatusSent, status)
-	assert.Equal(t, 1, sends.called("send"))
-	assert.Equal(t, 1, sends.called("check"))
-	assert.Equal(t, "1200", sends.historyID)
-}
-
-// A worker stopped during the check leaves the send pending; the next
-// worker with its ID resumes at the check, never sending again.
-func TestOutgoingMessageResume(t *testing.T) {
-	// Given a worker stopped while the check of an unanswered send runs.
-	jobs := DefaultWaits()
-	jobs.CheckDelay = time.Millisecond
-	url := postgrestest.Migrated(t)
-	sends := newFakeSends()
-	sends.sent = outgoingmessage.StatusSending
-	sends.checkStarted = make(chan struct{}, 2)
-	sends.checkGate = make(chan struct{})
-	first := sendWorker(t, url, "worker", sends, jobs)
-	handle := enqueueSend(t, first)
-	postgrestest.Receive(t, sends.checkStarted, "check started")
-	require.NoError(t, first.Shutdown())
-	assert.Equal(t, "PENDING", workflowStatus(t, url, handle.GetWorkflowID()))
-
-	// When another worker with the same ID launches.
-	close(sends.checkGate)
-	second := sendWorker(t, url, "worker", sends, jobs)
-	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
-
-	// Then the send ends from the check, sent once.
-	resumed, err := dbos.RetrieveWorkflow[outgoingmessage.Status](second.Context(), handle.GetWorkflowID())
-	require.NoError(t, err)
-	status, err := resumed.GetResult(dbos.WithHandleTimeout(wait))
-	require.NoError(t, err)
-	assert.Equal(t, outgoingmessage.StatusSent, status)
-	assert.Equal(t, 1, sends.called("prepare"))
-	assert.Equal(t, 1, sends.called("send"))
-	assert.Equal(t, 2, sends.called("check"))
-}
 
 // Sends are retried 5 more times, waiting 2, 4, 8, 16, then 30 seconds,
 // and checks 3 more times, waiting 30 seconds, 1, then 2 minutes, after 2
@@ -312,7 +134,7 @@ func (g *scriptedGoogle) FindSent(context.Context, connectedaccount.AccessToken,
 }
 
 // sendStack is a database with a member's connected account, saving
-// workflows with a [Client], and the outgoing message services on it,
+// workflows with a [Client], and the services the send job calls on it,
 // which reach Google through gmail.
 type sendStack struct {
 	conn    *pgx.Conn
@@ -322,8 +144,7 @@ type sendStack struct {
 	gmail   *scriptedGoogle
 	// now is the clock the services count by.
 	now      time.Time
-	messages *outgoingmessage.Service
-	sending  *outgoingmessage.Sending
+	services Services
 }
 
 func newSendStack(t *testing.T) *sendStack {
@@ -340,16 +161,33 @@ func newSendStack(t *testing.T) *sendStack {
 	s := &sendStack{conn: conn, url: url, member: member, account: account.ID, gmail: newScriptedGoogle(), now: microtime.Now().UTC()}
 	clock := func() time.Time { return s.now }
 	accounts := connectedaccount.New(db, ring, s.gmail, clock)
-	s.messages = outgoingmessage.NewService(db, accounts, clock)
-	s.sending = outgoingmessage.NewSending(db, accounts, s.gmail, clock)
+	// The other services a worker with Gmail registers jobs for, which no
+	// test here runs.
+	gmail := gmailClient()
+	syncs := mailsync.New(db, accounts, NewClient(nil), gmail, clock, discard)
+	content := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
+	s.services = Services{
+		Accounts:         accounts,
+		OutgoingMessages: outgoingmessage.New(db, accounts, s.gmail, clock),
+		Syncs:            syncs,
+		MessageContent:   messagecontent.New(db, accounts, syncs, content, gmail, clock, discard),
+	}
 	return s
 }
 
-// worker launches a worker that sends with the stack's services, waiting
-// and retrying as waits says, and shuts it down when the test ends.
+// worker launches a worker that sends with the stack's services, its
+// schedules paused, waiting and retrying as waits says, and shuts it down
+// when the test ends.
 func (s *sendStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
 	t.Helper()
-	worker := sendWorker(t, s.url, "worker", s.sending, waits)
+	settings := dbosutil.DefaultSettings()
+	// A sync firing on the minute would ask the scripted Google for more
+	// than it answers.
+	settings.PauseSchedules = true
+	worker, err := dbosutil.NewWorker(databaseSettings(s.url), "amplop test", "worker", settings, discard)
+	require.NoError(t, err)
+	require.NoError(t, Register(worker, s.services, waits, discard))
+	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
 	return worker
 }
@@ -358,7 +196,7 @@ func (s *sendStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
 // job, and returns the message's ID.
 func (s *sendStack) send(t *testing.T) uuid.UUID {
 	t.Helper()
-	message, err := s.messages.Create(t.Context(), memberid.From(s.member), outgoingmessage.Draft{
+	message, err := s.services.OutgoingMessages.Create(t.Context(), memberid.From(s.member), outgoingmessage.Draft{
 		ConnectedAccountID: s.account,
 		IdempotencyKey:     uuid.New(),
 		Content:            outgoingmessage.Content{To: []string{"blair@example.com"}, Subject: "Lunch", Body: "Friday?"},
@@ -638,9 +476,10 @@ func clientMessage(sender string) outgoingmessage.NewMessage {
 func clientSend(t *testing.T, db *mailstore.DB, member, accountID int64) (outgoingmessage.Message, error) {
 	t.Helper()
 	request := outgoingmessage.Request{AccountID: accountID, Key: uuid.New()}
-	return db.InsertOutgoingMessage(t.Context(), clientAttempt(member), request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+	message, _, err := db.InsertOutgoingMessage(t.Context(), clientAttempt(member), request, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		return clientMessage(state.Sender.Email), nil
 	})
+	return message, err
 }
 
 // clientMember returns admin@example.com's ID and their connected account's,
@@ -690,7 +529,7 @@ func TestClientOutgoingCopyRollback(t *testing.T) {
 	rejectAtCommit(t, conn, "UPDATE OF sent_again_as", "outgoing_messages")
 
 	// When the member sends it again.
-	_, err = db.InsertOutgoingMessageCopy(t.Context(), clientAttempt(member), original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
+	_, _, err = db.InsertOutgoingMessageCopy(t.Context(), clientAttempt(member), original.ID, func(state outgoingmessage.CopyState) (outgoingmessage.NewMessage, error) {
 		return clientMessage(state.Sender.Email), nil
 	})
 

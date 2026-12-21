@@ -46,12 +46,7 @@ func registerSendAgain(api *httpapi.API, handler outgoingMessageHandler) {
 }
 
 func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *sendAgainInput) (*httpapi.Output[outgoingMessage], error) {
-	// 1. Refuse before the copy is saved (refuseUnoffered).
-	if err := h.refuseUnoffered(); err != nil {
-		return nil, err
-	}
-
-	// 2. Save the copy, which a background job sends.
+	// Save the copy, which a background job sends.
 	var edits *outgoingmessage.Content
 	if in.Body != nil {
 		edits = &outgoingmessage.Content{To: in.Body.To, Cc: in.Body.Cc, Bcc: in.Body.Bcc, Subject: in.Body.Subject, Body: in.Body.Body}
@@ -61,7 +56,7 @@ func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *
 	if err != nil {
 		return nil, sendAgainProblem(err)
 	}
-	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message)), nil
 }
 
 func sendAgainResponses(api *httpapi.API) map[string]*huma.Response {
@@ -120,7 +115,7 @@ func (h outgoingMessageHandler) handleDismissOutgoingMessage(ctx context.Context
 	if err != nil {
 		return nil, dismissProblem(err)
 	}
-	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message)), nil
 }
 
 func dismissResponses(api *httpapi.API) map[string]*huma.Response {

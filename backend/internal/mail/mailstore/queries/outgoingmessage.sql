@@ -1,7 +1,11 @@
 -- name: LockOutgoingMessageSender :one
--- The key share lock keeps the account from being deleted, and with it the
--- message about to be saved, until the transaction ends; it does not wait
--- for a token being replaced.
+-- The key share lock keeps the account from being deleted until the
+-- transaction ends, so a disconnect waits and then deletes the message saved
+-- meanwhile with it; it does not wait for a token being replaced. Without the
+-- lock the saved state would still be right, as the message's foreign key
+-- refuses an account deleted meanwhile, but the insert would fail with
+-- SQLSTATE 23503, an error no caller can name, where this read finds no
+-- account.
 -- The credential lets the service refuse an account whose token no key opens.
 SELECT id, email, (needs_reconnect_since IS NOT NULL)::boolean AS needs_reconnect,
     refresh_token_key_id, refresh_token_ciphertext
@@ -9,9 +13,21 @@ FROM connected_accounts
 WHERE id = @id AND user_id = @user_id
 FOR KEY SHARE;
 
--- name: OutgoingMessageKeyExists :one
-SELECT EXISTS (SELECT 1 FROM outgoing_message_keys
-    WHERE user_id = @user_id AND idempotency_key = @idempotency_key);
+-- name: ReadKeyedOutgoingMessage :one
+-- The message a member's key saved, and the message its request answered.
+-- Key and message are read in one statement, which sees one snapshot of the
+-- database (https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED):
+-- a disconnect deletes the key with its message, so this finds both or
+-- neither. Two statements would let a disconnect commit between them, and
+-- leave a key whose message is gone. The key's member owns the message, with
+-- no join to the account: both are written in one transaction, from an
+-- account read with that member, and an account never changes owner.
+-- The message is every column of outgoing_messages, which sqlc writes out
+-- by name, so a column added to the table reaches a repeat too.
+SELECT sqlc.embed(om), k.answered_message_id
+FROM outgoing_message_keys k
+JOIN outgoing_messages om ON om.id = k.message_id
+WHERE k.user_id = @user_id AND k.idempotency_key = @idempotency_key;
 
 -- name: InsertOutgoingMessageKey :exec
 INSERT INTO outgoing_message_keys (user_id, idempotency_key, message_id, answered_message_id)
@@ -58,12 +74,6 @@ SELECT om.id, om.connected_account_id, om.from_address, om.to_addresses,
 FROM outgoing_messages om
 JOIN connected_accounts ca ON ca.id = om.connected_account_id
 WHERE om.id = @id AND ca.user_id = @user_id;
-
--- name: ReadOutgoingMessageKey :one
--- The message a member's key saved, and the message its request answered.
-SELECT message_id, answered_message_id
-FROM outgoing_message_keys
-WHERE user_id = @user_id AND idempotency_key = @idempotency_key;
 
 -- name: ListOutgoingMessages :many
 -- The member's messages, without their bodies, which a list does not show

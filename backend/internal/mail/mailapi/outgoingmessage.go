@@ -1,7 +1,6 @@
 package mailapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
-	"amplop/internal/util/memberid"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"
@@ -32,22 +30,12 @@ const (
 // outgoingmessage counts.
 const sendLimitDescription = "Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts."
 
-type outgoingMessageService interface {
-	Create(ctx context.Context, memberID memberid.ID, draft outgoingmessage.Draft) (outgoingmessage.Message, error)
-	Reply(ctx context.Context, memberID memberid.ID, reply outgoingmessage.Reply) (outgoingmessage.Message, error)
-	SendAgain(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, edits *outgoingmessage.Content) (outgoingmessage.Message, error)
-	Dismiss(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error)
-	Get(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error)
-	List(ctx context.Context, memberID memberid.ID) ([]outgoingmessage.Message, error)
-}
-
 type outgoingMessageHandler struct {
-	service   outgoingMessageService
-	providers offeredProviders
+	service *outgoingmessage.Service
 }
 
-func registerOutgoingMessages(api *httpapi.API, service outgoingMessageService, providers offeredProviders) {
-	handler := outgoingMessageHandler{service: service, providers: providers}
+func registerOutgoingMessages(api *httpapi.API, service *outgoingmessage.Service) {
+	handler := outgoingMessageHandler{service: service}
 
 	registerOutgoingMessageSend(api, handler)
 	registerReplyToMessage(api, handler)
@@ -126,9 +114,8 @@ func withNullEnum(s *huma.Schema, name string) *huma.Schema {
 	return s
 }
 
-// outgoingMessageSummaryOf returns message as the list shows it; offered
-// says whether Gmail's client is set up, which its actions need.
-func outgoingMessageSummaryOf(message outgoingmessage.Message, offered bool) outgoingMessageSummary {
+// outgoingMessageSummaryOf returns message as the list shows it.
+func outgoingMessageSummaryOf(message outgoingmessage.Message) outgoingMessageSummary {
 	summary := outgoingMessageSummary{
 		ID:                 message.ID,
 		ConnectedAccountID: message.ConnectedAccountID,
@@ -145,7 +132,7 @@ func outgoingMessageSummaryOf(message outgoingmessage.Message, offered bool) out
 		CreatedAt:          message.CreatedAt,
 		SentAt:             message.SentAt,
 		// Empty, not nil: the contract promises a list, never null.
-		AllowedActions: append(make([]outgoingmessage.Action, 0, len(outgoingmessage.Actions)), message.AllowedActions(offered)...),
+		AllowedActions: append(make([]outgoingmessage.Action, 0, len(outgoingmessage.Actions)), message.AllowedActions...),
 	}
 	if message.Failure != "" {
 		summary.Failure = &message.Failure
@@ -153,10 +140,9 @@ func outgoingMessageSummaryOf(message outgoingmessage.Message, offered bool) out
 	return summary
 }
 
-// outgoingMessageOf returns message with its body, offered as
-// [outgoingMessageSummaryOf] takes it.
-func outgoingMessageOf(message outgoingmessage.Message, offered bool) outgoingMessage {
-	return outgoingMessage{OutgoingMessageSummary: outgoingMessageSummaryOf(message, offered), Body: message.Body}
+// outgoingMessageOf returns message with its body.
+func outgoingMessageOf(message outgoingmessage.Message) outgoingMessage {
+	return outgoingMessage{OutgoingMessageSummary: outgoingMessageSummaryOf(message), Body: message.Body}
 }
 
 type outgoingMessageInput struct {
@@ -173,7 +159,7 @@ func outgoingMessageProblem(err error) error {
 	// The same type: either way the member reconnects the account.
 	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "amplop can't open the permission it saved for the sending account. Reconnect it to send.")
-	case errors.Is(err, errGmailNotConfigured):
+	case errors.Is(err, connectedaccount.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't send until an administrator sets up a Google client.")
 	case errors.Is(err, outgoingmessage.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, sendThrottledType, "Too many messages", "Too many messages were sent recently."), err)
@@ -232,28 +218,10 @@ func sendResponses(responses map[string]*huma.Response) {
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: outgoingMessageProblem(connectedaccount.ErrNeedsReconnect)},
 		"tokenUnreadable":    {Value: outgoingMessageProblem(connectedaccount.ErrTokenUnreadable)},
-		"gmailNotConfigured": {Value: outgoingMessageProblem(errGmailNotConfigured)},
+		"gmailNotConfigured": {Value: outgoingMessageProblem(connectedaccount.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many messages were sent recently."
 	throttled.Content[httpapi.ProblemContentType].Example = outgoingMessageProblem(outgoingmessage.ErrThrottled)
-}
-
-// offered reports whether the sending accounts' provider's client is set
-// up. Gmail is the only provider, so the sending account is Gmail's.
-func (h outgoingMessageHandler) offered() bool {
-	return h.providers.offered(connectedaccount.ProviderGmail)
-}
-
-// refuseUnoffered returns the refusal of a send when no client for the
-// sending account's provider is set up, and nil otherwise.
-//
-// DESIGN: refused before the message is saved: without the client no
-// worker sends Gmail, so a saved message would wait forever.
-func (h outgoingMessageHandler) refuseUnoffered() error {
-	if !h.offered() {
-		return outgoingMessageProblem(errGmailNotConfigured)
-	}
-	return nil
 }

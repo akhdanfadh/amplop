@@ -69,12 +69,8 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	if err != nil {
 		return nil, err
 	}
-	// 1. Refuse before the message is saved (refuseUnoffered).
-	if err := h.refuseUnoffered(); err != nil {
-		return nil, err
-	}
 
-	// 2. Save the message, which a background job sends.
+	// Save the message, which a background job sends.
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Create(ctx, memberID, outgoingmessage.Draft{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
@@ -90,7 +86,7 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	if err != nil {
 		return nil, outgoingMessageSendProblem(err)
 	}
-	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message)), nil
 }
 
 // parseIdempotencyKey returns the UUID in an Idempotency-Key header value:
@@ -171,12 +167,8 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	if err != nil {
 		return nil, err
 	}
-	// 1. Refuse before the reply is saved (refuseUnoffered).
-	if err := h.refuseUnoffered(); err != nil {
-		return nil, err
-	}
 
-	// 2. Save the reply, which a background job sends.
+	// Save the reply, which a background job sends.
 	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Reply(ctx, memberID, outgoingmessage.Reply{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
@@ -190,7 +182,7 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	if err != nil {
 		return nil, replyProblem(err)
 	}
-	return httpapi.Data(outgoingMessageOf(message, h.offered())), nil
+	return httpapi.Data(outgoingMessageOf(message)), nil
 }
 
 func replyResponses(api *httpapi.API) map[string]*huma.Response {

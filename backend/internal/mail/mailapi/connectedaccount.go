@@ -128,11 +128,6 @@ func accountNotFoundResponse(responses map[string]*huma.Response) {
 	notFound.Content[httpapi.ProblemContentType].Example = connectedAccountProblem(connectedaccount.ErrNotFound)
 }
 
-// errGmailNotConfigured means no Google client is configured, which the
-// operations of other features that reach Gmail answer before they save
-// anything.
-var errGmailNotConfigured = errors.New("gmail is not configured")
-
 // offeredProviders says which providers an administrator set up a client
 // for, which every operation that reaches a provider asks.
 type offeredProviders struct {

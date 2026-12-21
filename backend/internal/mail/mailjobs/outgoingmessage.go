@@ -35,14 +35,6 @@ type OutgoingMessageInput struct {
 	MessageID uuid.UUID
 }
 
-// outgoingMessages sends saved messages, e.g. [outgoingmessage.Sending].
-type outgoingMessages interface {
-	PrepareSend(ctx context.Context, messageID uuid.UUID) (outgoingmessage.Preparation, error)
-	SendPrepared(ctx context.Context, messageID uuid.UUID) (outgoingmessage.Status, error)
-	CheckSent(ctx context.Context, messageID uuid.UUID, historyID string) (outgoingmessage.Status, error)
-	GiveUpSend(ctx context.Context, messageID uuid.UUID) (outgoingmessage.Status, error)
-}
-
 // outgoingMessageWorkflowID returns the send workflow's ID for the message
 // messageID, so a message is sent by one workflow.
 func outgoingMessageWorkflowID(messageID uuid.UUID) string {
@@ -50,12 +42,8 @@ func outgoingMessageWorkflowID(messageID uuid.UUID) string {
 }
 
 // registerOutgoingMessage registers the workflow that sends messages with
-// messages, or nothing when messages is nil, as when no Google client is
-// configured.
-func registerOutgoingMessage(w *dbosutil.Worker, messages outgoingMessages, waits Waits, logger *slog.Logger) error {
-	if messages == nil {
-		return nil
-	}
+// messages, and has w take runs from [googleSendQueue].
+func registerOutgoingMessage(w *dbosutil.Worker, messages *outgoingmessage.Service, waits Waits, logger *slog.Logger) error {
 	run := func(ctx dbos.Context, input OutgoingMessageInput) (outgoingmessage.Status, error) {
 		return runOutgoingMessage(ctx, messages, input, waits, logger)
 	}
@@ -67,8 +55,8 @@ func registerOutgoingMessage(w *dbosutil.Worker, messages outgoingMessages, wait
 // says, logs the status it ends with to logger by message ID, adding nothing
 // of its content, and returns the status, empty when the message went. When a
 // step keeps failing it ends the message with
-// [outgoingmessage.Sending.GiveUpSend], trying until that is saved.
-func runOutgoingMessage(ctx dbos.Context, messages outgoingMessages, input OutgoingMessageInput, waits Waits, logger *slog.Logger) (outgoingmessage.Status, error) {
+// [outgoingmessage.Service.GiveUpSend], trying until that is saved.
+func runOutgoingMessage(ctx dbos.Context, messages *outgoingmessage.Service, input OutgoingMessageInput, waits Waits, logger *slog.Logger) (outgoingmessage.Status, error) {
 	id := input.MessageID
 	options := func(name string, policy dbosutil.Retries) []dbos.StepOption {
 		return append(policy.Options(), dbos.WithStepName(name))
@@ -121,14 +109,14 @@ func runOutgoingMessage(ctx dbos.Context, messages outgoingMessages, input Outgo
 }
 
 // giveUp logs cause, the error a step kept returning, ends message id with
-// [outgoingmessage.Sending.GiveUpSend], retrying as [Waits.SendRetries]
+// [outgoingmessage.Service.GiveUpSend], retrying as [Waits.SendRetries]
 // says and waiting [Waits.GiveUpDelay] between rounds of retries until it
 // is saved, and returns the status it ends with. It returns an error only
 // when the worker stops.
 //
 // DESIGN: a run that ended with an error is not resumed, so returning one
 // here would leave the message waiting or sending for good.
-func giveUp(ctx dbos.Context, messages outgoingMessages, id uuid.UUID, cause error, waits Waits, logger *slog.Logger) (outgoingmessage.Status, error) {
+func giveUp(ctx dbos.Context, messages *outgoingmessage.Service, id uuid.UUID, cause error, waits Waits, logger *slog.Logger) (outgoingmessage.Status, error) {
 	logger.WarnContext(ctx, "outgoing message step failed", "message_id", id, "err", cause)
 	for {
 		status, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (outgoingmessage.Status, error) {
