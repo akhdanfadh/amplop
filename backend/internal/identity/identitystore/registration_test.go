@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
+	"math"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -635,7 +636,8 @@ func TestRegistrationCleanup(t *testing.T) {
 	assert.Equal(t, []int{1, 1, 0}, batches)
 	assert.ElementsMatch(t, []string{"03", "04"}, slices.Collect(maps.Keys(registrationLinkHashes(t, conn))))
 	require.NoError(t, tx.Rollback(t.Context()))
-	deleted, err := db.DeleteExpiredRegistrationLinks(t.Context(), requestNow, 10)
+	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
+	deleted, err := db.DeleteExpiredRegistrationLinks(t.Context(), requestNow, math.MaxInt)
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
 	assert.ElementsMatch(t, []string{"04"}, slices.Collect(maps.Keys(registrationLinkHashes(t, conn))))

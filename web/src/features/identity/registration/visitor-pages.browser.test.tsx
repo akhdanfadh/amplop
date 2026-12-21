@@ -11,7 +11,11 @@ import { data, fakeServer, lose, problem, type Server } from "@/test/server";
 
 const notFound = 404;
 const conflict = 409;
+const unprocessable = 422;
+const tooManyRequests = 429;
+const badGateway = 502;
 
+const linksPath = "/api/v0/registration/links";
 const redeemPath = "/api/v0/registration/links/redeem";
 
 /**
@@ -47,7 +51,135 @@ async function fillCompleteForm(email: string) {
   );
 }
 
+/**
+ * sendLinkRequest types email into the sign-up form and sends it.
+ */
+async function sendLinkRequest(email: string) {
+  await userEvent.type(page.getByRole("textbox", { name: "Email address" }), email);
+  await userEvent.click(page.getByRole("button", { name: "Send sign-up link" }));
+}
+
 describe("registration's visitor pages", () => {
+  it("send a sign-up link and say to check the inbox", async () => {
+    const server = registration({ open: true });
+    server.on("POST", linksPath, () => data({ status: "requested" }));
+    await open("/register", server);
+
+    await sendLinkRequest("ana@example.com");
+
+    await expect.element(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect.element(page.getByText("ana@example.com")).toBeVisible();
+    await expect.element(page.getByText("Look for a message at this address.")).toBeVisible();
+  });
+
+  it("say when to ask again after too many requests", async () => {
+    const server = registration({ open: true });
+    server.on("POST", linksPath, () =>
+      problem(tooManyRequests, "/api/v0/problems/registration-throttled", {
+        detail: "Too many registration requests were made recently.",
+        retryAfter: 600,
+      }),
+    );
+    await open("/register", server);
+
+    await sendLinkRequest("ana@example.com");
+
+    await expect
+      .element(
+        page.getByText(/^Too many registration requests were made recently\. Try again after /),
+      )
+      .toBeVisible();
+  });
+
+  it("say a link from a failed send may still arrive and work", async () => {
+    const server = registration({ open: true });
+    server.on("POST", linksPath, () =>
+      problem(badGateway, "/api/v0/problems/email-not-sent", {
+        detail: "The email could not be sent. Try again later.",
+      }),
+    );
+    await open("/register", server);
+
+    await sendLinkRequest("ana@example.com");
+
+    await expect
+      .element(
+        page.getByText(
+          "The email could not be sent. Try again later. If an email still arrives, its link works.",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("turn to closed when a request finds registration closed", async () => {
+    const server = registration({ open: false });
+    server.once("GET", "/api/v0/registration", () => data({ open: true }));
+    server.on("POST", linksPath, () =>
+      problem(conflict, "/api/v0/problems/registration-closed", {
+        detail: "Registration is not open right now.",
+      }),
+    );
+    await open("/register", server);
+
+    await sendLinkRequest("ana@example.com");
+
+    await expect
+      .element(page.getByRole("heading", { name: "Registration is closed" }))
+      .toBeVisible();
+  });
+
+  it("land on sign-in with the new account's email once it is created", async () => {
+    const server = registration({ open: false });
+    server.on("POST", redeemPath, () => data({ id: 7, email: "ana@example.com" }, 201));
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    await expect.element(page.getByRole("heading", { name: "Sign in to amplop" })).toBeVisible();
+    await expect.element(page.getByText(/Your account is created\./)).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ana@example.com");
+  });
+
+  it("mark the email when the link was sent to another one", async () => {
+    const server = fakeServer();
+    server.on("POST", redeemPath, () =>
+      problem(unprocessable, "/api/v0/problems/validation-error", {
+        detail: "The request inputs are invalid.",
+        errors: [
+          { location: "body.email", message: "Enter the email address this link was sent to." },
+        ],
+      }),
+    );
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveAccessibleDescription(/Enter the email address this link was sent to\./);
+  });
+
+  it("end the page when the email already has an account", async () => {
+    const server = fakeServer();
+    server.on("POST", redeemPath, () =>
+      problem(conflict, "/api/v0/problems/registration-account-exists", {
+        detail: "This email already has an account. Sign in instead.",
+      }),
+    );
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    await expect
+      .element(page.getByRole("heading", { name: "You already have an account" }))
+      .toBeVisible();
+  });
+
   it("start afresh on sign-up with a new link pasted after one ended", async () => {
     const server = fakeServer();
     server.on("POST", redeemPath, () =>

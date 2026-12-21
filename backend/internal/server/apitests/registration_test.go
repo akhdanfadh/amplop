@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
@@ -32,8 +34,26 @@ const (
 
 // The problem types of registration's refusals.
 const (
+	systemEmailNotTestedType      = "/api/v0/problems/system-email-not-tested"
 	registrationClosedType        = "/api/v0/problems/registration-closed"
 	registrationAccountExistsType = "/api/v0/problems/registration-account-exists"
+	registrationLinkInvalidType   = "/api/v0/problems/registration-link-invalid"
+	registrationThrottledType     = "/api/v0/problems/registration-throttled"
+)
+
+// registrationCleanup is the worker's schedule that deletes expired
+// registration links.
+const registrationCleanup = "amplop.cleanup.registration-links"
+
+// Statements a test runs in a transaction of its own to hold what
+// registration's writes wait for.
+const (
+	// lockRegistrationAttempts takes the advisory lock every registration
+	// request shares.
+	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))"
+	// lockRegistrationRow takes the registration row, which saves and
+	// completions lock.
+	lockRegistrationRow = "SELECT open FROM registration FOR UPDATE"
 )
 
 // adminRegistration is registration as an administrator reads it.
@@ -80,15 +100,23 @@ func savedRegistration(t *testing.T, body []byte) adminRegistration {
 	return answer.Data
 }
 
+// testedMailServer saves system email settings on api as admin that pass
+// a test message: a mail server of the test's own, which it returns.
+func testedMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtptest.Server {
+	t.Helper()
+	mailServer := useMailServer(t, api, admin)
+	status, body := sendRequest(t, admin, testMessageRequest(t, api, servertest.AdminEmail))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	return mailServer
+}
+
 // openRegistration opens registration on api as admin, with system email
 // settings that passed a test: a mail server of the test's own, which it
 // returns.
 func openRegistration(t *testing.T, api *servertest.Copy, admin *http.Client) *smtptest.Server {
 	t.Helper()
-	mailServer := useMailServer(t, api, admin)
-	status, body := sendRequest(t, admin, testMessageRequest(t, api, servertest.AdminEmail))
-	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	status, body = sendRequest(t, admin, settingsSave(t, api, openBody))
+	mailServer := testedMailServer(t, api, admin)
+	status, body := sendRequest(t, admin, settingsSave(t, api, openBody))
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 	require.Equal(t, "open", savedRegistration(t, body).Status)
 	return mailServer
@@ -176,4 +204,82 @@ func memberIDs(t *testing.T, deployment *servertest.Deployment, email string) []
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	require.NoError(t, err)
 	return ids
+}
+
+// registrationLink is a saved registration link.
+type registrationLink struct {
+	TokenHash []byte
+	Email     string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// registrationLinks returns the saved registration links, oldest first.
+func registrationLinks(t *testing.T, deployment *servertest.Deployment) []registrationLink {
+	t.Helper()
+	rows, err := deployment.DB.Query(t.Context(), "SELECT token_hash, email, created_at, expires_at FROM registration_links ORDER BY created_at, token_hash")
+	require.NoError(t, err)
+	links, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationLink])
+	require.NoError(t, err)
+	for i := range links {
+		links[i].CreatedAt, links[i].ExpiresAt = links[i].CreatedAt.UTC(), links[i].ExpiresAt.UTC()
+	}
+	return links
+}
+
+// registrationAttempt is a saved registration request.
+type registrationAttempt struct {
+	Email        string
+	ClientPrefix string
+	Outcome      string
+	CreatedAt    time.Time
+}
+
+// registrationAttempts returns the saved registration requests, oldest
+// first.
+func registrationAttempts(t *testing.T, deployment *servertest.Deployment) []registrationAttempt {
+	t.Helper()
+	rows, err := deployment.DB.Query(t.Context(), "SELECT email, client_prefix, outcome, created_at FROM registration_attempts ORDER BY id")
+	require.NoError(t, err)
+	attempts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registrationAttempt])
+	require.NoError(t, err)
+	for i := range attempts {
+		attempts[i].CreatedAt = attempts[i].CreatedAt.UTC()
+	}
+	return attempts
+}
+
+// saveAttempts saves n registration requests for email from client with
+// outcome, made at at.
+func saveAttempts(t *testing.T, deployment *servertest.Deployment, n int, email, client, outcome string, at time.Time) {
+	t.Helper()
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
+		SELECT $1, $2, $3, $4 FROM generate_series(1, $5::int)`, email, client, outcome, at, n)
+	require.NoError(t, err)
+}
+
+// The worker's cleanup deletes links that expired an hour or more ago,
+// through more than one batch, and keeps the rest.
+func TestRegistrationCleanup(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	now := deployment.Clock.Now()
+	// More expired links than one batch deletes.
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+		SELECT sha256(n::text::bytea), 'visitor' || n || '@example.org', $1::timestamptz - interval '2 days', $1::timestamptz - interval '1 hour'
+		FROM generate_series(1, 1001) AS n`, now)
+	require.NoError(t, err)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
+		VALUES (decode('01', 'hex'), 'kept@example.org', $1::timestamptz - interval '2 days', $1::timestamptz - interval '59 minutes'),
+			(decode('02', 'hex'), 'kept@example.org', $1, $1::timestamptz + interval '1 day')`, now)
+	require.NoError(t, err)
+
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), registrationCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+
+	links := registrationLinks(t, deployment)
+	require.Len(t, links, 2)
+	assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
 }
