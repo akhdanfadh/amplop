@@ -24,11 +24,11 @@ type Storage interface {
 	// returned unchanged.
 	UpdateRegistration(ctx context.Context, actorID memberid.ID, update func(Record) (Change, error)) (Record, error)
 
-	// RequestRegistration serializes every registration request, deletes
-	// attempts created at or before since, reads the [RequestState] for
-	// email, and calls create. If create succeeds, it records the attempt
-	// and saves the link, both in one transaction. An error from create
-	// rolls back and is returned unchanged.
+	// RequestRegistration serializes every registration request, reads the
+	// [RequestState] for email with the attempts made after since, and
+	// calls create. If create succeeds, it records the attempt and saves
+	// the link, both in one transaction. An error from create rolls back
+	// and is returned unchanged.
 	RequestRegistration(ctx context.Context, email string, since time.Time, create func(RequestState) (RequestChange, error)) error
 
 	// ReadCompletion returns the [CompleteState] for the link with hash and
@@ -47,4 +47,9 @@ type Storage interface {
 	// or before expiredBy, skipping links another transaction holds, and
 	// returns how many it deleted.
 	DeleteExpiredRegistrationLinks(ctx context.Context, expiredBy time.Time, limit int) (int, error)
+
+	// DeleteOldRegistrationAttempts deletes up to limit attempts created at
+	// or before since, skipping attempts another transaction holds, and
+	// returns how many it deleted.
+	DeleteOldRegistrationAttempts(ctx context.Context, since time.Time, limit int) (int, error)
 }

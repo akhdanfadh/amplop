@@ -33,15 +33,24 @@ WHERE token_hash = @token_hash;
 -- instance limit counts every request, and a close deletes what requests save.
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0));
 
--- name: DeleteOldRegistrationAttempts :exec
-DELETE FROM registration_attempts WHERE created_at <= @since;
-
 -- name: ListRegistrationAttempts :many
-SELECT email, client_prefix, outcome, created_at FROM registration_attempts;
+-- The attempts within the longest window; the cleanup deletes older ones.
+SELECT email, client_prefix, outcome, created_at FROM registration_attempts
+WHERE created_at > @since;
 
 -- name: InsertRegistrationAttempt :exec
 INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
 VALUES (@email, @client_prefix, @outcome, @created_at);
+
+-- name: DeleteOldRegistrationAttemptBatch :execrows
+-- The cleanup job deletes attempts no limit counts, a batch at a time.
+-- Rows another transaction holds are left for a later batch instead of
+-- waited for.
+DELETE FROM registration_attempts WHERE id IN (
+    SELECT old.id FROM registration_attempts old
+    WHERE old.created_at <= @since
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteAllRegistrationAttempts :exec
 DELETE FROM registration_attempts;

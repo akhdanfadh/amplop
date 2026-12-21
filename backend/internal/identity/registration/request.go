@@ -38,8 +38,8 @@ var (
 	instanceLimit   = attemptlimit.Limit{Window: InstanceWindow, Max: MaxInstanceRequests}
 )
 
-// attemptRetention is the longest window, so dropping older attempts loses
-// no count.
+// attemptRetention is the longest window, so an older attempt counts
+// toward no limit.
 const attemptRetention = max(BurstWindow, DailyWindow, ClientWindow, InstanceWindow)
 
 const (
@@ -89,7 +89,7 @@ type Link struct {
 type RequestState struct {
 	Registration  Record
 	AccountExists bool      // an account has the requested email
-	Attempts      []Attempt // every attempt kept, from every client
+	Attempts      []Attempt // every attempt in the longest window, from every client
 }
 
 // RequestChange is the attempt to record and the link to save, nil unless

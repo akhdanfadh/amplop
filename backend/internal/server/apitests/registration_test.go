@@ -41,9 +41,13 @@ const (
 	registrationThrottledType     = "/api/v0/problems/registration-throttled"
 )
 
-// registrationCleanup is the worker's schedule that deletes expired
+// registrationLinkCleanup is the worker's schedule that deletes expired
 // registration links.
-const registrationCleanup = "amplop.cleanup.registration-links"
+const registrationLinkCleanup = "amplop.cleanup.registration-links"
+
+// registrationAttemptCleanup is the worker's schedule that deletes old
+// registration attempts.
+const registrationAttemptCleanup = "amplop.cleanup.registration-attempts"
 
 // Statements a test runs in a transaction of its own to hold what
 // registration's writes wait for.
@@ -260,7 +264,7 @@ func saveAttempts(t *testing.T, deployment *servertest.Deployment, n int, email,
 
 // The worker's cleanup deletes links that expired an hour or more ago,
 // through more than one batch, and keeps the rest.
-func TestRegistrationCleanup(t *testing.T) {
+func TestRegistrationLinkCleanup(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
@@ -275,11 +279,30 @@ func TestRegistrationCleanup(t *testing.T) {
 			(decode('02', 'hex'), 'kept@example.org', $1, $1::timestamptz + interval '1 day')`, now)
 	require.NoError(t, err)
 
-	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), registrationCleanup)
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), registrationLinkCleanup)
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 
 	links := registrationLinks(t, deployment)
 	require.Len(t, links, 2)
 	assert.Equal(t, [][]byte{{1}, {2}}, [][]byte{links[0].TokenHash, links[1].TokenHash})
+}
+
+// The worker's cleanup deletes attempts no limit has counted for an hour
+// or more, through more than one batch, and keeps the rest.
+func TestRegistrationAttemptCleanup(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	now := deployment.Clock.Now()
+	// More old attempts than one batch deletes.
+	saveAttempts(t, deployment, 1001, "old@example.org", otherClient, "link", now.Add(-25*time.Hour))
+	kept := now.Add(-25*time.Hour + time.Minute)
+	saveAttempts(t, deployment, 1, "kept@example.org", otherClient, "link", kept)
+
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), registrationAttemptCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
+
+	assert.Equal(t, []registrationAttempt{{"kept@example.org", otherClient, "link", kept}}, registrationAttempts(t, deployment))
 }

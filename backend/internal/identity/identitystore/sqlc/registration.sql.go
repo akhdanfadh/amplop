@@ -51,13 +51,28 @@ func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg De
 	return result.RowsAffected(), nil
 }
 
-const deleteOldRegistrationAttempts = `-- name: DeleteOldRegistrationAttempts :exec
-DELETE FROM registration_attempts WHERE created_at <= $1
+const deleteOldRegistrationAttemptBatch = `-- name: DeleteOldRegistrationAttemptBatch :execrows
+DELETE FROM registration_attempts WHERE id IN (
+    SELECT old.id FROM registration_attempts old
+    WHERE old.created_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) DeleteOldRegistrationAttempts(ctx context.Context, since time.Time) error {
-	_, err := q.db.Exec(ctx, deleteOldRegistrationAttempts, since)
-	return err
+type DeleteOldRegistrationAttemptBatchParams struct {
+	Since     time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes attempts no limit counts, a batch at a time.
+// Rows another transaction holds are left for a later batch instead of
+// waited for.
+func (q *Queries) DeleteOldRegistrationAttemptBatch(ctx context.Context, arg DeleteOldRegistrationAttemptBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldRegistrationAttemptBatch, arg.Since, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertRegistrationAttempt = `-- name: InsertRegistrationAttempt :exec
@@ -106,6 +121,7 @@ func (q *Queries) InsertRegistrationLink(ctx context.Context, arg InsertRegistra
 
 const listRegistrationAttempts = `-- name: ListRegistrationAttempts :many
 SELECT email, client_prefix, outcome, created_at FROM registration_attempts
+WHERE created_at > $1
 `
 
 type ListRegistrationAttemptsRow struct {
@@ -115,8 +131,9 @@ type ListRegistrationAttemptsRow struct {
 	CreatedAt    time.Time
 }
 
-func (q *Queries) ListRegistrationAttempts(ctx context.Context) ([]ListRegistrationAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listRegistrationAttempts)
+// The attempts within the longest window; the cleanup deletes older ones.
+func (q *Queries) ListRegistrationAttempts(ctx context.Context, since time.Time) ([]ListRegistrationAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listRegistrationAttempts, since)
 	if err != nil {
 		return nil, err
 	}

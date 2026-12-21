@@ -311,42 +311,6 @@ func TestRegistrationRequestRefused(t *testing.T) {
 		})
 	}
 
-	// Attempts older than a day are deleted by an accepted request only: a
-	// refused one saves and deletes nothing. Expired links are left to the
-	// cleanup.
-	t.Run("old attempts kept", func(t *testing.T) {
-		t.Parallel()
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		api := deployment.StartCopy(t, servertest.CopyOptions{})
-		openRegistration(t, api, deployment.Admin(t))
-		at := deployment.Clock.Now()
-		saveAttempts(t, deployment, 1, "old@example.org", otherClient, "link", at.Add(-25*time.Hour))
-		saveAttempts(t, deployment, 10, "other@example.org", visitorClient, "link", at.Add(-time.Minute))
-
-		got := answerOf(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
-
-		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
-		assert.Len(t, registrationAttempts(t, deployment), 11)
-	})
-
-	t.Run("old attempts deleted", func(t *testing.T) {
-		t.Parallel()
-		deployment := servertest.NewDeployment(t, servertest.Options{})
-		api := deployment.StartCopy(t, servertest.CopyOptions{})
-		openRegistration(t, api, deployment.Admin(t))
-		at := deployment.Clock.Now()
-		saveAttempts(t, deployment, 1, "old@example.org", otherClient, "link", at.Add(-24*time.Hour))
-		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO registration_links (token_hash, email, created_at, expires_at)
-			VALUES (decode('01', 'hex'), 'old@example.org', $1::timestamptz - interval '2 days', $1::timestamptz - interval '1 day')`, at)
-		require.NoError(t, err)
-
-		status, body := sendRequest(t, deployment.Client, linkRequest(t, api, "visitor@example.org"))
-
-		require.Equal(t, http.StatusOK, status, "body: %s", body)
-		assert.Equal(t, []registrationAttempt{{"visitor@example.org", visitorClient, "link", at}}, registrationAttempts(t, deployment))
-		assert.Len(t, registrationLinks(t, deployment), 2)
-	})
-
 	// A saved system email password that no longer decrypts fails the
 	// request as a server error after its link is saved, sends nothing,
 	// and pauses registration, so the next request is refused. When the

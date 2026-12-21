@@ -203,6 +203,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | Schedule | Deletes | Runs |
 |---|---|---|
 | `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
+| `amplop.cleanup.registration-attempts` | registration attempts that no limit has counted for at least an hour | every hour on the hour |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
@@ -211,7 +212,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
-Registration links and reset attempts go hourly because their rows hold
+Registration rows and reset attempts go hourly because their rows hold
 data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. Runs go hourly for their number. The
 other rows hold no one else's data and wait up to a day. The hour of

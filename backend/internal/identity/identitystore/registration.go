@@ -127,12 +127,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 			return fmt.Errorf("lock registration attempts: %w", err)
 		}
 
-		// 2. Delete attempts created at or before since.
-		if err := queries.DeleteOldRegistrationAttempts(ctx, since); err != nil {
-			return fmt.Errorf("delete old registration attempts: %w", err)
-		}
-
-		// 3. Read the state, the email's account, and the attempts. The state
+		// 2. Read the state, the email's account, and the attempts. The state
 		// is not locked: a request only sends mail, and completing
 		// registration checks the state again under its own lock.
 		record, err := readRegistration(ctx, queries)
@@ -143,7 +138,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 		if err != nil {
 			return fmt.Errorf("read user email: %w", err)
 		}
-		rows, err := queries.ListRegistrationAttempts(ctx)
+		rows, err := queries.ListRegistrationAttempts(ctx, since)
 		if err != nil {
 			return fmt.Errorf("read registration attempts: %w", err)
 		}
@@ -157,7 +152,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 			})
 		}
 
-		// 4. Let create decide.
+		// 3. Let create decide.
 		change, err := create(registration.RequestState{
 			Registration:  record,
 			AccountExists: exists,
@@ -167,7 +162,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 			return err
 		}
 
-		// 5. Save the attempt, and the link if create made one.
+		// 4. Save the attempt, and the link if create made one.
 		attempt := change.Attempt
 		if err := queries.InsertRegistrationAttempt(ctx, sqlc.InsertRegistrationAttemptParams{
 			Email: attempt.Email, ClientPrefix: attempt.ClientPrefix, Outcome: string(attempt.Outcome), CreatedAt: attempt.CreatedAt,
@@ -276,6 +271,17 @@ func (db *DB) DeleteExpiredRegistrationLinks(ctx context.Context, expiredBy time
 	})
 	if err != nil {
 		return 0, fmt.Errorf("delete expired registration links: %w", err)
+	}
+	return int(deleted), nil
+}
+
+// DeleteOldRegistrationAttempts implements [registration.Storage.DeleteOldRegistrationAttempts].
+func (db *DB) DeleteOldRegistrationAttempts(ctx context.Context, since time.Time, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteOldRegistrationAttemptBatch(ctx, sqlc.DeleteOldRegistrationAttemptBatchParams{
+		Since: since, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete old registration attempts: %w", err)
 	}
 	return int(deleted), nil
 }

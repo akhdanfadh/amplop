@@ -40,9 +40,10 @@ const (
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: four cleanups hourly, the other four daily at 02:00.
+// saves, by name: five cleanups hourly, the other four daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
+	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
 	resetAttemptsCleanup:                      "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
