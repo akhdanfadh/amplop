@@ -55,8 +55,8 @@ const (
 	// lockRegistrationAttempts takes the advisory lock every registration
 	// request shares.
 	lockRegistrationAttempts = "SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))"
-	// lockRegistrationRow takes the registration row, which saves and
-	// completions lock.
+	// lockRegistrationRow takes the registration row, which completions
+	// lock and a save's write waits for.
 	lockRegistrationRow = "SELECT open FROM registration FOR UPDATE"
 )
 

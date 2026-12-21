@@ -161,7 +161,7 @@ const lockRegistration = `-- name: LockRegistration :one
 SELECT open FROM registration FOR UPDATE
 `
 
-// Serialize writers.
+// Completions take turns here, and a save's update of the row waits for them.
 func (q *Queries) LockRegistration(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, lockRegistration)
 	var open bool

@@ -15,7 +15,7 @@ type Storage interface {
 	ReadRegistration(ctx context.Context) (Record, error)
 
 	// UpdateRegistration takes the lock every registration request
-	// shares, then locks the state, reads the [Record], and calls update.
+	// shares, then reads the [Record], and calls update.
 	// It saves the [Change] update returns, records that actorID opened or
 	// closed registration at its time, and on a close deletes every
 	// registration attempt and link, all in one transaction, and returns

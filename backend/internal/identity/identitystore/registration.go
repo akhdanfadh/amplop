@@ -56,18 +56,18 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID memberid.ID, updat
 			return fmt.Errorf("lock registration attempts: %w", err)
 		}
 
-		// 2. Lock registration and read the system email settings. The
-		// settings are not locked: a save or a test landing meanwhile gives
-		// what the two give a moment apart.
-		open, err := queries.LockRegistration(ctx)
-		if err != nil {
-			return fmt.Errorf("lock registration: %w", err)
-		}
-		settings, err := readSystemEmail(ctx, queries)
+		// 2. Read the state and the system email settings. Step 1's lock
+		// makes saves take turns, and only a save writes the state; the
+		// UPDATE below still makes a completion and a close wait for each
+		// other. The settings are not locked: a system email save or test
+		// that commits meanwhile gives the result it would give just before
+		// or just after this one, and the status is judged again on every
+		// read.
+		var err error
+		saved, err = readRegistration(ctx, queries)
 		if err != nil {
 			return err
 		}
-		saved = registration.Record{Open: open, SystemEmail: settings}
 
 		// 3. Let update decide.
 		change, err := update(saved)

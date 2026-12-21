@@ -165,13 +165,13 @@ func TestRegistrationSettingsKeeps(t *testing.T) {
 	})
 }
 
-// A save waits for the registration row and judges the state it finds
-// then; a close waits for a request in progress and deletes what it saved.
+// A save waits for the saves and requests ahead of it and judges the
+// state it finds then; a close deletes what a request in progress saved.
 func TestRegistrationSettingsWaits(t *testing.T) {
 	t.Parallel()
 
-	// An open that waits for another open finds registration open, so it
-	// records nothing.
+	// An open that waits for another open, which holds the lock every save
+	// takes first, finds registration open, so it records nothing.
 	t.Run("open meanwhile", func(t *testing.T) {
 		t.Parallel()
 		deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -179,11 +179,13 @@ func TestRegistrationSettingsWaits(t *testing.T) {
 		admin := deployment.Admin(t)
 		testedMailServer(t, api, admin)
 		events := registrationEvents(t, deployment)
-		holder := takeLocks(t, deployment, "UPDATE registration SET open = true")
+		holder := takeLocks(t, deployment, lockRegistrationAttempts)
+		_, err := holder.Exec(t.Context(), "UPDATE registration SET open = true")
+		require.NoError(t, err)
 		request := settingsSave(t, api, openBody)
 
 		var got awayAnswer
-		saved := postgrestest.Blocked(t, deployment.DB, sendInto(&got, admin, request), "the save did not wait for the registration row")
+		saved := postgrestest.Blocked(t, deployment.DB, sendInto(&got, admin, request), "the save did not wait for the lock every save takes first")
 		require.NoError(t, holder.Commit(t.Context()))
 		require.NoError(t, postgrestest.Receive(t, saved, "the save did not end"))
 

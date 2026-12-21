@@ -2,7 +2,7 @@
 SELECT open FROM registration;
 
 -- name: LockRegistration :one
--- Serialize writers.
+-- Completions take turns here, and a save's update of the row waits for them.
 SELECT open FROM registration FOR UPDATE;
 
 -- name: UpdateRegistration :exec
