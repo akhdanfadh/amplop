@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/recovery"
+	"amplop/internal/identity/registration"
 	"amplop/internal/infra/dbosutil"
 )
 
@@ -28,7 +29,7 @@ const emailQueue = "amplop.email"
 // job out, e.g. in tests.
 type Services struct {
 	EmailVerification           *emailverification.Service
-	RegistrationCleanup         expired
+	Registration                *registration.Service
 	PasswordResetCleanup        expired
 	PasswordResetAttemptCleanup expired
 	RecoveryNotices             *recovery.Service
@@ -37,7 +38,7 @@ type Services struct {
 }
 
 // expired deletes one bounded batch of a feature's expired rows, e.g.
-// registration.Cleanup.
+// passwordreset.Cleanup.
 type expired interface {
 	// DeleteExpired returns how many rows it deleted and whether more may
 	// remain.
@@ -56,7 +57,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		return fmt.Errorf("register queue %s: %w", emailQueue, err)
 	}
 
-	if err := addRegistrationCleanup(w, services.RegistrationCleanup); err != nil {
+	if err := addRegistrationCleanup(w, services.Registration); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {

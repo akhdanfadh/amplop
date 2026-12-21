@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/passwordreset"
+	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
@@ -286,4 +288,59 @@ func headersBut(response *httptest.ResponseRecorder, name string) http.Header {
 	headers := response.Header().Clone()
 	headers.Del(name)
 	return headers
+}
+
+// postPublic posts body to path with a same-origin write source and no
+// session.
+func postPublic(api *httpapi.API, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, httpapi.Prefix+path, strings.NewReader(body))
+	request.Header.Set("Origin", "http://"+request.Host)
+	request.Header.Set("Content-Type", jsonContentType)
+
+	response := httptest.NewRecorder()
+	api.Handler().ServeHTTP(response, request)
+	return response
+}
+
+// recordingMailer records the subjects and recipients of the messages it
+// sends, which may come from background work.
+type recordingMailer struct {
+	mu         sync.Mutex
+	subjects   []string
+	recipients []string
+}
+
+// Send records outgoing's subject and recipient and returns revision 1.
+func (m *recordingMailer) Send(_ context.Context, outgoing systememail.Outgoing) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.subjects = append(m.subjects, outgoing.Subject)
+	m.recipients = append(m.recipients, outgoing.To)
+	return 1, nil
+}
+
+type fakeCompletion struct {
+	user                    account.User
+	err                     error
+	calls                   int
+	secret, email, password string
+}
+
+// Complete records what it was given and returns user with err.
+func (f *fakeCompletion) Complete(_ context.Context, secret, email, password string) (account.User, error) {
+	f.calls++
+	f.secret, f.email, f.password = secret, email, password
+	return f.user, f.err
+}
+
+// inputLocation returns the location of a problem body's only input error,
+// or "" without one.
+func inputLocation(body map[string]any) string {
+	inputs, _ := body["errors"].([]any)
+	if len(inputs) != 1 {
+		return ""
+	}
+	input, _ := inputs[0].(map[string]any)
+	location, _ := input["location"].(string)
+	return location
 }

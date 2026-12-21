@@ -62,7 +62,7 @@ func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) 
 }
 
 func (h registrationHandler) handleRequestRegistrationLink(ctx context.Context, in *registrationRequestInput) (*httpapi.Output[registrationRequestResult], error) {
-	if err := h.requests.Send(ctx, in.Body.Email, in.addr); err != nil {
+	if err := h.service.Request(ctx, in.Body.Email, in.addr); err != nil {
 		return nil, registrationRequestProblem(err)
 	}
 	return httpapi.Data(registrationRequestResult{Status: registrationRequested}), nil

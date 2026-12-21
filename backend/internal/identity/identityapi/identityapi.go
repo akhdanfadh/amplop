@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/members"
+	"amplop/internal/identity/registration"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
@@ -38,9 +39,7 @@ type Services struct {
 	EmailVerification       *emailverification.Service
 	Members                 *members.Service
 	SystemEmail             *systememail.Service
-	Registration            registrationService
-	RegistrationRequests    registrationRequestService
-	RegistrationCompletion  registrationCompletionService
+	Registration            *registration.Service
 	PasswordResetRequests   passwordResetRequestService
 	PasswordResetCompletion passwordResetCompletionService
 	Disabler                disableService
@@ -80,7 +79,7 @@ func Register(api *httpapi.API, services Services) {
 	registerSystemEmail(api, services.SystemEmail)
 	registerEmailVerification(api, services.EmailVerification)
 	registerMembers(api, services.Members)
-	registerRegistration(api, services.Registration, services.RegistrationRequests, services.RegistrationCompletion)
+	registerRegistration(api, services.Registration)
 	registerPasswordReset(api, services.PasswordResetRequests, services.PasswordResetCompletion)
 }
 

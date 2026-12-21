@@ -46,7 +46,7 @@ func registerRegistrationComplete(api *httpapi.API, handler registrationHandler)
 }
 
 func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, in *struct{ Body newMember }) (*httpapi.Output[registeredMember], error) {
-	user, err := h.completion.Complete(ctx, registration.CompleteInput{
+	user, err := h.service.Complete(ctx, registration.CompleteInput{
 		Secret:   in.Body.Secret.Text,
 		Email:    in.Body.Email,
 		Password: in.Body.Password.Text,

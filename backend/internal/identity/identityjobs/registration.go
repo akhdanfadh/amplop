@@ -1,14 +1,18 @@
 package identityjobs
 
-import "amplop/internal/infra/dbosutil"
+import (
+	"amplop/internal/identity/registration"
+	"amplop/internal/infra/dbosutil"
+)
 
 // addRegistrationCleanup adds the cleanup of expired registration links
-// with rows, or nothing when rows is nil. It returns DBOS's error saving
-// its schedule.
-func addRegistrationCleanup(w *dbosutil.Worker, rows expired) error {
-	if rows == nil {
+// with service, or nothing when service is nil. It returns DBOS's error
+// saving its schedule.
+func addRegistrationCleanup(w *dbosutil.Worker, service *registration.Service) error {
+	if service == nil {
 		return nil
 	}
-	// Hourly: the row holds the address of someone who is not a member.
-	return w.AddCleanup("registration-links", rows.DeleteExpired, dbosutil.Hourly)
+	// Hourly: a link's row may hold the address of someone who is not a
+	// member.
+	return w.AddCleanup("registration-links", service.DeleteExpiredLinks, dbosutil.Hourly)
 }

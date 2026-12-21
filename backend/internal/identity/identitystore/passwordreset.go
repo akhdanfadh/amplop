@@ -23,6 +23,10 @@ const passwordResetAction = "password-reset"
 // without an account.
 var errNoAccount = errors.New("password reset link has no account")
 
+// errNoLink means storage was asked to complete a password reset without a
+// link.
+var errNoLink = errors.New("link not found")
+
 // ReadPasswordReset returns the link with hash and its user, without a
 // lock.
 func (db *DB) ReadPasswordReset(ctx context.Context, hash [sha256.Size]byte) (passwordreset.CompleteState, error) {

@@ -73,18 +73,18 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, throttle, setupToken, now)
-	// One service for both: it sends with the request's mail timeout, and
-	// its cleanup, the only method a job calls, sends nothing.
+	// One service per feature serves both the API and the jobs: requests
+	// send with the request's mail timeout, and the cleanups, the only
+	// methods a job calls, send nothing.
 	verification := emailverification.New(db, systemMail, publicURL, now)
+	registrations := registration.New(db, systemMail, publicURL, now, logger)
 
 	return &Area{
 		api: identityapi.Services{
 			EmailVerification:       verification,
 			Members:                 members.New(db, now),
 			SystemEmail:             systemMail,
-			Registration:            registration.NewService(db, now),
-			RegistrationRequests:    registration.NewRequests(db, systemMail, publicURL, now, logger),
-			RegistrationCompletion:  registration.NewCompletion(db, now),
+			Registration:            registrations,
 			PasswordResetRequests:   passwordreset.NewRequests(db, now),
 			PasswordResetCompletion: passwordreset.NewCompletion(db, now),
 			Disabler:                totp.NewDisabler(db, keys, totp.NewVerifier(now), codeThrottle),
@@ -98,7 +98,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		},
 		jobs: identityjobs.Services{
 			EmailVerification:           verification,
-			RegistrationCleanup:         registration.NewCleanup(db, now),
+			Registration:                registrations,
 			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
 			RecoveryNotices:             recovery.New(db, jobSystemMail, publicURL),

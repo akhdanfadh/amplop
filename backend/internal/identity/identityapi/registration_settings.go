@@ -51,11 +51,8 @@ func (h registrationHandler) handleGetRegistrationSettings(ctx context.Context, 
 
 // registrationSettingsOf returns settings in the response's shape.
 func registrationSettingsOf(settings registration.Settings) registrationSettings {
-	// The contract promises a list, never null.
-	actions := settings.AllowedActions
-	if actions == nil {
-		actions = []registration.Action{}
-	}
+	// Empty, not nil: the contract promises a list, never null.
+	actions := append([]registration.Action{}, settings.AllowedActions...)
 	return registrationSettings{
 		Status:            settings.Status,
 		SystemEmailTested: settings.SystemEmailTested,
@@ -83,13 +80,12 @@ func registerRegistrationSave(api *httpapi.API, handler registrationHandler) {
 }
 
 func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *struct{ Body newRegistrationSettings }) (*httpapi.Output[registrationSettings], error) {
-	// The actor is the checked session's account, never a request value.
-	actor := currentFrom(ctx).Identity.User
-	state := registration.StateClosed
+	save := h.service.Close
 	if in.Body.Open {
-		state = registration.StateOpen
+		save = h.service.Open
 	}
-	saved, err := h.service.Save(ctx, actor.ID, state)
+	// The actor is the checked session's account, never a request value.
+	saved, err := save(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
 		return nil, registrationSaveProblem(err)
 	}

@@ -3,14 +3,11 @@ package identityapi
 import (
 	"context"
 	"net/http"
-	"net/netip"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/util/memberid"
 )
 
 const (
@@ -20,27 +17,12 @@ const (
 	registrationRedeemPath   = registrationLinksPath + "/redeem"
 )
 
-type registrationService interface {
-	Settings(ctx context.Context) (registration.Settings, error)
-	Save(ctx context.Context, actorID memberid.ID, state registration.State) (registration.Settings, error)
-}
-
-type registrationRequestService interface {
-	Send(ctx context.Context, email string, client netip.Addr) error
-}
-
-type registrationCompletionService interface {
-	Complete(ctx context.Context, input registration.CompleteInput) (account.User, error)
-}
-
 type registrationHandler struct {
-	service    registrationService
-	requests   registrationRequestService
-	completion registrationCompletionService
+	service *registration.Service
 }
 
-func registerRegistration(api *httpapi.API, service registrationService, requests registrationRequestService, completion registrationCompletionService) {
-	handler := registrationHandler{service: service, requests: requests, completion: completion}
+func registerRegistration(api *httpapi.API, service *registration.Service) {
+	handler := registrationHandler{service: service}
 
 	registerGetRegistration(api, handler)
 	registerRegistrationSettings(api, handler)

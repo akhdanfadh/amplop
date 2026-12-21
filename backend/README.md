@@ -2661,10 +2661,10 @@ every feature of the area, for `server` to mount.
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
 - A feature uses another feature through its `*Service`, or through an
-  interface it declares: `emailverification` sends through the
-  `*systememail.Service` that `identity.New` hands it, and `registration`
-  and `passwordreset` through their own `mailer`, which `identity.New`
-  fills with a `*systememail.Service`. A feature may import another's
+  interface it declares: `emailverification` and `registration` send
+  through the `*systememail.Service` that `identity.New` hands them, and
+  `passwordreset` through its own `mailer`, which `identity.New` fills
+  with a `*systememail.Service`. A feature may import another's
   plain rules directly: `registration` uses `account.ValidatePassword`
   and `account.User`.
 - `account` holds what the identity features share about one account:
@@ -2721,7 +2721,7 @@ every feature of the area, for `server` to mount.
   call features through their `Services`, which the area's own package
   fills in `New`, each with a feature's `*Service`, e.g.
   `*recovery.Service`, or an interface the jobs package declares, e.g.
-  for `registration.Cleanup`.
+  for `passwordreset.Cleanup`.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and

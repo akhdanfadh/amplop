@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"log/slog"
 	"net/netip"
-	"net/url"
 	"time"
 
 	"amplop/internal/identity/systememail"
@@ -86,7 +84,7 @@ type Link struct {
 	ExpiresAt time.Time
 }
 
-// RequestState is what requestStorage.RequestRegistration reads under its
+// RequestState is what [Storage.RequestRegistration] reads under its
 // lock.
 type RequestState struct {
 	Registration  Record
@@ -101,40 +99,7 @@ type RequestChange struct {
 	Link    *Link
 }
 
-// requestStorage records registration requests.
-type requestStorage interface {
-	// ReadRegistration returns the saved state, without a lock.
-	ReadRegistration(ctx context.Context) (Record, error)
-
-	// RequestRegistration serializes every registration request, deletes
-	// attempts created at or before since, reads the [RequestState] for
-	// email, and calls create. If create succeeds, it records the attempt
-	// and saves the link, both in one transaction. An error from create
-	// rolls back and is returned unchanged.
-	RequestRegistration(ctx context.Context, email string, since time.Time, create func(RequestState) (RequestChange, error)) error
-}
-
-type mailer interface {
-	Send(ctx context.Context, outgoing systememail.Outgoing) (int64, error)
-}
-
-// Requests answers visitors' registration requests by email.
-type Requests struct {
-	storage   requestStorage
-	mailer    mailer
-	publicURL *url.URL
-	now       func() time.Time
-	logger    *slog.Logger
-}
-
-// NewRequests returns [Requests] given storage, the [systememail.Service] that
-// sends, the public URL links start with, a clock, and the logger that warns
-// when the limit on everyone refuses a request.
-func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now func() time.Time, logger *slog.Logger) *Requests {
-	return &Requests{storage: storage, mailer: mailer, publicURL: publicURL, now: now, logger: logger}
-}
-
-// Send answers a request to register email from client. A new email gets a
+// Request answers a request to register email from client. A new email gets a
 // registration link; an email with an account gets a notice instead; an
 // email at its limit gets nothing. When every send succeeds, all three
 // return nil, so the caller cannot tell them apart. It returns
@@ -147,8 +112,11 @@ func NewRequests(storage requestStorage, mailer mailer, publicURL *url.URL, now 
 // returns sooner than one that sends. While mail fails, a skipped request
 // still returns nil where the others return the send's error. Either hints
 // that an email was asked for recently, never that it has an account.
-func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) error {
-	// 1. Refuse an invalid email or client address before any storage.
+func (s *Service) Request(ctx context.Context, email string, client netip.Addr) error {
+	// 1. Refuse an invalid email or client address before any storage. The
+	// email counts exactly as Parse returns it: kate+news@example.org and
+	// kate@example.org are two emails. Folding them would need each
+	// provider's rules and could hand an account to the wrong person.
 	email, err := emailaddress.Parse(email)
 	if err != nil {
 		return err
@@ -162,7 +130,7 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	// 2. Refuse a closed registration before the lock every request shares.
 	// Closed is the default, and queued requests would hold connections
 	// other routes need.
-	record, err := r.storage.ReadRegistration(ctx)
+	record, err := s.storage.ReadRegistration(ctx)
 	if err != nil {
 		return err
 	}
@@ -175,10 +143,10 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	secret, hash := randomsecret.New()
 	var change RequestChange
 	var everyoneWait time.Duration
-	since := r.now().UTC().Add(-attemptRetention)
-	err = r.storage.RequestRegistration(ctx, email, since, func(state RequestState) (RequestChange, error) {
+	since := s.now().UTC().Add(-attemptRetention)
+	err = s.storage.RequestRegistration(ctx, email, since, func(state RequestState) (RequestChange, error) {
 		// Read under the lock, so a request that waited counts from now.
-		now := r.now().UTC()
+		now := s.now().UTC()
 		// An administrator may have closed it while this request waited.
 		if statusOf(state.Registration) != StatusOpen {
 			return RequestChange{}, ErrClosed
@@ -209,6 +177,8 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 		switch {
 		case attemptlimit.Wait(toEmail, now, emailShortLimit, emailLongLimit) > 0:
 			change.Attempt.Outcome = OutcomeSkipped
+		// A deactivated account gets the notice too: the answer must not
+		// depend on the account's state.
 		case state.AccountExists:
 			change.Attempt.Outcome = OutcomeNotice
 		default:
@@ -219,36 +189,41 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	// A full limit on everyone refuses every visitor, and may be someone
 	// keeping it full; nothing else tells an administrator.
 	if errors.Is(err, ErrThrottled) && everyoneWait > 0 {
-		r.logger.WarnContext(ctx, "registration limit on everyone reached", "wait", everyoneWait)
+		s.logger.WarnContext(ctx, "registration limit on everyone reached", "wait", everyoneWait)
 	}
 	if err != nil {
 		return err
 	}
 
-	// 4. Send what the attempt recorded, after it commits.
+	// 4. Send what the attempt recorded, after it commits. Settings saved
+	// since the lock above still carry it: the visitor asked for this mail,
+	// so it is not sent with Outgoing.RequireTested, and refusing now would
+	// leave a link saved and counted but never sent.
+	var outgoing systememail.Outgoing
 	switch change.Attempt.Outcome {
 	case OutcomeSkipped:
 		return nil
 	case OutcomeNotice:
-		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: r.noticeBody()})
-		return err
+		outgoing = systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: s.noticeBody()}
+	case OutcomeLink:
+		// A failed send keeps its link: a timed-out message may still
+		// arrive, and no one else holds the secret.
+		outgoing = systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: s.linkBody(secret), Private: true}
 	}
-	// A failed send keeps its link: a timed-out message may still arrive, and
-	// no one else holds the secret.
-	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret), Private: true})
+	_, err = s.mail.Send(ctx, outgoing)
 	return err
 }
 
 // linkBody returns the plain-text email that carries secret in its link.
-func (r *Requests) linkBody(secret sensitive.Text) sensitive.Text {
-	link := *r.publicURL
+func (s *Service) linkBody(secret sensitive.Text) sensitive.Text {
+	link := *s.publicURL
 	link.Path = "/register/complete"
 	// The secret goes in the fragment, which browsers never send to a
 	// server, so it stays out of request logs, proxies, and Referer headers.
 	// The web app finds it by the name secret= and takes it out of the
 	// address at start, leaving any other fragment.
 	link.Fragment = "secret=" + secret.Reveal()
-	return sensitive.NewText("Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address.\n\n" +
+	return sensitive.NewText("Someone asked to create an account on amplop at " + s.publicURL.String() + " with this email address.\n\n" +
 		"To create it, open this link and choose a password:\n\n" +
 		link.String() + "\n\n" +
 		"The link expires in 24 hours. If you didn't ask for this, you can ignore this email. No account is created unless the link is used.\n")
@@ -256,10 +231,10 @@ func (r *Requests) linkBody(secret sensitive.Text) sensitive.Text {
 
 // noticeBody returns the plain-text email telling an account's owner that
 // someone tried to register their email.
-func (r *Requests) noticeBody() sensitive.Text {
-	signIn := *r.publicURL
+func (s *Service) noticeBody() sensitive.Text {
+	signIn := *s.publicURL
 	signIn.Path = "/sign-in"
-	return sensitive.NewText("Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address. " +
+	return sensitive.NewText("Someone asked to create an account on amplop at " + s.publicURL.String() + " with this email address. " +
 		"You already have an account there, so no new one was created.\n\n" +
 		"To use your account, sign in here:\n\n" +
 		signIn.String() + "\n\n" +
