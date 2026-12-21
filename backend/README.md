@@ -1529,8 +1529,8 @@ later take back with a password reset.
 2. It hashes the password with Argon2id, waiting for room in the hash
    budget (`budget` in `passwordhash`), so one live link sent
    many times at once cannot start a hash per request.
-3. In one transaction it locks the registration row, the `users` table
-   (the lock setup takes), and the link, then checks everything again.
+3. In one transaction it locks the registration row, which closes and
+   other completions take too, then checks everything again.
 4. It creates a member with `email_verified_at` set, since following the
    link proved the email, and records `member-registered` with the new
    member as `target_user_id` and no actor. The link stays until it

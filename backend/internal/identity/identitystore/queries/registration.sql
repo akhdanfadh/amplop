@@ -9,8 +9,8 @@ SELECT open FROM registration FOR UPDATE;
 UPDATE registration SET open = @open;
 
 -- name: DeleteExpiredRegistrationLinkBatch :execrows
--- The cleanup job deletes expired links, a batch at a time. Rows a
--- completion holds are left for a later batch instead of waited for.
+-- The cleanup job deletes expired links, a batch at a time. Rows another
+-- transaction holds are left for a later batch instead of waited for.
 DELETE FROM registration_links WHERE token_hash IN (
     SELECT expired.token_hash FROM registration_links expired
     WHERE expired.expires_at <= @expired_by
@@ -28,12 +28,9 @@ DELETE FROM registration_links;
 SELECT email, created_at, expires_at FROM registration_links
 WHERE token_hash = @token_hash;
 
--- name: LockRegistrationLink :one
-SELECT email, created_at, expires_at FROM registration_links
-WHERE token_hash = @token_hash FOR UPDATE;
-
 -- name: LockRegistrationAttempts :exec
--- Serialize every registration request: the instance limit counts them all.
+-- Serialize every registration request and every save of the state: the
+-- instance limit counts every request, and a close deletes what requests save.
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0));
 
 -- name: DeleteOldRegistrationAttempts :exec

@@ -2,12 +2,10 @@ package identitystore
 
 import (
 	"encoding/json"
-	"math/rand/v2"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,11 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/members"
 	"amplop/internal/identity/registration"
-	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
-	"amplop/internal/util/microtime"
 )
 
 // registeredEmail is the address a visitor registers in these tests.
@@ -103,96 +98,4 @@ func TestRegistrationRequestDeactivated(t *testing.T) {
 	var outcome string
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT outcome FROM registration_attempts").Scan(&outcome))
 	assert.Equal(t, "notice", outcome)
-}
-
-// A deactivation waits for a completion that holds the users table lock:
-// its UPDATE needs ROW EXCLUSIVE, which SHARE ROW EXCLUSIVE blocks. The
-// completion never waits for the deactivation, so both finish.
-func TestDeactivationWaitsForCompletion(t *testing.T) {
-	f := newDeactivatedAccounts(t, false)
-	openRegistration(t, f.conn)
-	_, hash := saveRegistrationLink(t, f.conn, registeredEmail)
-
-	finish := holdCompletion(t, f.db, hash, registeredEmail)
-	deactivated := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
-		return err
-	}, "the deactivation did not wait for the completion")
-
-	require.NoError(t, finish())
-	require.NoError(t, <-deactivated)
-	var actions []string
-	for _, event := range auditEvents(t, f.conn) {
-		actions = append(actions, event.Action)
-	}
-	// Without their order: the deactivation records its event, and takes its
-	// number, before it waits for the completion.
-	assert.ElementsMatch(t, []string{"member-registered", "member-deactivated"}, actions)
-}
-
-// A completion does not wait for a deactivation that holds a member's row
-// lock: FOR UPDATE takes ROW SHARE on the table, which SHARE ROW EXCLUSIVE
-// allows.
-func TestCompletionPassesMemberLock(t *testing.T) {
-	f := newDeactivatedAccounts(t, false)
-	openRegistration(t, f.conn)
-	_, hash := saveRegistrationLink(t, f.conn, registeredEmail)
-
-	// Given a deactivation that holds the member's row lock.
-	finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-		_, err := f.db.UpdateMember(t.Context(), memberid.From(f.admin), memberid.From(f.member), func(members.State) (members.Change, error) {
-			return members.Change{Action: members.ActionDeactivate, At: requestNow}, pause()
-		})
-		return err
-	})
-
-	// When a completion runs meanwhile, then it commits first.
-	err := postgrestest.NotBlocked(t, f.db.pool, func() error {
-		_, err := f.db.CompleteRegistration(t.Context(), hash, registeredEmail, func(registration.CompleteState) (registration.CompleteChange, error) {
-			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, nil
-		})
-		return err
-	}, "the completion waited for the member's row lock")
-	require.NoError(t, err, "the completion waited for the member's row lock")
-	require.NoError(t, finish())
-}
-
-// Completions racing deactivations never deadlock: PostgreSQL would abort
-// one side with an error.
-func TestRegistrationDeactivationRace(t *testing.T) {
-	const rounds = 15
-	f := newDeactivatedAccounts(t, false)
-	openRegistration(t, f.conn)
-	completion := registration.NewCompletion(f.db, func() time.Time { return requestNow })
-	// A completion spends most of its time hashing the password before its
-	// transaction. Every other round deactivates at once; the rest wait a
-	// random time of up to twice a completion, landing before, during, or
-	// after its transaction.
-	started := microtime.Now()
-	register(t, f, "timing@example.org")
-	window := 2 * time.Since(started)
-
-	for round := range rounds {
-		_, err := f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
-		require.NoError(t, err)
-		email := "visitor" + strconv.Itoa(round) + "@example.org"
-		secret, _ := saveRegistrationLink(t, f.conn, email)
-		var delay time.Duration
-		if round%2 == 1 {
-			delay = rand.N(window)
-		}
-		var wg sync.WaitGroup
-		var completeErr, deactivateErr error
-		wg.Go(func() {
-			_, completeErr = completion.Complete(t.Context(), secret, email, deactivatedPassword)
-		})
-		wg.Go(func() {
-			time.Sleep(delay)
-			_, deactivateErr = f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
-		})
-		wg.Wait()
-
-		require.NoError(t, completeErr, "round %d", round)
-		require.NoError(t, deactivateErr, "round %d", round)
-	}
 }

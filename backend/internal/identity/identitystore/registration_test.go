@@ -1,7 +1,6 @@
 package identitystore
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -20,10 +19,8 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
-	"amplop/internal/identity/setup"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -105,38 +102,6 @@ func TestRegistrationUpdateRollsBack(t *testing.T) {
 	record, err := db.ReadRegistration(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, registration.Record{State: registration.StateClosed}, record)
-	assert.Empty(t, auditEvents(t, conn))
-}
-
-// An open that waits for a system email save sees the save's result: new
-// settings have not passed a test, so registration stays closed.
-func TestRegistrationOpenWaitsForSave(t *testing.T) {
-	db, conn := setupStorage(t)
-	admin := systemEmailAdmin(t, conn)
-	saveSystemEmail(t, conn, tested)
-
-	// Given a system email save that has cleared the tested time but not
-	// committed.
-	save, err := conn.Begin(t.Context())
-	require.NoError(t, err)
-	defer save.Rollback(context.Background()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = save.Exec(t.Context(), "UPDATE system_email SET tested_at = NULL")
-	require.NoError(t, err)
-
-	// When an administrator opens registration meanwhile.
-	opened := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := registration.NewService(db, microtime.Now).Save(t.Context(), admin, registration.StateOpen)
-		return err
-	}, "the open did not wait for the save")
-	require.NoError(t, save.Commit(t.Context()))
-
-	// Then the open is refused and nothing is recorded.
-	require.ErrorIs(t, <-opened, registration.ErrSystemEmailNotTested)
-	record, err := db.ReadRegistration(t.Context())
-	require.NoError(t, err)
-	settings, err := db.ReadSystemEmail(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, registration.Record{State: registration.StateClosed, SystemEmail: settings}, record)
 	assert.Empty(t, auditEvents(t, conn))
 }
 
@@ -560,25 +525,6 @@ func TestRegistrationCompleteSerializes(t *testing.T) {
 	require.ErrorIs(t, <-secondDone, registration.ErrAccountExists)
 	assert.NotNil(t, state.Link)
 	assert.True(t, state.AccountExists)
-}
-
-// Setup waits for a completion in progress, so a setup and a completion for
-// one email cannot both insert it.
-func TestSetupWaitsForCompletion(t *testing.T) {
-	db, conn := setupStorage(t)
-	openRegistration(t, conn)
-	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-
-	finish := holdCompletion(t, db, hash, "visitor@example.org")
-	claimed := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
-			return setup.Admin{Email: "admin@example.org", PasswordHash: passwordhash.From("unused"), CreatedAt: fixtureTime}, nil
-		})
-		return err
-	}, "setup did not wait for the completion")
-
-	require.NoError(t, finish())
-	require.NoError(t, <-claimed)
 }
 
 // A close waits for a completion in progress, so no member is created after

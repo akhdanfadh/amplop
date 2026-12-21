@@ -41,8 +41,8 @@ type DeleteExpiredRegistrationLinkBatchParams struct {
 	BatchSize int32
 }
 
-// The cleanup job deletes expired links, a batch at a time. Rows a
-// completion holds are left for a later batch instead of waited for.
+// The cleanup job deletes expired links, a batch at a time. Rows another
+// transaction holds are left for a later batch instead of waited for.
 func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg DeleteExpiredRegistrationLinkBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRegistrationLinkBatch, arg.ExpiredBy, arg.BatchSize)
 	if err != nil {
@@ -156,28 +156,11 @@ const lockRegistrationAttempts = `-- name: LockRegistrationAttempts :exec
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))
 `
 
-// Serialize every registration request: the instance limit counts them all.
+// Serialize every registration request and every save of the state: the
+// instance limit counts every request, and a close deletes what requests save.
 func (q *Queries) LockRegistrationAttempts(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockRegistrationAttempts)
 	return err
-}
-
-const lockRegistrationLink = `-- name: LockRegistrationLink :one
-SELECT email, created_at, expires_at FROM registration_links
-WHERE token_hash = $1 FOR UPDATE
-`
-
-type LockRegistrationLinkRow struct {
-	Email     string
-	CreatedAt time.Time
-	ExpiresAt time.Time
-}
-
-func (q *Queries) LockRegistrationLink(ctx context.Context, tokenHash []byte) (LockRegistrationLinkRow, error) {
-	row := q.db.QueryRow(ctx, lockRegistrationLink, tokenHash)
-	var i LockRegistrationLinkRow
-	err := row.Scan(&i.Email, &i.CreatedAt, &i.ExpiresAt)
-	return i, err
 }
 
 const readRegistration = `-- name: ReadRegistration :one

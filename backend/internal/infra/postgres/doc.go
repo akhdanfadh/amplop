@@ -13,12 +13,13 @@
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
 //     client's sign-in attempts, a client's password-reset requests, a
-//     registration request, the next colour among a member's accounts.
-//  2. The registration row, then the system_email row or its table lock.
-//  3. The table lock on users, for the first administrator and for
-//     completing a registration. Every write to users takes a table lock
-//     that conflicts with it, so a transaction that has written users
-//     takes no other users row after that write.
+//     registration request or a save of the registration state, the next
+//     colour among a member's accounts.
+//  2. The registration row, or the system_email row or its table lock. No
+//     transaction takes both.
+//  3. The table lock on users, for the first administrator. Every write
+//     to users takes a table lock that conflicts with it, so a transaction
+//     that has written users takes no other users row after that write.
 //  4. The member's users row. A second users row, the acting
 //     administrator's, is only ever reached by the foreign key of the
 //     audit event that identitystore's UpdateMember records, before it
@@ -27,13 +28,13 @@
 //     two-factor rows, links, two-factor and password-reset attempts), in
 //     any order, under the member's row. A session alone may be locked
 //     first, by a request that locks nothing else. The registration links
-//     and attempts sit here too, after the registration-attempt lock or
-//     the table lock on users. Sign-in attempts are the exception: a
-//     sign-in deletes every client's old attempts under its own client's
-//     advisory lock, so two such deletes, or one and a delete of a
-//     member's attempts by email (identitystore's endSignIns, or password
-//     reset's own), lock the same rows in each statement's own order. That
-//     is a deadlock in theory only.
+//     and attempts sit here too, after the registration-attempt lock.
+//     Sign-in attempts are the exception: a sign-in deletes every client's
+//     old attempts under its own client's advisory lock, so two such
+//     deletes, or one and a delete of a member's attempts by email
+//     (identitystore's endSignIns, or password reset's own), lock the same
+//     rows in each statement's own order. That is a deadlock in theory
+//     only.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
@@ -45,11 +46,7 @@
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's
-// foreign key takes. One transaction leaves the order on purpose:
-// identitystore's UpdateRegistration takes the registration-attempt lock
-// last, after the registration and system_email rows and the
-// administrator's row, which is safe because a registration request takes
-// none of those.
+// foreign key takes.
 //
 // DESIGN: A session's advisory lock, which [HoldLock] takes, stands outside
 // this order: no transaction holds it, and it is taken with

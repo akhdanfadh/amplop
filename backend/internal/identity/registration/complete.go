@@ -47,9 +47,9 @@ type completeStorage interface {
 	// its email, without a lock.
 	ReadCompletion(ctx context.Context, hash [sha256.Size]byte) (CompleteState, error)
 
-	// CompleteRegistration locks the registration state, user writes, and
-	// the link with hash, reads the [CompleteState] for that link and email,
-	// leaving [Record.SystemEmail] unset, and calls create. If create
+	// CompleteRegistration locks the registration state, reads the
+	// [CompleteState] for the link with hash and email, leaving
+	// [Record.SystemEmail] unset, and calls create. If create
 	// succeeds, it creates a member with the link's email and the change,
 	// and records a member-registered event at the change's time, all in
 	// one transaction, and returns the member. An error from create rolls back
