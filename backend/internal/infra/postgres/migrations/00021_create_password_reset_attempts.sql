@@ -7,7 +7,7 @@
 -- which can come later.
 CREATE TABLE password_reset_attempts (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    client_prefix text NOT NULL, -- an IPv4 address or an IPv6 /64, from clientprefix.Of
+    client_prefix text NOT NULL, -- an IPv4 address or an IPv6 /64, from clientprefix.Parse
     user_id       bigint REFERENCES users (id) ON DELETE SET NULL, -- NULL: no link was saved, or its user is gone
     linked_at     timestamptz, -- when the link was saved; NULL: none was
     created_at    timestamptz NOT NULL

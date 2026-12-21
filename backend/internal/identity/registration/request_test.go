@@ -19,6 +19,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -278,7 +279,7 @@ func TestRequestInvalid(t *testing.T) {
 		want   error
 	}{
 		{"email", "Visitor <visitor@example.org>", visitorAddr, emailaddress.ErrInvalid},
-		{"client", visitor, netip.Addr{}, errClientAddr},
+		{"client", visitor, netip.Addr{}, clientprefix.ErrInvalid},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			storage, mailer := openStorage(), &fakeMailer{}
@@ -292,7 +293,7 @@ func TestRequestInvalid(t *testing.T) {
 	}
 }
 
-// The client limit counts a client as [clientprefix.Of] does: an IPv4 address
+// The client limit counts a client as [clientprefix.Parse] does: an IPv4 address
 // mapped into IPv6 as the IPv4 address, and every address in an IPv6 /64 as
 // one client, so a host cannot dodge it by changing address.
 func TestRequestClientPrefix(t *testing.T) {

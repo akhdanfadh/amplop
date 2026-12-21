@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/microtime"
 )
@@ -141,7 +142,7 @@ func TestThrottleSetupSharesClient(t *testing.T) {
 	assert.Len(t, store.rows, 50)
 }
 
-// The client limit counts a client as [clientprefix.Of] does: every address in
+// The client limit counts a client as [clientprefix.Parse] does: every address in
 // an IPv6 /64 as one client, so a host cannot dodge it by changing address,
 // and an IPv4 address mapped into IPv6 as the IPv4 address.
 func TestThrottleClientPrefix(t *testing.T) {
@@ -172,6 +173,6 @@ func TestThrottleClientPrefix(t *testing.T) {
 func TestThrottleInvalidAddress(t *testing.T) {
 	store := &memoryAttempts{rows: map[int64]Attempt{}}
 	_, err := NewThrottle(store, microtime.Now).BeginSetup(t.Context(), netip.Addr{})
-	require.EqualError(t, err, "invalid client address")
+	require.ErrorIs(t, err, clientprefix.ErrInvalid)
 	assert.Empty(t, store.rows)
 }

@@ -47,8 +47,6 @@ var (
 	// ErrThrottled means the client, or everyone together, has asked for too
 	// many registration emails recently.
 	ErrThrottled = errors.New("registration requests throttled")
-
-	errClientAddr = errors.New("invalid client address")
 )
 
 // Outcome is what an accepted registration request sent.
@@ -64,7 +62,7 @@ const (
 // Attempt is one accepted registration request, counted toward the limits.
 type Attempt struct {
 	Email        string
-	ClientPrefix string // the client, as [clientprefix.Of] counts it
+	ClientPrefix string // the client, as [clientprefix.Parse] counts it
 	Outcome      Outcome
 	CreatedAt    time.Time
 }
@@ -144,10 +142,11 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	if err != nil {
 		return err
 	}
-	if !client.IsValid() {
-		return errClientAddr
+	prefix, err := clientprefix.Parse(client)
+	if err != nil {
+		return err
 	}
-	clientPrefix := clientprefix.Of(client).String()
+	clientPrefix := prefix.String()
 
 	// 2. Refuse a closed registration before the lock every request shares.
 	// Closed is the default, and queued requests would hold connections

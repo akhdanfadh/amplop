@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/clientprefix"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -172,7 +173,7 @@ func TestRequestRefusesInput(t *testing.T) {
 		want   error
 	}{
 		{"invalid email", "not an email", clientAddr, emailaddress.ErrInvalid},
-		{"no client", testUser.Email, netip.Addr{}, errClientAddr},
+		{"no client", testUser.Email, netip.Addr{}, clientprefix.ErrInvalid},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
