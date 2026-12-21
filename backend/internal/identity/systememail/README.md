@@ -8,7 +8,7 @@ Each file's comments cover the rest.
 
 The settings are one database row that an administrator edits on the Settings page.
 Two rules need them there.
-Registration opens only once the saved settings have passed a test message (`identitystore/queries/registration.sql`), and every save clears that pass.
+Registration opens only once the saved settings have passed a test message (`registration.tested`), and every save clears that pass.
 Every save is also recorded in the audit log with the administrator who made it.
 A change to an environment variable would skip both.
 

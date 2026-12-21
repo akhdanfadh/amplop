@@ -1,9 +1,5 @@
 -- name: ReadRegistration :one
--- Registration needs system email settings that passed a test; none saved
--- counts as untested.
-SELECT open,
-    COALESCE((SELECT tested_at IS NOT NULL FROM system_email), false)::boolean AS system_email_tested
-FROM registration;
+SELECT open FROM registration;
 
 -- name: LockRegistration :one
 -- Serialize writers.

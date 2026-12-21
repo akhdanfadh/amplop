@@ -234,7 +234,8 @@ type requestMemory struct {
 }
 
 func (m *requestMemory) ReadRegistration(context.Context) (registration.Record, error) {
-	return registration.Record{State: registration.StateOpen, SystemEmailTested: true}, nil
+	testedAt := microtime.Now()
+	return registration.Record{State: registration.StateOpen, SystemEmail: &systememail.Record{TestedAt: &testedAt}}, nil
 }
 
 func (m *requestMemory) RequestRegistration(ctx context.Context, email string, _ time.Time, create func(registration.RequestState) (registration.RequestChange, error)) error {

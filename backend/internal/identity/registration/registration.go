@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"amplop/internal/identity/systememail"
 )
 
 // State is whether an administrator has opened registration.
@@ -49,11 +51,11 @@ var ErrSystemEmailNotTested = errors.New("system email has not passed a test")
 // HTTP sends only open or closed; this guards other callers.
 var errState = errors.New("unknown registration state")
 
-// Record is the saved state and whether the system email settings in use
-// passed a test.
+// Record is the saved state and the system email settings in use, nil
+// when none are saved.
 type Record struct {
-	State             State
-	SystemEmailTested bool
+	State       State
+	SystemEmail *systememail.Record
 }
 
 // StateChange is what [Storage.UpdateRegistration] saves: the state, and
@@ -136,7 +138,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, state State) (Setting
 		if state == StateOpen && !slices.Contains(allowedActions(current), ActionOpen) {
 			return StateChange{}, ErrSystemEmailNotTested
 		}
-		saved = Record{State: state, SystemEmailTested: current.SystemEmailTested}
+		saved = Record{State: state, SystemEmail: current.SystemEmail}
 		return StateChange{State: state, At: s.now().UTC()}, nil
 	})
 	if err != nil {
@@ -149,7 +151,7 @@ func (s *Service) Save(ctx context.Context, actorID int64, state State) (Setting
 func settingsOf(record Record) Settings {
 	return Settings{
 		Status:            statusOf(record),
-		SystemEmailTested: record.SystemEmailTested,
+		SystemEmailTested: tested(record),
 		AllowedActions:    allowedActions(record),
 	}
 }
@@ -162,7 +164,7 @@ func settingsOf(record Record) Settings {
 // DESIGN: Closing is never refused, so Save checks only opening against
 // this list; a rule that ever refuses closing must be checked there too.
 func allowedActions(record Record) []Action {
-	if !record.SystemEmailTested {
+	if !tested(record) {
 		return []Action{ActionClose}
 	}
 	return []Action{ActionOpen, ActionClose}
@@ -177,8 +179,15 @@ func statusOf(record Record) Status {
 	if record.State != StateOpen {
 		return StatusClosed
 	}
-	if !record.SystemEmailTested {
+	if !tested(record) {
 		return StatusPaused
 	}
 	return StatusOpen
+}
+
+// tested reports whether the system email settings record holds passed a
+// test, as system email judges them.
+func tested(record Record) bool {
+	_, err := systememail.CheckSettings(record.SystemEmail, true)
+	return err == nil
 }

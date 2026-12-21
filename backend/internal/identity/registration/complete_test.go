@@ -77,7 +77,7 @@ func completeSetup(t *testing.T) (*completeMemory, string) {
 
 	secret, hash := randomsecret.New()
 	return &completeMemory{
-		registration: Record{State: StateOpen, SystemEmailTested: true},
+		registration: Record{State: StateOpen, SystemEmail: testedEmail},
 		links:        []Link{{TokenHash: hash, Email: visitor, CreatedAt: testNow, ExpiresAt: testNow.Add(linkLifetime)}},
 	}, secret.Reveal()
 }
@@ -187,7 +187,7 @@ func TestCompleteRechecksUnderLock(t *testing.T) {
 // A pause holds back only links not yet sent, so a delivered link completes,
 // whether the pause came before the read or while the password was hashed.
 func TestCompleteWhilePaused(t *testing.T) {
-	pause := func(m *completeMemory) { m.registration.SystemEmailTested = false }
+	pause := func(m *completeMemory) { m.registration.SystemEmail = nil }
 	cases := []struct {
 		name   string
 		before func(*completeMemory)

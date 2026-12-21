@@ -52,8 +52,8 @@ func TestSettings(t *testing.T) {
 		want   Settings
 	}{
 		{"closed", Record{State: StateClosed}, Settings{Status: StatusClosed, AllowedActions: []Action{ActionClose}}},
-		{"closed with tested system email", Record{State: StateClosed, SystemEmailTested: true}, Settings{Status: StatusClosed, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}},
-		{"open", Record{State: StateOpen, SystemEmailTested: true}, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}},
+		{"closed with tested system email", Record{State: StateClosed, SystemEmail: testedEmail}, Settings{Status: StatusClosed, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}},
+		{"open", Record{State: StateOpen, SystemEmail: testedEmail}, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}},
 		// New system email settings clear the tested time; registration
 		// waits for a pass instead of closing behind the administrator.
 		{"open without tested system email", Record{State: StateOpen}, Settings{Status: StatusPaused, AllowedActions: []Action{ActionClose}}},
@@ -86,13 +86,13 @@ func TestSave(t *testing.T) {
 		want    Settings
 		saves   []save
 	}{
-		{"open", Record{State: StateClosed, SystemEmailTested: true}, StateOpen, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, []save{{actorID: adminID, state: StateOpen, at: testNow}}},
-		{"close", Record{State: StateOpen, SystemEmailTested: true}, StateClosed, Settings{Status: StatusClosed, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, []save{{actorID: adminID, state: StateClosed, at: testNow}}},
+		{"open", Record{State: StateClosed, SystemEmail: testedEmail}, StateOpen, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, []save{{actorID: adminID, state: StateOpen, at: testNow}}},
+		{"close", Record{State: StateOpen, SystemEmail: testedEmail}, StateClosed, Settings{Status: StatusClosed, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, []save{{actorID: adminID, state: StateClosed, at: testNow}}},
 		// Closing needs no tested system email, so an administrator can always stop a
 		// paused registration.
 		{"close while paused", Record{State: StateOpen}, StateClosed, Settings{Status: StatusClosed, AllowedActions: []Action{ActionClose}}, []save{{actorID: adminID, state: StateClosed, at: testNow}}},
 		// The state already saved is kept, and nothing is recorded.
-		{"open again", Record{State: StateOpen, SystemEmailTested: true}, StateOpen, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, nil},
+		{"open again", Record{State: StateOpen, SystemEmail: testedEmail}, StateOpen, Settings{Status: StatusOpen, SystemEmailTested: true, AllowedActions: []Action{ActionOpen, ActionClose}}, nil},
 		{"open while paused", Record{State: StateOpen}, StateOpen, Settings{Status: StatusPaused, AllowedActions: []Action{ActionClose}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestSaveRefused(t *testing.T) {
 		want    error
 	}{
 		{"open without tested system email", &memoryStorage{record: Record{State: StateClosed}}, StateOpen, ErrSystemEmailNotTested},
-		{"unknown state", &memoryStorage{record: Record{State: StateClosed, SystemEmailTested: true}}, State("ajar"), errState},
+		{"unknown state", &memoryStorage{record: Record{State: StateClosed, SystemEmail: testedEmail}}, State("ajar"), errState},
 		{"storage error", &memoryStorage{err: lost}, StateClosed, lost},
 	} {
 		t.Run(c.name, func(t *testing.T) {

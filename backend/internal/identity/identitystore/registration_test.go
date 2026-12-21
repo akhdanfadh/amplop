@@ -134,7 +134,9 @@ func TestRegistrationOpenWaitsForSave(t *testing.T) {
 	require.ErrorIs(t, <-opened, registration.ErrSystemEmailNotTested)
 	record, err := db.ReadRegistration(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, registration.Record{State: registration.StateClosed}, record)
+	settings, err := db.ReadSystemEmail(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, registration.Record{State: registration.StateClosed, SystemEmail: settings}, record)
 	assert.Empty(t, auditEvents(t, conn))
 }
 
@@ -199,8 +201,10 @@ func TestRegistrationRequestStorage(t *testing.T) {
 	link := registration.Link{TokenHash: sha256.Sum256([]byte("secret")), Email: "visitor@example.org", CreatedAt: requestNow, ExpiresAt: requestNow.Add(24 * time.Hour)}
 
 	// A new email sees no account and no attempts, and saves its link.
+	settings, err := db.ReadSystemEmail(t.Context())
+	require.NoError(t, err)
 	seen := requestRegistration(t, db, "visitor@example.org", registration.RequestChange{Attempt: first, Link: &link})
-	assert.Equal(t, registration.RequestState{Registration: registration.Record{State: registration.StateOpen, SystemEmailTested: true}}, seen)
+	assert.Equal(t, registration.RequestState{Registration: registration.Record{State: registration.StateOpen, SystemEmail: settings}}, seen)
 
 	// An email with an account says so, and sees the earlier attempt.
 	notice := registration.Attempt{Email: "member@example.org", ClientPrefix: "2001:db8::1", Outcome: registration.OutcomeNotice, CreatedAt: requestNow}
@@ -448,14 +452,14 @@ func TestRegistrationCompleteReads(t *testing.T) {
 	openRegistration(t, conn)
 	verificationUser(t, conn, "member@example.org")
 	_, hash := saveRegistrationLink(t, conn, "member@example.org")
-	open := registration.Record{State: registration.StateOpen, SystemEmailTested: true}
+	open := registration.Record{State: registration.StateOpen}
 	want := registration.CompleteState{
 		Registration:  open,
 		Link:          &registration.Link{TokenHash: hash, Email: "member@example.org", CreatedAt: requestNow, ExpiresAt: requestNow.Add(24 * time.Hour)},
 		AccountExists: true,
 	}
-	// The locked read leaves out whether system email passed a test: a
-	// completion does not depend on it.
+	// Neither read holds the system email settings: a completion does not
+	// depend on them.
 	lockedOpen := registration.Record{State: registration.StateOpen}
 	lockedWant := want
 	lockedWant.Registration = lockedOpen

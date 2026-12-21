@@ -62,7 +62,5 @@ var tableRules = rules{
 	// name and its finding as the lint words it, e.g. "writes users". Each
 	// is a write or a read that belongs in the owner's file; once the query
 	// moves there, its entry goes, and the lint fails while it stays.
-	exceptions: []exception{
-		{identityQueries + "registration.sql", "ReadRegistration", "names system_email"},
-	},
+	exceptions: []exception{},
 }

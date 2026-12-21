@@ -25,6 +25,9 @@ import (
 
 var testNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 
+// testedEmail is system email settings that passed a test.
+var testedEmail = &systememail.Record{TestedAt: &testNow}
+
 const (
 	visitor    = "visitor@example.org"
 	otherEmail = "other@example.org"
@@ -81,7 +84,7 @@ func (f *fakeMailer) Send(_ context.Context, outgoing systememail.Outgoing) (int
 
 // openStorage returns storage with registration open and no attempts.
 func openStorage() *requestMemory {
-	return &requestMemory{registration: Record{State: StateOpen, SystemEmailTested: true}}
+	return &requestMemory{registration: Record{State: StateOpen, SystemEmail: testedEmail}}
 }
 
 func testRequests(storage *requestMemory, mailer *fakeMailer) *Requests {
@@ -252,7 +255,7 @@ func TestRequestClosed(t *testing.T) {
 		name   string
 		record Record
 	}{
-		{"closed", Record{State: StateClosed, SystemEmailTested: true}},
+		{"closed", Record{State: StateClosed, SystemEmail: testedEmail}},
 		{"paused", Record{State: StateOpen}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -380,6 +383,6 @@ func TestRequestClosedWhileWaiting(t *testing.T) {
 type closingStorage struct{ *requestMemory }
 
 func (c *closingStorage) RequestRegistration(ctx context.Context, email string, since time.Time, create func(RequestState) (RequestChange, error)) error {
-	c.registration = Record{State: StateClosed, SystemEmailTested: true}
+	c.registration = Record{State: StateClosed, SystemEmail: testedEmail}
 	return c.requestMemory.RequestRegistration(ctx, email, since, create)
 }

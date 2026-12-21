@@ -49,7 +49,7 @@ type completeStorage interface {
 
 	// CompleteRegistration locks the registration state, user writes, and
 	// the link with hash, reads the [CompleteState] for that link and email,
-	// leaving [Record.SystemEmailTested] unset, and calls create. If create
+	// leaving [Record.SystemEmail] unset, and calls create. If create
 	// succeeds, it creates a member with the link's email and the change,
 	// and records a member-registered event at the change's time, all in
 	// one transaction, and returns the member. An error from create rolls back

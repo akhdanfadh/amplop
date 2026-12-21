@@ -181,23 +181,14 @@ func (q *Queries) LockRegistrationLink(ctx context.Context, tokenHash []byte) (L
 }
 
 const readRegistration = `-- name: ReadRegistration :one
-SELECT open,
-    COALESCE((SELECT tested_at IS NOT NULL FROM system_email), false)::boolean AS system_email_tested
-FROM registration
+SELECT open FROM registration
 `
 
-type ReadRegistrationRow struct {
-	Open              bool
-	SystemEmailTested bool
-}
-
-// Registration needs system email settings that passed a test; none saved
-// counts as untested.
-func (q *Queries) ReadRegistration(ctx context.Context) (ReadRegistrationRow, error) {
+func (q *Queries) ReadRegistration(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, readRegistration)
-	var i ReadRegistrationRow
-	err := row.Scan(&i.Open, &i.SystemEmailTested)
-	return i, err
+	var open bool
+	err := row.Scan(&open)
+	return open, err
 }
 
 const readRegistrationLink = `-- name: ReadRegistrationLink :one

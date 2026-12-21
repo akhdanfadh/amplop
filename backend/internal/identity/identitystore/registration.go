@@ -27,18 +27,28 @@ const (
 // password reset without a link.
 var errNoLink = errors.New("link not found")
 
-// ReadRegistration returns the saved state and whether the system email
-// settings in use passed a test.
+// ReadRegistration returns the saved state and the system email settings
+// in use.
 func (db *DB) ReadRegistration(ctx context.Context) (registration.Record, error) {
-	row, err := sqlc.New(db.pool).ReadRegistration(ctx)
+	return readRegistration(ctx, sqlc.New(db.pool))
+}
+
+// readRegistration returns the saved state and the system email settings,
+// each by its owner's query on queries.
+func readRegistration(ctx context.Context, queries *sqlc.Queries) (registration.Record, error) {
+	open, err := queries.ReadRegistration(ctx)
 	if err != nil {
 		return registration.Record{}, fmt.Errorf("read registration: %w", err)
 	}
-	return registration.Record{State: registrationState(row.Open), SystemEmailTested: row.SystemEmailTested}, nil
+	settings, err := readSystemEmail(ctx, queries)
+	if err != nil {
+		return registration.Record{}, err
+	}
+	return registration.Record{State: registrationState(open), SystemEmail: settings}, nil
 }
 
 // UpdateRegistration saves the state update returns for the current
-// registration state and whether system email passed a test, and records
+// registration state and system email settings, and records
 // actorID as the administrator who set it, in one transaction. Closing also
 // deletes every registration attempt and link. A zero change saves and
 // records nothing.
@@ -53,15 +63,17 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		}
 
 		// 2. Lock the system email settings, so a save or a test waits for
-		// this commit. No saved settings have nothing to lock and have not
-		// passed a test.
-		tested, err := queries.LockSystemEmailTested(ctx)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		// this commit, and read them. No saved settings have nothing to lock.
+		if _, err := queries.LockSystemEmailTested(ctx); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("lock system email: %w", err)
+		}
+		settings, err := readSystemEmail(ctx, queries)
+		if err != nil {
+			return err
 		}
 
 		// 3. Let update decide.
-		change, err := update(registration.Record{State: registrationState(open), SystemEmailTested: tested})
+		change, err := update(registration.Record{State: registrationState(open), SystemEmail: settings})
 		if err != nil {
 			return err
 		}
@@ -132,9 +144,9 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 		// 3. Read the state, the email's account, and the attempts. The state
 		// is not locked: a request only sends mail, and completing
 		// registration checks the state again under its own lock.
-		row, err := queries.ReadRegistration(ctx)
+		record, err := readRegistration(ctx, queries)
 		if err != nil {
-			return fmt.Errorf("read registration: %w", err)
+			return err
 		}
 		exists, err := queries.HasUserEmail(ctx, email)
 		if err != nil {
@@ -156,7 +168,7 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 
 		// 4. Let create decide.
 		change, err := create(registration.RequestState{
-			Registration:  registration.Record{State: registrationState(row.Open), SystemEmailTested: row.SystemEmailTested},
+			Registration:  record,
 			AccountExists: exists,
 			Attempts:      attempts,
 		})
@@ -187,13 +199,13 @@ func (db *DB) RequestRegistration(ctx context.Context, email string, since time.
 // ReadCompletion returns the registration state, the link with hash, and
 // whether an account has the link's email, without a lock.
 func (db *DB) ReadCompletion(ctx context.Context, hash [sha256.Size]byte) (registration.CompleteState, error) {
-	record, err := db.ReadRegistration(ctx)
+	queries := sqlc.New(db.pool)
+	open, err := queries.ReadRegistration(ctx)
 	if err != nil {
-		return registration.CompleteState{}, err
+		return registration.CompleteState{}, fmt.Errorf("read registration: %w", err)
 	}
 
-	queries := sqlc.New(db.pool)
-	state := registration.CompleteState{Registration: record}
+	state := registration.CompleteState{Registration: registration.Record{State: registrationState(open)}}
 	row, err := queries.ReadRegistrationLink(ctx, hash[:])
 	if errors.Is(err, pgx.ErrNoRows) {
 		return state, nil
