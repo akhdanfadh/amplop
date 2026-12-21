@@ -10,7 +10,8 @@
 #   make lint-api
 set -eu
 
-cd "$(dirname "$0")/.."
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.."
 
 if [ -z "${OASDIFF:-}" ]; then
 	echo "OASDIFF is not set. Run this check with make lint-api, which sets it." >&2
@@ -72,7 +73,7 @@ levels=$(mktemp)
 trap 'rm -f "$levels"' EXIT
 grep -v -e '^#' -e '^$' api/oasdiff-levels.txt > "$levels"
 status=0
-# shellcheck disable=SC2086 # OASDIFF is a command and its arguments
+# $OASDIFF is unquoted: it is a command and its arguments.
 changes=$($OASDIFF breaking "$tag:api/generated/openapi.json" - \
 	--format singleline \
 	--fail-on WARN \
@@ -93,8 +94,9 @@ fi
 # to act on the reason, so a type the release listed that is gone, e.g.
 # renamed, is a break too. Each gone type prints a line that an entry in
 # api/accepted-changes.md accepts as it accepts oasdiff's.
+released=$(git show "$tag:api/generated/openapi.json")
 # shellcheck disable=SC2016 # ${type} is the Node program's, not the shell's
-gone=$(git show "$tag:api/generated/openapi.json" | "$node" -e '
+gone=$(printf '%s\n' "$released" | "$node" -e '
 	const fs = require("fs");
 	const types = (doc) => doc.components?.schemas?.ProblemType?.enum ?? [];
 	const now = types(JSON.parse(fs.readFileSync("api/generated/openapi.json", "utf8")));

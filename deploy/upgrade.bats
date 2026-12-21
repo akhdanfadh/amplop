@@ -65,6 +65,15 @@ $before_switch
 EOF
 }
 
+@test "a failed service list keeps the old image" {
+	FAIL='config --services' run sh "$SCRIPT" -p probe
+	[ "$status" -eq 1 ]
+	calls_are <<'EOF'
+AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe build
+AMPLOP_IMAGE=amplop:candidate [previous] docker compose -p probe run --rm migrate
+EOF
+}
+
 # A volume an override adds, e.g. for dumps, is not a version's; a version
 # whose name starts the current one's, 1.5 of 1.56.1, is another version.
 @test "only other Meilisearch versions' volumes are deleted" {

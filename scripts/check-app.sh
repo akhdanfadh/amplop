@@ -19,7 +19,8 @@ url=https://localhost:8443
 # Compose takes a variable from the shell over the settings file, e.g. in
 # a terminal that loaded the development .env, so only the file may set
 # them.
-for name in $(env | sed -n 's/^\(AMPLOP_[A-Za-z0-9_]*\)=.*/\1/p'); do
+names=$(awk 'BEGIN { for (name in ENVIRON) if (name ~ /^AMPLOP_[A-Za-z0-9_]*$/) print name }')
+for name in $names; do
 	unset "$name"
 done
 
@@ -35,6 +36,9 @@ stack() {
 # On failure the services' own logs say what the browser could not.
 finish() {
 	status=$?
+	# A second signal, e.g. Ctrl-C and then closing the terminal, would end
+	# the cleanup early: it still deletes the secrets, then stops.
+	trap 'rm -rf "$work"; exit 130' HUP INT TERM
 	if [ "$status" -ne 0 ] && [ -f "$settings" ]; then
 		stack logs --no-color --tail 100 >&2 || true
 	fi
@@ -46,7 +50,7 @@ finish() {
 	exit "$status"
 }
 trap finish EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM
 
 docker build --tag "$image" .
 
@@ -57,7 +61,9 @@ docker build --tag "$image" .
 # started together are caught. The settings file does not exist yet, so
 # the cleanup leaves the other stack alone.
 filter="label=com.docker.compose.project=$project"
-if [ -n "$(docker ps --all --quiet --filter "$filter")$(docker volume ls --quiet --filter "$filter")" ]; then
+containers=$(docker ps --all --quiet --filter "$filter")
+volumes=$(docker volume ls --quiet --filter "$filter")
+if [ -n "$containers$volumes" ]; then
 	echo "The $project stack is running or was left behind. Remove it with:" >&2
 	echo "  docker compose -p $project down --volumes" >&2
 	exit 1
@@ -65,6 +71,11 @@ fi
 
 # Fresh secrets every run, generated as deploy/.env.example says. The
 # stack lives only as long as this script.
+postgres_password=$(openssl rand -hex 32)
+meilisearch_key=$(openssl rand -hex 32)
+s3_access_key_id=$(openssl rand -hex 32)
+s3_secret_access_key=$(openssl rand -hex 32)
+encryption_key=$(openssl rand -base64 32)
 setup_token=$(openssl rand -base64 32)
 umask 077
 cat > "$settings" <<EOF
@@ -73,11 +84,11 @@ AMPLOP_DOMAIN=localhost
 AMPLOP_PUBLIC_URL=$url
 AMPLOP_CADDY_HTTP_PORT=8088
 AMPLOP_CADDY_HTTPS_PORT=8443
-AMPLOP_POSTGRES_PASSWORD=$(openssl rand -hex 32)
-AMPLOP_MEILISEARCH_KEY=$(openssl rand -hex 32)
-AMPLOP_S3_ACCESS_KEY_ID=$(openssl rand -hex 32)
-AMPLOP_S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)
-AMPLOP_ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+AMPLOP_POSTGRES_PASSWORD=$postgres_password
+AMPLOP_MEILISEARCH_KEY=$meilisearch_key
+AMPLOP_S3_ACCESS_KEY_ID=$s3_access_key_id
+AMPLOP_S3_SECRET_ACCESS_KEY=$s3_secret_access_key
+AMPLOP_ENCRYPTION_KEYS=1:$encryption_key
 AMPLOP_SETUP_TOKEN=$setup_token
 EOF
 
@@ -97,7 +108,8 @@ stack up --detach --no-build --wait --wait-timeout 300
 timeout -k 10s 2m docker compose -f "$compose_file" -p "$project" --env-file "$settings" exec -T amplop amplop rebuild-search </dev/null
 
 (
-	cd web
+	# An exported CDPATH could send cd to another folder named web.
+	CDPATH='' cd web
 	CHECK_APP_URL=$url CHECK_APP_SETUP_TOKEN=$setup_token \
 		pnpm exec playwright test --config e2e/playwright.config.ts
 )

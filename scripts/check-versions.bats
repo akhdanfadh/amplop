@@ -13,6 +13,9 @@
 load on-failure
 
 setup() {
+	# A pipeline fails when any command in it fails, not only its last.
+	set -o pipefail
+
 	ROOT="$BATS_TEST_DIRNAME/.."
 	WORK="$BATS_TEST_TMPDIR/repo"
 	# The Node the script runs, as it finds it.
@@ -37,7 +40,8 @@ setup() {
 # files pnpm writes when it installs into the linked web/node_modules,
 # which find does not follow the link to.
 fingerprint() {
-	(cd "$WORK" && find . -type f -exec cksum {} + | sort)
+	# Inside $(...), where bash stops only on the last command.
+	(cd "$WORK" && find . -type f -exec cksum {} + | sort) || return
 	for file in web/node_modules/.modules.yaml web/node_modules/.pnpm/lock.yaml; do
 		if [ -f "$WORK/$file" ]; then
 			cksum "$WORK/$file"
@@ -49,10 +53,11 @@ fingerprint() {
 # fails the test if the run changed any file fingerprint covers: the
 # script must never write.
 check() {
-	local before
+	local before after
 	before=$(fingerprint)
 	run env PATH="${CHECK_PATH:-$PATH}" /bin/sh "$WORK/scripts/check-versions.sh"
-	[ "$(fingerprint)" = "$before" ]
+	after=$(fingerprint)
+	[ "$after" = "$before" ]
 }
 
 # failed_with passes if the last check failed and printed $1.
@@ -227,7 +232,8 @@ vite_plus_names() {
 @test "Docker's CLI is missing" {
 	mkdir "$BATS_TEST_TMPDIR/bin"
 	for tool in go sed dirname; do
-		ln -s "$(command -v "$tool")" "$BATS_TEST_TMPDIR/bin/$tool"
+		path=$(command -v "$tool")
+		ln -s "$path" "$BATS_TEST_TMPDIR/bin/$tool"
 	done
 	ln -s "$NODE" "$BATS_TEST_TMPDIR/bin/node"
 	CHECK_PATH="$BATS_TEST_TMPDIR/bin" check

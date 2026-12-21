@@ -24,7 +24,8 @@ fi
 # repository's network by hash, a fork's pull request too, so a hash alone
 # could build code no one reviewed. A shallow clone, as Cloudflare's build
 # makes, holds too little history to tell, so take all of dev's.
-if [[ "$(git -C "$repo" rev-parse --is-shallow-repository)" == true ]]; then
+shallow="$(git -C "$repo" rev-parse --is-shallow-repository)"
+if [[ "$shallow" == true ]]; then
   git -C "$repo" fetch --quiet --unshallow origin dev
 else
   git -C "$repo" fetch --quiet origin dev
@@ -65,7 +66,9 @@ cp -R "$here/files" "$work/web/public/files"
 # devEngines names pnpm.
 cd "$work"
 pnpm_version="$(node -p 'require("./web/package.json").devEngines.packageManager.version')"
-if [[ "$(pnpm --version 2>/dev/null)" == "$pnpm_version" ]]; then
+# No pnpm on PATH is fine: npx then fetches the pinned one.
+installed="$(pnpm --version 2>/dev/null || true)"
+if [[ "$installed" == "$pnpm_version" ]]; then
   pnpm=(pnpm -C web)
 else
   pnpm=(npx --yes "pnpm@$pnpm_version" -C web)

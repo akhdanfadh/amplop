@@ -86,6 +86,10 @@ BATS := npx --yes bats@$(BATS_VERSION)
 # version from the folder it starts in and does not read -C, so from the
 # root it ran another pnpm than web pins and rewrote web/pnpm-lock.yaml.
 
+# A CDPATH exported by the terminal could send a recipe's cd web to
+# another folder named web, whose commands would then run instead.
+unexport CDPATH
+
 .DEFAULT_GOAL := help
 
 ##@ Setup
@@ -211,9 +215,9 @@ web-add-ui: ## Add a shadcn component, e.g. NAME=dialog
 
 ##@ Lint
 
-.PHONY: lint lint-backend lint-web lint-scripts lint-versions lint-pnpm-policy lint-api lint-workflows
+.PHONY: lint lint-backend lint-web lint-scripts lint-shell lint-versions lint-pnpm-policy lint-api lint-workflows
 
-lint: lint-scripts lint-versions lint-pnpm-policy lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
+lint: lint-scripts lint-shell lint-versions lint-pnpm-policy lint-api lint-workflows lint-backend lint-web ## Linters alone, in seconds
 
 lint-backend: ## Go linters, import rules, and which query file may touch which table
 	$(GOLANGCI_LINT) run ./...
@@ -240,6 +244,12 @@ lint-scripts: ## Every file that starts with #! is executable
 			echo "$$file starts with #! but is not executable in git'"'"'s index: run chmod +x '"'"'$$file'"'"' && git add '"'"'$$file'"'"'" >&2; \
 			failed=1; \
 		done; exit $$failed' sh
+
+# ShellCheck runs from its own image, not as a Go tool: it is written in
+# Haskell. The image is pinned in scripts/compose.shellcheck.yaml, where
+# Renovate updates it. Docker must be running.
+lint-shell: ## Shell files' mistakes, with ShellCheck
+	SHELLCHECK_IMAGE=$$(docker compose -f scripts/compose.shellcheck.yaml config --images) scripts/check-shell.sh
 
 # Needs web's packages installed, as lint-web does: it reads them with
 # web's Node and checks the Vitest the installed vite-plus bundles. Needs
@@ -340,13 +350,14 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # The shell scripts' own tests: deploy/upgrade.sh against a fake docker,
 # each rule of lint-versions and lint-pnpm-policy on a copy of the files
 # it reads with one value changed, each rule of lint-api in a throwaway
-# repository with tags, scripts/check-fresh.sh with a fake generator, and
-# scripts/fuzz-corpus.sh with a fake gh and go. They need what
+# repository with tags, scripts/check-fresh.sh with a fake generator,
+# scripts/check-shell.sh with a fake docker, and scripts/fuzz-corpus.sh
+# with a fake gh and go. They need what
 # lint-versions needs, and Go, git, Node, and jq. One file alone, e.g.
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= deploy/upgrade.bats $(wildcard scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, and freshness checks, the fuzz corpus
+check-scripts: ## The shell scripts' own tests: the upgrade script, the version, pnpm policy, API, freshness, and shell checks, the fuzz corpus
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes

@@ -14,7 +14,8 @@
 #   scripts/check-versions.sh
 set -eu
 
-cd "$(dirname "$0")/.."
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.."
 
 failed=0
 
@@ -175,8 +176,8 @@ fi
 # space-separated, as Compose itself reads the file. Without interpolation
 # Compose needs none of the file's settings.
 meili() {
-	docker compose -f "$1" config --no-interpolate --format json |
-		"$node" -e '
+	config=$(docker compose -f "$1" config --no-interpolate --format json)
+	printf '%s\n' "$config" | "$node" -e '
 			let text = "";
 			process.stdin.on("data", (chunk) => (text += chunk));
 			process.stdin.on("end", () => {

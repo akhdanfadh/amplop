@@ -22,7 +22,8 @@ folder's parts fit together. No tool loads a README by itself.
 ## Done
 
 - `make lint` passes. It takes seconds, so run it after each change;
-  `make check` runs it before the tests.
+  `make check` runs it before the tests. It needs Docker running, for
+  ShellCheck.
 - `make check` passes. It needs Docker for the Go database and Google
   emulator tests; the emulator's first build also needs the npm registry.
   The web's browser tests need Playwright's Chromium, installed once as

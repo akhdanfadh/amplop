@@ -13,7 +13,8 @@
 #   scripts/fuzz-corpus.sh
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.." || exit 1
 
 # seeds prints why there is no corpus to download, and ends the script.
 seeds() {
@@ -24,7 +25,11 @@ seeds() {
 # Go's corpus of FuzzSanitize: Go keeps the inputs it generates in
 # $GOCACHE/fuzz (https://go.dev/doc/security/fuzz), under the package's
 # import path and the fuzz test's name.
-corpus="$(go -C backend env GOCACHE)/fuzz/$(go -C backend list ./internal/mail/messagecontent)/FuzzSanitize"
+# The script runs without set -e, so a failure of go, which prints its
+# own error, stops it here.
+cache=$(go -C backend env GOCACHE) || exit 1
+package=$(go -C backend list ./internal/mail/messagecontent) || exit 1
+corpus="$cache/fuzz/$package/FuzzSanitize"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
 	echo "corpus=$corpus" >> "$GITHUB_OUTPUT"
 fi
@@ -43,7 +48,9 @@ kept=$(gh api "repos/{owner}/{repo}/actions/artifacts?name=fuzz-corpus&per_page=
 		and .workflow_run.head_repository_id == .workflow_run.repository_id)
 	| \"\\(.created_at) \\(.workflow_run.id)\"" --paginate) ||
 	seeds "gh cannot list the repository's artifacts, so no corpus is downloaded."
-run=$(printf '%s\n' "$kept" | sort | tail -n 1 | cut -d ' ' -f 2)
+sorted=$(printf '%s\n' "$kept" | sort)
+# The last word: the newest run's ID.
+run=${sorted##* }
 if [ -z "$run" ]; then
 	seeds "No weekly run on $branch has kept a fuzz corpus, so there is none to download."
 fi

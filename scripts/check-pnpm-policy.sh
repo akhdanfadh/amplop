@@ -8,7 +8,8 @@
 #   scripts/check-pnpm-policy.sh
 set -eu
 
-cd "$(dirname "$0")/.."
+# An exported CDPATH could send cd to another folder with a scripts/.
+CDPATH='' cd "$(dirname "$0")/.."
 
 # The shortest wait a project may set before pnpm installs a new release,
 # in minutes: 7 days, amplop's own choice (pnpm's default is 1 day).
