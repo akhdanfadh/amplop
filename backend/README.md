@@ -244,7 +244,7 @@ host recovery; see
 ### Password reset link
 
 The workflow `amplop.password-reset-link`, run from the queue
-`amplop.email`, sends the link a [password reset request](#asking-for-a-link-1)
+`amplop.email`, sends the link a [password reset request](#asking-for-a-link)
 asked for. The API saves it in the request's own transaction, so a request
 that was answered always gets its job, even if its copy stops right after.
 Its input is the request's attempt ID and the ID of the account with the
@@ -1427,140 +1427,6 @@ fresh authenticator code or an unused backup code in `code`. Success returns
 HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
 and every backup code are removed together; existing sessions stay signed
 in. Administrators receive HTTP 403 and must keep TOTP enabled.
-
-## Registration
-
-While an administrator keeps registration open, anyone who can reach amplop
-can create a member account. A visitor gives only an email first. The
-password comes after they follow a link emailed to them, so no one can
-choose the password of an email they do not control, and no half-made
-account ever exists.
-
-### Opening and closing
-
-`GET` and `PUT /api/v0/registration/settings` need administrator access.
-`PUT` takes `{"open": true}` or `{"open": false}`. Registration starts
-closed. Both answer `{status, systemEmailTested, allowedActions}`:
-`allowedActions` is `close`, plus `open` once the system email settings in
-use passed a test, the same rule `PUT` refuses through.
-
-- Opening needs system email settings that passed a test message;
-  otherwise it answers 409 `system-email-not-tested`. Closing always
-  works. A save of the state already saved succeeds and changes nothing,
-  also an open while paused.
-- A save that changes the state records `registration-opened` or
-  `registration-closed` with the administrator as `actor_user_id` and no
-  target.
-- Saving new system email settings, or a failed test, clears their tested
-  time. Registration then reports `paused`: still open, but no visitor can
-  ask for a link until a test passes, while a link already delivered still
-  works. Nothing closes it behind the administrator's back.
-- Closing deletes every registration attempt and link, so no visitor's
-  email or IP address is kept while it stays closed. The cost: a link sent
-  before the close stops working even after registration reopens, and the
-  limits below start from zero.
-
-`GET /api/v0/registration` is public and answers `{"open": true}` only when
-visitors can ask for a link now; paused answers `false`.
-
-### Asking for a link
-
-`POST /api/v0/registration/links` takes `{"email"}` and answers 200
-`{"status": "requested"}` whatever happens to that email:
-
-- an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a random secret, which
-  expires after 24 hours; only the secret's SHA-256 hash is saved, in
-  `registration_links`;
-- an email with an account gets a notice instead: someone tried to register
-  it, and here is the sign-in page. A deactivated account gets it too, since
-  the answer must not depend on the account's state;
-- an email that got 3 messages in the last hour, or 5 in 24 hours, gets
-  nothing. Links and notices count; requests that sent nothing do not.
-
-The same answer for all three keeps the response from telling whether an
-email has an account. Other answers:
-
-- 409 `registration-closed`: registration is closed or paused.
-- 429 `registration-throttled` with `Retry-After`: this client (an IPv4
-  address or an IPv6 /64) asked 10 times in 15 minutes, or everyone
-  together asked 50 times in the last hour. Both limits are checked before
-  the email's own, so a 429 never depends on the email. A refusal by the
-  limit on everyone logs a warning,
-  `msg="registration limit on everyone reached" wait=...`, since it refuses
-  every visitor and may mean someone is keeping it full.
-- 502 `email-not-sent`: the send failed. The link stays saved and counts,
-  and an [unconfirmed](internal/identity/systememail/sender.go) message
-  may still arrive. The warning logged has `purpose="registration link"`
-  and no server reply, or `purpose="registration notice"` and the reply.
-
-The email counts exactly as `Parse` returns it: `kate+news@example.org` and
-`kate@example.org` are two emails. Folding them would need each provider's
-rules and can hand an account to the wrong person, so it is left out.
-
-Two differences remain, and both are accepted: a request that sends
-nothing answers sooner, and while mail is failing it still answers 200
-where the others answer 502. Either shows that the email was asked about
-recently, never whether it has an account. Anyone can also use up the 50
-per hour and block registration for an hour; nothing stops that, but
-amplop logs a warning when it happens.
-
-How it runs: every request first reads whether registration is open, so a
-closed amplop answers without waiting. It then waits for one PostgreSQL
-advisory lock that all registration requests share
-(`LockRegistrationAttempts`), because the 50 per hour is one count over
-everyone. Under the lock it
-deletes attempts older than 24 hours, checks again that registration is
-open, counts the limits, and saves the attempt and the link. The worker's
-[cleanup](#scheduled-cleanup) deletes expired links.
-
-### Creating the account
-
-`POST /api/v0/registration/links/redeem` takes `{"secret", "email",
-"password"}` and needs no session. The password follows setup's rule, 15 to
-128 characters, validated by `account.ValidatePassword`. The email is the one
-the visitor types; it must be the link's, after `emailaddress.Parse`. Otherwise
-someone could ask for a link to an address they control, send it to a
-visitor, and have the visitor create that account, which its owner can
-later take back with a password reset.
-
-1. It reads the link without a lock. An unknown or expired link, or one
-   sent to another email, is refused here, so a guessed secret costs no
-   password hash.
-2. It hashes the password with Argon2id, waiting for room in the hash
-   budget (`budget` in `passwordhash`), so one live link sent
-   many times at once cannot start a hash per request.
-3. In one transaction it locks the registration row, which closes and
-   other completions take too, then checks everything again.
-4. It creates a member with `email_verified_at` set, since following the
-   link proved the email, and records `member-registered` with the new
-   member as `target_user_id` and no actor. The link stays until it
-   expires, so the same link sent again answers that the account exists.
-
-It answers 201 `{"id", "email"}` and sets no cookie; the web app sends the
-visitor to sign in. Other answers:
-
-- 422 on `body.password` for a password outside the rule.
-- 422 on `body.email` for an invalid email, or "Enter the email address
-  this link was sent to." for another one. It names no address.
-- 404 `registration-link-invalid`: unknown or expired.
-- 409 `registration-closed`: closed, which deleted the link. A pause does
-  not refuse: it holds back only links not yet sent.
-- 409 `registration-account-exists`: the email got an account first, e.g.
-  through an earlier submission of the same link.
-
-There is no attempt limit: a 256-bit secret cannot be guessed. Both
-registration writes also pass the in-memory request limit every public
-write has (see [Sign-in and browser sessions](#sign-in-and-browser-sessions)).
-
-To list registration events:
-
-```sql
-SELECT id, occurred_at, action, actor_user_id, target_user_id
-FROM audit_events
-WHERE action IN ('registration-opened', 'registration-closed', 'member-registered')
-ORDER BY id DESC;
-```
 
 ## Password reset
 

@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -54,9 +56,14 @@ func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) 
 		Path:        registrationLinksPath,
 		Summary:     "Send Registration Link",
 		Tags:        []string{tagRegistration},
-		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
-			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
-			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
+		Description: fmt.Sprintf("An email without an account gets a link that expires in %s; an email with an account gets a notice instead. "+
+			"An email that got %d messages in %s or %d in %s gets nothing. While sending works, the response is the same in every case. "+
+			"One client may ask %d times in %s, and everyone together %d times in %s.",
+			duration.Words(registration.LinkLifetime),
+			registration.MaxBurstEmails, duration.Words(registration.BurstWindow),
+			registration.MaxDailyEmails, duration.Words(registration.DailyWindow),
+			registration.MaxClientRequests, duration.Words(registration.ClientWindow),
+			registration.MaxInstanceRequests, duration.Words(registration.InstanceWindow)),
 		Responses: registrationRequestResponses(api),
 	}, handler.handleRequestRegistrationLink)
 }

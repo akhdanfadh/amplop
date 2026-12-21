@@ -10,6 +10,7 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/clientprefix"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
@@ -107,6 +108,11 @@ type RequestChange struct {
 // registration is open, and an [*attemptlimit.Error] wrapping [ErrThrottled]
 // for a client or instance over its limit, all without recording or sending
 // anything, and the error from [systememail.Service.Send] after recording.
+//
+// DESIGN: A visitor gives only an email here; the password comes in
+// [Service.Complete], after they follow the emailed link. So no one chooses
+// the password of an email they do not control, and no half-made account
+// ever exists.
 //
 // DESIGN: Two differences remain, and amplop accepts both. A skipped request
 // returns sooner than one that sends. While mail fails, a skipped request
@@ -226,7 +232,7 @@ func (s *Service) linkBody(secret sensitive.Text) sensitive.Text {
 	return sensitive.NewText("Someone asked to create an account on amplop at " + s.publicURL.String() + " with this email address.\n\n" +
 		"To create it, open this link and choose a password:\n\n" +
 		link.String() + "\n\n" +
-		"The link expires in 24 hours. If you didn't ask for this, you can ignore this email. No account is created unless the link is used.\n")
+		"The link expires in " + duration.Words(LinkLifetime) + ". If you didn't ask for this, you can ignore this email. No account is created unless the link is used.\n")
 }
 
 // noticeBody returns the plain-text email telling an account's owner that

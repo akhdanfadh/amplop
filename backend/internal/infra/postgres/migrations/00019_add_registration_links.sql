@@ -24,7 +24,7 @@ CREATE TABLE registration_attempts (
 
 CREATE INDEX registration_attempts_created_at_idx ON registration_attempts (created_at);
 
--- Each registration request deletes every expired verification link.
+-- The cleanup job finds expired verification links by this index.
 CREATE INDEX email_verification_links_expires_at_idx ON email_verification_links (expires_at);
 
 -- +goose Down
