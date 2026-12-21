@@ -38,17 +38,16 @@ func GoogleCallbackURL(publicURL *url.URL) string {
 }
 
 type connectedAccountHandler struct {
-	accounts  *connectedaccount.Service
-	providers offeredProviders
-	syncs     *mailsync.Service
+	accounts *connectedaccount.Service
+	syncs    *mailsync.Service
 	// lookup is the kit's [httpapi.API.Lookup], for the callback, which
 	// checks its session itself.
 	lookup func(ctx context.Context, secret string) (httpapi.Caller, bool, error)
 	logger *slog.Logger
 }
 
-func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, providers offeredProviders, syncs *mailsync.Service) {
-	handler := connectedAccountHandler{accounts: accounts, providers: providers, syncs: syncs, lookup: api.Lookup, logger: logger}
+func registerConnectedAccounts(api *httpapi.API, logger *slog.Logger, accounts *connectedaccount.Service, syncs *mailsync.Service) {
+	handler := connectedAccountHandler{accounts: accounts, syncs: syncs, lookup: api.Lookup, logger: logger}
 
 	registerConnectedAccountList(api, handler)
 	registerAccountSync(api, handler)
@@ -126,21 +125,4 @@ func accountNotFoundResponse(responses map[string]*huma.Response) {
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The signed-in account has no connected account with this id."
 	notFound.Content[httpapi.ProblemContentType].Example = connectedAccountProblem(connectedaccount.ErrNotFound)
-}
-
-// errGmailNotConfigured means no Google client is configured, which the
-// operations of other features that reach Gmail answer before they save
-// anything.
-var errGmailNotConfigured = errors.New("gmail is not configured")
-
-// offeredProviders says which providers an administrator set up a client
-// for, which every operation that reaches a provider asks.
-type offeredProviders struct {
-	gmail bool
-}
-
-// offered reports whether accounts can be connected with provider, and its
-// accounts reconnected, synced, and sent from.
-func (p offeredProviders) offered(provider connectedaccount.ProviderName) bool {
-	return provider == connectedaccount.ProviderGmail && p.gmail
 }

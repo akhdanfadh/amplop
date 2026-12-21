@@ -368,72 +368,36 @@ a caller's transaction. Every worker runs the workflow and listens to
 ### Sending a message
 
 The workflow `amplop.outgoing-message`, run from the queue
-`amplop.google-send`, sends a member's [outgoing message](#sending-mail).
-Saving the message saves the job in the same transaction, under the
+`amplop.google-send`, sends a member's outgoing message;
+[`outgoingmessage`'s README](internal/mail/outgoingmessage/README.md) says
+how. Saving the message saves the job in the same transaction, under the
 workflow ID `amplop.outgoing-message/<message id>`, so a message has one
-send; its input is only the message's ID. Sends have their own queue: a
-run keeps its place in a queue's limit until it ends, and priority only
-orders runs still waiting, so on `amplop.google` a send could wait hours
-behind long jobs once that queue has a limit. Neither queue has one yet.
+send and an operator finds it by the message's ID; its input is only that
+ID. Sends have their own queue: a run keeps its place in a queue's limit
+until it ends, and priority only orders runs still waiting, so on
+`amplop.google` a send could wait hours behind long jobs once that queue
+has a limit. Neither queue has one yet.
 
-Gmail's `messages.send` has no idempotency key, so the message's status
-records how far sending got, and each step reads it first; a step run
-again after a crash does only what is left:
-
-1. `prepare send` (`outgoingmessage.Sending.Prepare`) takes an access
-   token and reads `users.getProfile`, noting the mailbox's history ID for
-   a later check. A token Google refused, one no key opens, or a
-   deactivated member ends the message `failed` with `needs-reconnect`,
-   `token-unreadable`, or `deactivated`.
-2. `send message` takes a token and reads `users.getProfile` again: when
-   Gmail names the account by another address than the message's `From`,
-   e.g. after Google renamed it, nothing is sent: the message fails with
-   `sender-changed` and the account takes Gmail's address, so the member's
-   next message shows it. The check is in this step because DBOS reuses an
-   earlier step's result after a restart, however old. The step then marks
-   the message `sending`, reading the member's deactivation again, and
-   calls `messages.send`, with the `threadId` a reply was saved with. From
-   that call on, a stop, e.g. the worker shutting down, cancels neither the
-   request, which keeps its 30-second deadline, nor saving its answer:
-   cutting it off would turn an answered send, or one that never left, into
-   `unknown`. Gmail's IDs end
-   it `sent`.
-   An answer that says the message was not sent ends it `failed`:
-   `refused`, or `sending-limit` for Gmail's daily limit, a 429 whose text
-   names mail sending. A failure before any connection to Gmail, another
-   rate limit, or a refused access token puts it back to `waiting` and is
-   retried; a limit that outlasts the retries, e.g. Gmail's daily bandwidth
-   limit, ends it `gave-up`. Anything else, e.g. a dropped connection, a
-   timeout, a 5xx, or a 200 without an ID, is unanswered: the message stays
-   `sending`. Only no connection proves Gmail never had the request, since
-   Go reports a finished write after the fact. A step that finds the
-   message `sending` never sends again. Gmail, and the emulator, put a sent
-   message in Sent themselves.
-3. After an unanswered send, the run waits 2 minutes, then `check sent`
-   lists the messages Gmail added to Sent since the noted history ID
-   (`history.list`, up to 10 pages) and reads each one's
-   `X-Amplop-Message-Id`. Gmail replaces the `Message-ID` a client sets but
-   keeps that header. A match ends the message `sent`, with Gmail's own
-   time for it (`internalDate`), not the check's, which runs minutes later,
-   as the member's mailbox shows it. No match, a message deleted before it
-   could be read, history Gmail no longer keeps, or no token ends it
-   `unknown`: it is never sent again, and the member decides.
-4. A step that keeps failing ends with `give up`: a `waiting` message
-   fails with `gave-up`, and a `sending` one, which may have gone, becomes
-   `unknown`. A `give up` that keeps failing too, e.g. with the database
-   down, is tried again every 15 minutes until it is saved, since a run
-   that ends with an error is not resumed.
+Its steps, as `dbos.operation_outputs` names them: `prepare send` notes
+where the mailbox stands, `send message` sends the message once, and after
+a send Gmail did not answer, the run waits 2 minutes and `check sent` looks
+for it in Sent. A step that keeps failing ends with `give up`: a message
+that was waiting fails with `gave-up`, so it was never sent, and one being
+sent becomes `unknown`, so the member looks in Gmail's Sent before sending
+it again. A `give up` that keeps failing too, e.g. with the database down,
+is tried again every 15 minutes until it is saved, since a run that ends
+with an error is not resumed: during an outage a run stays unfinished.
 
 `prepare send` and `send message` are retried 5 more times, waiting 2, 4,
 8, 16, then 30 seconds, since the member is waiting; `check sent` 3 more
 times, waiting 30 seconds, 1, then 2 minutes. The run logs `outgoing
 message` with the `message_id` and the status it ended with, a warning
-unless `sent`, or `outgoing message step failed` with an error that holds
-only Gmail's status. The Gmail client is given a logger that drops
-everything: Google's own would write each request's body, the whole
-message, to stderr with `GOOGLE_SDK_GO_LOGGING_LEVEL=debug`. The worker
-registers the workflow, and listens to `amplop.google-send`, only when the
-Google settings are set, as for account removal.
+unless `sent`; `outgoing message step failed`, a warning with an error that
+holds only Gmail's status; and `outgoing message give up failed`, a
+warning, for each `give up` round that failed. The worker registers the
+workflow, and listens to `amplop.google-send`, only when the Google
+settings are set, as for account removal: without them a waiting message
+stays queued for a worker that has them.
 
 ### Synchronization
 
@@ -1834,170 +1798,6 @@ account's stored content ([Content deletion](#content-deletion)).
 Jobs already running for the
 account stop when `connectedaccount.Service.Token` finds it gone.
 
-### Sending mail
-
-A member sends a new message, or a reply, from one of their connected
-accounts (`outgoingmessage`). `outgoing_messages` keeps
-each message under a random `uuid`: its sending account, whose owner owns
-it, the account's address when it was saved (a reconnect may change the
-account's), To, Cc, and Bcc, subject, plain text body, status, failure
-reason, the ID amplop gave it (`amplop_message_id`, a Message-ID with its
-angle brackets), a reply's threading headers (`in_reply_to`,
-`internet_references`), Gmail's message ID once sent
-(`provider_message_id`) and thread ID once sent or, for a reply, when
-saved (`provider_thread_id`), and when it was created and sent. The recipient
-lists are JSON arrays of `{"name", "address"}`, as synchronized mail keeps
-addresses, with empty names for now. Like synchronized mail, it has no
-owner column of its own: reads join `connected_accounts` and match its
-`user_id`, so the owner is stored once, and a disconnect deletes the
-account's messages with it.
-
-`outgoingmessage.Service.Create` checks the content first:
-
-- At most 100 recipients in each of To, Cc, and Bcc
-  (`*outgoingmessage.TooManyRecipientsError` names the list), at least one
-  across them, each through `emailaddress.ParseRecipient`; a refused one
-  is a `*outgoingmessage.RecipientError` naming its list and index. A limit
-  per list belongs to one field the form can mark, which a limit across
-  three could not.
-- A subject of at most 500 characters without a line break or other
-  control character, and a body of at most 100,000 characters without NUL.
-  Both may be empty.
-
-The contract states the same limits (`maxItems`, `maxLength`), so the web
-and Huma refuse most of it first; the service checks again for every caller.
-
-It then saves in one transaction (`InsertOutgoingMessage`), in this order:
-
-1. It locks the member's `users` row, as a Gmail connect does, so one
-   member's sends are counted one at a time and a repeated key finds the
-   first request's message committed. A deactivated member is
-   `ErrDeactivated`.
-2. A request's `Idempotency-Key` the member already saved a message with is
-   `ErrKeyExists`, before the account or the limit, so a repeat is never
-   counted or refused for the attempt it repeats. The service then reads
-   that message: the same account and content return it, anything else is
-   `ErrKeyReused`. Keys are the member's own, in `outgoing_message_keys`
-   (member, key, message): another member's request with the same key is
-   another request. A key whose message a disconnect deleted meanwhile is
-   free again, and the request is saved as a new one.
-3. It reads the account under a key share lock, so a disconnect waits and
-   then deletes the message too. Another member's account, or a missing
-   one, is `ErrAccountNotFound`, one Google refused is
-   `ErrNeedsReconnect`, and one whose token no configured key opens is
-   `ErrTokenUnreadable` (`connectedaccount.Service.CheckToken`). Both answer
-   409 `sending-account-needs-reconnect`: either way the member reconnects.
-4. The member's send limit, 30 per 15 minutes and 200 per 24 hours across
-   their accounts, counts `send_attempts` rows (the member and a time, no
-   content). They are kept apart from `outgoing_messages`, whose rows go
-   with their account, so a disconnect does not reset the count; a send
-   deletes the member's rows older than 24 hours. Over the limit is an
-   `*attemptlimit.Error` wrapping `ErrThrottled`.
-
-The message gets an ID on the account's domain and is saved as `waiting`
-with its attempt, its [send job](#sending-a-message), and its key. A
-message moves through `waiting`, `sending`, then `sent`, `failed` with a
-reason (`refused`, `sending-limit`, `needs-reconnect`, `token-unreadable`,
-`deactivated`, `sender-changed`, or `gave-up`), or `unknown` when a send
-may have reached Gmail and no answer or check says whether.
-
-`Service.SendAgain` copies a `failed` or `unknown` message
-(`InsertOutgoingMessageCopy`): the same content, or the member's edits
-checked as a new message's content, from the same account and with a
-reply's threading and subject, with the account's address now and a new ID
-and Message-ID, waiting with its own
-job and counted as an attempt. No request named the copy, so it has no key.
-The original's `sent_again_as` names the copy, so sending it again a second
-time returns that copy, and the member never sends one message twice by
-clicking twice; edits other than that copy's content are refused
-(`ErrSentAgainOtherwise`), as they would make a second copy. `Service.List`
-returns at most 50 of the member's messages, without bodies: the
-outstanding ones first (`Message.Outstanding`: waiting, sending, or
-`failed` or `unknown` and neither sent again nor dismissed), then the
-rest, each newest
-first. A message that still needs its member, which synchronized mail may
-never show, so never leaves the list for newer finished ones (past 50
-outstanding, the oldest of those do); the query orders by the same rule,
-and a storage test checks the two agree. Each listed
-message says whether it is `outstanding`, so a client groups or counts
-them without its own copy of the rule.
-
-`Service.Dismiss` marks a `failed` or `unknown` message dismissed
-(`dismissed_at`), for one the member gives up on or finds in Gmail's Sent,
-so it is no longer outstanding; its status and failure stay, and it can
-still be sent again. Dismissing a message already dismissed or sent
-again returns it unchanged, as it needs nothing more, and one that is
-`waiting`, `sending`, or `sent` is `ErrNotDismissible`. A CHECK keeps
-`dismissed_at` to `failed` and `unknown` rows.
-
-`Service.Reply` saves a reply to one of the member's synchronized
-messages, from any of their accounts, through the same steps; the request
-names the answered message instead of a subject. Step 4 of the
-transaction reads that message, scoped to the member's accounts
-(`ErrAnsweredNotFound` otherwise), after the key's check, so a repeat
-returns its reply though a sync deleted the message since. The reply
-takes the message's subject, with `Re: ` before it when it has none and
-the 500-character limit leaves room, so a subject within the limit stays
-whole (a longer one is cut, and a control character becomes a space);
-In-Reply-To and References by RFC 5322
-section 3.6.4 (`msgid.Writable` drops a msg-id outside RFC 5322's current
-syntax, and `msgid.TrimReferences` keeps 50); and its
-`provider_thread_id` when sent from the account that holds it, since a
-thread ID belongs to one mailbox: a reply from another account starts a
-new thread in that account's Gmail. These
-are copied onto the row, which keeps no link to `messages`: a sync may
-delete the answered message, and the reply needs nothing more of it.
-Saving a status without a thread keeps the one saved, and send again
-copies all three. The key's row keeps the answered message's ID
-(`answered_message_id`), so a key reused for another message, or for a
-new message, is `ErrKeyReused`.
-
-The HTTP operations, tag Outgoing Messages, are Send Message
-(`POST /outgoing-messages`, which requires an `Idempotency-Key` header: a
-UUID, quoted as the IETF draft's Structured Field string or bare), Reply
-to Message (`POST /messages/{id}/replies`, the same header and body
-without `subject`; a message the member does not have answers 404
-`message-not-found`), List Outgoing Messages, Get Outgoing Message,
-Send Message Again (`POST /outgoing-messages/{id}/send-again`), and
-Dismiss Outgoing Message (`POST /outgoing-messages/{id}/dismiss`, no
-body, 200 with the message; 409 `not-dismissible` for one that is
-`waiting`, `sending`, or `sent`). A refused account, missing
-recipients, and a refused address answer 422 on their field, e.g.
-`body.cc[2]`; a reused key answers 422 `idempotency-key-reused`. Over the
-send limit answers 429 `send-throttled` with `Retry-After`. Another
-member's message, or a missing one, answers 404
-`outgoing-message-not-found`, and sending again a message that is
-`waiting`, `sending`, or `sent` answers 409 `not-sendable-again`. Each
-message, listed or read alone, lists in `allowedActions` what the member
-can ask of it now: `send-again` while Gmail is set up, it is `failed` or
-`unknown`, and its sending account lists `send` among its own
-`allowedActions` (`outgoingmessage.Message.AllowedActions`), the checks
-Send Message Again makes, so a client never restates them. The service
-reads the member's accounts through `connectedaccount.Service` once per
-call and gives each message its account (`Message.Account`), so the
-account's rule is the one rule. A message already sent again keeps
-`send-again` whatever its account's state, as Send Message Again returns
-its copy before reading the account. A deactivated member and the send
-limit are left to the refusal: both are the member's, and the limit lifts
-with time, which its 429 says. `dismiss` is listed while the message is
-outstanding and `failed` or `unknown`, whatever its account's state or
-Gmail's setup, as dismissing sends nothing; each message reports
-`dismissedAt`.
-
-The send builds the MIME message from the saved row with go-message:
-`From` the saved address, `To`, `Cc`, `Bcc`, an RFC 2047 `Subject`, the
-creation time in UTC as `Date`, the saved ID as both `Message-ID` and
-`X-Amplop-Message-Id`, a reply's `In-Reply-To` and `References`, and
-quoted-printable UTF-8 `text/plain`. Gmail
-replaces the `Message-ID` with its own, which synchronized mail keeps as
-`internet_message_id`; providers that keep a client's send the saved one.
-A subject holding `=?` is encoded whole, so a reader shows it as typed
-rather than decoding it. The same row gives the same bytes on every
-worker. Building checks again each value that becomes a header (the
-recipients, `From`, the subject, the msg-ids), so none can add one, whatever
-wrote the row; it does not apply the limits
-again, so lowering one leaves saved messages sendable.
-
 ### Synchronized mail
 
 `mailsync` keeps a copy of each connected account's recent mail metadata
@@ -2940,8 +2740,8 @@ every feature of the area, for `server` to mount.
   email gets a longer timeout than a request's.
   `MountAPI` mounts the area's operations on the API, through the
   area's `Register`, and `MountJobs` its jobs on the worker.
-  `mail.New` builds sync whatever the settings, and the other features
-  that call Gmail only when its Google client has credentials.
+  `mail.New` builds every feature whatever the settings: without a
+  Google client, one that needs Gmail refuses what needs it.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
@@ -3176,15 +2976,12 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   checks again where it acts.
 
 A job's service takes the area's one `connectedaccount.Service` where it
-needs a token. Sync's is built whatever the settings: its sync now
-refuses with `connectedaccount.ErrNotConfigured` while Gmail is not
-offered, and `mailjobs.Register` registers its jobs only while
-`Service.Offers` is true for Gmail. A job whose service is built only
-with Gmail sets its field in `addGmail` (`internal/mail/mail.go`), which
-runs only when the Google client has credentials, so the field stays nil
-otherwise. The worker listens to `amplop.google` only while
-`Service.Offers` is true for Gmail, so a job on that queue needs no
-listen of its own.
+needs a token. Each is built whatever the settings: it refuses with
+`connectedaccount.ErrNotConfigured` what needs Gmail while Gmail is not
+offered, and `mailjobs.Register` registers the jobs that call Gmail only
+while `Service.Offers` is true for Gmail. The worker listens to
+`amplop.google` only while `Service.Offers` is true for Gmail, so a job
+on that queue needs no listen of its own.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return

@@ -385,9 +385,11 @@ SELECT (NOT active)::boolean AS deactivated
 FROM members WHERE id = $1 FOR NO KEY UPDATE
 `
 
-// Serializes a member's starts, so the throttle counts every state, and
-// reads whether a deactivation committed first. No key column changes, so
-// rows referencing the member need not wait.
+// Serializes a member's connect starts, so the throttle counts every state,
+// and a member's sends (outgoingmessage.sql), so the send limit counts every
+// attempt and a repeated Idempotency-Key finds the message the first request
+// saved; and reads whether a deactivation committed first. No key column
+// changes, so rows referencing the member need not wait.
 func (q *Queries) LockMember(ctx context.Context, userID int64) (bool, error) {
 	row := q.db.QueryRow(ctx, lockMember, userID)
 	var deactivated bool

@@ -4,26 +4,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-// answeredID is the synchronized message, in member 3's account 5, that
-// every reply test answers.
-var answeredID = uuid.MustParse("6f1c2b4e-8a1d-4c3e-9f5a-2b7d8e9f0a1b")
-
-// replyTest is member 3's account 5 holding answered as [answeredID], and a
-// service over it.
-func replyTest(t *testing.T, answered Answered) (*memoryStorage, *Service) {
-	t.Helper()
-	storage := newMemoryStorage()
-	storage.accounts[7] = memoryAccount{userID: 3, sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
-	storage.answered[answeredID] = answered
-	now := createNow
-	return storage, newTestService(storage, &now)
-}
 
 // testAnswered is a message in account 5's thread t-1 that answered
 // another.
@@ -36,43 +19,6 @@ func testAnswered() Answered {
 		InReplyTo:          []string{"<b@example.com>"},
 		References:         []string{"<a@example.com>", "<b@example.com>"},
 	}
-}
-
-// testReply returns a reply from account 5 to [answeredID] with a new key.
-func testReply() Reply {
-	return Reply{
-		ConnectedAccountID: 5,
-		IdempotencyKey:     uuid.New(),
-		AnsweredMessageID:  answeredID,
-		To:                 []string{"ann@example.com"},
-		Cc:                 []string{},
-		Bcc:                []string{},
-		Body:               "Yes, see you then.",
-	}
-}
-
-// A reply from the answered message's account goes into its thread, with
-// its subject and the headers that thread it (RFC 5322 sections 3.6.4 and
-// 3.6.5).
-func TestReply(t *testing.T) {
-	_, service := replyTest(t, testAnswered())
-
-	message, err := service.Reply(t.Context(), 3, testReply())
-
-	require.NoError(t, err)
-	assert.Equal(t, int64(5), message.ConnectedAccountID)
-	assert.Equal(t, "me@gmail.com", message.From)
-	assert.Equal(t, Content{
-		To:      []string{"ann@example.com"},
-		Cc:      []string{},
-		Bcc:     []string{},
-		Subject: "Re: Lunch on Friday?",
-		Body:    "Yes, see you then.",
-	}, message.Content)
-	assert.Equal(t, "<c@example.com>", message.InReplyTo)
-	assert.Equal(t, []string{"<a@example.com>", "<b@example.com>", "<c@example.com>"}, message.References)
-	assert.Equal(t, "t-1", message.ProviderThreadID)
-	assert.Equal(t, StatusWaiting, message.Status)
 }
 
 // A reply's threading follows RFC 5322 section 3.6.4, counting a msg-id
@@ -180,13 +126,11 @@ func TestReplyThreading(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			answered := testAnswered()
 			tc.change(&answered)
-			_, service := replyTest(t, answered)
 
-			message, err := service.Reply(t.Context(), 3, testReply())
+			threading := replyThreading(answered)
 
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantInReplyTo, message.InReplyTo)
-			assert.Equal(t, tc.wantReferences, message.References)
+			assert.Equal(t, tc.wantInReplyTo, threading.InReplyTo)
+			assert.Equal(t, tc.wantReferences, threading.References)
 		})
 	}
 }
@@ -218,194 +162,27 @@ func TestReplySubject(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			answered := testAnswered()
-			answered.Subject = tc.subject
-			_, service := replyTest(t, answered)
-
-			message, err := service.Reply(t.Context(), 3, testReply())
-
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, message.Subject)
+			assert.Equal(t, tc.want, replySubject(tc.subject))
 		})
 	}
 }
 
-// A reply from another of the member's accounts carries the headers but no
-// Gmail thread: thread IDs belong to one mailbox.
-func TestReplyFromOtherAccount(t *testing.T) {
-	_, service := replyTest(t, testAnswered())
-	reply := testReply()
-	reply.ConnectedAccountID = 7
+// A reply takes the answered message's subject and threading, and its
+// Gmail thread only when sent from the account that holds it: a thread ID
+// belongs to one mailbox.
+func TestReplyTo(t *testing.T) {
+	answered := testAnswered()
+	next := NewMessage{From: "me@gmail.com", Content: testContent(), AmplopMessageID: "<d@gmail.com>", Threading: Threading{References: []string{}}}
+	threading := Threading{InReplyTo: "<c@example.com>", References: []string{"<a@example.com>", "<b@example.com>", "<c@example.com>"}}
 
-	message, err := service.Reply(t.Context(), 3, reply)
+	fromHolder := replyTo(next, Sender{ConnectedAccountID: answered.ConnectedAccountID}, answered)
+	fromOther := replyTo(next, Sender{ConnectedAccountID: answered.ConnectedAccountID + 1}, answered)
 
-	require.NoError(t, err)
-	assert.Equal(t, "work@gmail.com", message.From)
-	assert.Equal(t, "<c@example.com>", message.InReplyTo)
-	assert.Empty(t, message.ProviderThreadID)
-}
-
-// A reply to a message the member does not have saves and counts nothing.
-func TestReplyAnsweredNotFound(t *testing.T) {
-	cases := map[string]func(*memoryStorage){
-		"deleted": func(storage *memoryStorage) { delete(storage.answered, answeredID) },
-		"another member's": func(storage *memoryStorage) {
-			storage.answered[answeredID] = Answered{ConnectedAccountID: 8, ProviderThreadID: "t-8"}
-		},
+	for name, reply := range map[string]NewMessage{"from the holder": fromHolder, "from another account": fromOther} {
+		assert.Equal(t, "Re: Lunch on Friday?", reply.Subject, name)
+		assert.Equal(t, threading, reply.Threading, name)
+		assert.Equal(t, next.Body, reply.Body, name)
 	}
-	for name, change := range cases {
-		t.Run(name, func(t *testing.T) {
-			storage, service := replyTest(t, testAnswered())
-			change(storage)
-
-			_, err := service.Reply(t.Context(), 3, testReply())
-
-			require.ErrorIs(t, err, ErrAnsweredNotFound)
-			assert.Empty(t, storage.messages)
-			assert.Empty(t, storage.attempts[3])
-		})
-	}
-}
-
-// A reply's content is checked as a new message's.
-func TestReplyInvalidContent(t *testing.T) {
-	storage, service := replyTest(t, testAnswered())
-	reply := testReply()
-	reply.To = []string{"not an address"}
-
-	_, err := service.Reply(t.Context(), 3, reply)
-
-	require.ErrorIs(t, err, ErrRecipientInvalid)
-	assert.Zero(t, storage.buildCalls)
-}
-
-// A repeat of a reply's key returns the first reply, even once the answered
-// message is gone.
-func TestReplyRepeated(t *testing.T) {
-	storage, service := replyTest(t, testAnswered())
-	reply := testReply()
-	first, err := service.Reply(t.Context(), 3, reply)
-	require.NoError(t, err)
-	delete(storage.answered, answeredID)
-
-	again, err := service.Reply(t.Context(), 3, reply)
-
-	require.NoError(t, err)
-	assert.Equal(t, first, again)
-	assert.Len(t, storage.messages, 1)
-}
-
-// A reply's key reused for another request is refused, including one that
-// answers another message or none.
-func TestReplyKeyReused(t *testing.T) {
-	otherID := uuid.New()
-	cases := []struct {
-		name string
-		send func(*Service, Reply) error
-	}{
-		{"other body", func(s *Service, r Reply) error {
-			r.Body += "!"
-			_, err := s.Reply(t.Context(), 3, r)
-			return err
-		}},
-		{"other account", func(s *Service, r Reply) error {
-			r.ConnectedAccountID = 7
-			_, err := s.Reply(t.Context(), 3, r)
-			return err
-		}},
-		{"other answered message", func(s *Service, r Reply) error {
-			r.AnsweredMessageID = otherID
-			_, err := s.Reply(t.Context(), 3, r)
-			return err
-		}},
-		{"new message", func(s *Service, r Reply) error {
-			_, err := s.Create(t.Context(), 3, Draft{
-				ConnectedAccountID: r.ConnectedAccountID,
-				IdempotencyKey:     r.IdempotencyKey,
-				Content:            Content{To: r.To, Cc: r.Cc, Bcc: r.Bcc, Subject: "Re: Lunch on Friday?", Body: r.Body},
-			})
-			return err
-		}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			storage, service := replyTest(t, testAnswered())
-			storage.answered[otherID] = testAnswered()
-			reply := testReply()
-			_, err := service.Reply(t.Context(), 3, reply)
-			require.NoError(t, err)
-
-			err = c.send(service, reply)
-
-			require.ErrorIs(t, err, ErrKeyReused)
-			assert.Len(t, storage.messages, 1)
-		})
-	}
-}
-
-// A new message's key reused for a reply is refused.
-func TestReplyKeyOfNewMessage(t *testing.T) {
-	storage, service := replyTest(t, testAnswered())
-	draft := testDraft()
-	_, err := service.Create(t.Context(), 3, draft)
-	require.NoError(t, err)
-	reply := testReply()
-	reply.IdempotencyKey = draft.IdempotencyKey
-
-	_, err = service.Reply(t.Context(), 3, reply)
-
-	require.ErrorIs(t, err, ErrKeyReused)
-	assert.Len(t, storage.messages, 1)
-}
-
-// A reply sent again answers the same message in the same thread.
-func TestSendAgainReply(t *testing.T) {
-	storage, service := replyTest(t, testAnswered())
-	original, err := service.Reply(t.Context(), 3, testReply())
-	require.NoError(t, err)
-	storage.messages[0].Status = StatusUnknown
-
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
-
-	require.NoError(t, err)
-	assert.Equal(t, original.Content, copied.Content)
-	assert.Equal(t, original.Threading, copied.Threading)
-	assert.Equal(t, "t-1", copied.ProviderThreadID)
-}
-
-// A reply sent again with edits keeps its threading, and its subject:
-// edits that change it are refused.
-func TestSendAgainReplyWithEdits(t *testing.T) {
-	storage, service := replyTest(t, testAnswered())
-	original, err := service.Reply(t.Context(), 3, testReply())
-	require.NoError(t, err)
-	storage.messages[0].Status = StatusFailed
-	storage.messages[0].Failure = FailureRefused
-	edits := Content{To: []string{"bob@example.com"}, Cc: []string{}, Bcc: []string{}, Subject: original.Subject, Body: "Fixed."}
-
-	renamed := edits
-	renamed.Subject = "Another subject"
-	_, err = service.SendAgain(t.Context(), 3, original.ID, &renamed)
-	require.ErrorIs(t, err, ErrReplySubject)
-	assert.Len(t, storage.messages, 1)
-
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
-	require.NoError(t, err)
-	assert.Equal(t, edits, copied.Content)
-	assert.Equal(t, original.Threading, copied.Threading)
-	assert.Equal(t, "t-1", copied.ProviderThreadID)
-	assert.True(t, copied.Reply())
-}
-
-// A new message has no threading.
-func TestCreateNoThreading(t *testing.T) {
-	storage := newMemoryStorage()
-	now := createNow
-	service := newTestService(storage, &now)
-
-	message, err := service.Create(t.Context(), 3, testDraft())
-
-	require.NoError(t, err)
-	assert.Equal(t, Threading{References: []string{}}, message.Threading)
-	assert.Empty(t, message.ProviderThreadID)
+	assert.Equal(t, "t-1", fromHolder.ProviderThreadID)
+	assert.Empty(t, fromOther.ProviderThreadID)
 }

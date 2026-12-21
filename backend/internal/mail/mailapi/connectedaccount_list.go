@@ -57,9 +57,9 @@ func (listedAccount) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Sche
 	return s
 }
 
-// listedAccountOf returns account with report, its sync, in the response's
-// shape; offered says whether its provider is offered.
-func listedAccountOf(account connectedaccount.Account, report mailsync.Report, offered bool) listedAccount {
+// listedAccountOf returns account with report, its sync, and allowed, the
+// actions accepted for it now, in the response's shape.
+func listedAccountOf(account connectedaccount.Account, report mailsync.Report, allowed []connectedaccount.Action) listedAccount {
 	return listedAccount{
 		ID:                  account.ID,
 		Provider:            account.Provider,
@@ -70,7 +70,7 @@ func listedAccountOf(account connectedaccount.Account, report mailsync.Report, o
 		Name:                accountName(account),
 		Color:               account.Color,
 		Sync:                accountSyncOf(report),
-		AllowedActions:      account.AllowedActions(offered),
+		AllowedActions:      allowed,
 	}
 }
 
@@ -122,7 +122,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 		if !ok {
 			continue
 		}
-		listed.Accounts = append(listed.Accounts, listedAccountOf(account, report, h.providers.offered(account.Provider)))
+		listed.Accounts = append(listed.Accounts, listedAccountOf(account, report, h.accounts.AllowedActions(account)))
 	}
 	return httpapi.Data(listed), nil
 }
@@ -145,7 +145,7 @@ func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler)
 
 func (h connectedAccountHandler) handleListAccountProviders(_ context.Context, _ *struct{}) (*httpapi.Output[accountProviders], error) {
 	providers := accountProviders{Offered: []connectedaccount.ProviderName{}}
-	if h.providers.offered(connectedaccount.ProviderGmail) {
+	if h.accounts.Offers(connectedaccount.ProviderGmail) {
 		providers.Offered = append(providers.Offered, connectedaccount.ProviderGmail)
 	}
 	return httpapi.Data(providers), nil

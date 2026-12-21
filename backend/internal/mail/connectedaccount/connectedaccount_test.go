@@ -22,11 +22,11 @@ func TestAccountAllowedActions(t *testing.T) {
 		offered bool
 		want    []Action
 	}{
-		{"usable", Account{Status: StatusUsable}, true, []Action{ActionSync, ActionSend, ActionChangeMail, ActionReconnect, ActionRename, ActionDisconnect}},
-		{"token unreadable", Account{Status: StatusTokenUnreadable}, true, []Action{ActionSync, ActionReconnect, ActionRename, ActionDisconnect}},
-		{"needs reconnect", Account{Status: StatusNeedsReconnect, NeedsReconnectSince: &refused}, true, []Action{ActionReconnect, ActionRename, ActionDisconnect}},
-		{"provider not offered", Account{Status: StatusUsable}, false, []Action{ActionRename, ActionDisconnect}},
-		{"needs reconnect, not offered", Account{Status: StatusNeedsReconnect, NeedsReconnectSince: &refused}, false, []Action{ActionRename, ActionDisconnect}},
+		{name: "usable", account: Account{Status: StatusUsable}, offered: true, want: []Action{ActionSync, ActionSend, ActionChangeMail, ActionReconnect, ActionRename, ActionDisconnect}},
+		{name: "token unreadable", account: Account{Status: StatusTokenUnreadable}, offered: true, want: []Action{ActionSync, ActionReconnect, ActionRename, ActionDisconnect}},
+		{name: "needs reconnect", account: Account{Status: StatusNeedsReconnect, NeedsReconnectSince: &refused}, offered: true, want: []Action{ActionReconnect, ActionRename, ActionDisconnect}},
+		{name: "provider not offered", account: Account{Status: StatusUsable}, offered: false, want: []Action{ActionRename, ActionDisconnect}},
+		{name: "needs reconnect, not offered", account: Account{Status: StatusNeedsReconnect, NeedsReconnectSince: &refused}, offered: false, want: []Action{ActionRename, ActionDisconnect}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.Equal(t, c.want, c.account.AllowedActions(c.offered))

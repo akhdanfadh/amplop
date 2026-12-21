@@ -317,9 +317,13 @@ type LockOutgoingMessageSenderRow struct {
 	RefreshTokenCiphertext []byte
 }
 
-// The key share lock keeps the account from being deleted, and with it the
-// message about to be saved, until the transaction ends; it does not wait
-// for a token being replaced.
+// The key share lock keeps the account from being deleted until the
+// transaction ends, so a disconnect waits and then deletes the message saved
+// meanwhile with it; it does not wait for a token being replaced. Without the
+// lock the saved state would still be right, as the message's foreign key
+// refuses an account deleted meanwhile, but the insert would fail with
+// SQLSTATE 23503, an error no caller can name, where this read finds no
+// account.
 // The credential lets the service refuse an account whose token no key opens.
 func (q *Queries) LockOutgoingMessageSender(ctx context.Context, arg LockOutgoingMessageSenderParams) (LockOutgoingMessageSenderRow, error) {
 	row := q.db.QueryRow(ctx, lockOutgoingMessageSender, arg.ID, arg.UserID)
@@ -332,39 +336,6 @@ func (q *Queries) LockOutgoingMessageSender(ctx context.Context, arg LockOutgoin
 		&i.RefreshTokenCiphertext,
 	)
 	return i, err
-}
-
-const lockSendingMember = `-- name: LockSendingMember :one
-SELECT (NOT active)::boolean AS deactivated
-FROM members WHERE id = $1 FOR NO KEY UPDATE
-`
-
-// Serializes a member's sends, so the limit counts every attempt and a
-// repeated Idempotency-Key finds the message the first request saved, and
-// reads whether a deactivation committed first. No key column changes, so
-// rows referencing the member need not wait.
-func (q *Queries) LockSendingMember(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, lockSendingMember, userID)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
-}
-
-const outgoingMessageKeyExists = `-- name: OutgoingMessageKeyExists :one
-SELECT EXISTS (SELECT 1 FROM outgoing_message_keys
-    WHERE user_id = $1 AND idempotency_key = $2)
-`
-
-type OutgoingMessageKeyExistsParams struct {
-	UserID         int64
-	IdempotencyKey uuid.UUID
-}
-
-func (q *Queries) OutgoingMessageKeyExists(ctx context.Context, arg OutgoingMessageKeyExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, outgoingMessageKeyExists, arg.UserID, arg.IdempotencyKey)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const readAnsweredMessage = `-- name: ReadAnsweredMessage :one
@@ -402,6 +373,61 @@ func (q *Queries) ReadAnsweredMessage(ctx context.Context, arg ReadAnsweredMessa
 		&i.InternetMessageID,
 		&i.InReplyTo,
 		&i.InternetReferences,
+	)
+	return i, err
+}
+
+const readKeyedOutgoingMessage = `-- name: ReadKeyedOutgoingMessage :one
+SELECT om.id, om.connected_account_id, om.from_address, om.to_addresses, om.cc_addresses, om.bcc_addresses, om.subject, om.body, om.amplop_message_id, om.in_reply_to, om.internet_references, om.status, om.failure, om.provider_message_id, om.provider_thread_id, om.created_at, om.sent_at, om.sent_again_as, om.dismissed_at, k.answered_message_id
+FROM outgoing_message_keys k
+JOIN outgoing_messages om ON om.id = k.message_id
+WHERE k.user_id = $1 AND k.idempotency_key = $2
+`
+
+type ReadKeyedOutgoingMessageParams struct {
+	UserID         int64
+	IdempotencyKey uuid.UUID
+}
+
+type ReadKeyedOutgoingMessageRow struct {
+	OutgoingMessage   OutgoingMessage
+	AnsweredMessageID *uuid.UUID
+}
+
+// The message a member's key saved, and the message its request answered.
+// Key and message are read in one statement, which sees one snapshot of the
+// database (https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED):
+// a disconnect deletes the key with its message, so this finds both or
+// neither. Two statements would let a disconnect commit between them, and
+// leave a key whose message is gone. The key's member owns the message, with
+// no join to the account: both are written in one transaction, from an
+// account read with that member, and an account never changes owner.
+// The message is every column of outgoing_messages, which sqlc writes out
+// by name, so a column added to the table reaches a repeat too.
+func (q *Queries) ReadKeyedOutgoingMessage(ctx context.Context, arg ReadKeyedOutgoingMessageParams) (ReadKeyedOutgoingMessageRow, error) {
+	row := q.db.QueryRow(ctx, readKeyedOutgoingMessage, arg.UserID, arg.IdempotencyKey)
+	var i ReadKeyedOutgoingMessageRow
+	err := row.Scan(
+		&i.OutgoingMessage.ID,
+		&i.OutgoingMessage.ConnectedAccountID,
+		&i.OutgoingMessage.FromAddress,
+		&i.OutgoingMessage.ToAddresses,
+		&i.OutgoingMessage.CcAddresses,
+		&i.OutgoingMessage.BccAddresses,
+		&i.OutgoingMessage.Subject,
+		&i.OutgoingMessage.Body,
+		&i.OutgoingMessage.AmplopMessageID,
+		&i.OutgoingMessage.InReplyTo,
+		&i.OutgoingMessage.InternetReferences,
+		&i.OutgoingMessage.Status,
+		&i.OutgoingMessage.Failure,
+		&i.OutgoingMessage.ProviderMessageID,
+		&i.OutgoingMessage.ProviderThreadID,
+		&i.OutgoingMessage.CreatedAt,
+		&i.OutgoingMessage.SentAt,
+		&i.OutgoingMessage.SentAgainAs,
+		&i.OutgoingMessage.DismissedAt,
+		&i.AnsweredMessageID,
 	)
 	return i, err
 }
@@ -448,30 +474,6 @@ func (q *Queries) ReadOutgoingMessage(ctx context.Context, arg ReadOutgoingMessa
 		&i.SentAgainAs,
 		&i.DismissedAt,
 	)
-	return i, err
-}
-
-const readOutgoingMessageKey = `-- name: ReadOutgoingMessageKey :one
-SELECT message_id, answered_message_id
-FROM outgoing_message_keys
-WHERE user_id = $1 AND idempotency_key = $2
-`
-
-type ReadOutgoingMessageKeyParams struct {
-	UserID         int64
-	IdempotencyKey uuid.UUID
-}
-
-type ReadOutgoingMessageKeyRow struct {
-	MessageID         uuid.UUID
-	AnsweredMessageID *uuid.UUID
-}
-
-// The message a member's key saved, and the message its request answered.
-func (q *Queries) ReadOutgoingMessageKey(ctx context.Context, arg ReadOutgoingMessageKeyParams) (ReadOutgoingMessageKeyRow, error) {
-	row := q.db.QueryRow(ctx, readOutgoingMessageKey, arg.UserID, arg.IdempotencyKey)
-	var i ReadOutgoingMessageKeyRow
-	err := row.Scan(&i.MessageID, &i.AnsweredMessageID)
 	return i, err
 }
 

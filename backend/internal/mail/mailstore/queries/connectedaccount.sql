@@ -120,9 +120,11 @@ DELETE FROM connect_states WHERE state_hash = @state_hash
 RETURNING user_id, session_id, account_id, code_verifier, created_at, expires_at;
 
 -- name: LockMember :one
--- Serializes a member's starts, so the throttle counts every state, and
--- reads whether a deactivation committed first. No key column changes, so
--- rows referencing the member need not wait.
+-- Serializes a member's connect starts, so the throttle counts every state,
+-- and a member's sends (outgoingmessage.sql), so the send limit counts every
+-- attempt and a repeated Idempotency-Key finds the message the first request
+-- saved; and reads whether a deactivation committed first. No key column
+-- changes, so rows referencing the member need not wait.
 SELECT (NOT active)::boolean AS deactivated
 FROM members WHERE id = @user_id FOR NO KEY UPDATE;
 

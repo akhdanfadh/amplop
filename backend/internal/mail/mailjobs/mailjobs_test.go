@@ -10,6 +10,7 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
 )
@@ -40,11 +41,15 @@ func TestListenedQueues(t *testing.T) {
 	// Only the kit's own queue, which keeps the listen set from being empty.
 	assert.Len(t, listened(Services{}), 1)
 	gmail, _ := syncServices(t, url)
-	gmail.OutgoingMessages = newFakeSends()
-	assert.Equal(t, []string{googleQueue, googleSendQueue}, listened(gmail))
+	// Built only: registering calls none of its methods.
+	gmail.OutgoingMessages = outgoingmessage.New(nil, gmail.Accounts, gmailClient(), microtime.Now)
+	assert.ElementsMatch(t, []string{googleQueue, googleSendQueue}, listened(gmail))
 	assert.Equal(t, []string{contentQueue}, listened(Services{ContentStore: &fakeContent{}}))
-	noGmail := connectedaccount.New(nil, nil, google.New(google.Settings{}, microtime.Now), microtime.Now)
-	assert.NotContains(t, listened(Services{Accounts: noGmail}), googleQueue)
+	noClient := google.New(google.Settings{}, microtime.Now)
+	noGmail := connectedaccount.New(nil, nil, noClient, microtime.Now)
+	withoutGmail := listened(Services{Accounts: noGmail, OutgoingMessages: outgoingmessage.New(nil, noGmail, noClient, microtime.Now)})
+	assert.NotContains(t, withoutGmail, googleQueue)
+	assert.NotContains(t, withoutGmail, googleSendQueue)
 	assert.Equal(t, []string{searchQueue}, listened(Services{SearchIndex: &fakeSearch{}}))
 	assert.Equal(t, []string{searchRebuildQueue}, listened(Services{SearchRebuild: &fakeRebuild{}}))
 	assert.Equal(t, []string{searchQueue, searchRebuildQueue},

@@ -122,7 +122,7 @@ func TestParseContentSubject(t *testing.T) {
 		{"tab", "Hello\tthere"},
 		{"NUL", "Hello\x00"},
 		{"C1 control", "Hello\u0085there"},
-		{"too long", strings.Repeat("é", maxSubjectLength+1)},
+		{"too long", strings.Repeat("é", MaxSubjectLength+1)},
 	}
 
 	for _, c := range cases {
@@ -137,7 +137,7 @@ func TestParseContentSubject(t *testing.T) {
 	}
 
 	longest := testContent()
-	longest.Subject = strings.Repeat("é", maxSubjectLength)
+	longest.Subject = strings.Repeat("é", MaxSubjectLength)
 	_, err := parseContent(longest)
 	require.NoError(t, err, "the limit counts characters, not bytes")
 }
@@ -152,7 +152,7 @@ func TestParseContentBody(t *testing.T) {
 		name, body string
 	}{
 		{"NUL", "Hello\x00there"},
-		{"too long", strings.Repeat("é", maxBodyLength+1)},
+		{"too long", strings.Repeat("é", MaxBodyLength+1)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -166,7 +166,7 @@ func TestParseContentBody(t *testing.T) {
 	}
 
 	longest := testContent()
-	longest.Body = strings.Repeat("é", maxBodyLength)
+	longest.Body = strings.Repeat("é", MaxBodyLength)
 	_, err = parseContent(longest)
 	require.NoError(t, err)
 }

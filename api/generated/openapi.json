@@ -2251,7 +2251,7 @@
         "additionalProperties": false,
         "properties": {
           "messages": {
-            "description": "The newest 50, newest first.",
+            "description": "At most 50: the outstanding ones first, then the rest, each newest first.",
             "items": {
               "$ref": "#/components/schemas/OutgoingMessageSummary"
             },
@@ -7254,7 +7254,7 @@
     },
     "/messages/{id}/replies": {
       "post": {
-        "description": "Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.",
+        "description": "Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.",
         "operationId": "replyToMessage",
         "parameters": [
           {
@@ -7577,7 +7577,7 @@
         ]
       },
       "post": {
-        "description": "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.",
+        "description": "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.",
         "operationId": "sendMessage",
         "parameters": [
           {
@@ -8047,7 +8047,7 @@
     },
     "/outgoing-messages/{id}/send-again": {
       "post": {
-        "description": "Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.",
+        "description": "Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.",
         "operationId": "sendMessageAgain",
         "parameters": [
           {

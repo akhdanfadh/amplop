@@ -52,57 +52,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// The emulator sends the message into Sent, and the check finds it there
-// by its X-Amplop-Message-Id from the position read before.
-func TestSendAndFind(t *testing.T) {
-	e, client := startEmulator(t)
-	code, verifier := consent(t, e, client, "alex@example.com")
-	grant, err := client.Exchange(t.Context(), code, verifier)
-	require.NoError(t, err)
-	token := grant.AccessToken
-
-	mailbox, err := client.Mailbox(t.Context(), token)
-	require.NoError(t, err)
-	assert.Equal(t, "alex@example.com", mailbox.Email)
-	assert.NotEmpty(t, mailbox.HistoryID)
-
-	sent, err := client.Send(t.Context(), token, rawMessage("<send-1@example.com>"), "")
-	require.NoError(t, err)
-	assert.NotEmpty(t, sent.ProviderMessageID)
-	assert.NotEmpty(t, sent.ProviderThreadID)
-
-	found, err := client.FindSent(t.Context(), token, mailbox.HistoryID, "<send-1@example.com>")
-	require.NoError(t, err)
-	assert.Equal(t, sent.ProviderMessageID, found.ProviderMessageID)
-	assert.Equal(t, sent.ProviderThreadID, found.ProviderThreadID)
-	// messages.send gives no time; the check reads Gmail's own.
-	assert.True(t, sent.At.IsZero())
-	assert.False(t, found.At.IsZero())
-
-	_, err = client.FindSent(t.Context(), token, mailbox.HistoryID, "<other@example.com>")
-	require.ErrorIs(t, err, outgoingmessage.ErrSentNotFound)
-}
-
-// The emulator sends a message with a thread into that thread, and one
-// without into a thread of its own.
-func TestSendThread(t *testing.T) {
-	e, client := startEmulator(t)
-	code, verifier := consent(t, e, client, "alex@example.com")
-	grant, err := client.Exchange(t.Context(), code, verifier)
-	require.NoError(t, err)
-	token := grant.AccessToken
-	first, err := client.Send(t.Context(), token, rawMessage("<thread-1@example.com>"), "")
-	require.NoError(t, err)
-
-	reply, err := client.Send(t.Context(), token, rawMessage("<thread-2@example.com>"), first.ProviderThreadID)
-	require.NoError(t, err)
-	other, err := client.Send(t.Context(), token, rawMessage("<thread-3@example.com>"), "")
-	require.NoError(t, err)
-
-	assert.Equal(t, first.ProviderThreadID, reply.ProviderThreadID)
-	assert.NotEqual(t, first.ProviderThreadID, other.ProviderThreadID)
-}
-
 // Each of Gmail's answers is sorted by what it says of the message
 // (Gmail's "Resolve errors" guide).
 func TestSendAnswers(t *testing.T) {
