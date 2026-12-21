@@ -1,0 +1,108 @@
+package identityapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/netip"
+	"strconv"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"amplop/internal/identity/registration"
+	"amplop/internal/identity/systememail"
+	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/emailaddress"
+)
+
+const (
+	registrationClosedType    = httpapi.ProblemPrefix + "registration-closed"
+	registrationThrottledType = httpapi.ProblemPrefix + "registration-throttled"
+)
+
+// registrationRequestStatus is the one answer every accepted request gets.
+type registrationRequestStatus string
+
+const registrationRequested registrationRequestStatus = "requested"
+
+// newRegistrationRequest is the request body.
+type newRegistrationRequest struct {
+	Email string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z are saved in lowercase."`
+}
+
+// registrationRequestInput combines the email with the resolved client
+// address.
+type registrationRequestInput struct {
+	Body newRegistrationRequest
+	addr netip.Addr
+}
+
+// Resolve fills the client address for throttling using Gin's proxy rules.
+// Huma calls it automatically after parsing the request, before the handler.
+func (in *registrationRequestInput) Resolve(ctx huma.Context) []error {
+	return httpapi.ClientAddr(ctx, &in.addr)
+}
+
+type registrationRequestResult struct {
+	Status registrationRequestStatus `json:"status" enum:"requested" doc:"The same for every accepted request, so it does not tell whether the email has an account."`
+}
+
+func registerRegistrationRequest(api *httpapi.API, handler registrationHandler) {
+	huma.Register(api.Public(), huma.Operation{
+		OperationID: "requestRegistrationLink",
+		Method:      http.MethodPost,
+		Path:        registrationLinksPath,
+		Summary:     "Send Registration Link",
+		Tags:        []string{tagRegistration},
+		Description: "An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. " +
+			"An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. " +
+			"One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.",
+		Responses: registrationRequestResponses(api),
+	}, handler.handleRequestRegistrationLink)
+}
+
+func (h registrationHandler) handleRequestRegistrationLink(ctx context.Context, in *registrationRequestInput) (*httpapi.Output[registrationRequestResult], error) {
+	if err := h.requests.Send(ctx, in.Body.Email, in.addr); err != nil {
+		return nil, registrationRequestProblem(err)
+	}
+	return httpapi.Data(registrationRequestResult{Status: registrationRequested}), nil
+}
+
+func registrationRequestResponses(api *httpapi.API) map[string]*huma.Response {
+	responses := api.ProblemResponses(http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway)
+
+	conflict := responses[strconv.Itoa(http.StatusConflict)]
+	conflict.Description = "Registration is closed, or paused until the system email settings pass a test."
+	conflict.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(registration.ErrClosed)
+
+	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
+	invalid.Description = "The email is not valid."
+	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"invalidEmail": {Value: registrationRequestProblem(emailaddress.ErrInvalid)},
+	}
+
+	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
+	throttled.Description = "This client, or everyone together, asked for too many registration emails recently."
+	throttled.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(registration.ErrThrottled)
+
+	badGateway := responses[strconv.Itoa(http.StatusBadGateway)]
+	badGateway.Description = "Sending failed or timed out. A link was saved and counts toward the limits; after a timeout the message may still arrive."
+	badGateway.Content[httpapi.ProblemContentType].Example = registrationRequestProblem(&systememail.SendError{})
+	return responses
+}
+
+func registrationRequestProblem(err error) error {
+	switch {
+	case errors.Is(err, emailaddress.ErrInvalid):
+		return httpapi.InvalidEmail("body.email")
+	case errors.Is(err, registration.ErrClosed):
+		return httpapi.NewProblem(http.StatusConflict, registrationClosedType, "Registration not open", "Registration is not open right now.")
+	case errors.Is(err, registration.ErrThrottled):
+		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, registrationThrottledType, "Too many registration requests", "Too many registration requests were made recently."), err)
+	}
+	// The server's reason stays in the log; it can name the username.
+	if _, ok := errors.AsType[*systememail.SendError](err); ok {
+		return emailNotSentProblem()
+	}
+	return err
+}
