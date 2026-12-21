@@ -57,7 +57,8 @@ type Record struct {
 }
 
 // StateChange is what [Storage.UpdateRegistration] saves: the state, and
-// when the administrator set it, which the audit event records.
+// when the administrator set it, which the audit event records. The zero
+// value saves nothing.
 type StateChange struct {
 	State State
 	At    time.Time
@@ -78,8 +79,9 @@ type Storage interface {
 	// UpdateRegistration locks the state, loads it, calls update, saves the
 	// state update returns, and records that actorID opened or closed
 	// registration at its time, all in one transaction. Closing also
-	// deletes every registration attempt and link. An error from update
-	// rolls back and is returned unchanged.
+	// deletes every registration attempt and link. A zero [StateChange]
+	// saves and records nothing. An error from update rolls back and is
+	// returned unchanged.
 	UpdateRegistration(ctx context.Context, actorID int64, update func(Record) (StateChange, error)) error
 }
 
@@ -106,9 +108,10 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 }
 
 // Save sets the state, records actorID as the administrator who set it, and
-// returns the settings. Every successful save is audited, even one that
-// changes nothing. Opening returns [ErrSystemEmailNotTested] while the system
-// email settings in use have not passed a test; closing always succeeds.
+// returns the settings. A save of the state already saved succeeds and saves
+// and records nothing. Otherwise opening returns [ErrSystemEmailNotTested]
+// while the system email settings in use have not passed a test; closing
+// always succeeds.
 //
 // DESIGN: Closing deletes every registration attempt and link, so no email or
 // client address is kept while registration stays closed. The cost: a link
@@ -120,10 +123,16 @@ func (s *Service) Save(ctx context.Context, actorID int64, state State) (Setting
 		return Settings{}, errState
 	}
 
-	// 2. Under the lock, refuse opening with untested system email, and
-	// save.
+	// 2. Under the lock, keep the state already saved, refuse opening with
+	// untested system email, or save.
 	var saved Record
 	err := s.storage.UpdateRegistration(ctx, actorID, func(current Record) (StateChange, error) {
+		saved = current
+		// The state asked for is already saved, so there is nothing to save
+		// or record, whatever the system email settings are now.
+		if current.State == state {
+			return StateChange{}, nil
+		}
 		if state == StateOpen && !slices.Contains(allowedActions(current), ActionOpen) {
 			return StateChange{}, ErrSystemEmailNotTested
 		}

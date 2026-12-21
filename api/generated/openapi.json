@@ -2557,7 +2557,7 @@
         "additionalProperties": false,
         "properties": {
           "allowedActions": {
-            "description": "What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing, e.g. closing registration already closed, is listed and succeeds without a change. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know.",
+            "description": "What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing succeeds without a change: closing registration already closed, which is listed, and opening registration already opened, which is not listed while it is paused. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know.",
             "items": {
               "enum": [
                 "open",
@@ -9153,7 +9153,7 @@
         ]
       },
       "put": {
-        "description": "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.",
+        "description": "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.",
         "operationId": "saveRegistrationSettings",
         "requestBody": {
           "content": {

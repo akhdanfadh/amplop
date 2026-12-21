@@ -40,7 +40,8 @@ func (db *DB) ReadRegistration(ctx context.Context) (registration.Record, error)
 // UpdateRegistration saves the state update returns for the current
 // registration state and whether system email passed a test, and records
 // actorID as the administrator who set it, in one transaction. Closing also
-// deletes every registration attempt and link.
+// deletes every registration attempt and link. A zero change saves and
+// records nothing.
 func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func(registration.Record) (registration.StateChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -63,6 +64,9 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		change, err := update(registration.Record{State: registrationState(open), SystemEmailTested: tested})
 		if err != nil {
 			return err
+		}
+		if change.State == "" {
+			return nil
 		}
 
 		// 4. Save the state.

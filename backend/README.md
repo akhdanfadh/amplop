@@ -1445,10 +1445,11 @@ use passed a test, the same rule `PUT` refuses through.
 
 - Opening needs system email settings that passed a test message;
   otherwise it answers 409 `system-email-not-tested`. Closing always
-  works.
-- Every save records `registration-opened` or `registration-closed` with
-  the administrator as `actor_user_id` and no target, even a save that
-  changes nothing.
+  works. A save of the state already saved succeeds and changes nothing,
+  also an open while paused.
+- A save that changes the state records `registration-opened` or
+  `registration-closed` with the administrator as `actor_user_id` and no
+  target.
 - Saving new system email settings, or a failed test, clears their tested
   time. Registration then reports `paused`: still open, but no visitor can
   register until a test passes. Nothing closes it behind the administrator's back.

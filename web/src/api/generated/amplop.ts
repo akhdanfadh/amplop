@@ -3480,7 +3480,7 @@ export const getSaveRegistrationSettingsUrl = () => {
 }
 
 /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.
+ * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
  * @summary Save Registration Settings
  */
 export const saveRegistrationSettings = async (newRegistrationSettings: NewRegistrationSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationSettings> => {
@@ -3534,7 +3534,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveRegistrationSettingsMutationVariables = {data: NewRegistrationSettings}
 
     /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.
+ * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
  * @summary Save Registration Settings
  */
 export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,

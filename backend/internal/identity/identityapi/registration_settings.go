@@ -17,7 +17,7 @@ type registrationSettings struct {
 	SystemEmailTested bool                `json:"systemEmailTested" doc:"Whether the system email settings in use passed a test, which opening registration needs."`
 	// Listed here, so every client offers only what the service accepts
 	// instead of restating its rule (AGENTS.md, "API contract").
-	AllowedActions []registration.Action `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing, e.g. closing registration already closed, is listed and succeeds without a change. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know."`
+	AllowedActions []registration.Action `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing succeeds without a change: closing registration already closed, which is listed, and opening registration already opened, which is not listed while it is paused. A listed action can still be refused when the settings changed since this read. Clients ignore values they don't know."`
 }
 
 // TransformSchema lists allowedActions' values from [registration.Actions].
@@ -76,7 +76,7 @@ func registerRegistrationSave(api *httpapi.API, handler registrationHandler) {
 		Path:        registrationSettingsPath,
 		Summary:     "Save Registration Settings",
 		Tags:        []string{tagRegistration},
-		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.",
+		Description: "Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.",
 		Responses:   registrationSaveResponses(api),
 	}, handler.handleSaveRegistration)
 }
