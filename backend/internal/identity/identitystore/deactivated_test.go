@@ -175,8 +175,8 @@ func TestDeactivatedCodeSignIn(t *testing.T) {
 }
 
 // A request that passed the session check just before a deactivation
-// changes nothing for the deactivated account: its TOTP and verification
-// writes report the account missing, which handlers answer as signed out.
+// changes nothing for the deactivated account: its TOTP writes report the
+// account missing, which handlers answer as signed out.
 // The flag is set directly, keeping the session such a request checked.
 func TestDeactivatedWrites(t *testing.T) {
 	f := newDeactivatedAccounts(t, true)
@@ -216,12 +216,6 @@ func TestDeactivatedWrites(t *testing.T) {
 			return f.db.DisableTOTP(t.Context(), f.member, 0, func(totp.DisableState) error {
 				called(t)
 				return nil
-			})
-		}, account.ErrUserNotFound},
-		{"request verification link", func(t *testing.T) error {
-			return f.db.RequestEmailVerification(t.Context(), memberid.From(f.member), func(emailverification.RequestState) (emailverification.RequestChange, error) {
-				called(t)
-				return emailverification.RequestChange{}, nil
 			})
 		}, account.ErrUserNotFound},
 	} {

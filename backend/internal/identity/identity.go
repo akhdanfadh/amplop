@@ -73,10 +73,13 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
 	setups := setup.New(db, sessions, throttle, setupToken, now)
+	// One service for both: it sends with the request's mail timeout, and
+	// its cleanup, the only method a job calls, sends nothing.
+	verification := emailverification.New(db, systemMail, publicURL, now)
 
 	return &Area{
 		api: identityapi.Services{
-			EmailVerification:       emailverification.New(db, systemMail, publicURL, now),
+			EmailVerification:       verification,
 			Members:                 members.New(db, now),
 			SystemEmail:             systemMail,
 			Registration:            registration.NewService(db, now),
@@ -94,7 +97,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			Now:                     now,
 		},
 		jobs: identityjobs.Services{
-			EmailVerificationCleanup:    emailverification.NewCleanup(db, now),
+			EmailVerification:           verification,
 			RegistrationCleanup:         registration.NewCleanup(db, now),
 			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),

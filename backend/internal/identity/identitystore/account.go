@@ -54,3 +54,19 @@ func lockUser(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (l
 		DeactivatedAt: row.DeactivatedAt,
 	}, nil
 }
+
+// lockActiveUser locks the row of the member with userID as [lockUser]
+// does, and returns [account.ErrUserNotFound] for a deactivated account
+// too.
+func lockActiveUser(ctx context.Context, queries *sqlc.Queries, userID memberid.ID) (account.User, error) {
+	locked, err := lockUser(ctx, queries, userID)
+	if err != nil {
+		return account.User{}, err
+	}
+	// A deactivated member is signed out, so what a member does for their
+	// own account finds none.
+	if locked.DeactivatedAt != nil {
+		return account.User{}, account.ErrUserNotFound
+	}
+	return locked.User, nil
+}

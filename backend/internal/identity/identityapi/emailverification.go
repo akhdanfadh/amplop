@@ -12,20 +12,13 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/util/memberid"
-	"amplop/internal/util/sensitive"
 )
 
-type emailVerificationService interface {
-	Request(ctx context.Context, memberID memberid.ID) (string, error)
-	Redeem(ctx context.Context, secret sensitive.Text) error
-}
-
 type emailVerificationHandler struct {
-	service emailVerificationService
+	service *emailverification.Service
 }
 
-func registerEmailVerification(api *httpapi.API, service emailVerificationService) {
+func registerEmailVerification(api *httpapi.API, service *emailverification.Service) {
 	handler := emailVerificationHandler{service: service}
 
 	registerEmailVerificationRequest(api, handler)

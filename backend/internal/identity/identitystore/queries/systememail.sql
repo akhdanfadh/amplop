@@ -31,9 +31,6 @@ UPDATE system_email SET tested_at = @tested_at
     -- A save since the read changed the revision, so this matches no row.
     WHERE revision = @revision;
 
--- name: HasSystemEmail :one
-SELECT EXISTS (SELECT 1 FROM system_email);
-
 -- name: LockSystemEmailTested :one
 -- Run after LockRegistration, as its own statement: one statement's subquery
 -- keeps the tested time from before a lock wait. Holding the row until commit

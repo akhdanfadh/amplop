@@ -18,44 +18,43 @@ import (
 )
 
 // RequestEmailVerification implements [emailverification.Storage.RequestEmailVerification].
-func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(emailverification.RequestState) (emailverification.RequestChange, error)) error {
+func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(emailverification.RequestState) (emailverification.Link, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user.
-		user, err := queries.LockEmailVerificationUser(ctx, memberID.Int64())
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || user.Deactivated {
-			return account.ErrUserNotFound
-		}
+		// 1. Lock the member's row, so the member's requests and redeems take
+		// turns: the limits count every link, and no link is saved for an
+		// account a redeem verified or a deactivation signed out meanwhile.
+		user, err := lockActiveUser(ctx, queries, memberID)
 		if err != nil {
-			return fmt.Errorf("lock email verification user: %w", err)
+			return err
 		}
 
-		// 2. Read the user's link times and whether system email is set up.
+		// 2. Read what create decides from.
+		verified, err := queries.ReadUserEmailVerified(ctx, memberID.Int64())
+		if err != nil {
+			return fmt.Errorf("read email verified: %w", err)
+		}
 		createdAt, err := queries.ListEmailVerificationLinkTimes(ctx, memberID.Int64())
 		if err != nil {
 			return fmt.Errorf("read email verification link times: %w", err)
 		}
-		configured, err := queries.HasSystemEmail(ctx)
+		settings, err := readSystemEmail(ctx, queries)
 		if err != nil {
-			return fmt.Errorf("read system email: %w", err)
+			return err
 		}
 
-		// 3. Let create accept or refuse.
-		change, err := create(emailverification.RequestState{
+		// 3. Let create accept or refuse, and save its link for the locked
+		// account.
+		link, err := create(emailverification.RequestState{
 			Email:          user.Email,
-			Verified:       user.EmailVerifiedAt != nil,
-			MailConfigured: configured,
+			Verified:       verified,
+			SystemEmail:    settings,
 			LinksCreatedAt: createdAt,
 		})
 		if err != nil {
 			return err
 		}
-
-		// 4. Save the link. The locked user owns it, whatever create put in
-		// it.
-		link := change.Link
 		if err := queries.InsertEmailVerificationLink(ctx, sqlc.InsertEmailVerificationLinkParams{
 			TokenHash: link.TokenHash[:],
 			UserID:    memberID.Int64(),
@@ -76,7 +75,8 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Find the link's user.
+		// 1. Find the link's account, without a lock: the account's row is
+		// locked before any row the account owns.
 		found, err := queries.ReadEmailVerificationLink(ctx, hash[:])
 		if errors.Is(err, pgx.ErrNoRows) {
 			return emailverification.ErrLinkInvalid
@@ -85,20 +85,20 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			return fmt.Errorf("read email verification link: %w", err)
 		}
 
-		// 2. Lock the user.
-		user, err := queries.LockEmailVerificationUser(ctx, found.UserID)
-		// Deleting the user while this waited also deleted the link.
-		// Deactivating deletes links too, so the flag check only guards
-		// against a link that somehow outlived it.
-		if errors.Is(err, pgx.ErrNoRows) || user.Deactivated {
+		// 2. Lock the account's row, as a request and a deactivation do. A
+		// deactivation through the API deletes the links; one written in the
+		// database leaves them, and they verify nothing while it lasts.
+		memberID := memberid.From(found.UserID)
+		user, err := lockActiveUser(ctx, queries, memberID)
+		if errors.Is(err, account.ErrUserNotFound) {
 			return emailverification.ErrLinkInvalid
 		}
 		if err != nil {
-			return fmt.Errorf("lock email verification user: %w", err)
+			return err
 		}
 
-		// 3. Read the link again: another redeem of this user may have deleted
-		// it while this one waited for the lock.
+		// 3. Read the link again: another redeem of this account may have
+		// deleted it while this one waited for the lock.
 		row, err := queries.ReadEmailVerificationLink(ctx, hash[:])
 		if errors.Is(err, pgx.ErrNoRows) {
 			return emailverification.ErrLinkInvalid
@@ -106,18 +106,21 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 		if err != nil {
 			return fmt.Errorf("read email verification link: %w", err)
 		}
+		verified, err := queries.ReadUserEmailVerified(ctx, memberID.Int64())
+		if err != nil {
+			return fmt.Errorf("read email verified: %w", err)
+		}
 
 		// 4. Let redeem accept or refuse.
 		change, err := redeem(emailverification.RedeemState{
 			Link: emailverification.Link{
 				TokenHash: hash,
-				UserID:    row.UserID,
 				Email:     row.Email,
 				CreatedAt: row.CreatedAt.UTC(),
 				ExpiresAt: row.ExpiresAt.UTC(),
 			},
 			Email:    user.Email,
-			Verified: user.EmailVerifiedAt != nil,
+			Verified: verified,
 		})
 		if err != nil {
 			return err
@@ -146,9 +149,7 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 	})
 }
 
-// DeleteExpiredEmailVerificationLinks deletes up to limit links of any user
-// expiring at or before expiredBy, skipping links another transaction
-// holds, and returns how many it deleted.
+// DeleteExpiredEmailVerificationLinks implements [emailverification.Storage.DeleteExpiredEmailVerificationLinks].
 func (db *DB) DeleteExpiredEmailVerificationLinks(ctx context.Context, expiredBy time.Time, limit int) (int, error) {
 	deleted, err := sqlc.New(db.pool).DeleteExpiredEmailVerificationLinkBatch(ctx, sqlc.DeleteExpiredEmailVerificationLinkBatchParams{
 		ExpiredBy: expiredBy, BatchSize: int32(min(limit, math.MaxInt32)),

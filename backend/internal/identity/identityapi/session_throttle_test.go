@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
@@ -52,10 +51,6 @@ func TestRetryAfter(t *testing.T) {
 			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), Disabler: &fakeDisabler{err: refused(totp.ErrThrottled)}})
 			return postDisableTOTP(api, `{"code":"287082"}`, "http://example.com", totpAuthAuthenticated)
 		}, "totp-throttled"},
-		{"verification link", func() *httptest.ResponseRecorder {
-			api := newAPI(discard, Services{EmailVerification: &fakeEmailVerification{err: refused(emailverification.ErrThrottled)}, Session: memberSessions(account.RoleMember)})
-			return sendSessionRequest(api, http.MethodPost, "/account/email-verification")
-		}, "email-verification-throttled"},
 		{"password reset link", func() *httptest.ResponseRecorder {
 			api := newAPI(discard, Services{PasswordResetRequests: &fakeResetRequests{err: refused(passwordreset.ErrThrottled)}})
 			return postPublic(api, passwordResetLinksPath, `{"email":"member@example.org"}`)

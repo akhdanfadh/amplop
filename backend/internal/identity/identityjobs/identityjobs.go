@@ -13,6 +13,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/infra/dbosutil"
 )
@@ -26,7 +27,7 @@ const emailQueue = "amplop.email"
 // identity fills it, beside identityapi.Services. A nil field leaves its
 // job out, e.g. in tests.
 type Services struct {
-	EmailVerificationCleanup    expired
+	EmailVerification           *emailverification.Service
 	RegistrationCleanup         expired
 	PasswordResetCleanup        expired
 	PasswordResetAttemptCleanup expired
@@ -36,7 +37,7 @@ type Services struct {
 }
 
 // expired deletes one bounded batch of a feature's expired rows, e.g.
-// emailverification.Cleanup.
+// registration.Cleanup.
 type expired interface {
 	// DeleteExpired returns how many rows it deleted and whether more may
 	// remain.
@@ -58,7 +59,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	if err := addRegistrationCleanup(w, services.RegistrationCleanup); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
-	if err := addEmailVerificationCleanup(w, services.EmailVerificationCleanup); err != nil {
+	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addResetAttemptCleanup(w, services.PasswordResetAttemptCleanup); err != nil {

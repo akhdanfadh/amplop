@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
@@ -34,7 +35,7 @@ const (
 // no request calls them, e.g. in a test of one feature's operations:
 // registering an operation calls none of them.
 type Services struct {
-	EmailVerification       emailVerificationService
+	EmailVerification       *emailverification.Service
 	Members                 *members.Service
 	SystemEmail             *systememail.Service
 	Registration            registrationService

@@ -2913,11 +2913,13 @@ every feature of the area, for `server` to mount.
   connection pool, the migrations, audit events, a session's advisory
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
-- A feature can use another feature through an interface it declares:
-  `emailverification` sends through a `mailer` interface, which
-  `identity.New` fills with `*systememail.Service`. A feature may
-  import another's plain rules directly: `registration` uses
-  `account.ValidatePassword` and `account.User`.
+- A feature uses another feature through its `*Service`, or through an
+  interface it declares: `emailverification` sends through the
+  `*systememail.Service` that `identity.New` hands it, and `registration`
+  and `passwordreset` through their own `mailer`, which `identity.New`
+  fills with a `*systememail.Service`. A feature may import another's
+  plain rules directly: `registration` uses `account.ValidatePassword`
+  and `account.User`.
 - `account` holds what the identity features share about one account:
   `User`, `Role`, the stored credentials and their check, and the
   password rule. `members`, `setup`, and `recovery` are features of their
@@ -2972,7 +2974,7 @@ every feature of the area, for `server` to mount.
   call features through their `Services`, which the area's own package
   fills in `New`, each with a feature's `*Service`, e.g.
   `*recovery.Service`, or an interface the jobs package declares, e.g.
-  for `emailverification.Cleanup`.
+  for `registration.Cleanup`.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and
@@ -3118,19 +3120,20 @@ resumes at the first step without one. The rules every job follows:
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
 
-1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
+1. The feature: a method on the feature's `Service` that deletes one
    batch and returns how many and whether more may remain, as
-   `internal/identity/emailverification/cleanup.go` does.
+   `emailverification.Service.DeleteExpiredLinks` does.
 2. The area's database package: a query deleting up to a batch of
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. The area's jobs package: a field in `Services`, and one `AddCleanup`
-   call in the feature's file, called from `Register`, as
-   `identityjobs/emailverification.go` has, with a name that stays fixed
-   and an interval, hourly or daily, with the reason for it.
+3. The area's jobs package: a field in `Services` for the feature's
+   `*Service`, and one `AddCleanup` call in the feature's file, called
+   from `Register`, as `identityjobs/emailverification.go` has, with a
+   name that stays fixed and an interval, hourly or daily, with the
+   reason for it.
 4. The area's own package, e.g. `internal/identity/identity.go`: set the
-   field to the feature's `Cleanup` in `New`.
+   field to the feature's service in `New`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 

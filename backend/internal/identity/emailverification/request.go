@@ -48,13 +48,8 @@ var (
 type RequestState struct {
 	Email          string
 	Verified       bool
-	MailConfigured bool        // system email settings are saved
-	LinksCreatedAt []time.Time // creation times of the user's saved links
-}
-
-// RequestChange is the [Link] to save.
-type RequestChange struct {
-	Link Link
+	SystemEmail    *systememail.Record // nil: no settings are saved
+	LinksCreatedAt []time.Time         // creation times of the user's saved links
 }
 
 // Request saves a verification link for memberID's current address and emails
@@ -69,27 +64,30 @@ func (s *Service) Request(ctx context.Context, memberID memberid.ID) (string, er
 	// the send fails after the server accepted it.
 	secret, hash := randomsecret.New()
 	var link Link
-	err := s.storage.RequestEmailVerification(ctx, memberID, func(state RequestState) (RequestChange, error) {
+	err := s.storage.RequestEmailVerification(ctx, memberID, func(state RequestState) (Link, error) {
 		// Read under the user's lock, so a request that waited counts from now.
 		now := s.now().UTC()
 		wait := attemptlimit.Wait(state.LinksCreatedAt, now, shortLimit, longLimit)
 		switch {
 		case state.Verified:
-			return RequestChange{}, ErrAlreadyVerified
+			return Link{}, ErrAlreadyVerified
 		case wait > 0:
-			return RequestChange{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
-		case !state.MailConfigured:
-			return RequestChange{}, systememail.ErrNotConfigured
+			return Link{}, &attemptlimit.Error{Err: ErrThrottled, Wait: wait}
 		}
-		link = Link{TokenHash: hash, UserID: memberID.Int64(), Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}
-		return RequestChange{Link: link}, nil
+		// The settings are checked before the link is saved: a link no send
+		// can follow would only use up the account's limits.
+		if _, err := systememail.CheckSettings(state.SystemEmail, false); err != nil {
+			return Link{}, err
+		}
+		link = Link{TokenHash: hash, Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}
+		return link, nil
 	})
 	if err != nil {
 		return "", err
 	}
 
 	// 2. Send the link.
-	if _, err := s.mailer.Send(ctx, systememail.Outgoing{
+	if _, err := s.mail.Send(ctx, systememail.Outgoing{
 		Purpose: messagePurpose,
 		To:      link.Email,
 		Subject: messageSubject,
@@ -107,8 +105,10 @@ func (s *Service) messageBody(secret sensitive.Text) sensitive.Text {
 	link.Path = "/verify-email"
 	// The secret goes in the fragment, which browsers never send to a
 	// server, so it stays out of request logs, proxies, and Referer headers.
-	// The web app finds it by the name secret= and takes it out of the
-	// address at start, leaving any other fragment.
+	// It still sits in the email, in the browser's history, and with any
+	// service that rewrites links in mail. The web app finds it by the name
+	// secret= and takes it out of the address at start, leaving any other
+	// fragment.
 	link.Fragment = "secret=" + secret.Reveal()
 	return sensitive.NewText("Someone asked amplop at " + s.publicURL.String() + " to verify this email address.\n\n" +
 		"To verify it, open this link and select Verify email:\n\n" +

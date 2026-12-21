@@ -50,6 +50,9 @@ func (s *Service) Redeem(ctx context.Context, secret sensitive.Text) error {
 		if !state.Link.ExpiresAt.After(now) || state.Link.Email != state.Email {
 			return RedeemChange{}, ErrLinkInvalid
 		}
+		// Verifying deletes the account's links, so only an account marked
+		// verified some other way, e.g. in the database, still has one. It
+		// keeps its verified time and gets no second event.
 		if state.Verified {
 			return RedeemChange{}, nil
 		}

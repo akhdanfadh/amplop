@@ -167,6 +167,19 @@ func (q *Queries) ReadUserCredentials(ctx context.Context, email string) (ReadUs
 	return i, err
 }
 
+const readUserEmailVerified = `-- name: ReadUserEmailVerified :one
+SELECT (email_verified_at IS NOT NULL)::boolean AS verified FROM users WHERE id = $1
+`
+
+// Whether the account's address is verified. Run after LockUser, as its
+// own statement, so it reads the row as the lock holds it.
+func (q *Queries) ReadUserEmailVerified(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, readUserEmailVerified, userID)
+	var verified bool
+	err := row.Scan(&verified)
+	return verified, err
+}
+
 const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :exec
 UPDATE users SET deactivated_at = $1 WHERE id = $2
 `

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
@@ -64,9 +63,6 @@ func TestCleanupLinks(t *testing.T) {
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
 		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
-		`INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
-		SELECT decode(hash, 'hex'), (SELECT id FROM users), 'member@example.org', expires_at - interval '24 hours', expires_at
-		FROM (VALUES ('01', $1::timestamptz - interval '1 hour'), ('02', $1 - interval '2 hours'), ('03', $1 - interval '59 minutes'), ('06', $1 + interval '1 second')) AS v(hash, expires_at)`,
 		`INSERT INTO registration_links (token_hash, email, created_at, expires_at)
 		SELECT decode(hash, 'hex'), 'visitor@example.org', expires_at - interval '24 hours', expires_at
 		FROM (VALUES ('04', $1::timestamptz - interval '1 hour'), ('05', $1 - interval '30 minutes')) AS v(hash, expires_at)`,
@@ -86,7 +82,6 @@ func TestCleanupLinks(t *testing.T) {
 
 	clock := func() time.Time { return now }
 	worker := cleanupWorker(t, url, Services{
-		EmailVerificationCleanup:    emailverification.NewCleanup(db, clock),
 		RegistrationCleanup:         registration.NewCleanup(db, clock),
 		PasswordResetCleanup:        passwordreset.NewCleanup(db, clock),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, clock),
@@ -95,7 +90,7 @@ func TestCleanupLinks(t *testing.T) {
 	// When each cleanup runs twice.
 	runEach := func() map[string]int {
 		deleted := map[string]int{}
-		for _, name := range []string{"email-verification-links", "registration-links", "password-reset-links", "password-reset-attempts"} {
+		for _, name := range []string{"registration-links", "password-reset-links", "password-reset-attempts"} {
 			n, err := triggerCleanup(t, worker, name)
 			require.NoError(t, err)
 			deleted[name] = n
@@ -108,19 +103,18 @@ func TestCleanupLinks(t *testing.T) {
 	// Then the first deletes the links past the grace and the second
 	// nothing.
 	assert.Equal(t, map[string]int{
-		"email-verification-links": 2, "registration-links": 1,
+		"registration-links":   1,
 		"password-reset-links": 1, "password-reset-attempts": 1,
 	}, first)
 	assert.Equal(t, map[string]int{
-		"email-verification-links": 0, "registration-links": 0,
+		"registration-links":   0,
 		"password-reset-links": 0, "password-reset-attempts": 0,
 	}, second)
-	rows, err := conn.Query(t.Context(), `SELECT encode(token_hash, 'hex') FROM email_verification_links
-		UNION ALL SELECT encode(token_hash, 'hex') FROM registration_links
+	rows, err := conn.Query(t.Context(), `SELECT encode(token_hash, 'hex') FROM registration_links
 		UNION ALL SELECT encode(token_hash, 'hex') FROM password_reset_links
 		UNION ALL SELECT client_prefix FROM password_reset_attempts ORDER BY 1`)
 	require.NoError(t, err)
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
-	assert.Equal(t, []string{"03", "05", "06", "08", "within the hour"}, left)
+	assert.Equal(t, []string{"05", "08", "within the hour"}, left)
 }
