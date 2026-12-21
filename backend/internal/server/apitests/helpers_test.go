@@ -1,10 +1,14 @@
 package apitests
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime/quotedprintable"
 	"net/http"
+	netmail "net/mail"
 	"strconv"
 	"strings"
 	"testing"
@@ -445,4 +449,111 @@ var googleSeed = googleemulator.Seed{
 		ID: "m1", Mailbox: "alex@example.com", From: "Blair <blair@example.com>",
 		Subject: "Hello", Body: "Hi Alex", HTML: "<p>Hi Alex</p>",
 	}},
+}
+
+// outgoingMessagesPath is where outgoing messages are sent and read.
+const outgoingMessagesPath = "/api/v0/outgoing-messages"
+
+// outgoingMessage is what a test reads of an outgoing message, listed or
+// read alone, Body then empty.
+type outgoingMessage struct {
+	ID                 uuid.UUID
+	ConnectedAccountID int64 `json:"connectedAccountId"`
+	From               string
+	To, Cc, Bcc        []string
+	Subject            string
+	Body               string
+	Status             string
+	Failure            *string
+	SentAgainAs        *uuid.UUID `json:"sentAgainAs"`
+	DismissedAt        *time.Time `json:"dismissedAt"`
+	Outstanding        bool
+	Reply              bool
+	CreatedAt          time.Time  `json:"createdAt"`
+	SentAt             *time.Time `json:"sentAt"`
+	AllowedActions     []string   `json:"allowedActions"`
+}
+
+// outgoingOf returns the message raw, an answer's body, holds.
+func outgoingOf(t testing.TB, raw []byte) outgoingMessage {
+	t.Helper()
+	var answer struct{ Data outgoingMessage }
+	require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
+	return answer.Data
+}
+
+// readOutgoing returns client's outgoing message id as api gives it.
+func readOutgoing(t testing.TB, api *servertest.Copy, client *http.Client, id uuid.UUID) outgoingMessage {
+	t.Helper()
+	var answer struct{ Data outgoingMessage }
+	getJSON(t, client, api.URL.JoinPath(outgoingMessagesPath, id.String()).String(), http.StatusOK, &answer)
+	return answer.Data
+}
+
+// listOutgoing returns client's outgoing messages as api lists them.
+func listOutgoing(t testing.TB, api *servertest.Copy, client *http.Client) []outgoingMessage {
+	t.Helper()
+	var answer struct {
+		Data struct{ Messages []outgoingMessage }
+	}
+	getJSON(t, client, api.URL.JoinPath(outgoingMessagesPath).String(), http.StatusOK, &answer)
+	return answer.Data.Messages
+}
+
+// postKeyed sends body as JSON to path at api with client, under the
+// Idempotency-Key key unless empty, and returns the answer's status and
+// body.
+func postKeyed(t testing.TB, api *servertest.Copy, client *http.Client, path, key, body string) (int, []byte) {
+	t.Helper()
+	request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(path).String(), body)
+	if key != "" {
+		request.Header.Set("Idempotency-Key", key)
+	}
+	return sendRequest(t, client, request)
+}
+
+// draftBody returns a Send Message body from account to blair@example.com
+// with subject.
+func draftBody(account int64, subject string) string {
+	return `{"connectedAccountId":` + strconv.FormatInt(account, 10) + `,"to":["blair@example.com"],"cc":[],"bcc":[],"subject":"` + subject + `","body":"Hi Blair"}`
+}
+
+// savedSends returns how many outgoing messages and send attempts the
+// deployment's database holds, for anyone.
+func savedSends(t testing.TB, deployment *servertest.Deployment) (int64, int64) {
+	t.Helper()
+	var messages, attempts int64
+	require.NoError(t, deployment.DB.QueryRow(t.Context(),
+		"SELECT (SELECT count(*) FROM outgoing_messages), (SELECT count(*) FROM send_attempts)").Scan(&messages, &attempts))
+	return messages, attempts
+}
+
+// sentMail is a message in a mailbox's Sent at Gmail, as a mail app reads
+// it.
+type sentMail struct {
+	ID       string
+	ThreadID string
+	Header   netmail.Header
+	Body     string
+}
+
+// sentAt returns the messages in Sent of the mailbox a mail app reaches
+// with mailbox.
+func sentAt(t testing.TB, mailbox *gmail.Service) []sentMail {
+	t.Helper()
+	list, err := mailbox.Users.Messages.List("me").LabelIds("SENT").Do()
+	require.NoError(t, err)
+	var sent []sentMail
+	for _, listed := range list.Messages {
+		message, err := mailbox.Users.Messages.Get("me", listed.Id).Format("raw").Do()
+		require.NoError(t, err)
+		raw, err := base64.URLEncoding.DecodeString(message.Raw)
+		require.NoError(t, err)
+		parsed, err := netmail.ReadMessage(bytes.NewReader(raw))
+		require.NoError(t, err)
+		body, err := io.ReadAll(quotedprintable.NewReader(parsed.Body))
+		require.NoError(t, err)
+		sent = append(sent, sentMail{ID: message.Id, ThreadID: message.ThreadId, Header: parsed.Header, Body: string(body)})
+	}
+	return sent
 }

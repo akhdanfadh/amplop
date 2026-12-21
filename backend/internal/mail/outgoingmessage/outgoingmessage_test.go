@@ -728,36 +728,87 @@ func TestOutstanding(t *testing.T) {
 	}
 }
 
+// Which actions a message lists, for every status, sent again or
+// dismissed or not, with its sending account usable, needing a reconnect,
+// holding a token no key opens, or gone, and with Gmail set up or not.
 func TestAllowedActions(t *testing.T) {
 	copyID := uuid.New()
-	dismissed := createNow
+	dismissedAt := time.Date(2026, 11, 9, 10, 30, 0, 0, time.UTC)
 	usable := connectedaccount.Account{Status: connectedaccount.StatusUsable}
 	stale := connectedaccount.Account{Status: connectedaccount.StatusNeedsReconnect}
 	unreadable := connectedaccount.Account{Status: connectedaccount.StatusTokenUnreadable}
 	tests := []struct {
 		name    string
 		message Message
+		// account is the sending account as read now; the zero value once a
+		// disconnect deleted it.
+		account connectedaccount.Account
 		offered bool
 		want    []Action
 	}{
-		{"waiting", Message{Status: StatusWaiting, Account: usable}, true, nil},
-		{"sending", Message{Status: StatusSending, Account: usable}, true, nil},
-		{"sent", Message{Status: StatusSent, Account: usable}, true, nil},
-		{"failed", Message{Status: StatusFailed, Failure: FailureRefused, Account: usable}, true, []Action{ActionSendAgain, ActionDismiss}},
-		{"unknown", Message{Status: StatusUnknown, Account: usable}, true, []Action{ActionSendAgain, ActionDismiss}},
-		{"Gmail not set up", Message{Status: StatusFailed, Failure: FailureGaveUp, Account: usable}, false, []Action{ActionDismiss}},
-		{"account needs reconnecting", Message{Status: StatusFailed, Failure: FailureNeedsReconnect, Account: stale}, true, []Action{ActionDismiss}},
-		{"account's token unreadable", Message{Status: StatusFailed, Failure: FailureTokenUnreadable, Account: unreadable}, true, []Action{ActionDismiss}},
-		{"account disconnected", Message{Status: StatusUnknown}, true, []Action{ActionDismiss}},
-		{"sent again", Message{Status: StatusUnknown, SentAgainAs: &copyID, Account: usable}, true, []Action{ActionSendAgain}},
-		{"sent again, account needs reconnecting", Message{Status: StatusFailed, SentAgainAs: &copyID, Account: stale}, true, []Action{ActionSendAgain}},
-		{"sent again, Gmail not set up", Message{Status: StatusFailed, SentAgainAs: &copyID, Account: usable}, false, nil},
-		{"dismissed", Message{Status: StatusFailed, Failure: FailureRefused, DismissedAt: &dismissed, Account: usable}, true, []Action{ActionSendAgain}},
-		{"dismissed, Gmail not set up", Message{Status: StatusUnknown, DismissedAt: &dismissed, Account: usable}, false, nil},
+		{name: "waiting", message: Message{Status: StatusWaiting}, account: usable, offered: true, want: nil},
+		{name: "sending", message: Message{Status: StatusSending}, account: usable, offered: true, want: nil},
+		{name: "sent", message: Message{Status: StatusSent}, account: usable, offered: true, want: nil},
+		{name: "failed", message: Message{Status: StatusFailed, Failure: FailureRefused}, account: usable, offered: true, want: []Action{ActionSendAgain, ActionDismiss}},
+		{name: "unknown", message: Message{Status: StatusUnknown}, account: usable, offered: true, want: []Action{ActionSendAgain, ActionDismiss}},
+		{name: "Gmail not set up", message: Message{Status: StatusFailed, Failure: FailureGaveUp}, account: usable, offered: false, want: []Action{ActionDismiss}},
+		{name: "account needs reconnecting", message: Message{Status: StatusFailed, Failure: FailureNeedsReconnect}, account: stale, offered: true, want: []Action{ActionDismiss}},
+		{name: "account's token unreadable", message: Message{Status: StatusFailed, Failure: FailureTokenUnreadable}, account: unreadable, offered: true, want: []Action{ActionDismiss}},
+		{name: "account disconnected", message: Message{Status: StatusUnknown}, account: connectedaccount.Account{}, offered: true, want: []Action{ActionDismiss}},
+		{name: "sent again", message: Message{Status: StatusUnknown, SentAgainAs: &copyID}, account: usable, offered: true, want: []Action{ActionSendAgain}},
+		{name: "sent again, account needs reconnecting", message: Message{Status: StatusFailed, SentAgainAs: &copyID}, account: stale, offered: true, want: []Action{ActionSendAgain}},
+		{name: "sent again, Gmail not set up", message: Message{Status: StatusFailed, SentAgainAs: &copyID}, account: usable, offered: false, want: nil},
+		{name: "dismissed", message: Message{Status: StatusFailed, Failure: FailureRefused, DismissedAt: &dismissedAt}, account: usable, offered: true, want: []Action{ActionSendAgain}},
+		{name: "dismissed, Gmail not set up", message: Message{Status: StatusUnknown, DismissedAt: &dismissedAt}, account: usable, offered: false, want: nil},
+		{name: "waiting, Gmail not set up", message: Message{Status: StatusWaiting}, account: usable, offered: false, want: nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.want, test.message.AllowedActions(test.offered))
+			message := test.message
+			message.Account = test.account
+
+			assert.Equal(t, test.want, message.AllowedActions(test.offered))
+		})
+	}
+}
+
+// Each window refuses the attempt past its limit, saying how long until
+// the earliest attempt it counts leaves it; under both, the message is
+// built from the sender, dated now.
+func TestNewMessageThrottled(t *testing.T) {
+	now := time.Date(2026, 11, 9, 10, 30, 0, 0, time.UTC)
+	sender := Sender{ConnectedAccountID: 5, Email: "me@gmail.com"}
+	// attempts returns n attempts made age before now.
+	attempts := func(n int, age time.Duration) []time.Time {
+		times := make([]time.Time, n)
+		for i := range times {
+			times[i] = now.Add(-age)
+		}
+		return times
+	}
+	cases := []struct {
+		name     string
+		attempts []time.Time
+		wait     time.Duration
+	}{
+		{"under both windows", append(attempts(shortSendLimit.Max-1, time.Minute), attempts(longSendLimit.Max-shortSendLimit.Max, time.Hour)...), 0},
+		{"short window full", attempts(shortSendLimit.Max, 5*time.Minute), 10 * time.Minute},
+		{"long window full", attempts(longSendLimit.Max, 2*time.Hour), 22 * time.Hour},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			next, err := newMessage(sender, c.attempts, now, testContent())
+
+			if c.wait == 0 {
+				require.NoError(t, err)
+				assert.Equal(t, "me@gmail.com", next.From)
+				assert.Equal(t, now, next.CreatedAt)
+				return
+			}
+			require.ErrorIs(t, err, ErrThrottled)
+			refusal, ok := errors.AsType[*attemptlimit.Error](err)
+			require.True(t, ok)
+			assert.Equal(t, c.wait, refusal.Wait)
 		})
 	}
 }

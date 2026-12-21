@@ -230,6 +230,26 @@ func TestReplySubject(t *testing.T) {
 	}
 }
 
+// A reply takes the answered message's subject and threading, and its
+// Gmail thread only when sent from the account that holds it: a thread ID
+// belongs to one mailbox.
+func TestReplyTo(t *testing.T) {
+	answered := testAnswered()
+	next := NewMessage{From: "me@gmail.com", Content: testContent(), AmplopMessageID: "<d@gmail.com>", Threading: Threading{References: []string{}}}
+	threading := Threading{InReplyTo: "<c@example.com>", References: []string{"<a@example.com>", "<b@example.com>", "<c@example.com>"}}
+
+	fromHolder := replyTo(next, Sender{ConnectedAccountID: answered.ConnectedAccountID}, answered)
+	fromOther := replyTo(next, Sender{ConnectedAccountID: answered.ConnectedAccountID + 1}, answered)
+
+	for name, reply := range map[string]NewMessage{"from the holder": fromHolder, "from another account": fromOther} {
+		assert.Equal(t, "Re: Lunch on Friday?", reply.Subject, name)
+		assert.Equal(t, threading, reply.Threading, name)
+		assert.Equal(t, next.Body, reply.Body, name)
+	}
+	assert.Equal(t, "t-1", fromHolder.ProviderThreadID)
+	assert.Empty(t, fromOther.ProviderThreadID)
+}
+
 // A reply from another of the member's accounts carries the headers but no
 // Gmail thread: thread IDs belong to one mailbox.
 func TestReplyFromOtherAccount(t *testing.T) {

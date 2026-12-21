@@ -57,7 +57,9 @@ func TestStartWithoutGmail(t *testing.T) {
 		{http.MethodPost, "/api/v0/connected-accounts/google", ``},
 		{http.MethodPost, "/api/v0/connected-accounts/1/reconnect", ``},
 		{http.MethodPost, "/api/v0/connected-accounts/1/sync", ``},
-		{http.MethodPost, "/api/v0/outgoing-messages", `{"connectedAccountId":1,"subject":"Hi",` + draft + `}`},
+		// No recipient: the schema takes it, the send's own check would
+		// refuse it. The missing client is told first.
+		{http.MethodPost, "/api/v0/outgoing-messages", `{"connectedAccountId":1,"to":[],"cc":[],"bcc":[],"subject":"Hi","body":"Hi"}`},
 		{http.MethodPost, "/api/v0/messages/" + message + "/replies", `{"connectedAccountId":1,` + draft + `}`},
 		{http.MethodPost, "/api/v0/outgoing-messages/" + message + "/send-again", `{"subject":"Hi",` + draft + `}`},
 	} {
