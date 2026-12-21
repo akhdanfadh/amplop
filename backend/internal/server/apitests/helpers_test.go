@@ -292,6 +292,7 @@ func jsonRequest(t testing.TB, method, target, body string) *http.Request {
 // awayAnswer is what a request sent on a goroutine of its own got back.
 type awayAnswer struct {
 	status int
+	header http.Header
 	body   []byte
 	err    error
 }
@@ -310,9 +311,19 @@ func sendAway(client *http.Client, request *http.Request) <-chan awayAnswer {
 		}
 		defer resp.Body.Close()
 		body, err := io.ReadAll(resp.Body)
-		answered <- awayAnswer{status: resp.StatusCode, body: body, err: err}
+		answered <- awayAnswer{status: resp.StatusCode, header: resp.Header, body: body, err: err}
 	}()
 	return answered
+}
+
+// sendInto returns an operation for [postgrestest.Blocked] that sends
+// request with client and keeps the answer in got, to read once the
+// operation ended.
+func sendInto(got *awayAnswer, client *http.Client, request *http.Request) func() error {
+	return func() error {
+		*got = <-sendAway(client, request)
+		return got.err
+	}
 }
 
 // problemOf returns the type of the problem raw holds, and the location of

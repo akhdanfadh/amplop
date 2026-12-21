@@ -40,7 +40,7 @@ func TestConnectedAccountConnect(t *testing.T) {
 		assert.NotEmpty(t, query.Get("state"))
 		assert.NotEmpty(t, query.Get("code_challenge"))
 		assert.Equal(t, "S256", query.Get("code_challenge_method"))
-		assert.Equal(t, "https://mail.example.com/api/v0/connected-accounts/google/callback", query.Get("redirect_uri"))
+		assert.Equal(t, servertest.PublicURL+"/api/v0/connected-accounts/google/callback", query.Get("redirect_uri"))
 	})
 
 	var account int64

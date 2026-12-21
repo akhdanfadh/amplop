@@ -3,6 +3,7 @@ package identitystore
 import (
 	"context"
 	"crypto/sha256"
+	"math"
 	"net/url"
 	"strings"
 	"testing"
@@ -40,18 +41,33 @@ func verificationSystemEmail(t *testing.T, conn *pgx.Conn) {
 	require.NoError(t, err)
 }
 
+// verificationLinkRow is a row of email_verification_links, which the tests
+// write and read by SQL.
+type verificationLinkRow struct {
+	TokenHash [sha256.Size]byte
+	UserID    int64
+	Email     string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// link returns the row as the [emailverification.Link] the store reads.
+func (r verificationLinkRow) link() emailverification.Link {
+	return emailverification.Link{TokenHash: r.TokenHash, UserID: r.UserID, Email: r.Email, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt}
+}
+
 // verificationLink is a link for userID named by seed, created age before
 // [verificationNow].
-func verificationLink(userID int64, seed string, age time.Duration) emailverification.Link {
+func verificationLink(userID int64, seed string, age time.Duration) verificationLinkRow {
 	createdAt := verificationNow.Add(-age)
-	return emailverification.Link{
+	return verificationLinkRow{
 		TokenHash: sha256.Sum256([]byte(seed)), UserID: userID, Email: "user@example.com",
 		CreatedAt: createdAt, ExpiresAt: createdAt.Add(24 * time.Hour),
 	}
 }
 
 // insertVerificationLink saves link directly.
-func insertVerificationLink(t *testing.T, conn *pgx.Conn, link emailverification.Link) {
+func insertVerificationLink(t *testing.T, conn *pgx.Conn, link verificationLinkRow) {
 	t.Helper()
 
 	_, err := conn.Exec(t.Context(), `INSERT INTO email_verification_links (token_hash, user_id, email, created_at, expires_at)
@@ -60,13 +76,13 @@ func insertVerificationLink(t *testing.T, conn *pgx.Conn, link emailverification
 }
 
 // savedVerificationLinks lists every saved link, oldest first.
-func savedVerificationLinks(t *testing.T, conn *pgx.Conn) []emailverification.Link {
+func savedVerificationLinks(t *testing.T, conn *pgx.Conn) []verificationLinkRow {
 	t.Helper()
 
 	rows, err := conn.Query(t.Context(), "SELECT token_hash, user_id, email, created_at, expires_at FROM email_verification_links ORDER BY created_at, user_id")
 	require.NoError(t, err)
-	links, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (emailverification.Link, error) {
-		var link emailverification.Link
+	links, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (verificationLinkRow, error) {
+		var link verificationLinkRow
 		var hash []byte
 		err := row.Scan(&hash, &link.UserID, &link.Email, &link.CreatedAt, &link.ExpiresAt)
 		copy(link.TokenHash[:], hash)
@@ -79,10 +95,10 @@ func savedVerificationLinks(t *testing.T, conn *pgx.Conn) []emailverification.Li
 
 // verificationRequestRecording returns a create function that records the state it reads
 // and saves link.
-func verificationRequestRecording(seen *emailverification.RequestState, link emailverification.Link) func(emailverification.RequestState) (emailverification.RequestChange, error) {
+func verificationRequestRecording(seen *emailverification.RequestState, link verificationLinkRow) func(emailverification.RequestState) (emailverification.RequestChange, error) {
 	return func(state emailverification.RequestState) (emailverification.RequestChange, error) {
 		*seen = state
-		return emailverification.RequestChange{Link: link}, nil
+		return emailverification.RequestChange{Link: link.link()}, nil
 	}
 }
 
@@ -95,7 +111,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	verificationSystemEmail(t, conn)
 	expired, live := verificationLink(user, "expired", 24*time.Hour), verificationLink(user, "live", time.Hour)
 	othersExpired := verificationLink(other, "other", 48*time.Hour)
-	for _, link := range []emailverification.Link{expired, live, othersExpired} {
+	for _, link := range []verificationLinkRow{expired, live, othersExpired} {
 		insertVerificationLink(t, conn, link)
 	}
 	added := verificationLink(user, "added", 0)
@@ -108,7 +124,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	assert.False(t, seen.Verified)
 	assert.True(t, seen.MailConfigured)
 	assert.ElementsMatch(t, []time.Time{expired.CreatedAt, live.CreatedAt}, utcTimes(seen.LinksCreatedAt))
-	assert.Equal(t, []emailverification.Link{othersExpired, expired, live, added}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{othersExpired, expired, live, added}, savedVerificationLinks(t, conn))
 }
 
 func TestEmailVerificationRequestState(t *testing.T) {
@@ -138,7 +154,7 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 	})
 	require.ErrorIs(t, err, emailverification.ErrThrottled)
 
-	assert.Equal(t, []emailverification.Link{expired}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{expired}, savedVerificationLinks(t, conn))
 }
 
 func TestEmailVerificationRequestMissingUser(t *testing.T) {
@@ -165,7 +181,7 @@ func TestEmailVerificationRequestSerializes(t *testing.T) {
 	// Given a first request holding the user's lock.
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
-			return emailverification.RequestChange{Link: first}, pause()
+			return emailverification.RequestChange{Link: first.link()}, pause()
 		})
 	})
 
@@ -264,7 +280,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	other := verificationUser(t, conn, "other@example.com")
 	redeemed := verificationLink(user, "redeemed", time.Hour)
 	othersLink := verificationLink(other, "other", time.Hour)
-	for _, link := range []emailverification.Link{redeemed, verificationLink(user, "live", time.Minute), verificationLink(user, "expired", 48*time.Hour), othersLink} {
+	for _, link := range []verificationLinkRow{redeemed, verificationLink(user, "live", time.Minute), verificationLink(user, "expired", 48*time.Hour), othersLink} {
 		insertVerificationLink(t, conn, link)
 	}
 	var seen emailverification.RedeemState
@@ -272,10 +288,10 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	err := db.RedeemEmailVerification(t.Context(), redeemed.TokenHash, verificationRedeemRecording(&seen, emailverification.RedeemChange{VerifiedAt: &verificationNow}, nil))
 	require.NoError(t, err)
 
-	assert.Equal(t, emailverification.RedeemState{Link: redeemed, Email: "user@example.com"}, seen)
+	assert.Equal(t, emailverification.RedeemState{Link: redeemed.link(), Email: "user@example.com"}, seen)
 	assert.Equal(t, &verificationNow, emailVerifiedAt(t, conn, user))
 	assert.Nil(t, emailVerifiedAt(t, conn, other))
-	assert.Equal(t, []emailverification.Link{othersLink}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{othersLink}, savedVerificationLinks(t, conn))
 	assert.Equal(t, []auditEvent{{Action: "email-verified", Target: &user}}, auditEvents(t, conn))
 	assert.Equal(t, []time.Time{verificationNow}, auditTimes(t, conn, "email-verified"))
 }
@@ -313,7 +329,7 @@ func TestEmailVerificationRedeemRefused(t *testing.T) {
 	require.ErrorIs(t, err, emailverification.ErrLinkInvalid)
 
 	assert.Nil(t, emailVerifiedAt(t, conn, user))
-	assert.Equal(t, []emailverification.Link{link}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{link}, savedVerificationLinks(t, conn))
 	assert.Empty(t, auditEvents(t, conn))
 }
 
@@ -445,7 +461,7 @@ func TestEmailVerificationCleanup(t *testing.T) {
 	user := verificationUser(t, conn, "member@example.org")
 	live := verificationLink(user, "live", 23*time.Hour)
 	held := verificationLink(user, "held", 26*time.Hour)
-	for _, link := range []emailverification.Link{
+	for _, link := range []verificationLinkRow{
 		verificationLink(user, "at", 24*time.Hour), verificationLink(user, "before", 25*time.Hour), held, live,
 	} {
 		insertVerificationLink(t, conn, link)
@@ -470,10 +486,11 @@ func TestEmailVerificationCleanup(t *testing.T) {
 	// Then the two expired free links go, the held and live ones stay, and
 	// the held one goes once released.
 	assert.Equal(t, []int{1, 1, 0}, batches)
-	assert.Equal(t, []emailverification.Link{held, live}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{held, live}, savedVerificationLinks(t, conn))
 	require.NoError(t, tx.Rollback(t.Context()))
-	deleted, err := db.DeleteExpiredEmailVerificationLinks(t.Context(), verificationNow, 10)
+	// The largest limit reaches the clamp to PostgreSQL's 32-bit LIMIT.
+	deleted, err := db.DeleteExpiredEmailVerificationLinks(t.Context(), verificationNow, math.MaxInt)
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
-	assert.Equal(t, []emailverification.Link{live}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []verificationLinkRow{live}, savedVerificationLinks(t, conn))
 }
