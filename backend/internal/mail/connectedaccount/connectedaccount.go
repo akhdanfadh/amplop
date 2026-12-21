@@ -206,6 +206,13 @@ func (s *Service) Offers(name ProviderName) bool {
 	return name == ProviderGmail && s.provider.Configured()
 }
 
+// AllowedActions returns the actions accepted for account now, as
+// [Account.AllowedActions] decides them with whether its provider is
+// offered.
+func (s *Service) AllowedActions(account Account) []Action {
+	return account.AllowedActions(s.Offers(account.Provider))
+}
+
 // configured returns the provider, or [ErrNotConfigured] when it has no
 // credentials.
 //

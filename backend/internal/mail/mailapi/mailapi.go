@@ -28,8 +28,6 @@ const (
 // calls none of them, so a field may be nil where no request calls it,
 // e.g. in a test of one feature's operations.
 type Services struct {
-	// ConnectedAccounts says whether Gmail is offered, which the
-	// operations of connected accounts, sync-now and the sends ask.
 	ConnectedAccounts *connectedaccount.Service
 	OutgoingMessages  *outgoingmessage.Service
 	Syncs             *mailsync.Service
@@ -44,11 +42,7 @@ type Services struct {
 func Register(api *httpapi.API, services Services, logger *slog.Logger) {
 	addTags(api)
 
-	// Asked once: whether Gmail is offered changes only with the settings,
-	// which a restart reads. A test of another feature's operations may
-	// leave the service out, and then Gmail is not offered.
-	providers := offeredProviders{gmail: services.ConnectedAccounts != nil && services.ConnectedAccounts.Offers(connectedaccount.ProviderGmail)}
-	registerConnectedAccounts(api, logger, services.ConnectedAccounts, providers, services.Syncs)
+	registerConnectedAccounts(api, logger, services.ConnectedAccounts, services.Syncs)
 	registerOutgoingMessages(api, services.OutgoingMessages)
 	registerMessageContent(api, services.MessageContent)
 	registerConversations(api, logger, services.Conversations)
