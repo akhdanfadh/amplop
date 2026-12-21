@@ -39,7 +39,7 @@ type fakeRegistration struct {
 	err      error
 
 	calls   int
-	actorID int64
+	actorID memberid.ID
 	state   registration.State
 }
 
@@ -48,7 +48,7 @@ func (f *fakeRegistration) Settings(context.Context) (registration.Settings, err
 	return f.settings, f.err
 }
 
-func (f *fakeRegistration) Save(_ context.Context, actorID int64, state registration.State) (registration.Settings, error) {
+func (f *fakeRegistration) Save(_ context.Context, actorID memberid.ID, state registration.State) (registration.Settings, error) {
 	f.calls++
 	f.actorID, f.state = actorID, state
 	return f.settings, f.err
@@ -125,7 +125,7 @@ func TestSaveRegistrationSettings(t *testing.T) {
 			response := requestAuthenticated(api, http.MethodPut, "/registration/settings", c.body)
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-			assert.Equal(t, int64(42), service.actorID, "the actor is the signed-in administrator")
+			assert.Equal(t, memberid.From(42), service.actorID, "the actor is the signed-in administrator")
 			assert.Equal(t, c.want, service.state)
 			assert.JSONEq(t, `{"data":{"status":"open","systemEmailTested":true,"allowedActions":["open","close"]}}`, response.Body.String())
 		})
@@ -201,7 +201,7 @@ func TestRegistrationUnexpectedFailure(t *testing.T) {
 			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{
 				Registration:           &fakeRegistration{err: failure},
 				RegistrationRequests:   &fakeRegistrationLinks{err: failure},
-				RegistrationCompletion: &fakeCompletion{err: failure},
+				RegistrationCompletion: registrationCompletion{&fakeCompletion{err: failure}},
 				Session:                adminSessions(),
 			})
 
@@ -361,11 +361,19 @@ func (f *fakeCompletion) Complete(_ context.Context, secret, email, password str
 	return f.user, f.err
 }
 
+// registrationCompletion gives a [fakeCompletion] registration's input.
+type registrationCompletion struct{ *fakeCompletion }
+
+// Complete passes input's fields to the fake.
+func (r registrationCompletion) Complete(ctx context.Context, input registration.CompleteInput) (account.User, error) {
+	return r.fakeCompletion.Complete(ctx, input.Secret.Reveal(), input.Email, input.Password.Reveal())
+}
+
 const completeBody = `{"secret":"link-secret","email":"Visitor@Example.org","password":"correct horse battery"}`
 
 func TestCompleteRegistration(t *testing.T) {
 	service := &fakeCompletion{user: account.User{ID: memberid.From(7), Email: "visitor@example.org", Role: account.RoleMember}}
-	api := newAPI(discard, Services{RegistrationCompletion: service})
+	api := newAPI(discard, Services{RegistrationCompletion: registrationCompletion{service}})
 
 	response := postPublic(api, registrationRedeemPath, completeBody)
 
@@ -394,7 +402,7 @@ func TestCompleteRegistrationProblems(t *testing.T) {
 		{"account exists", registration.ErrAccountExists, http.StatusConflict, "registration-account-exists", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			api := newAPI(discard, Services{RegistrationCompletion: &fakeCompletion{err: c.err}})
+			api := newAPI(discard, Services{RegistrationCompletion: registrationCompletion{&fakeCompletion{err: c.err}}})
 
 			response := postPublic(api, registrationRedeemPath, completeBody)
 
@@ -409,7 +417,7 @@ func TestCompleteRegistrationProblems(t *testing.T) {
 // Huma refuses a password outside the rule before the service hashes it.
 func TestCompleteRegistrationShortPassword(t *testing.T) {
 	service := &fakeCompletion{}
-	api := newAPI(discard, Services{RegistrationCompletion: service})
+	api := newAPI(discard, Services{RegistrationCompletion: registrationCompletion{service}})
 
 	response := postPublic(api, registrationRedeemPath, `{"secret":"link-secret","email":"visitor@example.org","password":"too short"}`)
 

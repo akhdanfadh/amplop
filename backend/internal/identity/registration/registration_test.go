@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/memberid"
 )
 
 type memoryStorage struct {
@@ -17,7 +19,7 @@ type memoryStorage struct {
 }
 
 type save struct {
-	actorID int64
+	actorID memberid.ID
 	state   State
 	at      time.Time
 }
@@ -26,7 +28,7 @@ func (m *memoryStorage) ReadRegistration(context.Context) (Record, error) {
 	return m.record, m.err
 }
 
-func (m *memoryStorage) UpdateRegistration(_ context.Context, actorID int64, update func(Record) (StateChange, error)) error {
+func (m *memoryStorage) UpdateRegistration(_ context.Context, actorID memberid.ID, update func(Record) (StateChange, error)) error {
 	if m.err != nil {
 		return m.err
 	}
@@ -43,7 +45,7 @@ func (m *memoryStorage) UpdateRegistration(_ context.Context, actorID int64, upd
 }
 
 // adminID is the administrator saving the setting in these tests.
-const adminID int64 = 7
+var adminID = memberid.From(7)
 
 func TestSettings(t *testing.T) {
 	for _, c := range []struct {

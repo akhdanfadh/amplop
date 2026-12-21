@@ -22,8 +22,9 @@ type registrationSettings struct {
 
 // TransformSchema lists allowedActions' values from [registration.Actions].
 func (registrationSettings) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	values := make([]any, 0, len(registration.Actions))
-	for _, action := range registration.Actions {
+	actions := registration.Actions()
+	values := make([]any, 0, len(actions))
+	for _, action := range actions {
 		values = append(values, string(action))
 	}
 	s.Properties["allowedActions"].Items.Enum = values
@@ -88,7 +89,7 @@ func (h registrationHandler) handleSaveRegistration(ctx context.Context, in *str
 	if in.Body.Open {
 		state = registration.StateOpen
 	}
-	saved, err := h.service.Save(ctx, actor.ID.Int64(), state)
+	saved, err := h.service.Save(ctx, actor.ID, state)
 	if err != nil {
 		return nil, registrationSaveProblem(err)
 	}

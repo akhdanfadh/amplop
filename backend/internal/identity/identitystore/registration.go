@@ -52,7 +52,7 @@ func readRegistration(ctx context.Context, queries *sqlc.Queries) (registration.
 // actorID as the administrator who set it, in one transaction. Closing also
 // deletes every registration attempt and link. A zero change saves and
 // records nothing.
-func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func(registration.Record) (registration.StateChange, error)) error {
+func (db *DB) UpdateRegistration(ctx context.Context, actorID memberid.ID, update func(registration.Record) (registration.StateChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -97,7 +97,8 @@ func (db *DB) UpdateRegistration(ctx context.Context, actorID int64, update func
 		if open {
 			action = registrationOpenedAction
 		}
-		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actorID, nil); err != nil {
+		actor := actorID.Int64()
+		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, &actor, nil); err != nil {
 			return fmt.Errorf("record registration save: %w", err)
 		}
 		if open {
@@ -266,7 +267,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 		// 4. Insert the member. The link decides the email, whatever the
 		// caller passed.
 		inserted, err := queries.InsertMemberUser(ctx, sqlc.InsertMemberUserParams{
-			Email: state.Link.Email, PasswordHash: change.PasswordHash, EmailVerifiedAt: &change.At, CreatedAt: change.At,
+			Email: state.Link.Email, PasswordHash: change.PasswordHash.Reveal(), EmailVerifiedAt: &change.At, CreatedAt: change.At,
 		})
 		if err != nil {
 			return fmt.Errorf("insert member user: %w", err)

@@ -17,21 +17,32 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-const linkLifetime = 24 * time.Hour
+// The limits on registration requests, amplop's own choice. The two on
+// one email keep an inbox from being flooded; the one on a client slows
+// one visitor; the one on everyone caps the mail strangers can make
+// amplop send, which protects its sender's reputation.
+const (
+	MaxBurstEmails      = 3 // emails to one address in any BurstWindow
+	BurstWindow         = time.Hour
+	MaxDailyEmails      = 5 // emails to one address in any DailyWindow
+	DailyWindow         = 24 * time.Hour
+	MaxClientRequests   = 10 // requests from one client in any ClientWindow
+	ClientWindow        = 15 * time.Minute
+	MaxInstanceRequests = 50 // requests from everyone in any InstanceWindow
+	InstanceWindow      = time.Hour
+)
 
-// Product policy. The email limits keep one inbox from being flooded; the
-// client limit slows one visitor; the instance limit caps how much mail
-// strangers can make amplop send, protecting its sender's reputation.
+// The limits above, as [attemptlimit.Wait] counts them.
 var (
-	emailShortLimit = attemptlimit.Limit{Window: time.Hour, Max: 3}
-	emailLongLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 5}
-	clientLimit     = attemptlimit.Limit{Window: 15 * time.Minute, Max: 10}
-	instanceLimit   = attemptlimit.Limit{Window: time.Hour, Max: 50}
+	emailShortLimit = attemptlimit.Limit{Window: BurstWindow, Max: MaxBurstEmails}
+	emailLongLimit  = attemptlimit.Limit{Window: DailyWindow, Max: MaxDailyEmails}
+	clientLimit     = attemptlimit.Limit{Window: ClientWindow, Max: MaxClientRequests}
+	instanceLimit   = attemptlimit.Limit{Window: InstanceWindow, Max: MaxInstanceRequests}
 )
 
 // attemptRetention is the longest window, so dropping older attempts loses
 // no count.
-const attemptRetention = 24 * time.Hour
+const attemptRetention = max(BurstWindow, DailyWindow, ClientWindow, InstanceWindow)
 
 const (
 	linkPurpose   = "registration link"
@@ -201,7 +212,7 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 		case state.AccountExists:
 			change.Attempt.Outcome = OutcomeNotice
 		default:
-			change.Link = &Link{TokenHash: hash, Email: email, CreatedAt: now, ExpiresAt: now.Add(linkLifetime)}
+			change.Link = &Link{TokenHash: hash, Email: email, CreatedAt: now, ExpiresAt: now.Add(LinkLifetime)}
 		}
 		return change, nil
 	})
@@ -219,38 +230,38 @@ func (r *Requests) Send(ctx context.Context, email string, client netip.Addr) er
 	case OutcomeSkipped:
 		return nil
 	case OutcomeNotice:
-		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: sensitive.NewText(r.noticeBody())})
+		_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: noticePurpose, To: email, Subject: noticeSubject, Body: r.noticeBody()})
 		return err
 	}
 	// A failed send keeps its link: a timed-out message may still arrive, and
 	// no one else holds the secret.
-	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: sensitive.NewText(r.linkBody(secret.Reveal())), Private: true})
+	_, err = r.mailer.Send(ctx, systememail.Outgoing{Purpose: linkPurpose, To: email, Subject: linkSubject, Body: r.linkBody(secret), Private: true})
 	return err
 }
 
 // linkBody returns the plain-text email that carries secret in its link.
-func (r *Requests) linkBody(secret string) string {
+func (r *Requests) linkBody(secret sensitive.Text) sensitive.Text {
 	link := *r.publicURL
 	link.Path = "/register/complete"
 	// The secret goes in the fragment, which browsers never send to a
 	// server, so it stays out of request logs, proxies, and Referer headers.
 	// The web app finds it by the name secret= and takes it out of the
 	// address at start, leaving any other fragment.
-	link.Fragment = "secret=" + secret
-	return "Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address.\n\n" +
+	link.Fragment = "secret=" + secret.Reveal()
+	return sensitive.NewText("Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address.\n\n" +
 		"To create it, open this link and choose a password:\n\n" +
 		link.String() + "\n\n" +
-		"The link expires in 24 hours. If you didn't ask for this, you can ignore this email. No account is created unless the link is used.\n"
+		"The link expires in 24 hours. If you didn't ask for this, you can ignore this email. No account is created unless the link is used.\n")
 }
 
 // noticeBody returns the plain-text email telling an account's owner that
 // someone tried to register their email.
-func (r *Requests) noticeBody() string {
+func (r *Requests) noticeBody() sensitive.Text {
 	signIn := *r.publicURL
 	signIn.Path = "/sign-in"
-	return "Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address. " +
+	return sensitive.NewText("Someone asked to create an account on amplop at " + r.publicURL.String() + " with this email address. " +
 		"You already have an account there, so no new one was created.\n\n" +
 		"To use your account, sign in here:\n\n" +
 		signIn.String() + "\n\n" +
-		"If you didn't ask for this, you can ignore this email. Your account has not changed.\n"
+		"If you didn't ask for this, you can ignore this email. Your account has not changed.\n")
 }

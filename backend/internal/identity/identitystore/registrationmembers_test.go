@@ -15,6 +15,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // registeredEmail is the address a visitor registers in these tests.
@@ -27,7 +28,7 @@ func register(t *testing.T, f deactivatedAccounts, email string) account.User {
 
 	secret, _ := saveRegistrationLink(t, f.conn, email)
 	completion := registration.NewCompletion(f.db, func() time.Time { return requestNow })
-	user, err := completion.Complete(t.Context(), secret, email, deactivatedPassword)
+	user, err := completion.Complete(t.Context(), registration.CompleteInput{Secret: sensitive.NewText(secret), Email: email, Password: sensitive.NewText(deactivatedPassword)})
 	require.NoError(t, err)
 	return user
 }

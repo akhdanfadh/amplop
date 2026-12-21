@@ -21,9 +21,9 @@ const (
 
 // newMember is the completion request body.
 type newMember struct {
-	Secret   string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
-	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"The email the link was sent to, typed by the person using it. Letters A to Z match in either case."`
-	Password string `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
+	Secret   httpapi.SecretText `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
+	Email    string             `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"The email the link was sent to, typed by the person using it. Letters A to Z match in either case."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" minLength:"15" maxLength:"128"`
 }
 
 type registeredMember struct {
@@ -46,7 +46,11 @@ func registerRegistrationComplete(api *httpapi.API, handler registrationHandler)
 }
 
 func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, in *struct{ Body newMember }) (*httpapi.Output[registeredMember], error) {
-	user, err := h.completion.Complete(ctx, in.Body.Secret, in.Body.Email, in.Body.Password)
+	user, err := h.completion.Complete(ctx, registration.CompleteInput{
+		Secret:   in.Body.Secret.Text,
+		Email:    in.Body.Email,
+		Password: in.Body.Password.Text,
+	})
 	if err != nil {
 		return nil, registrationCompleteProblem(err)
 	}

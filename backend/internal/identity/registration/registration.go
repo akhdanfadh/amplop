@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/memberid"
 )
 
 // State is whether an administrator has opened registration.
@@ -41,8 +42,14 @@ const (
 	ActionClose Action = "close"
 )
 
-// Actions are every [Action], in the order the API lists them.
-var Actions = []Action{ActionOpen, ActionClose}
+// Actions returns a new slice of every [Action], in the order the API
+// lists them.
+func Actions() []Action {
+	return []Action{ActionOpen, ActionClose}
+}
+
+// LinkLifetime is how long a registration link works.
+const LinkLifetime = 24 * time.Hour
 
 // ErrSystemEmailNotTested means registration cannot open: no system email
 // settings are saved, or the saved ones have not passed a test message.
@@ -84,7 +91,7 @@ type Storage interface {
 	// deletes every registration attempt and link. A zero [StateChange]
 	// saves and records nothing. An error from update rolls back and is
 	// returned unchanged.
-	UpdateRegistration(ctx context.Context, actorID int64, update func(Record) (StateChange, error)) error
+	UpdateRegistration(ctx context.Context, actorID memberid.ID, update func(Record) (StateChange, error)) error
 }
 
 // Service reads and saves the registration state.
@@ -119,7 +126,7 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 // client address is kept while registration stays closed. The cost: a link
 // sent before a close stops working, even after registration reopens, and
 // reopening starts the limits from zero.
-func (s *Service) Save(ctx context.Context, actorID int64, state State) (Settings, error) {
+func (s *Service) Save(ctx context.Context, actorID memberid.ID, state State) (Settings, error) {
 	// 1. Refuse an unknown state before storage.
 	if state != StateOpen && state != StateClosed {
 		return Settings{}, errState

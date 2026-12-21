@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
@@ -78,7 +77,7 @@ func completeSetup(t *testing.T) (*completeMemory, string) {
 	secret, hash := randomsecret.New()
 	return &completeMemory{
 		registration: Record{State: StateOpen, SystemEmail: testedEmail},
-		links:        []Link{{TokenHash: hash, Email: visitor, CreatedAt: testNow, ExpiresAt: testNow.Add(linkLifetime)}},
+		links:        []Link{{TokenHash: hash, Email: visitor, CreatedAt: testNow, ExpiresAt: testNow.Add(LinkLifetime)}},
 	}, secret.Reveal()
 }
 
@@ -89,9 +88,9 @@ func testCompletion(storage *completeMemory) *Completion {
 func TestCompleteCreatesMember(t *testing.T) {
 	storage, secret := completeSetup(t)
 	_, otherHash := randomsecret.New()
-	storage.links = append(storage.links, Link{TokenHash: otherHash, Email: otherEmail, ExpiresAt: testNow.Add(linkLifetime)})
+	storage.links = append(storage.links, Link{TokenHash: otherHash, Email: otherEmail, ExpiresAt: testNow.Add(LinkLifetime)})
 
-	user, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
+	user, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 	require.NoError(t, err)
 
 	assert.Equal(t, account.User{ID: memberid.From(1), Email: visitor, Role: account.RoleMember}, user)
@@ -99,7 +98,7 @@ func TestCompleteCreatesMember(t *testing.T) {
 	member := storage.members[0]
 	// Following the link proved the email, at the time they registered.
 	assert.Equal(t, testNow, member.At)
-	ok, err := passwordhash.From(member.PasswordHash).Verify(t.Context(), sensitive.NewText(testPassword))
+	ok, err := member.PasswordHash.Verify(t.Context(), sensitive.NewText(testPassword))
 	require.NoError(t, err)
 	assert.True(t, ok, "the hash is of the password")
 	// Links stay until they expire.
@@ -148,7 +147,7 @@ func TestCompleteRefuses(t *testing.T) {
 				password = c.password
 			}
 
-			_, err := testCompletion(storage).Complete(t.Context(), secret, visitor, password)
+			_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(password)})
 
 			require.ErrorIs(t, err, c.want)
 			// Refused before the hash, so guesses cost no Argon2id work.
@@ -175,7 +174,7 @@ func TestCompleteRechecksUnderLock(t *testing.T) {
 			storage, secret := completeSetup(t)
 			storage.beforeLock = c.change
 
-			_, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
+			_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Equal(t, 1, storage.locked)
@@ -204,7 +203,7 @@ func TestCompleteWhilePaused(t *testing.T) {
 			}
 			storage.beforeLock = c.during
 
-			_, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
+			_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 
 			require.NoError(t, err)
 			assert.Len(t, storage.members, 1)
@@ -216,9 +215,9 @@ func TestCompleteWhilePaused(t *testing.T) {
 func TestCompleteExpiresWhileHashing(t *testing.T) {
 	storage, secret := completeSetup(t)
 	now := testNow
-	storage.beforeLock = func(*completeMemory) { now = testNow.Add(linkLifetime) }
+	storage.beforeLock = func(*completeMemory) { now = testNow.Add(LinkLifetime) }
 
-	_, err := NewCompletion(storage, func() time.Time { return now }).Complete(t.Context(), secret, visitor, testPassword)
+	_, err := NewCompletion(storage, func() time.Time { return now }).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 
 	require.ErrorIs(t, err, ErrLinkInvalid)
 	assert.Empty(t, storage.members)
@@ -228,7 +227,7 @@ func TestCompleteStorageError(t *testing.T) {
 	storage, secret := completeSetup(t)
 	storage.readErr = errors.New("database down")
 
-	_, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
+	_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 
 	require.ErrorIs(t, err, storage.readErr)
 	assert.Zero(t, storage.locked)
@@ -241,7 +240,7 @@ func TestCompleteEndedContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := testCompletion(storage).Complete(ctx, secret, visitor, testPassword)
+	_, err := testCompletion(storage).Complete(ctx, CompleteInput{Secret: sensitive.NewText(secret), Email: visitor, Password: sensitive.NewText(testPassword)})
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, storage.locked)
@@ -252,7 +251,7 @@ func TestCompleteEndedContext(t *testing.T) {
 func TestCompleteEmailSpelling(t *testing.T) {
 	storage, secret := completeSetup(t)
 
-	_, err := testCompletion(storage).Complete(t.Context(), secret, " Visitor@Example.ORG ", testPassword)
+	_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: " Visitor@Example.ORG ", Password: sensitive.NewText(testPassword)})
 
 	require.NoError(t, err)
 	assert.Len(t, storage.members, 1)
@@ -281,7 +280,7 @@ func TestCompleteEmailRefused(t *testing.T) {
 				c.change(storage)
 			}
 
-			_, err := testCompletion(storage).Complete(t.Context(), secret, c.email, testPassword)
+			_, err := testCompletion(storage).Complete(t.Context(), CompleteInput{Secret: sensitive.NewText(secret), Email: c.email, Password: sensitive.NewText(testPassword)})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, storage.locked, "refused before the hash and the locks")

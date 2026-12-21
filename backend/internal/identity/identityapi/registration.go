@@ -10,6 +10,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -21,7 +22,7 @@ const (
 
 type registrationService interface {
 	Settings(ctx context.Context) (registration.Settings, error)
-	Save(ctx context.Context, actorID int64, state registration.State) (registration.Settings, error)
+	Save(ctx context.Context, actorID memberid.ID, state registration.State) (registration.Settings, error)
 }
 
 type registrationRequestService interface {
@@ -29,7 +30,7 @@ type registrationRequestService interface {
 }
 
 type registrationCompletionService interface {
-	Complete(ctx context.Context, secret, email, password string) (account.User, error)
+	Complete(ctx context.Context, input registration.CompleteInput) (account.User, error)
 }
 
 type registrationHandler struct {

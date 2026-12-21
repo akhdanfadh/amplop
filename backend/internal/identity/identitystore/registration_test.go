@@ -21,6 +21,7 @@ import (
 	"amplop/internal/identity/registration"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -54,15 +55,15 @@ func TestRegistrationStorage(t *testing.T) {
 	assert.Equal(t, registration.Settings{Status: registration.StatusClosed, AllowedActions: []registration.Action{registration.ActionClose}}, settings)
 
 	// Neither missing nor untested settings can open it.
-	_, err = service.Save(t.Context(), admin, registration.StateOpen)
+	_, err = service.Save(t.Context(), memberid.From(admin), registration.StateOpen)
 	require.ErrorIs(t, err, registration.ErrSystemEmailNotTested)
 	saveSystemEmail(t, conn, untested)
-	_, err = service.Save(t.Context(), admin, registration.StateOpen)
+	_, err = service.Save(t.Context(), memberid.From(admin), registration.StateOpen)
 	require.ErrorIs(t, err, registration.ErrSystemEmailNotTested)
 
 	// Tested settings can.
 	saveSystemEmail(t, conn, tested)
-	saved, err := service.Save(t.Context(), admin, registration.StateOpen)
+	saved, err := service.Save(t.Context(), memberid.From(admin), registration.StateOpen)
 	require.NoError(t, err)
 	assert.Equal(t, registration.Settings{
 		Status: registration.StatusOpen, SystemEmailTested: true, AllowedActions: []registration.Action{registration.ActionOpen, registration.ActionClose},
@@ -75,7 +76,7 @@ func TestRegistrationStorage(t *testing.T) {
 	assert.Equal(t, registration.Settings{Status: registration.StatusPaused, AllowedActions: []registration.Action{registration.ActionClose}}, settings)
 
 	// Closing needs no tested settings.
-	saved, err = service.Save(t.Context(), admin, registration.StateClosed)
+	saved, err = service.Save(t.Context(), memberid.From(admin), registration.StateClosed)
 	require.NoError(t, err)
 	assert.Equal(t, registration.Settings{Status: registration.StatusClosed, AllowedActions: []registration.Action{registration.ActionClose}}, saved)
 
@@ -94,7 +95,7 @@ func TestRegistrationUpdateRollsBack(t *testing.T) {
 	admin := systemEmailAdmin(t, conn)
 	refused := errors.New("refused")
 
-	err := db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+	err := db.UpdateRegistration(t.Context(), memberid.From(admin), func(registration.Record) (registration.StateChange, error) {
 		return registration.StateChange{}, refused
 	})
 
@@ -319,7 +320,7 @@ func TestRegistrationCloseDeletesRequests(t *testing.T) {
 			_, err = conn.Exec(t.Context(), `INSERT INTO registration_attempts (email, client_prefix, outcome, created_at) VALUES ('a@example.org', '192.0.2.1', 'link', $1)`, requestNow)
 			require.NoError(t, err)
 
-			err = db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+			err = db.UpdateRegistration(t.Context(), memberid.From(admin), func(registration.Record) (registration.StateChange, error) {
 				return registration.StateChange{State: c.state, At: requestNow}, nil
 			})
 			require.NoError(t, err)
@@ -348,7 +349,7 @@ func TestRegistrationCloseWaitsForRequest(t *testing.T) {
 
 	// When an administrator closes registration meanwhile.
 	closed := postgrestest.Blocked(t, db.pool, func() error {
-		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+		return db.UpdateRegistration(t.Context(), memberid.From(admin), func(registration.Record) (registration.StateChange, error) {
 			return registration.StateChange{State: registration.StateClosed, At: requestNow}, nil
 		})
 	}, "the close did not wait for the request")
@@ -381,7 +382,7 @@ func TestRegistrationComplete(t *testing.T) {
 	completion := registration.NewCompletion(db, func() time.Time { return requestNow })
 	const password = "correct horse battery"
 
-	user, err := completion.Complete(t.Context(), first, "visitor@example.org", password)
+	user, err := completion.Complete(t.Context(), registration.CompleteInput{Secret: sensitive.NewText(first), Email: "visitor@example.org", Password: sensitive.NewText(password)})
 	require.NoError(t, err)
 
 	// The member's email is verified: following the link proved it. They
@@ -408,7 +409,7 @@ func TestRegistrationComplete(t *testing.T) {
 	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "member-registered"))
 
 	// So the email's other link finds the account.
-	_, err = completion.Complete(t.Context(), second, "visitor@example.org", password)
+	_, err = completion.Complete(t.Context(), registration.CompleteInput{Secret: sensitive.NewText(second), Email: "visitor@example.org", Password: sensitive.NewText(password)})
 	require.ErrorIs(t, err, registration.ErrAccountExists)
 }
 
@@ -460,7 +461,7 @@ func TestRegistrationCompleteLinkEmail(t *testing.T) {
 	openRegistration(t, conn)
 	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
 	accept := func(registration.CompleteState) (registration.CompleteChange, error) {
-		return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, nil
+		return registration.CompleteChange{PasswordHash: passwordhash.From("unused"), At: requestNow}, nil
 	}
 
 	_, err := db.CompleteRegistration(t.Context(), sha256.Sum256([]byte("unknown")), "visitor@example.org", accept)
@@ -498,7 +499,7 @@ func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) 
 
 	return postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
 		_, err := db.CompleteRegistration(t.Context(), hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
-			return registration.CompleteChange{PasswordHash: "unused", At: requestNow}, pause()
+			return registration.CompleteChange{PasswordHash: passwordhash.From("unused"), At: requestNow}, pause()
 		})
 		return err
 	})
@@ -537,7 +538,7 @@ func TestRegistrationCloseWaitsForCompletion(t *testing.T) {
 
 	finish := holdCompletion(t, db, hash, "visitor@example.org")
 	closed := postgrestest.Blocked(t, db.pool, func() error {
-		return db.UpdateRegistration(t.Context(), admin, func(registration.Record) (registration.StateChange, error) {
+		return db.UpdateRegistration(t.Context(), memberid.From(admin), func(registration.Record) (registration.StateChange, error) {
 			return registration.StateChange{State: registration.StateClosed, At: requestNow}, nil
 		})
 	}, "the close did not wait for the completion")

@@ -32,10 +32,18 @@ type CompleteState struct {
 	AccountExists bool  // an account has the email asked about
 }
 
+// CompleteInput is the secret of a registration link, the email typed with
+// it, and the password of the member to create.
+type CompleteInput struct {
+	Secret   sensitive.Text
+	Email    string
+	Password sensitive.Text
+}
+
 // CompleteChange is the password of the member to create, and when they
 // register.
 type CompleteChange struct {
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	// At is when the member registers: their email is verified then, which
 	// the link proves, they join then, and the audit event records it.
 	At time.Time
@@ -68,15 +76,16 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 	return &Completion{storage: storage, now: now}
 }
 
-// Complete creates a member with password and a verified email, the one the
-// registration link with secret was sent to, when email is that one, and
-// returns the member. It creates no session. It returns
-// [account.ErrPasswordInvalid] for a password outside the length rule,
-// [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] when an
-// administrator has closed registration, [ErrAccountExists] when the link's
-// email already has an account, [ErrLinkInvalid] for a link that is malformed, unknown, or
-// expired, [ErrEmailMismatch] for a live link sent to another email, and
-// the context's error if it ends while waiting to hash.
+// Complete creates a member with input's password and a verified email,
+// the one the registration link with input's secret was sent to, when
+// input's email is that one, and returns the member. It creates no
+// session. It returns [account.ErrPasswordInvalid] for a password outside
+// the length rule, [emailaddress.ErrInvalid] for an invalid email,
+// [ErrClosed] when an administrator has closed registration,
+// [ErrAccountExists] when the link's email already has an account,
+// [ErrLinkInvalid] for a link that is malformed, unknown, or expired,
+// [ErrEmailMismatch] for a live link sent to another email, and the
+// context's error if it ends while waiting to hash.
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so guessing
 // one is hopeless however fast the guesses come. Guesses are refused before
@@ -84,20 +93,20 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 // the process, so one live link sent many times at once cannot exhaust
 // memory.
 //
-// DESIGN: email must be the link's, so a link someone sends for an address
+// DESIGN: input's email must be the link's, so a link someone sends for an address
 // they control cannot create that account for a person who types their own
 // (link fixation).
-func (c *Completion) Complete(ctx context.Context, secret, email, password string) (account.User, error) {
+func (c *Completion) Complete(ctx context.Context, input CompleteInput) (account.User, error) {
 	// 1. Refuse what needs no storage: a bad password, an invalid email, or
 	// a malformed secret.
-	if err := account.ValidatePassword(sensitive.NewText(password)); err != nil {
+	if err := account.ValidatePassword(input.Password); err != nil {
 		return account.User{}, err
 	}
-	email, err := emailaddress.Parse(email)
+	email, err := emailaddress.Parse(input.Email)
 	if err != nil {
 		return account.User{}, err
 	}
-	hash, err := randomsecret.Hash(sensitive.NewText(secret))
+	hash, err := randomsecret.Hash(input.Secret)
 	if err != nil {
 		return account.User{}, ErrLinkInvalid
 	}
@@ -113,19 +122,19 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 	// The link decides the account's email; the one typed only had to match.
 	linkEmail := state.Link.Email
 
-	// 3. Hash before storage takes its locks: Argon2id is slow.
-	passwordHash, err := passwordhash.New(ctx, sensitive.NewText(password))
+	// 3. Hash before storage takes its lock: Argon2id is slow.
+	passwordHash, err := passwordhash.New(ctx, input.Password)
 	if err != nil {
 		return account.User{}, err
 	}
 	return c.storage.CompleteRegistration(ctx, hash, linkEmail, func(state CompleteState) (CompleteChange, error) {
-		// 4. Check again under the locks: anything may have changed during
+		// 4. Check again under the lock: anything may have changed during
 		// the hash.
 		now := c.now().UTC()
 		if err := checkCompletion(state, email, now); err != nil {
 			return CompleteChange{}, err
 		}
-		return CompleteChange{PasswordHash: passwordHash.Reveal(), At: now}, nil
+		return CompleteChange{PasswordHash: passwordHash, At: now}, nil
 	})
 }
 
