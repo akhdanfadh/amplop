@@ -30,14 +30,9 @@ func registerEmailVerification(api *httpapi.API, service emailVerificationServic
 	registerEmailVerificationRedeem(api, handler)
 }
 
-// ========================
-// Email verification request
-// ========================
-
 const (
 	emailAlreadyVerifiedType       = httpapi.ProblemPrefix + "email-already-verified"
 	emailVerificationThrottledType = httpapi.ProblemPrefix + "email-verification-throttled"
-	emailNotSentType               = httpapi.ProblemPrefix + "email-not-sent"
 )
 
 type sentEmailVerification struct {
@@ -104,16 +99,6 @@ func emailVerificationRequestProblem(err error) error {
 	}
 	return err
 }
-
-// emailNotSentProblem returns the 502 problem for a system email that failed
-// to send.
-func emailNotSentProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusBadGateway, emailNotSentType, "Email not sent", "The email could not be sent. Try again later.")
-}
-
-// ========================
-// Email verification redeem
-// ========================
 
 const emailVerificationLinkInvalidType = httpapi.ProblemPrefix + "email-verification-link-invalid"
 
