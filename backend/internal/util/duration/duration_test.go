@@ -8,7 +8,7 @@ import (
 )
 
 // A duration reads in the largest unit that divides it exactly, singular
-// for one.
+// for one, and in hours under two days.
 func TestWords(t *testing.T) {
 	for _, c := range []struct {
 		in   time.Duration
@@ -22,7 +22,7 @@ func TestWords(t *testing.T) {
 		{90 * time.Minute, "90 minutes"},
 		{time.Hour, "1 hour"},
 		{36 * time.Hour, "36 hours"},
-		{24 * time.Hour, "1 day"},
+		{24 * time.Hour, "24 hours"},
 		{48 * time.Hour, "2 days"},
 		{90 * 24 * time.Hour, "90 days"},
 	} {

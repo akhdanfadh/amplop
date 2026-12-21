@@ -7,6 +7,7 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -98,5 +99,5 @@ func (s *Service) messageBody(secret string) string {
 	return "Someone asked amplop at " + s.publicURL.String() + " to verify this email address.\n\n" +
 		"To verify it, open this link and select Verify email:\n\n" +
 		link.String() + "\n\n" +
-		"The link expires in 24 hours. If you didn't ask for this, you can ignore this email.\n"
+		"The link expires in " + duration.Words(linkLifetime) + ". If you didn't ask for this, you can ignore this email.\n"
 }
