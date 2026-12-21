@@ -9,8 +9,8 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// ErrLinkInvalid means a link is malformed, unknown, used, expired, sent to
-// an address the user no longer has, or owned by a deactivated user.
+// ErrLinkInvalid means a link is malformed, unknown, expired, sent to an
+// address the user no longer has, or owned by a deactivated user.
 var ErrLinkInvalid = errors.New("email verification link is not valid")
 
 // RedeemState is what [Storage.RedeemEmailVerification] reads under the
@@ -27,11 +27,12 @@ type RedeemChange struct {
 	VerifiedAt *time.Time
 }
 
-// Redeem verifies the address the link with secret was sent to and deletes
-// all of its user's links. A link for an already verified user succeeds and
-// keeps their verified time. It returns [ErrLinkInvalid] for a link that is
-// malformed, unknown, used, expired, sent to an address the user no longer
-// has, or owned by a deactivated user.
+// Redeem verifies the address the link with secret was sent to. A link for
+// an already verified user, e.g. the same link sent again after a lost
+// answer, succeeds and keeps their verified time. Links stay until they
+// expire. It returns [ErrLinkInvalid] for a link that is malformed, unknown,
+// expired, sent to an address the user no longer has, or owned by a
+// deactivated user.
 //
 // DESIGN: Redeem has no throttle. The secret has 256 random bits, so guessing
 // one is hopeless however fast the guesses come.
@@ -50,9 +51,9 @@ func (s *Service) Redeem(ctx context.Context, secret sensitive.Text) error {
 		if !state.Link.ExpiresAt.After(now) || state.Link.Email != state.Email {
 			return RedeemChange{}, ErrLinkInvalid
 		}
-		// Verifying deletes the account's links, so only an account marked
-		// verified some other way, e.g. in the database, still has one. It
-		// keeps its verified time and gets no second event.
+		// A link stays until it expires, so a repeat after a lost answer, or
+		// another link to the same address, lands here. It keeps the verified
+		// time and gets no second event.
 		if state.Verified {
 			return RedeemChange{}, nil
 		}

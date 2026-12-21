@@ -156,7 +156,7 @@ export const getRequestEmailVerificationUrl = () => {
 }
 
 /**
- * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.
+ * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
 export const requestEmailVerification = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseSentEmailVerification> => {
@@ -210,7 +210,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.
+ * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
 export const useRequestEmailVerification = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
@@ -1492,7 +1492,7 @@ export const getRedeemEmailVerificationUrl = () => {
 }
 
 /**
- * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.
+ * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.
  * @summary Verify Email Address
  */
 export const redeemEmailVerification = async (emailVerificationSecret: EmailVerificationSecret, options?: Parameters<typeof transport>[1]): Promise<ResponseEmailVerificationResult> => {
@@ -1546,7 +1546,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemEmailVerificationMutationVariables = {data: EmailVerificationSecret}
 
     /**
- * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.
+ * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.
  * @summary Verify Email Address
  */
 export const useRedeemEmailVerification = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,

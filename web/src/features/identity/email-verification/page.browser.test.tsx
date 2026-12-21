@@ -84,7 +84,7 @@ describe("the verify-email page", () => {
       const server = brokenSessionRead();
       server.on("POST", "/api/v0/email-verifications/redeem", () =>
         problem(notFound, "/api/v0/problems/email-verification-link-invalid", {
-          detail: "This link has expired, was already used, or is not valid.",
+          detail: "This link has expired or is not valid.",
         }),
       );
       await open("/verify-email#secret=secret", server);

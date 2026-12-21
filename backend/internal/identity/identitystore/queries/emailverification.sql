@@ -14,8 +14,8 @@ DELETE FROM email_verification_links WHERE user_id = @user_id;
 
 -- name: DeleteExpiredEmailVerificationLinkBatch :execrows
 -- The cleanup job deletes every user's expired links, a batch at a time.
--- Rows a user's redeem or deactivation holds are left for a later batch
--- instead of waited for, so the two cannot deadlock.
+-- Rows a user's deactivation holds are left for a later batch instead of
+-- waited for, so the two cannot deadlock.
 DELETE FROM email_verification_links WHERE token_hash IN (
     SELECT expired.token_hash FROM email_verification_links expired
     WHERE expired.expires_at <= @expired_by

@@ -97,8 +97,9 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			return err
 		}
 
-		// 3. Read the link again: another redeem of this account may have
-		// deleted it while this one waited for the lock.
+		// 3. Read the link again under the lock: a deactivation deletes the
+		// account's links, and a reactivation may follow before this redeem
+		// gets the lock.
 		row, err := queries.ReadEmailVerificationLink(ctx, hash[:])
 		if errors.Is(err, pgx.ErrNoRows) {
 			return emailverification.ErrLinkInvalid
@@ -139,11 +140,6 @@ func (db *DB) RedeemEmailVerification(ctx context.Context, hash [sha256.Size]byt
 			if err := postgres.InsertAuditEvent(ctx, tx, *change.VerifiedAt, emailVerifiedAction, nil, &row.UserID); err != nil {
 				return fmt.Errorf("record email verification: %w", err)
 			}
-		}
-
-		// 6. Delete the user's links.
-		if err := queries.DeleteUserEmailVerificationLinks(ctx, row.UserID); err != nil {
-			return fmt.Errorf("delete email verification links: %w", err)
 		}
 		return nil
 	})

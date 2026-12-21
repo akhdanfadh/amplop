@@ -3486,7 +3486,7 @@
   "paths": {
     "/account/email-verification": {
       "post": {
-        "description": "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.",
+        "description": "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.",
         "operationId": "requestEmailVerification",
         "responses": {
           "200": {
@@ -5436,7 +5436,7 @@
     },
     "/email-verifications/redeem": {
       "post": {
-        "description": "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.",
+        "description": "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.",
         "operationId": "redeemEmailVerification",
         "requestBody": {
           "content": {
@@ -5497,14 +5497,14 @@
                   "type": "/api/v0/problems/email-verification-link-invalid",
                   "status": 404,
                   "title": "Link not valid",
-                  "detail": "This link has expired, was already used, or is not valid. Ask for a new one."
+                  "detail": "This link has expired or is not valid. Ask for a new one."
                 },
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
               }
             },
-            "description": "The link is unknown, used, expired, was sent to an address the account no longer has, or belongs to a deactivated account.",
+            "description": "The link is unknown, expired, was sent to an address the account no longer has, or belongs to a deactivated account.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
