@@ -12,12 +12,13 @@ import (
 
 	"amplop/internal/identity/systememail"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 func TestRequest(t *testing.T) {
 	storage, mailer := unverified(), &fakeMailer{}
 
-	address, err := testService(storage, mailer).Request(t.Context(), testUserID)
+	address, err := testService(storage, mailer).Request(t.Context(), memberid.From(testUserID))
 	require.NoError(t, err)
 
 	assert.Equal(t, "admin@example.org", address)
@@ -48,9 +49,9 @@ func TestRequestAgain(t *testing.T) {
 	storage, mailer := unverified(), &fakeMailer{}
 	service := testService(storage, mailer)
 
-	_, err := service.Request(t.Context(), testUserID)
+	_, err := service.Request(t.Context(), memberid.From(testUserID))
 	require.NoError(t, err)
-	_, err = service.Request(t.Context(), testUserID)
+	_, err = service.Request(t.Context(), memberid.From(testUserID))
 	require.NoError(t, err)
 
 	require.Len(t, mailer.sent, 2)
@@ -89,7 +90,7 @@ func TestRequestRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			storage, mailer := &memoryStorage{state: c.state, links: c.links}, &fakeMailer{}
 
-			address, err := testService(storage, mailer).Request(t.Context(), testUserID)
+			address, err := testService(storage, mailer).Request(t.Context(), memberid.From(testUserID))
 			require.ErrorIs(t, err, c.want)
 
 			assert.Empty(t, address)
@@ -114,7 +115,7 @@ func TestRequestUnderLimit(t *testing.T) {
 			storage, mailer := unverified(), &fakeMailer{}
 			storage.links = c.links
 
-			_, err := testService(storage, mailer).Request(t.Context(), testUserID)
+			_, err := testService(storage, mailer).Request(t.Context(), memberid.From(testUserID))
 			require.NoError(t, err)
 
 			assert.Len(t, mailer.sent, 1)
@@ -125,7 +126,7 @@ func TestRequestUnderLimit(t *testing.T) {
 // The cleanup deletes only expired links, so a link must live at least as
 // long as the longest limit counts it.
 func TestLinkLifetimeCoversThrottle(t *testing.T) {
-	assert.GreaterOrEqual(t, linkLifetime, longLimit.Window)
+	assert.GreaterOrEqual(t, LinkLifetime, longLimit.Window)
 }
 
 // A failed send is returned, and the link stays saved: it counts toward the
@@ -138,7 +139,7 @@ func TestRequestSendFailed(t *testing.T) {
 		t.Run(failure.Error(), func(t *testing.T) {
 			storage, mailer := unverified(), &fakeMailer{err: failure}
 
-			address, err := testService(storage, mailer).Request(t.Context(), testUserID)
+			address, err := testService(storage, mailer).Request(t.Context(), memberid.From(testUserID))
 			require.ErrorIs(t, err, failure)
 
 			assert.Empty(t, address)
@@ -151,7 +152,7 @@ func TestRequestStorageFailure(t *testing.T) {
 	failure := errors.New("database unavailable")
 	storage, mailer := &memoryStorage{err: failure}, &fakeMailer{}
 
-	_, err := testService(storage, mailer).Request(t.Context(), testUserID)
+	_, err := testService(storage, mailer).Request(t.Context(), memberid.From(testUserID))
 	require.ErrorIs(t, err, failure)
 
 	assert.Empty(t, mailer.sent)
@@ -161,7 +162,7 @@ func TestRequestStorageFailure(t *testing.T) {
 func TestRequestThrottledWait(t *testing.T) {
 	storage := &memoryStorage{state: RequestState{Email: "admin@example.org", MailConfigured: true}, links: recentLinks(3, time.Minute)}
 
-	_, err := testService(storage, &fakeMailer{}).Request(t.Context(), testUserID)
+	_, err := testService(storage, &fakeMailer{}).Request(t.Context(), memberid.From(testUserID))
 
 	require.ErrorIs(t, err, ErrThrottled)
 	refusal, ok := errors.AsType[*attemptlimit.Error](err)

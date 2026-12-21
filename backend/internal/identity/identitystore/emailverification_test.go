@@ -18,6 +18,8 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 var verificationNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -117,7 +119,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	added := verificationLink(user, "added", 0)
 	var seen emailverification.RequestState
 
-	err := db.RequestEmailVerification(t.Context(), user, verificationRequestRecording(&seen, added))
+	err := db.RequestEmailVerification(t.Context(), memberid.From(user), verificationRequestRecording(&seen, added))
 	require.NoError(t, err)
 
 	assert.Equal(t, "user@example.com", seen.Email)
@@ -134,7 +136,7 @@ func TestEmailVerificationRequestState(t *testing.T) {
 	require.NoError(t, err)
 	var seen emailverification.RequestState
 
-	err = db.RequestEmailVerification(t.Context(), user, verificationRequestRecording(&seen, verificationLink(user, "added", 0)))
+	err = db.RequestEmailVerification(t.Context(), memberid.From(user), verificationRequestRecording(&seen, verificationLink(user, "added", 0)))
 	require.NoError(t, err)
 
 	assert.True(t, seen.Verified)
@@ -149,7 +151,7 @@ func TestEmailVerificationRequestRefused(t *testing.T) {
 	expired := verificationLink(user, "expired", 48*time.Hour)
 	insertVerificationLink(t, conn, expired)
 
-	err := db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
+	err := db.RequestEmailVerification(t.Context(), memberid.From(user), func(emailverification.RequestState) (emailverification.RequestChange, error) {
 		return emailverification.RequestChange{}, emailverification.ErrThrottled
 	})
 	require.ErrorIs(t, err, emailverification.ErrThrottled)
@@ -161,7 +163,7 @@ func TestEmailVerificationRequestMissingUser(t *testing.T) {
 	db, _ := setupStorage(t)
 	called := false
 
-	err := db.RequestEmailVerification(t.Context(), 404, func(emailverification.RequestState) (emailverification.RequestChange, error) {
+	err := db.RequestEmailVerification(t.Context(), memberid.From(404), func(emailverification.RequestState) (emailverification.RequestChange, error) {
 		called = true
 		return emailverification.RequestChange{}, nil
 	})
@@ -180,14 +182,14 @@ func TestEmailVerificationRequestSerializes(t *testing.T) {
 
 	// Given a first request holding the user's lock.
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
-		return db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
+		return db.RequestEmailVerification(t.Context(), memberid.From(user), func(emailverification.RequestState) (emailverification.RequestChange, error) {
 			return emailverification.RequestChange{Link: first.link()}, pause()
 		})
 	})
 
 	// When a second request starts and waits, then the first finishes.
 	secondDone := postgrestest.Blocked(t, conn, func() error {
-		return db.RequestEmailVerification(t.Context(), user, verificationRequestRecording(&seen, verificationLink(user, "second", 0)))
+		return db.RequestEmailVerification(t.Context(), memberid.From(user), verificationRequestRecording(&seen, verificationLink(user, "second", 0)))
 	}, "second request did not wait on the user lock")
 	firstErr := finish()
 
@@ -395,7 +397,7 @@ func verificationSecret(t *testing.T, body string) string {
 
 // verificationService runs the service on db with its clock at *now.
 func verificationService(db *DB, mailer *verificationMailer, now *time.Time) *emailverification.Service {
-	return emailverification.NewService(db, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, func() time.Time { return *now })
+	return emailverification.New(db, mailer, &url.URL{Scheme: "https", Host: "mail.example.com"}, func() time.Time { return *now })
 }
 
 // Through the service: an older live link works, and redeeming it deletes the
@@ -407,12 +409,12 @@ func TestEmailVerificationServiceRedeem(t *testing.T) {
 	mailer, now := &verificationMailer{}, verificationNow
 	service := verificationService(db, mailer, &now)
 	for range 2 {
-		_, err := service.Request(t.Context(), user)
+		_, err := service.Request(t.Context(), memberid.From(user))
 		require.NoError(t, err)
 	}
 	now = now.Add(time.Hour)
 
-	err := service.Redeem(t.Context(), verificationSecret(t, mailer.bodies[0]))
+	err := service.Redeem(t.Context(), sensitive.NewText(verificationSecret(t, mailer.bodies[0])))
 	require.NoError(t, err)
 
 	assert.Equal(t, &now, emailVerifiedAt(t, conn, user))
@@ -436,7 +438,7 @@ func TestEmailVerificationServiceRedeemRefused(t *testing.T) {
 			verificationSystemEmail(t, conn)
 			mailer, now := &verificationMailer{}, verificationNow
 			service := verificationService(db, mailer, &now)
-			_, err := service.Request(t.Context(), user)
+			_, err := service.Request(t.Context(), memberid.From(user))
 			require.NoError(t, err)
 			if c.change != "" {
 				_, err := conn.Exec(t.Context(), c.change)
@@ -444,7 +446,7 @@ func TestEmailVerificationServiceRedeemRefused(t *testing.T) {
 			}
 			now = now.Add(c.after)
 
-			err = service.Redeem(t.Context(), verificationSecret(t, mailer.bodies[0]))
+			err = service.Redeem(t.Context(), sensitive.NewText(verificationSecret(t, mailer.bodies[0])))
 			require.ErrorIs(t, err, emailverification.ErrLinkInvalid)
 
 			assert.Nil(t, emailVerifiedAt(t, conn, user))

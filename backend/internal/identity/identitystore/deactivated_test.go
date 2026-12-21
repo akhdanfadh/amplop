@@ -219,7 +219,7 @@ func TestDeactivatedWrites(t *testing.T) {
 			})
 		}, account.ErrUserNotFound},
 		{"request verification link", func(t *testing.T) error {
-			return f.db.RequestEmailVerification(t.Context(), f.member, func(emailverification.RequestState) (emailverification.RequestChange, error) {
+			return f.db.RequestEmailVerification(t.Context(), memberid.From(f.member), func(emailverification.RequestState) (emailverification.RequestChange, error) {
 				called(t)
 				return emailverification.RequestChange{}, nil
 			})

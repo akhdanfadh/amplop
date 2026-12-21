@@ -20,6 +20,8 @@ import (
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // fakeEmailVerification records each call and answers with address and err.
@@ -27,18 +29,18 @@ type fakeEmailVerification struct {
 	address string
 	err     error
 
-	calls  int
-	userID int64
-	secret string
+	calls    int
+	memberID memberid.ID
+	secret   sensitive.Text
 }
 
-func (f *fakeEmailVerification) Request(_ context.Context, userID int64) (string, error) {
+func (f *fakeEmailVerification) Request(_ context.Context, memberID memberid.ID) (string, error) {
 	f.calls++
-	f.userID = userID
+	f.memberID = memberID
 	return f.address, f.err
 }
 
-func (f *fakeEmailVerification) Redeem(_ context.Context, secret string) error {
+func (f *fakeEmailVerification) Redeem(_ context.Context, secret sensitive.Text) error {
 	f.calls++
 	f.secret = secret
 	return f.err
@@ -76,7 +78,7 @@ func TestRequestEmailVerification(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, `{"data":{"address":"alice@example.com"}}`, response.Body.String())
-			assert.Equal(t, int64(42), service.userID)
+			assert.Equal(t, memberid.From(42), service.memberID)
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		})
 	}
@@ -141,7 +143,7 @@ func TestRedeemEmailVerification(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"status":"verified"}}`, response.Body.String())
-	assert.Equal(t, testVerificationSecret, service.secret)
+	assert.Equal(t, testVerificationSecret, service.secret.Reveal())
 	assert.Empty(t, response.Header().Values("Set-Cookie"))
 	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 }

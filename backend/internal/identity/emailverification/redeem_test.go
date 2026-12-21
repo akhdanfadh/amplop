@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 // requested returns storage holding one link requested at [testNow], the
@@ -18,7 +20,7 @@ func requested(t *testing.T) (*memoryStorage, *Service, string) {
 
 	storage, mailer := unverified(), &fakeMailer{}
 	service := testService(storage, mailer)
-	_, err := service.Request(t.Context(), testUserID)
+	_, err := service.Request(t.Context(), memberid.From(testUserID))
 	require.NoError(t, err)
 	require.Len(t, mailer.sent, 1)
 	return storage, service, secretOf(t, mailer.sent[0].Body.Reveal())
@@ -35,7 +37,7 @@ func TestRedeem(t *testing.T) {
 	storage, service, secret := requested(t)
 	later := testNow.Add(time.Hour)
 
-	err := at(service, later).Redeem(t.Context(), secret)
+	err := at(service, later).Redeem(t.Context(), sensitive.NewText(secret))
 	require.NoError(t, err)
 
 	assert.True(t, storage.state.Verified)
@@ -49,7 +51,7 @@ func TestRedeemAlreadyVerified(t *testing.T) {
 	verifiedAt := testNow.Add(-time.Hour)
 	storage.state.Verified, storage.verifiedAt = true, &verifiedAt
 
-	err := service.Redeem(t.Context(), secret)
+	err := service.Redeem(t.Context(), sensitive.NewText(secret))
 	require.NoError(t, err)
 
 	assert.Equal(t, &verifiedAt, storage.verifiedAt)
@@ -70,7 +72,7 @@ func TestRedeemRefused(t *testing.T) {
 			storage, service, secret := requested(t)
 			c.change(storage)
 
-			err := at(service, c.now).Redeem(t.Context(), secret)
+			err := at(service, c.now).Redeem(t.Context(), sensitive.NewText(secret))
 			require.ErrorIs(t, err, ErrLinkInvalid)
 
 			assert.False(t, storage.state.Verified)
@@ -83,7 +85,7 @@ func TestRedeemRefused(t *testing.T) {
 func TestRedeemBeforeExpiry(t *testing.T) {
 	storage, service, secret := requested(t)
 
-	err := at(service, testNow.Add(24*time.Hour-time.Microsecond)).Redeem(t.Context(), secret)
+	err := at(service, testNow.Add(24*time.Hour-time.Microsecond)).Redeem(t.Context(), sensitive.NewText(secret))
 	require.NoError(t, err)
 
 	assert.True(t, storage.state.Verified)
@@ -106,7 +108,7 @@ func TestRedeemUnknown(t *testing.T) {
 		{"line break", secret[:20] + "\n" + secret[20:len(secret)-1]},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := service.Redeem(t.Context(), c.secret)
+			err := service.Redeem(t.Context(), sensitive.NewText(c.secret))
 			require.ErrorIs(t, err, ErrLinkInvalid)
 		})
 	}
@@ -117,6 +119,6 @@ func TestRedeemStorageFailure(t *testing.T) {
 	failure := errors.New("database unavailable")
 	storage.err = failure
 
-	err := service.Redeem(t.Context(), secret)
+	err := service.Redeem(t.Context(), sensitive.NewText(secret))
 	require.ErrorIs(t, err, failure)
 }

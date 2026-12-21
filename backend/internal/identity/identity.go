@@ -76,7 +76,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 
 	return &Area{
 		api: identityapi.Services{
-			EmailVerification:       emailverification.NewService(db, systemMail, publicURL, now),
+			EmailVerification:       emailverification.New(db, systemMail, publicURL, now),
 			Members:                 members.New(db, now),
 			SystemEmail:             systemMail,
 			Registration:            registration.NewService(db, now),

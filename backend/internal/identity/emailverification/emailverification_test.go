@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/memberid"
 )
 
 const testUserID = int64(7)
@@ -27,14 +28,14 @@ type memoryStorage struct {
 	err        error
 }
 
-func (m *memoryStorage) RequestEmailVerification(_ context.Context, userID int64, create func(RequestState) (RequestChange, error)) error {
+func (m *memoryStorage) RequestEmailVerification(_ context.Context, memberID memberid.ID, create func(RequestState) (RequestChange, error)) error {
 	if m.err != nil {
 		return m.err
 	}
 	state := m.state
 	state.LinksCreatedAt = nil
 	for _, link := range m.links {
-		if link.UserID == userID {
+		if link.UserID == memberID.Int64() {
 			state.LinksCreatedAt = append(state.LinksCreatedAt, link.CreatedAt)
 		}
 	}
@@ -83,13 +84,13 @@ func unverified() *memoryStorage {
 
 func testService(storage *memoryStorage, mailer *fakeMailer) *Service {
 	publicURL := &url.URL{Scheme: "https", Host: "mail.example.com"}
-	return NewService(storage, mailer, publicURL, func() time.Time { return testNow })
+	return New(storage, mailer, publicURL, func() time.Time { return testNow })
 }
 
 // sentLink returns the link at age before [testNow], for userID.
 func sentLink(userID int64, age time.Duration) Link {
 	createdAt := testNow.Add(-age)
-	return Link{UserID: userID, Email: "admin@example.org", CreatedAt: createdAt, ExpiresAt: createdAt.Add(linkLifetime)}
+	return Link{UserID: userID, Email: "admin@example.org", CreatedAt: createdAt, ExpiresAt: createdAt.Add(LinkLifetime)}
 }
 
 // secretOf returns the secret in a verification email's link.

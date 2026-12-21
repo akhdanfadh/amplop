@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"amplop/internal/identity/systememail"
+	"amplop/internal/util/memberid"
 )
 
-const linkLifetime = 24 * time.Hour
+// LinkLifetime is how long a verification link works.
+const LinkLifetime = 24 * time.Hour
 
 // Link is a saved verification link without its secret.
 type Link struct {
@@ -29,7 +31,7 @@ type Storage interface {
 	// user's, in the same transaction. A missing or deactivated user returns
 	// account.ErrUserNotFound. An error from create rolls back and is
 	// returned unchanged.
-	RequestEmailVerification(ctx context.Context, userID int64, create func(RequestState) (RequestChange, error)) error
+	RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(RequestState) (RequestChange, error)) error
 
 	// RedeemEmailVerification finds the link with hash, locks its user, reads
 	// their [RedeemState], and calls redeem. If redeem succeeds, it deletes
@@ -54,8 +56,8 @@ type Service struct {
 	now       func() time.Time
 }
 
-// NewService supplies storage, the [systememail.Service] that sends with the
+// New supplies storage, the [systememail.Service] that sends with the
 // system email settings, the public URL links start with, and a clock.
-func NewService(storage Storage, mailer mailer, publicURL *url.URL, now func() time.Time) *Service {
+func New(storage Storage, mailer mailer, publicURL *url.URL, now func() time.Time) *Service {
 	return &Service{storage: storage, mailer: mailer, publicURL: publicURL, now: now}
 }

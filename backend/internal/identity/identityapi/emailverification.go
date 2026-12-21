@@ -12,11 +12,13 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 type emailVerificationService interface {
-	Request(ctx context.Context, userID int64) (string, error)
-	Redeem(ctx context.Context, secret string) error
+	Request(ctx context.Context, memberID memberid.ID) (string, error)
+	Redeem(ctx context.Context, secret sensitive.Text) error
 }
 
 type emailVerificationHandler struct {
@@ -53,8 +55,7 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 }
 
 func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Context, _ *struct{}) (*httpapi.Output[sentEmailVerification], error) {
-	user := currentFrom(ctx).Identity.User
-	address, err := h.service.Request(ctx, user.ID.Int64())
+	address, err := h.service.Request(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
 		return nil, emailVerificationRequestProblem(err)
 	}
@@ -103,7 +104,7 @@ func emailVerificationRequestProblem(err error) error {
 const emailVerificationLinkInvalidType = httpapi.ProblemPrefix + "email-verification-link-invalid"
 
 type emailVerificationSecret struct {
-	Secret string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
+	Secret httpapi.SecretText `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
 }
 
 // emailVerificationStatus is the result of redeeming a link.
@@ -128,7 +129,7 @@ func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerification
 }
 
 func (h emailVerificationHandler) handleRedeemEmailVerification(ctx context.Context, in *struct{ Body emailVerificationSecret }) (*httpapi.Output[emailVerificationResult], error) {
-	if err := h.service.Redeem(ctx, in.Body.Secret); err != nil {
+	if err := h.service.Redeem(ctx, in.Body.Secret.Text); err != nil {
 		return nil, emailVerificationRedeemProblem(err)
 	}
 	return httpapi.Data(emailVerificationResult{Status: emailVerificationVerified}), nil

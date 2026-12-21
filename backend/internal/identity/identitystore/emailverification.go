@@ -14,15 +14,16 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/infra/postgres"
+	"amplop/internal/util/memberid"
 )
 
 // RequestEmailVerification implements [emailverification.Storage.RequestEmailVerification].
-func (db *DB) RequestEmailVerification(ctx context.Context, userID int64, create func(emailverification.RequestState) (emailverification.RequestChange, error)) error {
+func (db *DB) RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(emailverification.RequestState) (emailverification.RequestChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the user.
-		user, err := queries.LockEmailVerificationUser(ctx, userID)
+		user, err := queries.LockEmailVerificationUser(ctx, memberID.Int64())
 		// A deactivation ended the session this request was checked with.
 		if errors.Is(err, pgx.ErrNoRows) || user.Deactivated {
 			return account.ErrUserNotFound
@@ -32,7 +33,7 @@ func (db *DB) RequestEmailVerification(ctx context.Context, userID int64, create
 		}
 
 		// 2. Read the user's link times and whether system email is set up.
-		createdAt, err := queries.ListEmailVerificationLinkTimes(ctx, userID)
+		createdAt, err := queries.ListEmailVerificationLinkTimes(ctx, memberID.Int64())
 		if err != nil {
 			return fmt.Errorf("read email verification link times: %w", err)
 		}
@@ -57,7 +58,7 @@ func (db *DB) RequestEmailVerification(ctx context.Context, userID int64, create
 		link := change.Link
 		if err := queries.InsertEmailVerificationLink(ctx, sqlc.InsertEmailVerificationLinkParams{
 			TokenHash: link.TokenHash[:],
-			UserID:    userID,
+			UserID:    memberID.Int64(),
 			Email:     link.Email,
 			CreatedAt: link.CreatedAt,
 			ExpiresAt: link.ExpiresAt,
