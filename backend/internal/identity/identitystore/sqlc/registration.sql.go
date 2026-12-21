@@ -60,15 +60,6 @@ func (q *Queries) DeleteOldRegistrationAttempts(ctx context.Context, since time.
 	return err
 }
 
-const deleteRegistrationLinksByEmail = `-- name: DeleteRegistrationLinksByEmail :exec
-DELETE FROM registration_links WHERE email = $1
-`
-
-func (q *Queries) DeleteRegistrationLinksByEmail(ctx context.Context, email string) error {
-	_, err := q.db.Exec(ctx, deleteRegistrationLinksByEmail, email)
-	return err
-}
-
 const insertRegistrationAttempt = `-- name: InsertRegistrationAttempt :exec
 INSERT INTO registration_attempts (email, client_prefix, outcome, created_at)
 VALUES ($1, $2, $3, $4)

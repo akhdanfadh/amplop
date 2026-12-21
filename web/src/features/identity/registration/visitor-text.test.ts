@@ -89,7 +89,7 @@ describe("completeEnd", () => {
     [
       404,
       "/api/v0/problems/registration-link-invalid",
-      "This link has expired, was already used, or is not valid. Ask for a new one.",
+      "This link has expired or is not valid. Ask for a new one.",
       "link-invalid",
     ],
     [
@@ -121,18 +121,18 @@ describe("completeErrorMessage", () => {
       "POST",
       404,
       "/api/v0/problems/registration-link-invalid",
-      "This link has expired, was already used, or is not valid. Ask for a new one.",
+      "This link has expired or is not valid. Ask for a new one.",
     );
 
     expect(completeErrorMessage(err)).toBe(
-      "This link has expired, was already used, or is not valid. Ask for a new one.",
+      "This link has expired or is not valid. Ask for a new one.",
     );
   });
 
-  // A created account deletes its link, so a second try reads "not valid".
+  // A try after the account was created answers that it exists.
   it("says how to tell whether an unknown try created the account", () => {
     expect(completeErrorMessage(new ApiError("network", { method: "POST" }))).toBe(
-      "We couldn't confirm whether your account was created. Try again. If the link is then no longer valid, sign in with this password.",
+      "We couldn't confirm whether your account was created. Try again.",
     );
   });
 });
@@ -142,39 +142,52 @@ describe("endOf", () => {
     "POST",
     404,
     "/api/v0/problems/registration-link-invalid",
-    "This link has expired, was already used, or is not valid. Ask for a new one.",
+    "This link has expired or is not valid. Ask for a new one.",
   );
 
   it("offers a new link for a link that no longer works", () => {
     expect(endOf(spent, "link-invalid", "refused")).toEqual({
       title: "This link no longer works",
-      message: "This link has expired, was already used, or is not valid. Ask for a new one.",
+      message: "This link has expired or is not valid. Ask for a new one.",
       links: ["new-link", "sign-in"],
     });
   });
 
-  // A created account deletes its link, so the unknown try likely worked.
+  const exists = refusal(
+    "POST",
+    409,
+    "/api/v0/problems/registration-account-exists",
+    "This email already has an account. Sign in instead.",
+  );
+
+  // After a try whose answer was lost, that try most likely made the account.
   it("points to sign-in after a try with an unknown outcome", () => {
-    expect(endOf(spent, "link-invalid", "unknown")).toEqual({
+    expect(endOf(exists, "account-exists", "unknown")).toEqual({
       title: "Your account was probably created",
       message:
-        "This link no longer works, so an earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
-      links: ["sign-in", "new-link"],
+        "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
+      links: ["sign-in"],
     });
   });
 
   it("points to sign-in for an email with an account", () => {
-    const err = refusal(
-      "POST",
-      409,
-      "/api/v0/problems/registration-account-exists",
-      "This email already has an account. Sign in instead.",
-    );
-
-    expect(endOf(err, "account-exists", "unknown")).toEqual({
+    expect(endOf(exists, "account-exists", "refused")).toEqual({
       title: "You already have an account",
       message: "This email already has an account. Sign in instead.",
       links: ["sign-in"],
     });
+  });
+
+  it("says an earlier try may have made the account when an expiry ends the page", () => {
+    const expired = refusal(
+      "POST",
+      404,
+      "/api/v0/problems/registration-link-invalid",
+      "This link has expired or is not valid. Ask for a new one.",
+    );
+
+    expect(endOf(expired, "link-invalid", "unknown").message).toBe(
+      "This link has expired or is not valid. Ask for a new one. An earlier try may have created your account: sign in with the password you sent then.",
+    );
   });
 });

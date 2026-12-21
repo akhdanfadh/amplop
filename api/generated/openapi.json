@@ -8906,7 +8906,7 @@
     },
     "/registration/links/redeem": {
       "post": {
-        "description": "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.",
+        "description": "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.",
         "operationId": "redeemRegistrationLink",
         "requestBody": {
           "content": {
@@ -8967,14 +8967,14 @@
                   "type": "/api/v0/problems/registration-link-invalid",
                   "status": 404,
                   "title": "Link not valid",
-                  "detail": "This link has expired, was already used, or is not valid. Ask for a new one."
+                  "detail": "This link has expired or is not valid. Ask for a new one."
                 },
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
               }
             },
-            "description": "The link is unknown, used, or expired.",
+            "description": "The link is unknown or expired.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"

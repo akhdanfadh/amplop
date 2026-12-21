@@ -63,11 +63,9 @@ export function completeEnd(err: ApiError): CompleteEnd | undefined {
  */
 export function completeErrorMessage(err: ApiError): string {
   if (!uncertainOutcome(err)) return userMessage(err);
-  // A created account deletes its link, so the next try reads "not valid".
-  return uncertainMessage(
-    err,
-    "We couldn't confirm whether your account was created. Try again. If the link is then no longer valid, sign in with this password.",
-  );
+  // A try after the account was created answers that it exists, so another
+  // try is safe and tells.
+  return uncertainMessage(err, "We couldn't confirm whether your account was created. Try again.");
 }
 
 /**
@@ -92,25 +90,32 @@ export type Ended = { title: string; message: string; links: readonly EndLink[] 
  * earlier tries.
  */
 export function endOf(err: ApiError, end: CompleteEnd, earlier: EarlierTries): Ended {
-  if (end === "account-exists")
+  if (end === "account-exists") {
+    // After a try whose answer was lost, that try most likely made the
+    // account. The fields may have been edited since, so this names that
+    // try, not the last one.
+    if (earlier === "unknown")
+      return {
+        title: "Your account was probably created",
+        message:
+          "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
+        links: ["sign-in"],
+      };
     return {
       title: "You already have an account",
       message: completeErrorMessage(err),
       links: ["sign-in"],
     };
-  // A created account deletes its link, so an unknown try likely worked.
-  // The fields may have been edited since, so this names that try, not the
-  // last one.
-  if (earlier === "unknown")
-    return {
-      title: "Your account was probably created",
-      message:
-        "This link no longer works, so an earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
-      links: ["sign-in", "new-link"],
-    };
+  }
+  // An expiry is refused before the account is looked at, so after a try
+  // whose answer was lost the account may exist all the same.
+  const maybeCreated =
+    earlier === "unknown"
+      ? " An earlier try may have created your account: sign in with the password you sent then."
+      : "";
   return {
     title: "This link no longer works",
-    message: completeErrorMessage(err),
+    message: `${completeErrorMessage(err)}${maybeCreated}`,
     links: ["new-link", "sign-in"],
   };
 }

@@ -3301,7 +3301,7 @@ export const getRedeemRegistrationLinkUrl = () => {
 }
 
 /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const redeemRegistrationLink = async (newMember: NewMember, options?: Parameters<typeof transport>[1]): Promise<ResponseRegisteredMember> => {
@@ -3355,7 +3355,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemRegistrationLinkMutationVariables = {data: NewMember}
 
     /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const useRedeemRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,

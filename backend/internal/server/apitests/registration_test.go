@@ -17,7 +17,12 @@ import (
 const (
 	registrationSettingsPath = "/api/v0/registration/settings"
 	registrationLinksPath    = "/api/v0/registration/links"
+	registrationRedeemPath   = registrationLinksPath + "/redeem"
+	registerCompletePath     = "/register/complete"
 )
+
+// memberPassword is the password a visitor chooses in these tests.
+const memberPassword = "kate's test password"
 
 // The bodies of Save Registration Settings.
 const (
@@ -27,7 +32,8 @@ const (
 
 // The problem types of registration's refusals.
 const (
-	registrationClosedType = "/api/v0/problems/registration-closed"
+	registrationClosedType        = "/api/v0/problems/registration-closed"
+	registrationAccountExistsType = "/api/v0/problems/registration-account-exists"
 )
 
 // adminRegistration is registration as an administrator reads it.
@@ -120,4 +126,54 @@ func registrationEvents(t *testing.T, deployment *servertest.Deployment) []regis
 		events[i].At = events[i].At.UTC()
 	}
 	return events
+}
+
+// sendLink asks api for a registration link to email, as a visitor, and
+// returns the secret of the link mailServer received last.
+func sendLink(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, mailServer *smtptest.Server, email string) string {
+	t.Helper()
+	status, body := sendRequest(t, deployment.Client, linkRequest(t, api, email))
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	messages := mailServer.Messages()
+	require.NotEmpty(t, messages)
+	return linkSecret(t, messages[len(messages)-1], registerCompletePath)
+}
+
+// completionRequest returns a visitor's request on api that completes
+// registration with secret, email and password.
+func completionRequest(t *testing.T, api *servertest.Copy, secret, email, password string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"secret": secret, "email": email, "password": password})
+	require.NoError(t, err)
+	return jsonRequest(t, http.MethodPost, api.URL.JoinPath(registrationRedeemPath).String(), string(body))
+}
+
+// registeredEvent is a member-registered audit event.
+type registeredEvent struct {
+	Actor  *int64
+	Target int64
+	At     time.Time
+}
+
+// registeredEvents returns the member-registered events, oldest first.
+func registeredEvents(t *testing.T, deployment *servertest.Deployment) []registeredEvent {
+	t.Helper()
+	rows, err := deployment.DB.Query(t.Context(), "SELECT actor_user_id, target_user_id, occurred_at FROM audit_events WHERE action = 'member-registered' ORDER BY id")
+	require.NoError(t, err)
+	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registeredEvent])
+	require.NoError(t, err)
+	for i := range events {
+		events[i].At = events[i].At.UTC()
+	}
+	return events
+}
+
+// memberIDs returns the IDs of the accounts with email, lowest first.
+func memberIDs(t *testing.T, deployment *servertest.Deployment, email string) []int64 {
+	t.Helper()
+	rows, err := deployment.DB.Query(t.Context(), "SELECT id FROM users WHERE email = $1 ORDER BY id", email)
+	require.NoError(t, err)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	require.NoError(t, err)
+	return ids
 }

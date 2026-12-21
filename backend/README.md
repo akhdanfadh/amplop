@@ -1532,9 +1532,9 @@ later take back with a password reset.
    the `users` table (the lock setup takes), and the link, then checks
    everything again.
 4. It creates a member with `email_verified_at` set, since following the
-   link proved the email, deletes every link to that email, and records
-   `member-registered` with the new member as `target_user_id` and no
-   actor.
+   link proved the email, and records `member-registered` with the new
+   member as `target_user_id` and no actor. The link stays until it
+   expires, so the same link sent again answers that the account exists.
 
 It answers 201 `{"id", "email"}` and sets no cookie; the web app sends the
 visitor to sign in. Other answers:
@@ -1542,11 +1542,11 @@ visitor to sign in. Other answers:
 - 422 on `body.password` for a password outside the rule.
 - 422 on `body.email` for an invalid email, or "Enter the email address
   this link was sent to." for another one. It names no address.
-- 404 `registration-link-invalid`: unknown, used, or expired.
+- 404 `registration-link-invalid`: unknown or expired.
 - 409 `registration-closed`: closed or paused. Pausing keeps links, so the
   link may work later; closing deleted it.
 - 409 `registration-account-exists`: the email got an account first, e.g.
-  through a second submission of the same link that waited for the first.
+  through an earlier submission of the same link.
 
 There is no attempt limit: a 256-bit secret cannot be guessed. Both
 registration writes also pass the in-memory request limit every public

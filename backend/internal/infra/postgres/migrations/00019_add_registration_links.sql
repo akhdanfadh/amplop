@@ -10,7 +10,6 @@ CREATE TABLE registration_links (
     expires_at timestamptz NOT NULL
 );
 
-CREATE INDEX registration_links_email_idx ON registration_links (email);
 CREATE INDEX registration_links_expires_at_idx ON registration_links (expires_at);
 
 -- Accepted registration requests, counted toward the attempt limits and kept

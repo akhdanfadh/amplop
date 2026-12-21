@@ -45,7 +45,7 @@ describe("actionWords", () => {
 
   it("says what closing cancels and keeps", () => {
     expect(actionWords("close").description).toBe(
-      "Sign-up links that haven't been used stop working. Existing members keep their accounts.",
+      "Sign-up links already sent stop working. Existing members keep their accounts.",
     );
   });
 });

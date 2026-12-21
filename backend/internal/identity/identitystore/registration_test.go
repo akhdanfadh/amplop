@@ -405,8 +405,8 @@ func saveRegistrationLink(t *testing.T, conn *pgx.Conn, email string) (string, [
 func TestRegistrationComplete(t *testing.T) {
 	db, conn := setupStorage(t)
 	openRegistration(t, conn)
-	first, _ := saveRegistrationLink(t, conn, "visitor@example.org")
-	second, _ := saveRegistrationLink(t, conn, "visitor@example.org")
+	first, firstHash := saveRegistrationLink(t, conn, "visitor@example.org")
+	second, secondHash := saveRegistrationLink(t, conn, "visitor@example.org")
 	_, other := saveRegistrationLink(t, conn, "other@example.org")
 	completion := registration.NewCompletion(db, func() time.Time { return requestNow })
 	const password = "correct horse battery"
@@ -428,14 +428,18 @@ func TestRegistrationComplete(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok, "the saved hash is of the password")
 
-	// Every link to the email is gone; another email's stays.
-	assert.Equal(t, map[string]string{hex.EncodeToString(other[:]): "other@example.org"}, registrationLinkHashes(t, conn))
+	// Every link stays until it expires.
+	assert.Equal(t, map[string]string{
+		hex.EncodeToString(firstHash[:]):  "visitor@example.org",
+		hex.EncodeToString(secondHash[:]): "visitor@example.org",
+		hex.EncodeToString(other[:]):      "other@example.org",
+	}, registrationLinkHashes(t, conn))
 	assert.Equal(t, []auditEvent{{Action: "member-registered", Target: new(user.ID.Int64())}}, auditEvents(t, conn))
 	assert.Equal(t, []time.Time{requestNow}, auditTimes(t, conn, "member-registered"))
 
-	// So the email's other link no longer works.
+	// So the email's other link finds the account.
 	_, err = completion.Complete(t.Context(), second, "visitor@example.org", password)
-	require.ErrorIs(t, err, registration.ErrLinkInvalid)
+	require.ErrorIs(t, err, registration.ErrAccountExists)
 }
 
 func TestRegistrationCompleteReads(t *testing.T) {
@@ -490,7 +494,7 @@ func TestRegistrationCompleteLinkEmail(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "visitor@example.org", user.Email)
-	assert.Empty(t, registrationLinkHashes(t, conn))
+	assert.Len(t, registrationLinkHashes(t, conn), 1)
 }
 
 func TestRegistrationCompleteRollsBack(t *testing.T) {
@@ -525,8 +529,8 @@ func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) 
 	})
 }
 
-// A second submission waits for the first, then sees its account: the first
-// deleted the link, so only the account explains the refusal.
+// A second submission waits for the first, then sees its account beside the
+// kept link.
 func TestRegistrationCompleteSerializes(t *testing.T) {
 	db, conn := setupStorage(t)
 	openRegistration(t, conn)
@@ -544,7 +548,7 @@ func TestRegistrationCompleteSerializes(t *testing.T) {
 
 	require.NoError(t, finish())
 	require.ErrorIs(t, <-secondDone, registration.ErrAccountExists)
-	assert.Nil(t, state.Link)
+	assert.NotNil(t, state.Link)
 	assert.True(t, state.AccountExists)
 }
 

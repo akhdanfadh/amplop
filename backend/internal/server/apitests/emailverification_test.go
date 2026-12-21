@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -13,12 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/systememail/smtp/smtptest"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/server/servertest"
 )
 
 const (
+	verifyEmailPath        = "/verify-email"
 	verificationPath       = "/api/v0/account/email-verification"
 	verificationRedeemPath = "/api/v0/email-verifications/redeem"
 	verificationCleanup    = "amplop.cleanup.email-verification-links"
@@ -86,15 +85,6 @@ func requestLink(t *testing.T, api *servertest.Copy, client *http.Client) {
 	require.Equal(t, http.StatusOK, status, "body: %s", body)
 }
 
-// linkSecret returns the secret in the verification link message carries.
-func linkSecret(t *testing.T, message smtptest.Message) string {
-	t.Helper()
-	_, after, found := strings.Cut(messageText(t, message), "/verify-email#secret=")
-	require.True(t, found, "the message has no verification link")
-	secret, _, _ := strings.Cut(after, "\n")
-	return strings.TrimSpace(secret)
-}
-
 // verifiedEvent is an email-verified audit event.
 type verifiedEvent struct {
 	Actor  *int64
@@ -149,7 +139,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	require.Len(t, messages, 1)
 	assert.Equal(t, servertest.AdminEmail, messages[0].To)
 	assert.Equal(t, "Verify your email address for amplop", messageSubject(t, messages[0]))
-	secret := linkSecret(t, messages[0])
+	secret := linkSecret(t, messages[0], verifyEmailPath)
 	assert.Equal(t, "Someone asked amplop at "+servertest.PublicURL+" to verify this email address.\r\n\r\n"+
 		"To verify it, open this link and select Verify email:\r\n\r\n"+
 		servertest.PublicURL+"/verify-email#secret="+secret+"\r\n\r\n"+
@@ -168,7 +158,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	require.NoError(t, err)
 	requestLink(t, api, admin)
 	require.Len(t, mailServer.Messages(), 2)
-	assert.NotEqual(t, secret, linkSecret(t, mailServer.Messages()[1]))
+	assert.NotEqual(t, secret, linkSecret(t, mailServer.Messages()[1], verifyEmailPath))
 	assert.Len(t, savedLinks(t, deployment), 5)
 }
 
@@ -190,7 +180,7 @@ func TestEmailVerificationRedeem(t *testing.T) {
 	for range 2 {
 		requestLink(t, api, admin)
 	}
-	first, second := linkSecret(t, mailServer.Messages()[0]), linkSecret(t, mailServer.Messages()[1])
+	first, second := linkSecret(t, mailServer.Messages()[0], verifyEmailPath), linkSecret(t, mailServer.Messages()[1], verifyEmailPath)
 	deployment.Clock.Advance(time.Hour)
 	at := deployment.Clock.Now()
 	memberClient := deployment.Member(t)
@@ -349,7 +339,7 @@ func TestEmailVerificationRedeemRefused(t *testing.T) {
 			mailServer := useMailServer(t, api, admin)
 			id := adminID(t, deployment)
 			requestLink(t, api, admin)
-			secret := linkSecret(t, mailServer.Messages()[0])
+			secret := linkSecret(t, mailServer.Messages()[0], verifyEmailPath)
 			if c.secret != nil {
 				secret = c.secret(secret)
 			}
@@ -380,7 +370,7 @@ func TestEmailVerificationRedeemRefused(t *testing.T) {
 		requestLink(t, api, admin)
 		deployment.Clock.Advance(24*time.Hour - time.Microsecond)
 
-		status, body := sendRequest(t, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0])))
+		status, body := sendRequest(t, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath)))
 
 		require.Equal(t, http.StatusOK, status, "body: %s", body)
 		assert.NotNil(t, verifiedAt(t, deployment, adminID(t, deployment)))
@@ -438,7 +428,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 		var redeems []<-chan error
 		for i := range got {
 			redeems = append(redeems, postgrestest.Blocked(t, deployment.DB,
-				sendInto(&got[i], servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[i]))),
+				sendInto(&got[i], servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[i], verifyEmailPath))),
 				"redeem %d did not wait for the account's row", i))
 		}
 		require.NoError(t, holder.Rollback(t.Context()))
@@ -529,7 +519,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 
 		var got awayAnswer
 		redeemed := postgrestest.Blocked(t, deployment.DB,
-			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0]))),
+			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath))),
 			"the redeem did not wait for the account's row")
 		_, err := holder.Exec(t.Context(), "UPDATE users SET email_verified_at = $2 WHERE id = $1", id, earlier)
 		require.NoError(t, err)
@@ -556,7 +546,7 @@ func TestEmailVerificationWaits(t *testing.T) {
 
 		var got awayAnswer
 		redeemed := postgrestest.Blocked(t, deployment.DB,
-			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0]))),
+			sendInto(&got, servertest.NewClient(t), redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath))),
 			"the redeem did not wait for the account's row")
 		_, err := deployment.DB.Exec(t.Context(), "SELECT 1 FROM email_verification_links WHERE user_id = $1 FOR UPDATE NOWAIT", id)
 		assert.NoError(t, err, "the waiting redeem already holds the link's row")
@@ -591,7 +581,7 @@ func TestEmailVerificationRollsBack(t *testing.T) {
 			_, err := deployment.DB.Exec(t.Context(), refuse+c.trigger)
 			require.NoError(t, err)
 
-			request := servertest.ExpectStatus(redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0])), http.StatusInternalServerError)
+			request := servertest.ExpectStatus(redeemRequest(t, api, linkSecret(t, mailServer.Messages()[0], verifyEmailPath)), http.StatusInternalServerError)
 			status, body := sendRequest(t, servertest.NewClient(t), request)
 
 			require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)

@@ -1,0 +1,39 @@
+package apitests
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/server/servertest"
+)
+
+// A completion registration refuses answers why, and creates no member.
+func TestRegistrationCompletionRefused(t *testing.T) {
+	t.Parallel()
+
+	// Links stay until they expire, so the same link completed again finds
+	// the account it made.
+	t.Run("same link again", func(t *testing.T) {
+		t.Parallel()
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		admin := deployment.Admin(t)
+		mailServer := openRegistration(t, api, admin)
+		events := registeredEvents(t, deployment)
+		const email = "kate@example.org"
+		secret := sendLink(t, deployment, api, mailServer, email)
+		status, body := sendRequest(t, deployment.Client, completionRequest(t, api, secret, email, memberPassword))
+		require.Equal(t, http.StatusCreated, status, "body: %s", body)
+
+		status, body = sendRequest(t, deployment.Client, completionRequest(t, api, secret, email, memberPassword))
+
+		require.Equal(t, http.StatusConflict, status, "body: %s", body)
+		problemType, _ := problemOf(t, body)
+		assert.Equal(t, registrationAccountExistsType, problemType)
+		assert.Len(t, memberIDs(t, deployment, email), 1)
+		assert.Len(t, registeredEvents(t, deployment)[len(events):], 1)
+	})
+}

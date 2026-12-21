@@ -67,7 +67,6 @@ func (m *completeMemory) CompleteRegistration(_ context.Context, hash [sha256.Si
 	email = state.Link.Email
 	m.members = append(m.members, change)
 	m.accounts = append(m.accounts, email)
-	m.links = slices.DeleteFunc(m.links, func(l Link) bool { return l.Email == email })
 	return account.User{ID: memberid.From(int64(len(m.members))), Email: email, Role: account.RoleMember}, nil
 }
 
@@ -103,8 +102,8 @@ func TestCompleteCreatesMember(t *testing.T) {
 	ok, err := passwordhash.From(member.PasswordHash).Verify(t.Context(), sensitive.NewText(testPassword))
 	require.NoError(t, err)
 	assert.True(t, ok, "the hash is of the password")
-	// The used link is gone; another email's link stays.
-	assert.Equal(t, []string{otherEmail}, linkEmails(storage.links))
+	// Links stay until they expire.
+	assert.Equal(t, []string{visitor, otherEmail}, linkEmails(storage.links))
 }
 
 // linkEmails returns each link's email.
@@ -170,8 +169,8 @@ func TestCompleteRechecksUnderLock(t *testing.T) {
 		{name: "closed", change: func(m *completeMemory) { m.registration.State = StateClosed; m.links = nil }, want: ErrClosed},
 		{name: "paused", change: func(m *completeMemory) { m.registration.SystemEmailTested = false }, want: ErrClosed},
 		{name: "link deleted", change: func(m *completeMemory) { m.links = nil }, want: ErrLinkInvalid},
-		// Another submission of the link created the account and deleted it.
-		{name: "account created", change: func(m *completeMemory) { m.accounts = []string{visitor}; m.links = nil }, want: ErrAccountExists},
+		// Another submission of the link created the account.
+		{name: "account created", change: func(m *completeMemory) { m.accounts = []string{visitor} }, want: ErrAccountExists},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

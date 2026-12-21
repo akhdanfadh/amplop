@@ -62,8 +62,7 @@ const words: Record<RegistrationAction, Words> = {
     verb: "close",
     working: "Closing...",
     title: "Close registration?",
-    description:
-      "Sign-up links that haven't been used stop working. Existing members keep their accounts.",
+    description: "Sign-up links already sent stop working. Existing members keep their accounts.",
     saved: "Registration closed.",
     done: "closed",
   },

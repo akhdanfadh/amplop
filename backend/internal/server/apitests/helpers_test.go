@@ -133,6 +133,16 @@ func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtp
 	return mail
 }
 
+// linkSecret returns the secret of the link to the web app's path, e.g.
+// "/verify-email", that message carries.
+func linkSecret(t *testing.T, message smtptest.Message, path string) string {
+	t.Helper()
+	_, after, found := strings.Cut(messageText(t, message), path+"#secret=")
+	require.True(t, found, "the message has no link to %s", path)
+	secret, _, _ := strings.Cut(after, "\n")
+	return strings.TrimSpace(secret)
+}
+
 // askResetLink asks api for a password reset link for email, as the web
 // app does, which saves a job for a worker.
 func askResetLink(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, email string) {

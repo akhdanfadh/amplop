@@ -270,13 +270,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 			return fmt.Errorf("insert member user: %w", err)
 		}
 
-		// 7. Delete the email's links: the others would only answer that the
-		// account exists.
-		if err := queries.DeleteRegistrationLinksByEmail(ctx, inserted.Email); err != nil {
-			return fmt.Errorf("delete registration links: %w", err)
-		}
-
-		// 8. Record the event. No session is needed to complete: whoever
+		// 7. Record the event. No session is needed to complete: whoever
 		// holds the link acts, so the event names no actor.
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
 			return fmt.Errorf("record member registration: %w", err)

@@ -14,11 +14,11 @@ import (
 )
 
 var (
-	// ErrLinkInvalid means a registration link is malformed, unknown, used,
-	// or expired.
+	// ErrLinkInvalid means a registration link is malformed, unknown, or
+	// expired.
 	ErrLinkInvalid = errors.New("registration link is not valid")
 	// ErrAccountExists means the link's email has an account, e.g. one an
-	// earlier submission of the same link just created.
+	// earlier submission of the same link created.
 	ErrAccountExists = errors.New("email already has an account")
 	// ErrEmailMismatch means a live registration link was sent to another
 	// email than the one given with it.
@@ -51,9 +51,8 @@ type completeStorage interface {
 	// settings, user writes, and the link with hash, reads the
 	// [CompleteState] for that link and email, and calls create. If create
 	// succeeds, it creates a member with the link's email and the change,
-	// deletes every registration link to that email, and records a
-	// member-registered event at the change's time, all in one
-	// transaction, and returns the member. An error from create rolls back
+	// and records a member-registered event at the change's time, all in
+	// one transaction, and returns the member. An error from create rolls back
 	// and is returned unchanged.
 	CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, email string, create func(CompleteState) (CompleteChange, error)) (account.User, error)
 }
@@ -75,8 +74,8 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 // [account.ErrPasswordInvalid] for a password outside the length rule,
 // [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] unless
 // registration is open, [ErrAccountExists] when the link's email already has
-// an account, [ErrLinkInvalid] for a link that is malformed, unknown, used,
-// or expired, [ErrEmailMismatch] for a live link sent to another email, and
+// an account, [ErrLinkInvalid] for a link that is malformed, unknown, or
+// expired, [ErrEmailMismatch] for a live link sent to another email, and
 // the context's error if it ends while waiting to hash.
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so guessing
@@ -138,11 +137,6 @@ func checkCompletion(state CompleteState, email string, now time.Time) error {
 	if statusOf(state.Registration) != StatusOpen {
 		return ErrClosed
 	}
-	// A completion deletes every link to its email, so a submission that
-	// waited for another of the same link finds none: say why.
-	if state.AccountExists {
-		return ErrAccountExists
-	}
 	if state.Link == nil || !state.Link.ExpiresAt.After(now) {
 		return ErrLinkInvalid
 	}
@@ -150,6 +144,13 @@ func checkCompletion(state CompleteState, email string, now time.Time) error {
 	// emailaddress.Parse's form, so any difference is another address.
 	if email != state.Link.Email {
 		return ErrEmailMismatch
+	}
+	// Links stay until they expire, so a link sent again after it made its
+	// account, or another link to the same email, finds that account. This
+	// comes after the email check: a visitor holding a link to their own
+	// address must not learn whether another email has an account.
+	if state.AccountExists {
+		return ErrAccountExists
 	}
 	return nil
 }

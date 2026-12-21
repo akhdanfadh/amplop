@@ -39,7 +39,7 @@ func registerRegistrationComplete(api *httpapi.API, handler registrationHandler)
 		Summary:     "Complete Registration",
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
-			"Uses up every link sent to that email. Needs no session and signs no one in.",
+			"A link works until it expires or registration closes. Needs no session and signs no one in.",
 		DefaultStatus: http.StatusCreated,
 		Responses:     registrationCompleteResponses(api),
 	}, handler.handleRedeemRegistrationLink)
@@ -57,7 +57,7 @@ func registrationCompleteResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
-	notFound.Description = "The link is unknown, used, or expired."
+	notFound.Description = "The link is unknown or expired."
 	notFound.Content[httpapi.ProblemContentType].Example = registrationCompleteProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
@@ -87,7 +87,7 @@ func registrationCompleteProblem(err error) error {
 	case errors.Is(err, registration.ErrEmailMismatch):
 		return linkEmailMismatchProblem()
 	case errors.Is(err, registration.ErrLinkInvalid):
-		return httpapi.NewProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired, was already used, or is not valid. Ask for a new one.")
+		return httpapi.NewProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired or is not valid. Ask for a new one.")
 	case errors.Is(err, registration.ErrClosed):
 		// Pausing keeps links, so this one may work again; closing deletes
 		// them, so a new one is needed.

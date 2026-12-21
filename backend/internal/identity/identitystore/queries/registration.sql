@@ -36,9 +36,6 @@ WHERE token_hash = @token_hash;
 SELECT email, created_at, expires_at FROM registration_links
 WHERE token_hash = @token_hash FOR UPDATE;
 
--- name: DeleteRegistrationLinksByEmail :exec
-DELETE FROM registration_links WHERE email = @email;
-
 -- name: LockRegistrationAttempts :exec
 -- Serialize every registration request: the instance limit counts them all.
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0));
