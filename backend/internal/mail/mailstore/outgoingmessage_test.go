@@ -88,7 +88,7 @@ func (o outgoingMessagesTest) attempt() outgoingmessage.Attempt {
 // attemptOf returns userID's attempt to send now.
 func (o outgoingMessagesTest) attemptOf(userID int64) outgoingmessage.Attempt {
 	now := microtime.Now().UTC()
-	return outgoingmessage.Attempt{UserID: userID, At: now, Since: now.Add(-24 * time.Hour)}
+	return outgoingmessage.Attempt{MemberID: memberid.From(userID), At: now, Since: now.Add(-24 * time.Hour)}
 }
 
 // save saves [testContent] as the member's message from their account,
@@ -159,7 +159,7 @@ func TestOutgoingMessageStorage(t *testing.T) {
 	assert.Empty(t, saved.ProviderMessageID)
 	assert.Nil(t, saved.SentAt)
 	assert.Equal(t, at, saved.CreatedAt.UTC())
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, saved.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved, read)
 	assert.Equal(t, outgoingmessage.Threading{References: []string{}}, read.Threading)
@@ -219,7 +219,7 @@ func TestOutgoingMessageDisconnect(t *testing.T) {
 	_, err := o.db.DeleteConnectedAccount(t.Context(), memberid.From(o.member), o.account)
 	require.NoError(t, err)
 
-	_, err = o.db.ReadOutgoingMessage(t.Context(), o.member, saved.ID)
+	_, err = o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.ErrorIs(t, err, outgoingmessage.ErrNotFound)
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
@@ -234,7 +234,7 @@ func TestOutgoingMessageRenamed(t *testing.T) {
 	_, err := o.reconnect(t, o.member, o.account, renamed, "refresh-3")
 	require.NoError(t, err)
 
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, saved.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "alex@example.com", read.From)
 }
@@ -351,7 +351,7 @@ func TestOutgoingMessageUpdate(t *testing.T) {
 	assert.Equal(t, "th-1", updated.ProviderThreadID)
 	require.NotNil(t, updated.SentAt)
 	assert.True(t, sentAt.Equal(*updated.SentAt))
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, saved.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.NoError(t, err)
 	assert.Equal(t, updated, read)
 }
@@ -614,7 +614,7 @@ func TestOutgoingSendDuringDeactivation(t *testing.T) {
 	require.NoError(t, deactivation.Commit(t.Context()))
 
 	// Then the send is refused and saves nothing.
-	require.ErrorIs(t, postgrestest.Receive(t, send.done), outgoingmessage.ErrDeactivated)
+	require.ErrorIs(t, postgrestest.Receive(t, send.done), connectedaccount.ErrDeactivated)
 	assert.False(t, send.built)
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
@@ -749,7 +749,7 @@ func TestOutgoingDeactivated(t *testing.T) {
 		return testMessage(state.Sender.Email, testContent(), microtime.Now()), nil
 	})
 
-	require.ErrorIs(t, err, outgoingmessage.ErrDeactivated)
+	require.ErrorIs(t, err, connectedaccount.ErrDeactivated)
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
 
@@ -793,7 +793,7 @@ func TestOutgoingMessageCopy(t *testing.T) {
 	assert.Equal(t, outgoingmessage.StatusWaiting, copied.Status)
 	assert.ElementsMatch(t, []uuid.UUID{original.ID, copied.ID}, o.sendJobs(t))
 	assert.Equal(t, int64(2), o.countSendAttempts(t), "the first message and one copy")
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
 	assert.Equal(t, &copied.ID, read.SentAgainAs)
 	assert.Equal(t, outgoingmessage.StatusFailed, read.Status)
@@ -833,7 +833,7 @@ func TestOutgoingMessageCopyWaits(t *testing.T) {
 	require.NoError(t, finish())
 
 	require.NoError(t, postgrestest.Receive(t, second))
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
 
 	assert.False(t, built)
@@ -879,7 +879,7 @@ func TestOutgoingMessageCopyState(t *testing.T) {
 	assert.Equal(t, outgoingmessage.StatusFailed, got.Original.Status)
 	assert.Equal(t, "alex.new@example.com", got.Sender.Email)
 	assert.Len(t, got.Attempts, 1)
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
 	assert.Nil(t, read.SentAgainAs, "a refusal links nothing")
 }
@@ -902,19 +902,19 @@ func TestOutgoingMessageDismiss(t *testing.T) {
 	original := o.failedMessage(t)
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 
-	dismissed, err := o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, at, func(message outgoingmessage.Message) (bool, error) {
+	dismissed, err := o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), original.ID, at, func(message outgoingmessage.Message) (bool, error) {
 		assert.Nil(t, message.DismissedAt)
 		return true, nil
 	})
 	require.NoError(t, err)
-	again, err := o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, at.Add(time.Hour), func(message outgoingmessage.Message) (bool, error) {
+	again, err := o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), original.ID, at.Add(time.Hour), func(message outgoingmessage.Message) (bool, error) {
 		return message.Outstanding(), nil
 	})
 	require.NoError(t, err)
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
 	copied, _ := o.sendAgain(t, original.ID)
-	listed, err := o.db.ListOutgoingMessages(t.Context(), o.member, 10)
+	listed, err := o.db.ListOutgoingMessages(t.Context(), memberid.From(o.member), 10)
 	require.NoError(t, err)
 
 	require.NotNil(t, dismissed.DismissedAt)
@@ -935,7 +935,7 @@ func (o outgoingMessagesTest) holdDismissal(t *testing.T, original uuid.UUID, at
 	t.Helper()
 	var message outgoingmessage.Message
 	finish := postgrestest.HoldInCallback(t, o.db.pool, func(pause func() error) (err error) {
-		message, err = o.db.DismissOutgoingMessage(t.Context(), o.member, original, at, func(outgoingmessage.Message) (bool, error) {
+		message, err = o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), original, at, func(outgoingmessage.Message) (bool, error) {
 			return true, pause()
 		})
 		return err
@@ -956,7 +956,7 @@ func TestOutgoingMessageDismissSerializes(t *testing.T) {
 	var again outgoingmessage.Message
 	second := postgrestest.Blocked(t, o.db.pool, func() (err error) {
 		// Dismiss only a message not dismissed yet, as the service does.
-		again, err = o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, microtime.Now(), func(m outgoingmessage.Message) (bool, error) {
+		again, err = o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), original.ID, microtime.Now(), func(m outgoingmessage.Message) (bool, error) {
 			return m.DismissedAt == nil, nil
 		})
 		return err
@@ -978,11 +978,11 @@ func TestOutgoingMessageDismissRefused(t *testing.T) {
 	dismiss := func(outgoingmessage.Message) (bool, error) { return true, nil }
 	refused := errors.New("refused")
 
-	_, missingErr := o.db.DismissOutgoingMessage(t.Context(), o.member, uuid.New(), microtime.Now(), dismiss)
-	_, refusedErr := o.db.DismissOutgoingMessage(t.Context(), o.member, original.ID, microtime.Now(), func(outgoingmessage.Message) (bool, error) {
+	_, missingErr := o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), uuid.New(), microtime.Now(), dismiss)
+	_, refusedErr := o.db.DismissOutgoingMessage(t.Context(), memberid.From(o.member), original.ID, microtime.Now(), func(outgoingmessage.Message) (bool, error) {
 		return true, refused
 	})
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, original.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
 
 	require.ErrorIs(t, missingErr, outgoingmessage.ErrNotFound)
@@ -1007,7 +1007,7 @@ func TestOutgoingMessageList(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 	saved := o.save(t)
 
-	listed, err := o.db.ListOutgoingMessages(t.Context(), o.member, 2)
+	listed, err := o.db.ListOutgoingMessages(t.Context(), memberid.From(o.member), 2)
 
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
@@ -1060,9 +1060,9 @@ func TestOutgoingMessageListOutstandingFirst(t *testing.T) {
 		created[create(c.status, c.failure, c.sentAgainAs, c.dismissedAt)] = c.name
 	}
 
-	listed, err := o.db.ListOutgoingMessages(t.Context(), o.member, len(created))
+	listed, err := o.db.ListOutgoingMessages(t.Context(), memberid.From(o.member), len(created))
 	require.NoError(t, err)
-	shortList, err := o.db.ListOutgoingMessages(t.Context(), o.member, 4)
+	shortList, err := o.db.ListOutgoingMessages(t.Context(), memberid.From(o.member), 4)
 	require.NoError(t, err)
 
 	var order []string
@@ -1138,10 +1138,10 @@ func TestOutgoingReply(t *testing.T) {
 	}, *answered)
 	assert.Equal(t, replyThreading, saved.Threading)
 	assert.Equal(t, "thread-m1", saved.ProviderThreadID)
-	read, err := o.db.ReadOutgoingMessage(t.Context(), o.member, saved.ID)
+	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), saved.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved, read)
-	listed, err := o.db.ListOutgoingMessages(t.Context(), o.member, 10)
+	listed, err := o.db.ListOutgoingMessages(t.Context(), memberid.From(o.member), 10)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, replyThreading, listed[0].Threading)
@@ -1163,7 +1163,7 @@ func TestOutgoingReplyRepeat(t *testing.T) {
 	})
 
 	require.ErrorIs(t, err, outgoingmessage.ErrKeyExists)
-	read, request, err := o.db.ReadOutgoingMessageByKey(t.Context(), o.member, key)
+	read, request, err := o.db.ReadOutgoingMessageByKey(t.Context(), memberid.From(o.member), key)
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, read.ID)
 	assert.Equal(t, outgoingmessage.Request{AccountID: o.account, Key: key, AnsweredID: &answeredID}, request)

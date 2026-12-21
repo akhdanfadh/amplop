@@ -255,8 +255,8 @@ func TestComposeInjection(t *testing.T) {
 func TestComposeNoLimits(t *testing.T) {
 	message := testMessage()
 	message.To = repeatAddress(MaxRecipients + 1)
-	message.Subject = strings.Repeat("a", maxSubjectLength+1)
-	message.Body = strings.Repeat("b", maxBodyLength+1)
+	message.Subject = strings.Repeat("a", MaxSubjectLength+1)
+	message.Body = strings.Repeat("b", MaxBodyLength+1)
 
 	data, err := compose(message)
 	require.NoError(t, err)

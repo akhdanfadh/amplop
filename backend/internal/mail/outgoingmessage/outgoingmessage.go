@@ -24,22 +24,10 @@ var (
 	// ErrNotFound means the member has no message with that ID, including
 	// one another member sent.
 	ErrNotFound = errors.New("outgoing message not found")
-	// ErrAccountNotFound means the member has no connected account with
-	// that ID, including one another member connected.
-	ErrAccountNotFound = errors.New("sending account not found")
 	// ErrAnsweredNotFound means the member has no synchronized message with
 	// the ID a reply answers, including one another member's account holds,
 	// or one deleted since.
 	ErrAnsweredNotFound = errors.New("answered message not found")
-	// ErrNeedsReconnect means Google refused the sending account's token,
-	// so nothing is sent from it until the member reconnects it.
-	ErrNeedsReconnect = errors.New("sending account needs reconnecting")
-	// ErrTokenUnreadable means no configured key opens the sending account's
-	// saved token, so nothing is sent from it until the member reconnects it
-	// or an administrator restores the key.
-	ErrTokenUnreadable = errors.New("sending account's token is unreadable")
-	// ErrDeactivated means the member was deactivated, so they send nothing.
-	ErrDeactivated = errors.New("sending member is deactivated")
 	// ErrThrottled means the member asked to send too many messages recently;
 	// it comes wrapped in an [*attemptlimit.Error] that says how long to wait.
 	ErrThrottled = errors.New("too many messages sent recently")
@@ -96,9 +84,15 @@ var (
 	longSendLimit  = attemptlimit.Limit{Window: 24 * time.Hour, Max: 200}
 )
 
-// maxListed bounds [Service.List]: the outstanding messages, which it lists
+// SendLimits returns the member's send limit: its short window and its
+// long one.
+func SendLimits() (attemptlimit.Limit, attemptlimit.Limit) {
+	return shortSendLimit, longSendLimit
+}
+
+// MaxListed bounds [Service.List]: the outstanding messages, which it lists
 // first, then the newest of the rest.
-const maxListed = 50
+const MaxListed = 50
 
 // Status is how far sending a message has got.
 type Status string
@@ -333,7 +327,7 @@ type Request struct {
 
 // Attempt is a member's request to send, which the send limit counts.
 type Attempt struct {
-	UserID int64
+	MemberID memberid.ID
 	// At is when the member asked.
 	At time.Time
 	// Since is where the limit's longest window starts: earlier attempts no
@@ -365,13 +359,14 @@ type CopyState struct {
 // Storage keeps outgoing messages.
 type Storage interface {
 	// InsertOutgoingMessage, in one transaction:
-	//  1. locks the member attempt.UserID, so their attempts are counted one
-	//     at a time, returning [ErrDeactivated] when they are deactivated;
+	//  1. locks the member attempt.MemberID, so their attempts are counted
+	//     one at a time, returning [connectedaccount.ErrDeactivated] when
+	//     they are deactivated;
 	//  2. returns [ErrKeyExists] when the member saved a message with
 	//     request.Key;
 	//  3. reads the member's account request.AccountID, keeping it from
 	//     being disconnected until the transaction ends, or returns
-	//     [ErrAccountNotFound];
+	//     [connectedaccount.ErrNotFound];
 	//  4. reads the member's synchronized message request.AnsweredID, when
 	//     set, or returns [ErrAnsweredNotFound], and calls build with it, the
 	//     account, and the member's attempts after attempt.Since;
@@ -385,8 +380,8 @@ type Storage interface {
 	InsertOutgoingMessage(ctx context.Context, attempt Attempt, request Request, build func(CreateState) (NewMessage, error)) (Message, error)
 
 	// InsertOutgoingMessageCopy, in one transaction:
-	//  1. locks the member attempt.UserID, returning [ErrDeactivated] when
-	//     they are deactivated;
+	//  1. locks the member attempt.MemberID, returning
+	//     [connectedaccount.ErrDeactivated] when they are deactivated;
 	//  2. reads the member's message messageID, or returns [ErrNotFound];
 	//  3. returns the copy already sent again, when there is one, without
 	//     calling build;
@@ -403,26 +398,26 @@ type Storage interface {
 	InsertOutgoingMessageCopy(ctx context.Context, attempt Attempt, messageID uuid.UUID, build func(CopyState) (NewMessage, error)) (Message, error)
 
 	// DismissOutgoingMessage, in one transaction:
-	//  1. locks userID's message messageID, or returns [ErrNotFound];
+	//  1. locks memberID's message messageID, or returns [ErrNotFound];
 	//  2. calls dismiss with it;
 	//  3. when dismiss returns true, saves the message dismissed at at.
 	//
 	// It returns the message as saved. An error from dismiss rolls back and
 	// is returned unchanged.
-	DismissOutgoingMessage(ctx context.Context, userID int64, messageID uuid.UUID, at time.Time, dismiss func(Message) (bool, error)) (Message, error)
+	DismissOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, at time.Time, dismiss func(Message) (bool, error)) (Message, error)
 
-	// ReadOutgoingMessage returns userID's message messageID, or
-	// [ErrNotFound] when userID has no such message.
-	ReadOutgoingMessage(ctx context.Context, userID int64, messageID uuid.UUID) (Message, error)
+	// ReadOutgoingMessage returns memberID's message messageID, or
+	// [ErrNotFound] when memberID has no such message.
+	ReadOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (Message, error)
 
-	// ReadOutgoingMessageByKey returns userID's message saved with key and
-	// the request that saved it, or [ErrNotFound] when userID has none.
-	ReadOutgoingMessageByKey(ctx context.Context, userID int64, key uuid.UUID) (Message, Request, error)
+	// ReadOutgoingMessageByKey returns memberID's message saved with key and
+	// the request that saved it, or [ErrNotFound] when memberID has none.
+	ReadOutgoingMessageByKey(ctx context.Context, memberID memberid.ID, key uuid.UUID) (Message, Request, error)
 
-	// ListOutgoingMessages returns userID's messages, at most limit: the
+	// ListOutgoingMessages returns memberID's messages, at most limit: the
 	// outstanding ones ([Message.Outstanding]) first, then the rest, each
 	// newest first, each with an empty [Content.Body].
-	ListOutgoingMessages(ctx context.Context, userID int64, limit int) ([]Message, error)
+	ListOutgoingMessages(ctx context.Context, memberID memberid.ID, limit int) ([]Message, error)
 }
 
 // sendingAccounts reads the accounts messages are sent from;
@@ -430,10 +425,10 @@ type Storage interface {
 type sendingAccounts interface {
 	// CheckToken returns an error wrapping
 	// [connectedaccount.ErrTokenUnreadable] when no key opens credential,
-	// the token of userID's account accountID.
-	CheckToken(userID memberid.ID, accountID int64, credential connectedaccount.Credential) error
-	// List returns userID's accounts, each with its status now.
-	List(ctx context.Context, userID memberid.ID) ([]connectedaccount.Account, error)
+	// the token of memberID's account accountID.
+	CheckToken(memberID memberid.ID, accountID int64, credential connectedaccount.Credential) error
+	// List returns memberID's accounts, each with its status now.
+	List(ctx context.Context, memberID memberid.ID) ([]connectedaccount.Account, error)
 }
 
 // Service applies the rules for outgoing messages.
@@ -449,41 +444,43 @@ func NewService(storage Storage, accounts sendingAccounts, now func() time.Time)
 	return &Service{storage: storage, accounts: accounts, now: now}
 }
 
-// Create saves draft as userID's message, waiting to be sent, and returns it.
-// A repeat of a draft's idempotency key returns the message the first saved,
-// when it asks for the same content from the same account.
+// Create saves draft as memberID's message, waiting to be sent, and returns
+// it. A repeat of a draft's idempotency key returns the message the first
+// saved, when it asks for the same content from the same account.
 //
-// It returns [ErrAccountNotFound] when userID has no account
-// draft.ConnectedAccountID, [ErrNeedsReconnect] when that account needs a
-// reconnect, [ErrTokenUnreadable] when no key opens its token,
-// [ErrKeyReused] when the key saved another message, [ErrDeactivated], an
-// [*attemptlimit.Error] wrapping [ErrThrottled], and the content errors of
-// [Content]'s rules: [ErrNoRecipients], a [*TooManyRecipientsError], a
-// [*RecipientError], [ErrSubjectInvalid], or [ErrBodyInvalid].
-func (s *Service) Create(ctx context.Context, userID int64, draft Draft) (Message, error) {
+// It returns [connectedaccount.ErrNotFound] when memberID has no account
+// draft.ConnectedAccountID, [connectedaccount.ErrNeedsReconnect] when that
+// account needs a reconnect, an error wrapping
+// [connectedaccount.ErrTokenUnreadable] when no key opens its token,
+// [ErrKeyReused] when the key saved another message,
+// [connectedaccount.ErrDeactivated], an [*attemptlimit.Error] wrapping
+// [ErrThrottled], and the content errors of [Content]'s rules:
+// [ErrNoRecipients], a [*TooManyRecipientsError], a [*RecipientError],
+// [ErrSubjectInvalid], or [ErrBodyInvalid].
+func (s *Service) Create(ctx context.Context, memberID memberid.ID, draft Draft) (Message, error) {
 	request := Request{AccountID: draft.ConnectedAccountID, Key: draft.IdempotencyKey}
-	message, err := s.create(ctx, userID, request, draft.Content)
+	message, err := s.create(ctx, memberID, request, draft.Content)
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, userID, message)
+	return s.withAccount(ctx, memberID, message)
 }
 
-// create saves content as userID's message for request, as [Service.Create]
-// and [Service.Reply] describe.
-func (s *Service) create(ctx context.Context, userID int64, request Request, content Content) (Message, error) {
+// create saves content as memberID's message for request, as
+// [Service.Create] and [Service.Reply] describe.
+func (s *Service) create(ctx context.Context, memberID memberid.ID, request Request, content Content) (Message, error) {
 	// 1. Refuse content that cannot be sent before any storage.
 	content, err := parseContent(content)
 	if err != nil {
 		return Message{}, err
 	}
 
-	attempt := s.attempt(userID)
+	attempt := s.attempt(memberID)
 	for tries := 1; ; tries++ {
 		// 2. With the member and account held, refuse what would only fail
 		// or go over the limit, and save.
 		message, err := s.storage.InsertOutgoingMessage(ctx, attempt, request, func(state CreateState) (NewMessage, error) {
-			if err := s.checkSender(userID, state.Sender); err != nil {
+			if err := s.checkSender(memberID, state.Sender); err != nil {
 				return NewMessage{}, err
 			}
 			next, err := newMessage(state.Sender, state.Attempts, attempt.At, content)
@@ -499,7 +496,7 @@ func (s *Service) create(ctx context.Context, userID int64, request Request, con
 		// 3. A repeated request, e.g. one whose answer was lost, gets the
 		// message the first saved; the key's check comes before the limit's,
 		// so a repeat is never refused for the attempt it repeats.
-		message, err = s.repeated(ctx, userID, request, content)
+		message, err = s.repeated(ctx, memberID, request, content)
 		// A disconnect that deleted the key's message since step 2 freed the
 		// key, so the request is a new one, as it would have been a moment
 		// later. Once: freeing it again needs the member to save and
@@ -514,11 +511,11 @@ func (s *Service) create(ctx context.Context, userID int64, request Request, con
 // the key was found, which deleted the key too.
 var errKeyFreed = errors.New("idempotency key's message was deleted")
 
-// repeated returns userID's message saved with request's key when the
+// repeated returns memberID's message saved with request's key when the
 // request that saved it is request with content, [ErrKeyReused], or
 // errKeyFreed when the message is gone.
-func (s *Service) repeated(ctx context.Context, userID int64, request Request, content Content) (Message, error) {
-	earlier, saved, err := s.storage.ReadOutgoingMessageByKey(ctx, userID, request.Key)
+func (s *Service) repeated(ctx context.Context, memberID memberid.ID, request Request, content Content) (Message, error) {
+	earlier, saved, err := s.storage.ReadOutgoingMessageByKey(ctx, memberID, request.Key)
 	if errors.Is(err, ErrNotFound) {
 		return Message{}, errKeyFreed
 	}
@@ -537,25 +534,26 @@ func (s *Service) repeated(ctx context.Context, userID int64, request Request, c
 	return earlier, nil
 }
 
-// SendAgain saves a copy of userID's failed or unknown message messageID,
+// SendAgain saves a copy of memberID's failed or unknown message messageID,
 // waiting to be sent from the same account with a new ID and Message-ID, and
 // returns it. edits, when not nil, is the copy's content, checked as a new
 // message's; nil copies the original's. A reply's copy keeps its threading
 // and subject. Sending a message again a second time returns the same copy.
 //
-// It returns [ErrNotFound] when userID has no such message,
+// It returns [ErrNotFound] when memberID has no such message,
 // [ErrNotSendableAgain] when it did not end failed or unknown,
 // [ErrSentAgainOtherwise] when it was sent again with other content than
 // edits, [ErrReplySubject] when edits change a reply's subject,
-// [ErrNeedsReconnect] when its account needs a reconnect,
-// [ErrTokenUnreadable] when no key opens its token, [ErrDeactivated],
-// an [*attemptlimit.Error] wrapping [ErrThrottled], and the content errors
-// of [Content]'s rules for edits.
+// [connectedaccount.ErrNeedsReconnect] when its account needs a reconnect,
+// an error wrapping [connectedaccount.ErrTokenUnreadable] when no key opens
+// its token, [connectedaccount.ErrDeactivated], an [*attemptlimit.Error]
+// wrapping [ErrThrottled], and the content errors of [Content]'s rules for
+// edits.
 //
 // DESIGN: Edit and send is Send again with edits, so one operation links
 // a failed message to whatever replaced it, and its page and the Outbox
 // count follow that link.
-func (s *Service) SendAgain(ctx context.Context, userID int64, messageID uuid.UUID, edits *Content) (Message, error) {
+func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, edits *Content) (Message, error) {
 	// 1. Refuse content that cannot be sent before any storage.
 	if edits != nil {
 		parsed, err := parseContent(*edits)
@@ -567,7 +565,7 @@ func (s *Service) SendAgain(ctx context.Context, userID int64, messageID uuid.UU
 
 	// 2. With the member and the account held, refuse what would only
 	// fail or go over the limit, and save.
-	attempt := s.attempt(userID)
+	attempt := s.attempt(memberID)
 	copied, err := s.storage.InsertOutgoingMessageCopy(ctx, attempt, messageID, func(state CopyState) (NewMessage, error) {
 		original := state.Original
 		if !sendableAgain(original.Status) {
@@ -582,7 +580,7 @@ func (s *Service) SendAgain(ctx context.Context, userID int64, messageID uuid.UU
 			}
 			content = *edits
 		}
-		if err := s.checkSender(userID, state.Sender); err != nil {
+		if err := s.checkSender(memberID, state.Sender); err != nil {
 			return NewMessage{}, err
 		}
 		// The account's address now, which a send that failed
@@ -607,19 +605,19 @@ func (s *Service) SendAgain(ctx context.Context, userID int64, messageID uuid.UU
 	if edits != nil && !sameContent(copied.Content, *edits) {
 		return Message{}, ErrSentAgainOtherwise
 	}
-	return s.withAccount(ctx, userID, copied)
+	return s.withAccount(ctx, memberID, copied)
 }
 
-// Dismiss marks userID's failed or unknown message messageID dismissed, so
+// Dismiss marks memberID's failed or unknown message messageID dismissed, so
 // it no longer waits on the member ([Message.Outstanding]), and returns it.
 // The message keeps its status and can still be sent again. Dismissing a
 // message already dismissed or sent again returns it unchanged: it already
 // waits on no one.
 //
-// It returns [ErrNotFound] when userID has no such message, and
+// It returns [ErrNotFound] when memberID has no such message, and
 // [ErrNotDismissible] when it is waiting, sending, or sent.
-func (s *Service) Dismiss(ctx context.Context, userID int64, messageID uuid.UUID) (Message, error) {
-	message, err := s.storage.DismissOutgoingMessage(ctx, userID, messageID, s.now().UTC(), func(message Message) (bool, error) {
+func (s *Service) Dismiss(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (Message, error) {
+	message, err := s.storage.DismissOutgoingMessage(ctx, memberID, messageID, s.now().UTC(), func(message Message) (bool, error) {
 		if !sendableAgain(message.Status) {
 			return false, ErrNotDismissible
 		}
@@ -628,49 +626,49 @@ func (s *Service) Dismiss(ctx context.Context, userID int64, messageID uuid.UUID
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, userID, message)
+	return s.withAccount(ctx, memberID, message)
 }
 
-// Get returns userID's message messageID, or [ErrNotFound] when userID has
-// no such message.
-func (s *Service) Get(ctx context.Context, userID int64, messageID uuid.UUID) (Message, error) {
-	message, err := s.storage.ReadOutgoingMessage(ctx, userID, messageID)
+// Get returns memberID's message messageID, or [ErrNotFound] when memberID
+// has no such message.
+func (s *Service) Get(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (Message, error) {
+	message, err := s.storage.ReadOutgoingMessage(ctx, memberID, messageID)
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, userID, message)
+	return s.withAccount(ctx, memberID, message)
 }
 
-// List returns at most 50 of userID's messages, each with an empty
-// [Content.Body]: the outstanding ones ([Message.Outstanding]) first, so
-// newer finished ones never push one out, then the rest, each newest
-// first. Past 50 outstanding, the oldest of those are left out.
-func (s *Service) List(ctx context.Context, userID int64) ([]Message, error) {
-	messages, err := s.storage.ListOutgoingMessages(ctx, userID, maxListed)
+// List returns at most [MaxListed] of memberID's messages, each with an
+// empty [Content.Body]: the outstanding ones ([Message.Outstanding]) first,
+// so newer finished ones never push one out, then the rest, each newest
+// first. Past [MaxListed] outstanding, the oldest of those are left out.
+func (s *Service) List(ctx context.Context, memberID memberid.ID) ([]Message, error) {
+	messages, err := s.storage.ListOutgoingMessages(ctx, memberID, MaxListed)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.withAccounts(ctx, userID, messages); err != nil {
+	if err := s.withAccounts(ctx, memberID, messages); err != nil {
 		return nil, err
 	}
 	return messages, nil
 }
 
-// withAccount returns userID's message with its [Message.Account] read now,
-// or the error of reading it.
-func (s *Service) withAccount(ctx context.Context, userID int64, message Message) (Message, error) {
+// withAccount returns memberID's message with its [Message.Account] read
+// now, or the error of reading it.
+func (s *Service) withAccount(ctx context.Context, memberID memberid.ID, message Message) (Message, error) {
 	messages := []Message{message}
-	if err := s.withAccounts(ctx, userID, messages); err != nil {
+	if err := s.withAccounts(ctx, memberID, messages); err != nil {
 		return Message{}, err
 	}
 	return messages[0], nil
 }
 
-// withAccounts sets each of userID's messages' [Message.Account] to the
-// account as read now, in one read of userID's accounts, or returns the
+// withAccounts sets each of memberID's messages' [Message.Account] to the
+// account as read now, in one read of memberID's accounts, or returns the
 // error of that read.
-func (s *Service) withAccounts(ctx context.Context, userID int64, messages []Message) error {
-	accounts, err := s.accounts.List(ctx, memberid.From(userID))
+func (s *Service) withAccounts(ctx context.Context, memberID memberid.ID, messages []Message) error {
+	accounts, err := s.accounts.List(ctx, memberID)
 	if err != nil {
 		return fmt.Errorf("read sending accounts: %w", err)
 	}
@@ -684,30 +682,25 @@ func (s *Service) withAccounts(ctx context.Context, userID int64, messages []Mes
 	return nil
 }
 
-// attempt returns userID's attempt to send now.
-func (s *Service) attempt(userID int64) Attempt {
+// attempt returns memberID's attempt to send now.
+func (s *Service) attempt(memberID memberid.ID) Attempt {
 	now := s.now().UTC()
-	return Attempt{UserID: userID, At: now, Since: now.Add(-longSendLimit.Window)}
+	return Attempt{MemberID: memberID, At: now, Since: now.Add(-longSendLimit.Window)}
 }
 
-// checkSender returns [ErrNeedsReconnect] when Google refused userID's
-// sender's token, [ErrTokenUnreadable] when no key opens it, and nil when a
-// send from it can go out.
+// checkSender returns [connectedaccount.ErrNeedsReconnect] when Google
+// refused memberID's sender's token, an error wrapping
+// [connectedaccount.ErrTokenUnreadable] when no key opens it, and nil when
+// a send from it can go out.
 //
 // DESIGN: both refusals come before the send limit: a send would only fail,
 // so the member hears it now and reconnects, and the attempt is not
 // counted.
-func (s *Service) checkSender(userID int64, sender Sender) error {
+func (s *Service) checkSender(memberID memberid.ID, sender Sender) error {
 	if sender.NeedsReconnect {
-		return ErrNeedsReconnect
+		return connectedaccount.ErrNeedsReconnect
 	}
-	if err := s.accounts.CheckToken(memberid.From(userID), sender.ConnectedAccountID, sender.Credential); err != nil {
-		if errors.Is(err, connectedaccount.ErrTokenUnreadable) {
-			return ErrTokenUnreadable
-		}
-		return err
-	}
-	return nil
+	return s.accounts.CheckToken(memberID, sender.ConnectedAccountID, sender.Credential)
 }
 
 // newMessage returns content as a message to save from sender, dated now,

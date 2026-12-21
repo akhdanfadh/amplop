@@ -15,10 +15,10 @@ import (
 	"amplop/internal/util/emailaddress"
 )
 
-// amplopMessageIDHeader carries [Message.AmplopMessageID]. Gmail keeps it
-// though it replaces the Message-ID (tested 2026-11-09), so a check after an
+// MessageIDHeader carries [Message.AmplopMessageID]. Gmail keeps it though
+// it replaces the Message-ID (tested 2026-11-09), so a check after an
 // unanswered send finds the message by it.
-const amplopMessageIDHeader = "X-Amplop-Message-Id"
+const MessageIDHeader = "X-Amplop-Message-Id"
 
 // fallbackMessageIDDomain stands in for a sending domain that cannot be a
 // Message-ID's right side.
@@ -85,7 +85,7 @@ func compose(message Message) ([]byte, error) {
 	// Providers that keep a client's Message-ID send this one; Gmail
 	// replaces it.
 	header.Set("Message-Id", message.AmplopMessageID)
-	header.Set(amplopMessageIDHeader, message.AmplopMessageID)
+	header.Set(MessageIDHeader, message.AmplopMessageID)
 	if message.InReplyTo != "" {
 		header.Set("In-Reply-To", message.InReplyTo)
 	}

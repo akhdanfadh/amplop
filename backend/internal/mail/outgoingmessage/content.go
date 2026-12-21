@@ -15,15 +15,15 @@ const (
 	// field a form can mark; 300 in all stays under the 500 Google allows a
 	// message sent through the Gmail API.
 	MaxRecipients = 100
-	// maxSubjectLength bounds a subject in characters, longer than any a
+	// MaxSubjectLength bounds a subject in characters, longer than any a
 	// person writes.
-	maxSubjectLength = 500
-	// maxBodyLength bounds a body in characters. Written as the web app's
+	MaxSubjectLength = 500
+	// MaxBodyLength bounds a body in characters. Written as the web app's
 	// JSON.stringify writes it, at most 4 bytes each, or 6 for an escaped
 	// control character, it fits Huma's 1 MiB request body. A client that
 	// escapes each character outside the Basic Multilingual Plane as a \u
 	// pair, 12 bytes, can get a 413 near the limit.
-	maxBodyLength = 100_000
+	MaxBodyLength = 100_000
 )
 
 // Errors in a message's content. None includes any part of the content.
@@ -117,11 +117,11 @@ func parseContent(content Content) (Content, error) {
 	if len(to)+len(cc)+len(bcc) == 0 {
 		return Content{}, ErrNoRecipients
 	}
-	if utf8.RuneCountInString(content.Subject) > maxSubjectLength || !subjectSafe(content.Subject) {
+	if utf8.RuneCountInString(content.Subject) > MaxSubjectLength || !subjectSafe(content.Subject) {
 		return Content{}, ErrSubjectInvalid
 	}
 	// PostgreSQL's text cannot hold NUL.
-	if utf8.RuneCountInString(content.Body) > maxBodyLength || strings.ContainsRune(content.Body, 0) {
+	if utf8.RuneCountInString(content.Body) > MaxBodyLength || strings.ContainsRune(content.Body, 0) {
 		return Content{}, ErrBodyInvalid
 	}
 	return Content{To: to, Cc: cc, Bcc: bcc, Subject: content.Subject, Body: content.Body}, nil

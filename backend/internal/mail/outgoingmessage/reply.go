@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"amplop/internal/mail/util/msgid"
+	"amplop/internal/util/memberid"
 )
 
 // replyPrefix starts a reply's subject (RFC 5322 section 3.6.5).
@@ -29,29 +30,29 @@ type Reply struct {
 	Body              string
 }
 
-// Reply saves reply as userID's message, waiting to be sent, and returns it.
-// Its subject is the answered message's, as replySubject words it, and its
-// In-Reply-To and References continue the answered message's (RFC 5322
+// Reply saves reply as memberID's message, waiting to be sent, and returns
+// it. Its subject is the answered message's, as replySubject words it, and
+// its In-Reply-To and References continue the answered message's (RFC 5322
 // section 3.6.4). Sent from the account that holds the answered message, it
 // names that message's Gmail thread. A repeat of the reply's idempotency key
 // returns the message the first saved, when it answers the same message with
 // the same content from the same account.
 //
-// It returns [ErrAnsweredNotFound] when userID has no synchronized message
+// It returns [ErrAnsweredNotFound] when memberID has no synchronized message
 // [Reply.AnsweredMessageID], and the errors of [Service.Create] otherwise.
 //
 // DESIGN: another of the member's accounts has its own Gmail thread IDs, so a
 // reply from it carries only the headers and starts a new thread in that
 // account's Gmail, which does not thread by headers alone (observed on Gmail);
 // recipients' mail clients thread it by References.
-func (s *Service) Reply(ctx context.Context, userID int64, reply Reply) (Message, error) {
+func (s *Service) Reply(ctx context.Context, memberID memberid.ID, reply Reply) (Message, error) {
 	answered := reply.AnsweredMessageID
 	request := Request{AccountID: reply.ConnectedAccountID, Key: reply.IdempotencyKey, AnsweredID: &answered}
-	message, err := s.create(ctx, userID, request, Content{To: reply.To, Cc: reply.Cc, Bcc: reply.Bcc, Body: reply.Body})
+	message, err := s.create(ctx, memberID, request, Content{To: reply.To, Cc: reply.Cc, Bcc: reply.Bcc, Body: reply.Body})
 	if err != nil {
 		return Message{}, err
 	}
-	return s.withAccount(ctx, userID, message)
+	return s.withAccount(ctx, memberID, message)
 }
 
 // replyTo returns next, a message from sender, as a reply to answered: with
@@ -87,11 +88,11 @@ func replySubject(subject string) string {
 		return r
 	}, subject)
 	length := utf8.RuneCountInString(subject)
-	if length > maxSubjectLength {
-		return string([]rune(subject)[:maxSubjectLength])
+	if length > MaxSubjectLength {
+		return string([]rune(subject)[:MaxSubjectLength])
 	}
 	prefixed := len(subject) >= len(replyPrefix)-1 && strings.EqualFold(subject[:len(replyPrefix)-1], replyPrefix[:len(replyPrefix)-1])
-	if prefixed || length+utf8.RuneCountInString(replyPrefix) > maxSubjectLength {
+	if prefixed || length+utf8.RuneCountInString(replyPrefix) > MaxSubjectLength {
 		return subject
 	}
 	return replyPrefix + subject

@@ -31,9 +31,6 @@ const (
 	historyMessageAdded = "messageAdded"
 )
 
-// amplopMessageIDHeader is the header compose writes the message's ID in.
-const amplopMessageIDHeader = "X-Amplop-Message-Id"
-
 // The 403 reasons Gmail gives for limits that pass ("Resolve errors").
 // dailyLimitExceeded is the Google project's quota, which lasts until the
 // day ends.
@@ -187,7 +184,7 @@ func (c *Client) FindSent(ctx context.Context, accessToken connectedaccount.Acce
 	// so it might have been this message.
 	for _, id := range added {
 		message, err := service.Users.Messages.Get(gmailUser, id).Format(formatMetadata).
-			MetadataHeaders(amplopMessageIDHeader).Context(ctx).Do()
+			MetadataHeaders(outgoingmessage.MessageIDHeader).Context(ctx).Do()
 		if isNotFound(err) {
 			complete = false
 			continue
@@ -195,7 +192,7 @@ func (c *Client) FindSent(ctx context.Context, accessToken connectedaccount.Acce
 		if err != nil {
 			return outgoingmessage.Sent{}, redactGmail(err)
 		}
-		if headerValue(message.Payload, amplopMessageIDHeader) == amplopMessageID {
+		if headerValue(message.Payload, outgoingmessage.MessageIDHeader) == amplopMessageID {
 			return outgoingmessage.Sent{
 				ProviderMessageID: message.Id,
 				ProviderThreadID:  message.ThreadId,

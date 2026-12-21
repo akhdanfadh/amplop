@@ -339,13 +339,8 @@ func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create
 		queries := sqlc.New(tx)
 
 		// 1. Lock the user, so two starts count each other's states.
-		deactivated, err := queries.LockMember(ctx, userID.Int64())
-		// A deactivation ended the session this start was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || deactivated {
-			return connectedaccount.ErrDeactivated
-		}
-		if err != nil {
-			return fmt.Errorf("lock member: %w", err)
+		if err := lockMember(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Let create count the user's states and decide.
@@ -416,4 +411,19 @@ func (db *DB) DeleteConnectState(ctx context.Context, stateHash [sha256.Size]byt
 		state.AccountID = *row.AccountID
 	}
 	return state, nil
+}
+
+// lockMember locks memberID's row, for a write another of the member's
+// writes must wait for, or returns [connectedaccount.ErrDeactivated] when
+// the member is deactivated or gone: a deactivation ended the session the
+// write was checked with.
+func lockMember(ctx context.Context, queries *sqlc.Queries, memberID memberid.ID) error {
+	deactivated, err := queries.LockMember(ctx, memberID.Int64())
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && deactivated {
+		return connectedaccount.ErrDeactivated
+	}
+	if err != nil {
+		return fmt.Errorf("lock member: %w", err)
+	}
+	return nil
 }

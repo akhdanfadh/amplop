@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 )
 
@@ -74,7 +75,7 @@ func (h outgoingMessageHandler) handleSendMessage(ctx context.Context, in *outgo
 	}
 
 	// 2. Save the message, which a background job sends.
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Create(ctx, memberID, outgoingmessage.Draft{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
@@ -125,7 +126,7 @@ func outgoingMessageSendResponses(api *httpapi.API) map[string]*huma.Response {
 	invalid.Description = "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"noRecipients":     {Value: outgoingMessageSendProblem(outgoingmessage.ErrNoRecipients)},
-		"noAccount":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrAccountNotFound)},
+		"noAccount":        {Value: outgoingMessageSendProblem(connectedaccount.ErrNotFound)},
 		"keyReused":        {Value: outgoingMessageSendProblem(outgoingmessage.ErrKeyReused)},
 		"invalidRecipient": {Value: outgoingMessageSendProblem(&outgoingmessage.RecipientError{Field: outgoingmessage.FieldCc, Index: 2})},
 	}
@@ -176,7 +177,7 @@ func (h outgoingMessageHandler) handleReplyToMessage(ctx context.Context, in *re
 	}
 
 	// 2. Save the reply, which a background job sends.
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Reply(ctx, memberID, outgoingmessage.Reply{
 		ConnectedAccountID: in.Body.ConnectedAccountID,
 		IdempotencyKey:     key,
@@ -204,7 +205,7 @@ func replyResponses(api *httpapi.API) map[string]*huma.Response {
 	invalid.Description = "The request inputs are invalid, the sending account is not one of the signed-in account's, or the Idempotency-Key was used for another request."
 	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"noRecipients": {Value: replyProblem(outgoingmessage.ErrNoRecipients)},
-		"noAccount":    {Value: replyProblem(outgoingmessage.ErrAccountNotFound)},
+		"noAccount":    {Value: replyProblem(connectedaccount.ErrNotFound)},
 		"keyReused":    {Value: replyProblem(outgoingmessage.ErrKeyReused)},
 	}
 	return responses

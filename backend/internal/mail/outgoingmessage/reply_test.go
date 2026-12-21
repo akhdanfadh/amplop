@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/memberid"
 )
 
 // answeredID is the synchronized message, in member 3's account 5, that
@@ -19,7 +21,7 @@ var answeredID = uuid.MustParse("6f1c2b4e-8a1d-4c3e-9f5a-2b7d8e9f0a1b")
 func replyTest(t *testing.T, answered Answered) (*memoryStorage, *Service) {
 	t.Helper()
 	storage := newMemoryStorage()
-	storage.accounts[7] = memoryAccount{userID: 3, sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
+	storage.accounts[7] = memoryAccount{userID: memberid.From(3), sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
 	storage.answered[answeredID] = answered
 	now := createNow
 	return storage, newTestService(storage, &now)
@@ -57,7 +59,7 @@ func testReply() Reply {
 func TestReply(t *testing.T) {
 	_, service := replyTest(t, testAnswered())
 
-	message, err := service.Reply(t.Context(), 3, testReply())
+	message, err := service.Reply(t.Context(), memberid.From(3), testReply())
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), message.ConnectedAccountID)
@@ -182,7 +184,7 @@ func TestReplyThreading(t *testing.T) {
 			tc.change(&answered)
 			_, service := replyTest(t, answered)
 
-			message, err := service.Reply(t.Context(), 3, testReply())
+			message, err := service.Reply(t.Context(), memberid.From(3), testReply())
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantInReplyTo, message.InReplyTo)
@@ -222,7 +224,7 @@ func TestReplySubject(t *testing.T) {
 			answered.Subject = tc.subject
 			_, service := replyTest(t, answered)
 
-			message, err := service.Reply(t.Context(), 3, testReply())
+			message, err := service.Reply(t.Context(), memberid.From(3), testReply())
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, message.Subject)
@@ -257,7 +259,7 @@ func TestReplyFromOtherAccount(t *testing.T) {
 	reply := testReply()
 	reply.ConnectedAccountID = 7
 
-	message, err := service.Reply(t.Context(), 3, reply)
+	message, err := service.Reply(t.Context(), memberid.From(3), reply)
 
 	require.NoError(t, err)
 	assert.Equal(t, "work@gmail.com", message.From)
@@ -278,11 +280,11 @@ func TestReplyAnsweredNotFound(t *testing.T) {
 			storage, service := replyTest(t, testAnswered())
 			change(storage)
 
-			_, err := service.Reply(t.Context(), 3, testReply())
+			_, err := service.Reply(t.Context(), memberid.From(3), testReply())
 
 			require.ErrorIs(t, err, ErrAnsweredNotFound)
 			assert.Empty(t, storage.messages)
-			assert.Empty(t, storage.attempts[3])
+			assert.Empty(t, storage.attempts[memberid.From(3)])
 		})
 	}
 }
@@ -293,7 +295,7 @@ func TestReplyInvalidContent(t *testing.T) {
 	reply := testReply()
 	reply.To = []string{"not an address"}
 
-	_, err := service.Reply(t.Context(), 3, reply)
+	_, err := service.Reply(t.Context(), memberid.From(3), reply)
 
 	require.ErrorIs(t, err, ErrRecipientInvalid)
 	assert.Zero(t, storage.buildCalls)
@@ -304,11 +306,11 @@ func TestReplyInvalidContent(t *testing.T) {
 func TestReplyRepeated(t *testing.T) {
 	storage, service := replyTest(t, testAnswered())
 	reply := testReply()
-	first, err := service.Reply(t.Context(), 3, reply)
+	first, err := service.Reply(t.Context(), memberid.From(3), reply)
 	require.NoError(t, err)
 	delete(storage.answered, answeredID)
 
-	again, err := service.Reply(t.Context(), 3, reply)
+	again, err := service.Reply(t.Context(), memberid.From(3), reply)
 
 	require.NoError(t, err)
 	assert.Equal(t, first, again)
@@ -325,21 +327,21 @@ func TestReplyKeyReused(t *testing.T) {
 	}{
 		{"other body", func(s *Service, r Reply) error {
 			r.Body += "!"
-			_, err := s.Reply(t.Context(), 3, r)
+			_, err := s.Reply(t.Context(), memberid.From(3), r)
 			return err
 		}},
 		{"other account", func(s *Service, r Reply) error {
 			r.ConnectedAccountID = 7
-			_, err := s.Reply(t.Context(), 3, r)
+			_, err := s.Reply(t.Context(), memberid.From(3), r)
 			return err
 		}},
 		{"other answered message", func(s *Service, r Reply) error {
 			r.AnsweredMessageID = otherID
-			_, err := s.Reply(t.Context(), 3, r)
+			_, err := s.Reply(t.Context(), memberid.From(3), r)
 			return err
 		}},
 		{"new message", func(s *Service, r Reply) error {
-			_, err := s.Create(t.Context(), 3, Draft{
+			_, err := s.Create(t.Context(), memberid.From(3), Draft{
 				ConnectedAccountID: r.ConnectedAccountID,
 				IdempotencyKey:     r.IdempotencyKey,
 				Content:            Content{To: r.To, Cc: r.Cc, Bcc: r.Bcc, Subject: "Re: Lunch on Friday?", Body: r.Body},
@@ -352,7 +354,7 @@ func TestReplyKeyReused(t *testing.T) {
 			storage, service := replyTest(t, testAnswered())
 			storage.answered[otherID] = testAnswered()
 			reply := testReply()
-			_, err := service.Reply(t.Context(), 3, reply)
+			_, err := service.Reply(t.Context(), memberid.From(3), reply)
 			require.NoError(t, err)
 
 			err = c.send(service, reply)
@@ -367,12 +369,12 @@ func TestReplyKeyReused(t *testing.T) {
 func TestReplyKeyOfNewMessage(t *testing.T) {
 	storage, service := replyTest(t, testAnswered())
 	draft := testDraft()
-	_, err := service.Create(t.Context(), 3, draft)
+	_, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
 	reply := testReply()
 	reply.IdempotencyKey = draft.IdempotencyKey
 
-	_, err = service.Reply(t.Context(), 3, reply)
+	_, err = service.Reply(t.Context(), memberid.From(3), reply)
 
 	require.ErrorIs(t, err, ErrKeyReused)
 	assert.Len(t, storage.messages, 1)
@@ -381,11 +383,11 @@ func TestReplyKeyOfNewMessage(t *testing.T) {
 // A reply sent again answers the same message in the same thread.
 func TestSendAgainReply(t *testing.T) {
 	storage, service := replyTest(t, testAnswered())
-	original, err := service.Reply(t.Context(), 3, testReply())
+	original, err := service.Reply(t.Context(), memberid.From(3), testReply())
 	require.NoError(t, err)
 	storage.messages[0].Status = StatusUnknown
 
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, original.Content, copied.Content)
@@ -397,7 +399,7 @@ func TestSendAgainReply(t *testing.T) {
 // edits that change it are refused.
 func TestSendAgainReplyWithEdits(t *testing.T) {
 	storage, service := replyTest(t, testAnswered())
-	original, err := service.Reply(t.Context(), 3, testReply())
+	original, err := service.Reply(t.Context(), memberid.From(3), testReply())
 	require.NoError(t, err)
 	storage.messages[0].Status = StatusFailed
 	storage.messages[0].Failure = FailureRefused
@@ -405,11 +407,11 @@ func TestSendAgainReplyWithEdits(t *testing.T) {
 
 	renamed := edits
 	renamed.Subject = "Another subject"
-	_, err = service.SendAgain(t.Context(), 3, original.ID, &renamed)
+	_, err = service.SendAgain(t.Context(), memberid.From(3), original.ID, &renamed)
 	require.ErrorIs(t, err, ErrReplySubject)
 	assert.Len(t, storage.messages, 1)
 
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, &edits)
 	require.NoError(t, err)
 	assert.Equal(t, edits, copied.Content)
 	assert.Equal(t, original.Threading, copied.Threading)
@@ -423,7 +425,7 @@ func TestCreateNoThreading(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 
-	message, err := service.Create(t.Context(), 3, testDraft())
+	message, err := service.Create(t.Context(), memberid.From(3), testDraft())
 
 	require.NoError(t, err)
 	assert.Equal(t, Threading{References: []string{}}, message.Threading)

@@ -65,7 +65,8 @@ type Provider interface {
 	// to be sent, it returns only [ErrRefused], [ErrSendingLimit],
 	// [ErrNotSent], or [ErrUnanswered], and [ErrNotSent] only when Gmail said
 	// so or no part of the request can have reached it. It ends by its own
-	// deadline, since [Sending.Send] calls it with a context no stop cancels.
+	// deadline, since [Sending.SendPrepared] calls it with a context no stop
+	// cancels.
 	Send(ctx context.Context, token connectedaccount.AccessToken, raw []byte, threadID string) (Sent, error)
 
 	// FindSent returns the message Gmail added to Sent after historyID
@@ -123,7 +124,7 @@ type SendStorage interface {
 	UpdateOutgoingMessage(ctx context.Context, messageID uuid.UUID, update func(SendState) (Transition, error)) (Message, error)
 }
 
-// Preparation is what [Sending.Prepare] found.
+// Preparation is what [Sending.PrepareSend] found.
 type Preparation struct {
 	// Status is the message's status: [StatusWaiting] when sending goes on,
 	// anything else when the message has ended, or empty when it is gone.
@@ -133,9 +134,10 @@ type Preparation struct {
 }
 
 // Sending sends saved messages, one step at a time, for a job that runs the
-// steps in order and repeats one that returns an error: [Sending.Prepare],
-// then [Sending.Send], and after an unanswered send, [Sending.Check]; and
-// [Sending.GiveUp] when a step keeps failing.
+// steps in order and repeats one that returns an error:
+// [Sending.PrepareSend], then [Sending.SendPrepared], and after an
+// unanswered send, [Sending.CheckSent]; and [Sending.GiveUpSend] when a step
+// keeps failing.
 //
 // DESIGN: the message's status is the record of where sending got, so each
 // step reads it first and a step run again after a crash does what is left.
@@ -155,11 +157,11 @@ func NewSending(storage SendStorage, tokens tokens, provider Provider, now func(
 	return &Sending{storage: storage, tokens: tokens, provider: provider, now: now}
 }
 
-// Prepare reads message messageID and, while it waits, notes Gmail's
-// position in the mailbox, from which [Sending.Check] looks. It ends the
+// PrepareSend reads message messageID and, while it waits, notes Gmail's
+// position in the mailbox, from which [Sending.CheckSent] looks. It ends the
 // message failed when the account cannot send. It returns the message's
 // status and the position, or an error that may pass.
-func (s *Sending) Prepare(ctx context.Context, messageID uuid.UUID) (Preparation, error) {
+func (s *Sending) PrepareSend(ctx context.Context, messageID uuid.UUID) (Preparation, error) {
 	// 1. Stop for a message that ended or went.
 	message, err := s.storage.ReadOutgoingMessageToSend(ctx, messageID)
 	if errors.Is(err, ErrNotFound) {
@@ -184,14 +186,14 @@ func (s *Sending) Prepare(ctx context.Context, messageID uuid.UUID) (Preparation
 	return Preparation{Status: StatusWaiting, HistoryID: mailbox.HistoryID}, nil
 }
 
-// Send sends message messageID once, if it waits, after checking that Gmail
+// SendPrepared sends message messageID once, if it waits, after checking that Gmail
 // names the account by the message's From. It ends the message failed when the
 // account cannot send, or when the address differs, saving Gmail's on the
 // account. It returns the message's status: [StatusSending] when the send went
-// unanswered, so only [Sending.Check] can tell whether it was sent, and empty
+// unanswered, so only [Sending.CheckSent] can tell whether it was sent, and empty
 // when the message is gone. It returns an error, with the message waiting
 // again, when the message was not sent and trying again may work.
-func (s *Sending) Send(ctx context.Context, messageID uuid.UUID) (Status, error) {
+func (s *Sending) SendPrepared(ctx context.Context, messageID uuid.UUID) (Status, error) {
 	// 1. Stop for a message that ended or went, or whose send may have
 	// reached Gmail before a crash.
 	message, err := s.storage.ReadOutgoingMessageToSend(ctx, messageID)
@@ -275,12 +277,12 @@ func (s *Sending) Send(ctx context.Context, messageID uuid.UUID) (Status, error)
 	}
 }
 
-// Check looks in Sent for message messageID after an unanswered send, from
+// CheckSent looks in Sent for message messageID after an unanswered send, from
 // historyID, Gmail's position before it. It ends the message sent when
 // Gmail has it, and unknown when the check finds nothing or cannot tell. It
 // returns the message's status, empty when the message is gone, or an error
 // that may pass.
-func (s *Sending) Check(ctx context.Context, messageID uuid.UUID, historyID string) (Status, error) {
+func (s *Sending) CheckSent(ctx context.Context, messageID uuid.UUID, historyID string) (Status, error) {
 	// 1. Stop for a message that ended or went.
 	message, err := s.storage.ReadOutgoingMessageToSend(ctx, messageID)
 	if errors.Is(err, ErrNotFound) {
@@ -310,10 +312,10 @@ func (s *Sending) Check(ctx context.Context, messageID uuid.UUID, historyID stri
 	}
 }
 
-// GiveUp ends message messageID after a step kept failing: failed when it
+// GiveUpSend ends message messageID after a step kept failing: failed when it
 // waits, so it was not sent, and unknown when it is sending, so it may have
 // been. It returns the message's status, empty when it is gone.
-func (s *Sending) GiveUp(ctx context.Context, messageID uuid.UUID) (Status, error) {
+func (s *Sending) GiveUpSend(ctx context.Context, messageID uuid.UUID) (Status, error) {
 	ended, err := s.storage.UpdateOutgoingMessage(ctx, messageID, func(state SendState) (Transition, error) {
 		switch state.Status {
 		case StatusWaiting:

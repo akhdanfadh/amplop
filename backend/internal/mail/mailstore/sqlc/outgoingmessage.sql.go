@@ -334,22 +334,6 @@ func (q *Queries) LockOutgoingMessageSender(ctx context.Context, arg LockOutgoin
 	return i, err
 }
 
-const lockSendingMember = `-- name: LockSendingMember :one
-SELECT (NOT active)::boolean AS deactivated
-FROM members WHERE id = $1 FOR NO KEY UPDATE
-`
-
-// Serializes a member's sends, so the limit counts every attempt and a
-// repeated Idempotency-Key finds the message the first request saved, and
-// reads whether a deactivation committed first. No key column changes, so
-// rows referencing the member need not wait.
-func (q *Queries) LockSendingMember(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, lockSendingMember, userID)
-	var deactivated bool
-	err := row.Scan(&deactivated)
-	return deactivated, err
-}
-
 const outgoingMessageKeyExists = `-- name: OutgoingMessageKeyExists :one
 SELECT EXISTS (SELECT 1 FROM outgoing_message_keys
     WHERE user_id = $1 AND idempotency_key = $2)

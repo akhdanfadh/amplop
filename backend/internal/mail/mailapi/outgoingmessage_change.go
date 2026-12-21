@@ -56,7 +56,7 @@ func (h outgoingMessageHandler) handleSendMessageAgain(ctx context.Context, in *
 	if in.Body != nil {
 		edits = &outgoingmessage.Content{To: in.Body.To, Cc: in.Body.Cc, Bcc: in.Body.Bcc, Subject: in.Body.Subject, Body: in.Body.Body}
 	}
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.SendAgain(ctx, memberID, in.ID, edits)
 	if err != nil {
 		return nil, sendAgainProblem(err)
@@ -115,7 +115,7 @@ func registerOutgoingMessageDismissal(api *httpapi.API, handler outgoingMessageH
 }
 
 func (h outgoingMessageHandler) handleDismissOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*httpapi.Output[outgoingMessage], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Dismiss(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, dismissProblem(err)

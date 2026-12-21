@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/memberid"
 )
 
 // sendNow is the clock of every send test.
@@ -118,7 +119,7 @@ func newSendTest(t *testing.T) *sendTest {
 	t.Helper()
 	storage := newMemoryStorage()
 	storage.answered[answeredID] = testAnswered()
-	message, err := NewService(storage, memoryAccounts{storage}, func() time.Time { return sendNow }).Create(t.Context(), 3, testDraft())
+	message, err := NewService(storage, memoryAccounts{storage}, func() time.Time { return sendNow }).Create(t.Context(), memberid.From(3), testDraft())
 	require.NoError(t, err)
 	tokens := &fakeTokens{}
 	provider := &fakeProvider{
@@ -154,7 +155,7 @@ func (s *sendTest) setStatus(t *testing.T, status Status) {
 func TestPrepare(t *testing.T) {
 	s := newSendTest(t)
 
-	prepared, err := s.sending.Prepare(t.Context(), s.message.ID)
+	prepared, err := s.sending.PrepareSend(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, Preparation{Status: StatusWaiting, HistoryID: "1200"}, prepared)
@@ -177,7 +178,7 @@ func TestPrepareStopErrors(t *testing.T) {
 			s := newSendTest(t)
 			s.tokens.err = c.err
 
-			prepared, err := s.sending.Prepare(t.Context(), s.message.ID)
+			prepared, err := s.sending.PrepareSend(t.Context(), s.message.ID)
 
 			require.NoError(t, err)
 			assert.Equal(t, StatusFailed, prepared.Status)
@@ -197,9 +198,9 @@ func TestPrepareRetryable(t *testing.T) {
 			s := newSendTest(t)
 			set(s)
 
-			_, err := s.sending.Prepare(t.Context(), s.message.ID)
+			_, err := s.sending.PrepareSend(t.Context(), s.message.ID)
 			require.Error(t, err)
-			_, err = s.sending.Send(t.Context(), s.message.ID)
+			_, err = s.sending.SendPrepared(t.Context(), s.message.ID)
 
 			require.Error(t, err)
 			assert.Equal(t, StatusWaiting, s.read(t).Status)
@@ -212,11 +213,11 @@ func TestPrepareGone(t *testing.T) {
 	s := newSendTest(t)
 	s.tokens.err = connectedaccount.ErrNotFound
 
-	prepared, err := s.sending.Prepare(t.Context(), s.message.ID)
+	prepared, err := s.sending.PrepareSend(t.Context(), s.message.ID)
 	require.NoError(t, err)
 	assert.Equal(t, Preparation{}, prepared)
 
-	prepared, err = s.sending.Prepare(t.Context(), uuid.New())
+	prepared, err = s.sending.PrepareSend(t.Context(), uuid.New())
 	require.NoError(t, err)
 	assert.Equal(t, Preparation{}, prepared)
 }
@@ -224,7 +225,7 @@ func TestPrepareGone(t *testing.T) {
 func TestSend(t *testing.T) {
 	s := newSendTest(t)
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSent, status)
@@ -251,7 +252,7 @@ func TestSendRefused(t *testing.T) {
 			s := newSendTest(t)
 			s.provider.sendErr = c.err
 
-			status, err := s.sending.Send(t.Context(), s.message.ID)
+			status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 			require.NoError(t, err)
 			assert.Equal(t, StatusFailed, status)
@@ -265,7 +266,7 @@ func TestSendAddressCase(t *testing.T) {
 	s := newSendTest(t)
 	s.provider.mailbox.Email = "Me@Gmail.com"
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSent, status)
@@ -276,12 +277,12 @@ func TestSendAddressCase(t *testing.T) {
 // that sends checks, so a rename after an earlier step is caught too.
 func TestSendSenderChanged(t *testing.T) {
 	s := newSendTest(t)
-	prepared, err := s.sending.Prepare(t.Context(), s.message.ID)
+	prepared, err := s.sending.PrepareSend(t.Context(), s.message.ID)
 	require.NoError(t, err)
 	require.Equal(t, StatusWaiting, prepared.Status)
 	s.provider.mailbox.Email = "Me.Renamed@gmail.com"
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusFailed, status)
@@ -296,7 +297,7 @@ func TestSendDeactivated(t *testing.T) {
 	s := newSendTest(t)
 	s.storage.deactivated = true
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusFailed, status)
@@ -310,7 +311,7 @@ func TestSendNotSent(t *testing.T) {
 	s := newSendTest(t)
 	s.provider.sendErr = ErrNotSent
 
-	_, err := s.sending.Send(t.Context(), s.message.ID)
+	_, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.ErrorIs(t, err, ErrNotSent)
 	assert.Equal(t, StatusWaiting, s.read(t).Status)
@@ -336,7 +337,7 @@ func TestSendStopped(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			s.provider.during = stop
 
-			_, _ = s.sending.Send(ctx, s.message.ID)
+			_, _ = s.sending.SendPrepared(ctx, s.message.ID)
 
 			require.NoError(t, s.provider.sendCtxErr, "the request was cancelled")
 			assert.Equal(t, tc.status, s.read(t).Status)
@@ -350,11 +351,11 @@ func TestSendUnanswered(t *testing.T) {
 	s := newSendTest(t)
 	s.provider.sendErr = ErrUnanswered
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusSending, status)
 
-	status, err = s.sending.Send(t.Context(), s.message.ID)
+	status, err = s.sending.SendPrepared(t.Context(), s.message.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StatusSending, status)
 	assert.Len(t, s.provider.sends, 1, "a message that may have been sent is checked, not sent again")
@@ -366,7 +367,7 @@ func TestSendRepeatAfterCrash(t *testing.T) {
 	s := newSendTest(t)
 	s.setStatus(t, StatusSending)
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSending, status)
@@ -376,10 +377,10 @@ func TestSendRepeatAfterCrash(t *testing.T) {
 // A message that ended is left as it is.
 func TestSendEnded(t *testing.T) {
 	s := newSendTest(t)
-	_, err := s.sending.Send(t.Context(), s.message.ID)
+	_, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 	require.NoError(t, err)
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSent, status)
@@ -391,7 +392,7 @@ func TestSendStopError(t *testing.T) {
 	s := newSendTest(t)
 	s.tokens.err = connectedaccount.ErrNeedsReconnect
 
-	status, err := s.sending.Send(t.Context(), s.message.ID)
+	status, err := s.sending.SendPrepared(t.Context(), s.message.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusFailed, status)
@@ -407,7 +408,7 @@ func TestCheckFound(t *testing.T) {
 	gmailTime := sendNow.Add(-2 * time.Minute)
 	s.provider.found = Sent{ProviderMessageID: "gm-2", ProviderThreadID: "th-2", At: gmailTime}
 
-	status, err := s.sending.Check(t.Context(), s.message.ID, "1200")
+	status, err := s.sending.CheckSent(t.Context(), s.message.ID, "1200")
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSent, status)
@@ -427,7 +428,7 @@ func TestCheckNotFound(t *testing.T) {
 			s.setStatus(t, StatusSending)
 			s.provider.findErr = findErr
 
-			status, err := s.sending.Check(t.Context(), s.message.ID, "1200")
+			status, err := s.sending.CheckSent(t.Context(), s.message.ID, "1200")
 
 			require.NoError(t, err)
 			assert.Equal(t, StatusUnknown, status)
@@ -442,7 +443,7 @@ func TestCheckStopError(t *testing.T) {
 	s.setStatus(t, StatusSending)
 	s.tokens.err = connectedaccount.ErrDeactivated
 
-	status, err := s.sending.Check(t.Context(), s.message.ID, "1200")
+	status, err := s.sending.CheckSent(t.Context(), s.message.ID, "1200")
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusUnknown, status)
@@ -456,7 +457,7 @@ func TestCheckRetryable(t *testing.T) {
 	s.setStatus(t, StatusSending)
 	s.provider.findErr = errors.New("gmail unavailable")
 
-	_, err := s.sending.Check(t.Context(), s.message.ID, "1200")
+	_, err := s.sending.CheckSent(t.Context(), s.message.ID, "1200")
 
 	require.Error(t, err)
 	assert.Equal(t, StatusSending, s.read(t).Status)
@@ -478,7 +479,7 @@ func TestGiveUp(t *testing.T) {
 			s := newSendTest(t)
 			s.setStatus(t, c.from)
 
-			status, err := s.sending.GiveUp(t.Context(), s.message.ID)
+			status, err := s.sending.GiveUpSend(t.Context(), s.message.ID)
 
 			require.NoError(t, err)
 			assert.Equal(t, c.want, status)
@@ -490,12 +491,12 @@ func TestGiveUp(t *testing.T) {
 // A reply goes into the thread it was saved for; a new message into none.
 func TestSendThread(t *testing.T) {
 	s := newSendTest(t)
-	reply, err := NewService(s.storage, memoryAccounts{s.storage}, func() time.Time { return sendNow }).Reply(t.Context(), 3, testReply())
+	reply, err := NewService(s.storage, memoryAccounts{s.storage}, func() time.Time { return sendNow }).Reply(t.Context(), memberid.From(3), testReply())
 	require.NoError(t, err)
 
-	_, err = s.sending.Send(t.Context(), s.message.ID)
+	_, err = s.sending.SendPrepared(t.Context(), s.message.ID)
 	require.NoError(t, err)
-	status, err := s.sending.Send(t.Context(), reply.ID)
+	status, err := s.sending.SendPrepared(t.Context(), reply.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusSent, status)

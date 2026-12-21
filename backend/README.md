@@ -380,7 +380,7 @@ Gmail's `messages.send` has no idempotency key, so the message's status
 records how far sending got, and each step reads it first; a step run
 again after a crash does only what is left:
 
-1. `prepare send` (`outgoingmessage.Sending.Prepare`) takes an access
+1. `prepare send` (`outgoingmessage.Sending.PrepareSend`) takes an access
    token and reads `users.getProfile`, noting the mailbox's history ID for
    a later check. A token Google refused, one no key opens, or a
    deactivated member ends the message `failed` with `needs-reconnect`,
@@ -1872,7 +1872,7 @@ It then saves in one transaction (`InsertOutgoingMessage`), in this order:
 1. It locks the member's `users` row, as a Gmail connect does, so one
    member's sends are counted one at a time and a repeated key finds the
    first request's message committed. A deactivated member is
-   `ErrDeactivated`.
+   `connectedaccount.ErrDeactivated`.
 2. A request's `Idempotency-Key` the member already saved a message with is
    `ErrKeyExists`, before the account or the limit, so a repeat is never
    counted or refused for the attempt it repeats. The service then reads
@@ -1883,9 +1883,10 @@ It then saves in one transaction (`InsertOutgoingMessage`), in this order:
    free again, and the request is saved as a new one.
 3. It reads the account under a key share lock, so a disconnect waits and
    then deletes the message too. Another member's account, or a missing
-   one, is `ErrAccountNotFound`, one Google refused is
-   `ErrNeedsReconnect`, and one whose token no configured key opens is
-   `ErrTokenUnreadable` (`connectedaccount.Service.CheckToken`). Both answer
+   one, is `connectedaccount.ErrNotFound`, one Google refused is
+   `connectedaccount.ErrNeedsReconnect`, and one whose token no configured
+   key opens is `connectedaccount.ErrTokenUnreadable`
+   (`connectedaccount.Service.CheckToken`). Both answer
    409 `sending-account-needs-reconnect`: either way the member reconnects.
 4. The member's send limit, 30 per 15 minutes and 200 per 24 hours across
    their accounts, counts `send_attempts` rows (the member and a time, no

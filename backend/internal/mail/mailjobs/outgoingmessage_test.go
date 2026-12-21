@@ -22,6 +22,7 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -70,17 +71,17 @@ func (f *fakeSends) called(step string) int {
 	return f.calls[step]
 }
 
-func (f *fakeSends) Prepare(context.Context, uuid.UUID) (outgoingmessage.Preparation, error) {
+func (f *fakeSends) PrepareSend(context.Context, uuid.UUID) (outgoingmessage.Preparation, error) {
 	f.count("prepare")
 	return f.prepared, f.prepareErr
 }
 
-func (f *fakeSends) Send(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
+func (f *fakeSends) SendPrepared(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
 	f.count("send")
 	return f.sent, f.sendErr
 }
 
-func (f *fakeSends) Check(ctx context.Context, _ uuid.UUID, historyID string) (outgoingmessage.Status, error) {
+func (f *fakeSends) CheckSent(ctx context.Context, _ uuid.UUID, historyID string) (outgoingmessage.Status, error) {
 	f.count("check")
 	f.mu.Lock()
 	f.historyID = historyID
@@ -96,7 +97,7 @@ func (f *fakeSends) Check(ctx context.Context, _ uuid.UUID, historyID string) (o
 	return f.checked, f.checkErr
 }
 
-func (f *fakeSends) GiveUp(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
+func (f *fakeSends) GiveUpSend(context.Context, uuid.UUID) (outgoingmessage.Status, error) {
 	f.count("give up")
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -357,7 +358,7 @@ func (s *sendStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
 // job, and returns the message's ID.
 func (s *sendStack) send(t *testing.T) uuid.UUID {
 	t.Helper()
-	message, err := s.messages.Create(t.Context(), s.member, outgoingmessage.Draft{
+	message, err := s.messages.Create(t.Context(), memberid.From(s.member), outgoingmessage.Draft{
 		ConnectedAccountID: s.account,
 		IdempotencyKey:     uuid.New(),
 		Content:            outgoingmessage.Content{To: []string{"blair@example.com"}, Subject: "Lunch", Body: "Friday?"},
@@ -468,7 +469,7 @@ func TestOutgoingMessageGivesUp(t *testing.T) {
 				assert.Equal(t, outgoingmessage.FailureGaveUp, failure)
 			}
 			assert.Equal(t, c.runs, s.gmail.called(c.call))
-			assert.Equal(t, 1, countSteps(s.stepRuns(t, id), giveUpStepName), "one give up")
+			assert.Equal(t, 1, countSteps(s.stepRuns(t, id), giveUpStep), "one give up")
 		})
 	}
 }
@@ -483,9 +484,6 @@ func countSteps(runs []stepRun, name string) int {
 	}
 	return count
 }
-
-// giveUpStepName is the name the give up step is saved under.
-const giveUpStepName = "give up"
 
 // A give up that cannot save, e.g. with the database down, is tried again
 // after its wait until it is saved, so the message never stays waiting.
@@ -523,7 +521,7 @@ func TestOutgoingMessageGiveUpFails(t *testing.T) {
 	assert.Equal(t, outgoingmessage.FailureGaveUp, failure)
 	var giveUps []bool
 	for _, run := range s.stepRuns(t, id) {
-		if run.Name == giveUpStepName {
+		if run.Name == giveUpStep {
 			giveUps = append(giveUps, run.Failed)
 		}
 	}
@@ -622,7 +620,7 @@ func countSends(t *testing.T, conn *pgx.Conn) int {
 // clientAttempt returns member's attempt to send now.
 func clientAttempt(member int64) outgoingmessage.Attempt {
 	now := microtime.Now().UTC()
-	return outgoingmessage.Attempt{UserID: member, At: now, Since: now.Add(-24 * time.Hour)}
+	return outgoingmessage.Attempt{MemberID: memberid.From(member), At: now, Since: now.Add(-24 * time.Hour)}
 }
 
 // clientMessage returns a message from sender, as build returns one.
@@ -750,6 +748,8 @@ func TestOutgoingMessageSavedShapes(t *testing.T) {
 
 	assert.Equal(t, "amplop.outgoing-message", outgoingMessageWorkflow)
 	assert.Equal(t, "amplop.google-send", googleSendQueue)
+	assert.Equal(t, []string{"prepare send", "send message", "check sent", "give up"},
+		[]string{prepareSendStep, sendMessageStep, checkSentStep, giveUpStep})
 	assert.Equal(t, "amplop.outgoing-message/bfd62c98-8013-4f82-b058-bb9a15f96d6d", outgoingMessageWorkflowID(id))
 	assert.JSONEq(t, `{"MessageID":"bfd62c98-8013-4f82-b058-bb9a15f96d6d"}`, encoded(OutgoingMessageInput{MessageID: id}))
 	assert.JSONEq(t, `{"Status":"waiting","HistoryID":"1200"}`,

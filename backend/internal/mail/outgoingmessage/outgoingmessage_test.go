@@ -22,7 +22,7 @@ import (
 
 // memoryAccount is a connected account as storage reads it for a send.
 type memoryAccount struct {
-	userID int64
+	userID memberid.ID
 	sender Sender
 }
 
@@ -37,7 +37,7 @@ type memoryStorage struct {
 	// answered are the members' synchronized messages a reply may answer.
 	answered map[uuid.UUID]Answered
 	// attempts are every member's send attempts, by member.
-	attempts map[int64][]time.Time
+	attempts map[memberid.ID][]time.Time
 	// buildCalls counts calls to build, which run under the account's lock.
 	buildCalls int
 	// deactivated is whether every account's member is deactivated.
@@ -49,32 +49,32 @@ type memoryStorage struct {
 func newMemoryStorage() *memoryStorage {
 	return &memoryStorage{
 		accounts: map[int64]memoryAccount{
-			5: {userID: 3, sender: Sender{ConnectedAccountID: 5, Email: "me@gmail.com"}},
-			6: {userID: 3, sender: Sender{ConnectedAccountID: 6, Email: "stale@gmail.com", NeedsReconnect: true}},
-			9: {userID: 3, sender: Sender{ConnectedAccountID: 9, Email: "lost@gmail.com", Credential: connectedaccount.Credential{KeyID: lostKeyID}}},
-			8: {userID: 4, sender: Sender{ConnectedAccountID: 8, Email: "other@gmail.com"}},
+			5: {userID: memberid.From(3), sender: Sender{ConnectedAccountID: 5, Email: "me@gmail.com"}},
+			6: {userID: memberid.From(3), sender: Sender{ConnectedAccountID: 6, Email: "stale@gmail.com", NeedsReconnect: true}},
+			9: {userID: memberid.From(3), sender: Sender{ConnectedAccountID: 9, Email: "lost@gmail.com", Credential: connectedaccount.Credential{KeyID: lostKeyID}}},
+			8: {userID: memberid.From(4), sender: Sender{ConnectedAccountID: 8, Email: "other@gmail.com"}},
 		},
 		keys:     map[memoryKey]memoryKeyed{},
 		answered: map[uuid.UUID]Answered{},
-		attempts: map[int64][]time.Time{},
+		attempts: map[memberid.ID][]time.Time{},
 	}
 }
 
 func (m *memoryStorage) InsertOutgoingMessage(_ context.Context, attempt Attempt, request Request, build func(CreateState) (NewMessage, error)) (Message, error) {
 	if m.deactivated {
-		return Message{}, ErrDeactivated
+		return Message{}, connectedaccount.ErrDeactivated
 	}
-	if _, ok := m.keys[memoryKey{attempt.UserID, request.Key}]; ok {
+	if _, ok := m.keys[memoryKey{attempt.MemberID, request.Key}]; ok {
 		return Message{}, ErrKeyExists
 	}
 	account, ok := m.accounts[request.AccountID]
-	if !ok || account.userID != attempt.UserID {
-		return Message{}, ErrAccountNotFound
+	if !ok || account.userID != attempt.MemberID {
+		return Message{}, connectedaccount.ErrNotFound
 	}
 	state := CreateState{Sender: account.sender, Attempts: m.attemptsSince(attempt)}
 	if request.AnsweredID != nil {
 		answered, ok := m.answered[*request.AnsweredID]
-		if !ok || m.accounts[answered.ConnectedAccountID].userID != attempt.UserID {
+		if !ok || m.accounts[answered.ConnectedAccountID].userID != attempt.MemberID {
 			return Message{}, ErrAnsweredNotFound
 		}
 		state.Answered = &answered
@@ -85,13 +85,13 @@ func (m *memoryStorage) InsertOutgoingMessage(_ context.Context, attempt Attempt
 		return Message{}, err
 	}
 	saved := m.save(attempt, request.AccountID, next)
-	m.keys[memoryKey{attempt.UserID, request.Key}] = memoryKeyed{messageID: saved.ID, request: request}
+	m.keys[memoryKey{attempt.MemberID, request.Key}] = memoryKeyed{messageID: saved.ID, request: request}
 	return saved, nil
 }
 
 // memoryKey is one member's idempotency key.
 type memoryKey struct {
-	userID int64
+	userID memberid.ID
 	key    uuid.UUID
 }
 
@@ -103,14 +103,14 @@ type memoryKeyed struct {
 
 func (m *memoryStorage) InsertOutgoingMessageCopy(ctx context.Context, attempt Attempt, messageID uuid.UUID, build func(CopyState) (NewMessage, error)) (Message, error) {
 	if m.deactivated {
-		return Message{}, ErrDeactivated
+		return Message{}, connectedaccount.ErrDeactivated
 	}
-	original, err := m.ReadOutgoingMessage(ctx, attempt.UserID, messageID)
+	original, err := m.ReadOutgoingMessage(ctx, attempt.MemberID, messageID)
 	if err != nil {
 		return Message{}, err
 	}
 	if original.SentAgainAs != nil {
-		return m.ReadOutgoingMessage(ctx, attempt.UserID, *original.SentAgainAs)
+		return m.ReadOutgoingMessage(ctx, attempt.MemberID, *original.SentAgainAs)
 	}
 	m.buildCalls++
 	sender := m.accounts[original.ConnectedAccountID].sender
@@ -130,7 +130,7 @@ func (m *memoryStorage) InsertOutgoingMessageCopy(ctx context.Context, attempt A
 // attemptsSince returns the member's attempts after attempt.Since.
 func (m *memoryStorage) attemptsSince(attempt Attempt) []time.Time {
 	var counted []time.Time
-	for _, at := range m.attempts[attempt.UserID] {
+	for _, at := range m.attempts[attempt.MemberID] {
 		if at.After(attempt.Since) {
 			counted = append(counted, at)
 		}
@@ -152,11 +152,11 @@ func (m *memoryStorage) save(attempt Attempt, accountID int64, next NewMessage) 
 		CreatedAt:          attempt.At,
 	}
 	m.messages = append(m.messages, saved)
-	m.attempts[attempt.UserID] = append(m.attempts[attempt.UserID], attempt.At)
+	m.attempts[attempt.MemberID] = append(m.attempts[attempt.MemberID], attempt.At)
 	return saved
 }
 
-func (m *memoryStorage) DismissOutgoingMessage(ctx context.Context, userID int64, messageID uuid.UUID, at time.Time, dismiss func(Message) (bool, error)) (Message, error) {
+func (m *memoryStorage) DismissOutgoingMessage(ctx context.Context, userID memberid.ID, messageID uuid.UUID, at time.Time, dismiss func(Message) (bool, error)) (Message, error) {
 	message, err := m.ReadOutgoingMessage(ctx, userID, messageID)
 	if err != nil {
 		return Message{}, err
@@ -174,7 +174,7 @@ func (m *memoryStorage) DismissOutgoingMessage(ctx context.Context, userID int64
 	return message, nil
 }
 
-func (m *memoryStorage) ReadOutgoingMessage(_ context.Context, userID int64, messageID uuid.UUID) (Message, error) {
+func (m *memoryStorage) ReadOutgoingMessage(_ context.Context, userID memberid.ID, messageID uuid.UUID) (Message, error) {
 	for _, message := range m.messages {
 		if message.ID == messageID && m.accounts[message.ConnectedAccountID].userID == userID {
 			return message, nil
@@ -183,7 +183,7 @@ func (m *memoryStorage) ReadOutgoingMessage(_ context.Context, userID int64, mes
 	return Message{}, ErrNotFound
 }
 
-func (m *memoryStorage) ReadOutgoingMessageByKey(ctx context.Context, userID int64, key uuid.UUID) (Message, Request, error) {
+func (m *memoryStorage) ReadOutgoingMessageByKey(ctx context.Context, userID memberid.ID, key uuid.UUID) (Message, Request, error) {
 	if m.beforeKeyRead != nil {
 		m.beforeKeyRead()
 	}
@@ -197,7 +197,7 @@ func (m *memoryStorage) ReadOutgoingMessageByKey(ctx context.Context, userID int
 
 // ListOutgoingMessages orders as the query does: outstanding first, then
 // newest first, ties by the larger ID.
-func (m *memoryStorage) ListOutgoingMessages(_ context.Context, userID int64, limit int) ([]Message, error) {
+func (m *memoryStorage) ListOutgoingMessages(_ context.Context, userID memberid.ID, limit int) ([]Message, error) {
 	var listed []Message
 	for _, message := range m.messages {
 		if m.accounts[message.ConnectedAccountID].userID == userID {
@@ -243,7 +243,7 @@ func (memoryAccounts) CheckToken(_ memberid.ID, _ int64, credential connectedacc
 func (a memoryAccounts) List(_ context.Context, userID memberid.ID) ([]connectedaccount.Account, error) {
 	var accounts []connectedaccount.Account
 	for id, account := range a.storage.accounts {
-		if account.userID != userID.Int64() {
+		if account.userID != userID {
 			continue
 		}
 		status := connectedaccount.StatusUsable
@@ -288,7 +288,7 @@ func TestCreate(t *testing.T) {
 	content := testContent()
 	content.To = []string{" Ann@Example.com "}
 
-	message, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 5, IdempotencyKey: uuid.New(), Content: content})
+	message, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 5, IdempotencyKey: uuid.New(), Content: content})
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), message.ConnectedAccountID)
@@ -296,7 +296,7 @@ func TestCreate(t *testing.T) {
 	assert.Equal(t, []string{"Ann@Example.com"}, message.To, "saved as parsed")
 	assert.Equal(t, StatusWaiting, message.Status)
 	assert.True(t, strings.HasSuffix(message.AmplopMessageID, "@gmail.com>"), message.AmplopMessageID)
-	read, err := service.Get(t.Context(), 3, message.ID)
+	read, err := service.Get(t.Context(), memberid.From(3), message.ID)
 	require.NoError(t, err)
 	assert.Equal(t, message, read)
 }
@@ -306,9 +306,9 @@ func TestCreateOtherMembersAccount(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 
-	_, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 8, IdempotencyKey: uuid.New(), Content: testContent()})
+	_, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 8, IdempotencyKey: uuid.New(), Content: testContent()})
 
-	require.ErrorIs(t, err, ErrAccountNotFound)
+	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	assert.Empty(t, storage.messages)
 }
 
@@ -317,9 +317,9 @@ func TestCreateNeedsReconnect(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 
-	_, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 6, IdempotencyKey: uuid.New(), Content: testContent()})
+	_, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 6, IdempotencyKey: uuid.New(), Content: testContent()})
 
-	require.ErrorIs(t, err, ErrNeedsReconnect)
+	require.ErrorIs(t, err, connectedaccount.ErrNeedsReconnect)
 	assert.Empty(t, storage.messages)
 }
 
@@ -330,11 +330,11 @@ func TestCreateTokenUnreadable(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 
-	_, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 9, IdempotencyKey: uuid.New(), Content: testContent()})
+	_, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 9, IdempotencyKey: uuid.New(), Content: testContent()})
 
-	require.ErrorIs(t, err, ErrTokenUnreadable)
+	require.ErrorIs(t, err, connectedaccount.ErrTokenUnreadable)
 	assert.Empty(t, storage.messages)
-	assert.Empty(t, storage.attempts[3])
+	assert.Empty(t, storage.attempts[memberid.From(3)])
 }
 
 // At the limit, the member still hears that the account needs reconnecting,
@@ -343,11 +343,11 @@ func TestCreateTokenUnreadableAtLimit(t *testing.T) {
 	storage := newMemoryStorage()
 	now := createNow
 	service := newTestService(storage, &now)
-	fillAttempts(storage, 3, now, shortSendLimit.Max)
+	fillAttempts(storage, memberid.From(3), now, shortSendLimit.Max)
 
-	_, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 9, IdempotencyKey: uuid.New(), Content: testContent()})
+	_, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 9, IdempotencyKey: uuid.New(), Content: testContent()})
 
-	require.ErrorIs(t, err, ErrTokenUnreadable)
+	require.ErrorIs(t, err, connectedaccount.ErrTokenUnreadable)
 	require.NotErrorIs(t, err, ErrThrottled)
 }
 
@@ -358,13 +358,13 @@ func TestCreateRepeatedTokenUnreadable(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 	draft := testDraft()
-	first, err := service.Create(t.Context(), 3, draft)
+	first, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
 	account := storage.accounts[5]
 	account.sender.Credential = connectedaccount.Credential{KeyID: lostKeyID}
 	storage.accounts[5] = account
 
-	again, err := service.Create(t.Context(), 3, draft)
+	again, err := service.Create(t.Context(), memberid.From(3), draft)
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -379,7 +379,7 @@ func TestCreateInvalidContent(t *testing.T) {
 	content := testContent()
 	content.Subject = "Hi\nthere"
 
-	_, err := service.Create(t.Context(), 3, Draft{ConnectedAccountID: 5, IdempotencyKey: uuid.New(), Content: content})
+	_, err := service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 5, IdempotencyKey: uuid.New(), Content: content})
 
 	require.ErrorIs(t, err, ErrSubjectInvalid)
 	assert.Zero(t, storage.buildCalls, "refused before storage locks anything")
@@ -389,10 +389,10 @@ func TestGetOtherMembersMessage(t *testing.T) {
 	storage := newMemoryStorage()
 	now := createNow
 	service := newTestService(storage, &now)
-	message, err := service.Create(t.Context(), 3, testDraft())
+	message, err := service.Create(t.Context(), memberid.From(3), testDraft())
 	require.NoError(t, err)
 
-	_, err = service.Get(t.Context(), 4, message.ID)
+	_, err = service.Get(t.Context(), memberid.From(4), message.ID)
 
 	require.ErrorIs(t, err, ErrNotFound)
 }
@@ -402,9 +402,9 @@ func TestCreateDeactivated(t *testing.T) {
 	storage.deactivated = true
 	now := createNow
 
-	_, err := newTestService(storage, &now).Create(t.Context(), 3, testDraft())
+	_, err := newTestService(storage, &now).Create(t.Context(), memberid.From(3), testDraft())
 
-	require.ErrorIs(t, err, ErrDeactivated)
+	require.ErrorIs(t, err, connectedaccount.ErrDeactivated)
 }
 
 // A repeat of a key with the same draft returns the first message and saves
@@ -415,16 +415,16 @@ func TestCreateRepeated(t *testing.T) {
 	service := newTestService(storage, &now)
 	draft := testDraft()
 	draft.To = []string{" Ann@Example.com "}
-	first, err := service.Create(t.Context(), 3, draft)
+	first, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
-	fillAttempts(storage, 3, now, shortSendLimit.Max)
+	fillAttempts(storage, memberid.From(3), now, shortSendLimit.Max)
 
-	again, err := service.Create(t.Context(), 3, draft)
+	again, err := service.Create(t.Context(), memberid.From(3), draft)
 
 	require.NoError(t, err)
 	assert.Equal(t, first, again)
 	assert.Len(t, storage.messages, 1)
-	assert.Len(t, storage.attempts[3], shortSendLimit.Max+1, "the repeat counts no attempt")
+	assert.Len(t, storage.attempts[memberid.From(3)], shortSendLimit.Max+1, "the repeat counts no attempt")
 }
 
 // A key that saved another of the member's messages is refused, whatever
@@ -443,18 +443,18 @@ func TestCreateKeyReused(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			storage := newMemoryStorage()
-			storage.accounts[7] = memoryAccount{userID: 3, sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
+			storage.accounts[7] = memoryAccount{userID: memberid.From(3), sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
 			now := createNow
 			service := newTestService(storage, &now)
 			draft := testDraft()
 			draft.To = []string{"ann@example.com", "bob@example.org"}
-			_, err := service.Create(t.Context(), 3, draft)
+			_, err := service.Create(t.Context(), memberid.From(3), draft)
 			require.NoError(t, err)
 			repeat := draft
 			repeat.Content.To = slices.Clone(draft.To)
 			c.change(&repeat)
 
-			_, err = service.Create(t.Context(), 3, repeat)
+			_, err = service.Create(t.Context(), memberid.From(3), repeat)
 
 			require.ErrorIs(t, err, ErrKeyReused)
 			assert.Len(t, storage.messages, 1)
@@ -469,11 +469,11 @@ func TestCreateKeyPerMember(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 	draft := testDraft()
-	mine, err := service.Create(t.Context(), 3, draft)
+	mine, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
 	draft.ConnectedAccountID = 8
 
-	theirs, err := service.Create(t.Context(), 4, draft)
+	theirs, err := service.Create(t.Context(), memberid.From(4), draft)
 
 	require.NoError(t, err)
 	assert.NotEqual(t, mine.ID, theirs.ID)
@@ -481,7 +481,7 @@ func TestCreateKeyPerMember(t *testing.T) {
 }
 
 // fillAttempts counts n attempts for userID at at.
-func fillAttempts(storage *memoryStorage, userID int64, at time.Time, n int) {
+func fillAttempts(storage *memoryStorage, userID memberid.ID, at time.Time, n int) {
 	for range n {
 		storage.attempts[userID] = append(storage.attempts[userID], at)
 	}
@@ -504,9 +504,9 @@ func TestCreateThrottled(t *testing.T) {
 			storage := newMemoryStorage()
 			now := createNow
 			service := newTestService(storage, &now)
-			fillAttempts(storage, 3, now.Add(-c.age), c.limit.Max)
+			fillAttempts(storage, memberid.From(3), now.Add(-c.age), c.limit.Max)
 
-			_, err := service.Create(t.Context(), 3, testDraft())
+			_, err := service.Create(t.Context(), memberid.From(3), testDraft())
 
 			require.ErrorIs(t, err, ErrThrottled)
 			refusal, ok := errors.AsType[*attemptlimit.Error](err)
@@ -521,21 +521,21 @@ func TestCreateThrottled(t *testing.T) {
 // member's.
 func TestCreateLimitPerMember(t *testing.T) {
 	storage := newMemoryStorage()
-	storage.accounts[7] = memoryAccount{userID: 3, sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
+	storage.accounts[7] = memoryAccount{userID: memberid.From(3), sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
 	now := createNow
 	service := newTestService(storage, &now)
-	fillAttempts(storage, 4, now, shortSendLimit.Max)
+	fillAttempts(storage, memberid.From(4), now, shortSendLimit.Max)
 	for range shortSendLimit.Max - 1 {
-		_, err := service.Create(t.Context(), 3, testDraft())
+		_, err := service.Create(t.Context(), memberid.From(3), testDraft())
 		require.NoError(t, err)
 	}
 	draft := testDraft()
 	draft.ConnectedAccountID = 7
-	_, err := service.Create(t.Context(), 3, draft)
+	_, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err, "member 4's attempts do not count")
 	draft.IdempotencyKey = uuid.New()
 
-	_, err = service.Create(t.Context(), 3, draft)
+	_, err = service.Create(t.Context(), memberid.From(3), draft)
 
 	require.ErrorIs(t, err, ErrThrottled)
 }
@@ -546,7 +546,7 @@ func sendAgainTest(t *testing.T, status Status) (*memoryStorage, *Service, Messa
 	storage := newMemoryStorage()
 	now := createNow
 	service := newTestService(storage, &now)
-	_, err := service.Create(t.Context(), 3, testDraft())
+	_, err := service.Create(t.Context(), memberid.From(3), testDraft())
 	require.NoError(t, err)
 	storage.messages[0].Status = status
 	if status == StatusFailed {
@@ -565,7 +565,7 @@ func TestSendAgain(t *testing.T) {
 			account.sender.Email = "renamed@gmail.com"
 			storage.accounts[5] = account
 
-			copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+			copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 			require.NoError(t, err)
 			assert.NotEqual(t, original.ID, copied.ID)
@@ -575,7 +575,7 @@ func TestSendAgain(t *testing.T) {
 			assert.Equal(t, "renamed@gmail.com", copied.From)
 			assert.True(t, strings.HasSuffix(copied.AmplopMessageID, "@gmail.com>"), copied.AmplopMessageID)
 			assert.Equal(t, StatusWaiting, copied.Status)
-			read, err := service.Get(t.Context(), 3, original.ID)
+			read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 			require.NoError(t, err)
 			assert.Equal(t, &copied.ID, read.SentAgainAs)
 		})
@@ -585,15 +585,15 @@ func TestSendAgain(t *testing.T) {
 // Sending a message again twice returns the one copy, counting one attempt.
 func TestSendAgainTwice(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusUnknown)
-	first, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	first, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 	require.NoError(t, err)
 
-	second, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	second, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
 	assert.Len(t, storage.messages, 2)
-	assert.Len(t, storage.attempts[3], 2, "the create and one copy")
+	assert.Len(t, storage.attempts[memberid.From(3)], 2, "the create and one copy")
 }
 
 // Edits are the copy's content, parsed as a new message's; the original
@@ -602,7 +602,7 @@ func TestSendAgainWithEdits(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusFailed)
 	edits := Content{To: []string{"ann@example.com"}, Cc: []string{}, Bcc: []string{}, Subject: "Lunch, fixed", Body: "Friday?"}
 
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, &edits)
 
 	require.NoError(t, err)
 	assert.Equal(t, edits, copied.Content)
@@ -616,11 +616,11 @@ func TestSendAgainInvalidEdits(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusFailed)
 	edits := Content{To: []string{}, Cc: []string{}, Bcc: []string{}, Subject: "Lunch", Body: "Friday?"}
 
-	_, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
+	_, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, &edits)
 
 	require.ErrorIs(t, err, ErrNoRecipients)
 	assert.Len(t, storage.messages, 1)
-	assert.Len(t, storage.attempts[3], 1, "the create only")
+	assert.Len(t, storage.attempts[memberid.From(3)], 1, "the create only")
 }
 
 // A repeat of an edited send again returns its copy; other edits, which
@@ -628,19 +628,19 @@ func TestSendAgainInvalidEdits(t *testing.T) {
 func TestSendAgainWithEditsTwice(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusFailed)
 	edits := Content{To: []string{"ann@example.com"}, Cc: []string{}, Bcc: []string{}, Subject: "Lunch", Body: "Friday?"}
-	first, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
+	first, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, &edits)
 	require.NoError(t, err)
 
-	repeat, err := service.SendAgain(t.Context(), 3, original.ID, &edits)
+	repeat, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, &edits)
 	require.NoError(t, err)
 	assert.Equal(t, first, repeat)
 
 	other := edits
 	other.Body = "Saturday?"
-	_, err = service.SendAgain(t.Context(), 3, original.ID, &other)
+	_, err = service.SendAgain(t.Context(), memberid.From(3), original.ID, &other)
 	require.ErrorIs(t, err, ErrSentAgainOtherwise)
 
-	plain, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	plain, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 	require.NoError(t, err)
 	assert.Equal(t, first, plain)
 	assert.Len(t, storage.messages, 2)
@@ -651,7 +651,7 @@ func TestSendAgainRefused(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			storage, service, original := sendAgainTest(t, status)
 
-			_, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+			_, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 			require.ErrorIs(t, err, ErrNotSendableAgain)
 			assert.Len(t, storage.messages, 1)
@@ -665,9 +665,9 @@ func TestSendAgainNeedsReconnect(t *testing.T) {
 	account.sender.NeedsReconnect = true
 	storage.accounts[5] = account
 
-	_, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	_, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
-	require.ErrorIs(t, err, ErrNeedsReconnect)
+	require.ErrorIs(t, err, connectedaccount.ErrNeedsReconnect)
 }
 
 func TestSendAgainTokenUnreadable(t *testing.T) {
@@ -676,17 +676,17 @@ func TestSendAgainTokenUnreadable(t *testing.T) {
 	account.sender.Credential = connectedaccount.Credential{KeyID: lostKeyID}
 	storage.accounts[5] = account
 
-	_, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	_, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
-	require.ErrorIs(t, err, ErrTokenUnreadable)
+	require.ErrorIs(t, err, connectedaccount.ErrTokenUnreadable)
 	assert.Nil(t, storage.messages[0].SentAgainAs)
 }
 
 func TestSendAgainThrottled(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusFailed)
-	fillAttempts(storage, 3, createNow, shortSendLimit.Max)
+	fillAttempts(storage, memberid.From(3), createNow, shortSendLimit.Max)
 
-	_, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	_, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 	require.ErrorIs(t, err, ErrThrottled)
 	assert.Nil(t, storage.messages[0].SentAgainAs)
@@ -695,7 +695,7 @@ func TestSendAgainThrottled(t *testing.T) {
 func TestSendAgainOtherMembers(t *testing.T) {
 	_, service, original := sendAgainTest(t, StatusFailed)
 
-	_, err := service.SendAgain(t.Context(), 4, original.ID, nil)
+	_, err := service.SendAgain(t.Context(), memberid.From(4), original.ID, nil)
 
 	require.ErrorIs(t, err, ErrNotFound)
 }
@@ -829,10 +829,10 @@ func TestAllowedActionsMatchSendAgain(t *testing.T) {
 				account := storage.accounts[5]
 				change(&account.sender)
 				storage.accounts[5] = account
-				read, err := service.Get(t.Context(), 3, original.ID)
+				read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 				require.NoError(t, err)
 
-				_, err = service.SendAgain(t.Context(), 3, original.ID, nil)
+				_, err = service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 				listed := slices.Contains(read.AllowedActions(true), ActionSendAgain)
 				assert.Equal(t, listed, err == nil, "listed %t, Send again: %v", listed, err)
@@ -845,15 +845,15 @@ func TestAllowedActionsMatchSendAgain(t *testing.T) {
 // as Send again still returns its copy.
 func TestAllowedActionsSentAgainNeedsReconnect(t *testing.T) {
 	storage, service, original := sendAgainTest(t, StatusFailed)
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 	require.NoError(t, err)
 	account := storage.accounts[5]
 	account.sender.NeedsReconnect = true
 	storage.accounts[5] = account
-	read, err := service.Get(t.Context(), 3, original.ID)
+	read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 	require.NoError(t, err)
 
-	again, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	again, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 	assert.Equal(t, []Action{ActionSendAgain}, read.AllowedActions(true))
 	require.NoError(t, err)
@@ -867,7 +867,7 @@ func TestDismiss(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			_, service, original := sendAgainTest(t, status)
 
-			dismissed, err := service.Dismiss(t.Context(), 3, original.ID)
+			dismissed, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 
 			require.NoError(t, err)
 			require.NotNil(t, dismissed.DismissedAt)
@@ -876,7 +876,7 @@ func TestDismiss(t *testing.T) {
 			assert.Equal(t, original.Failure, dismissed.Failure)
 			assert.False(t, dismissed.Outstanding())
 			assert.Equal(t, int64(5), dismissed.Account.ID, "carries its account")
-			read, err := service.Get(t.Context(), 3, original.ID)
+			read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 			require.NoError(t, err)
 			assert.Equal(t, dismissed.DismissedAt, read.DismissedAt)
 		})
@@ -889,11 +889,11 @@ func TestDismissTwice(t *testing.T) {
 	_, service, original := sendAgainTest(t, StatusFailed)
 	now := createNow
 	service.now = func() time.Time { return now }
-	first, err := service.Dismiss(t.Context(), 3, original.ID)
+	first, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 	require.NoError(t, err)
 	now = now.Add(time.Hour)
 
-	again, err := service.Dismiss(t.Context(), 3, original.ID)
+	again, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 
 	require.NoError(t, err)
 	assert.Equal(t, first.DismissedAt, again.DismissedAt)
@@ -903,10 +903,10 @@ func TestDismissTwice(t *testing.T) {
 // from a page read before the Send again, returns it unchanged.
 func TestDismissSentAgain(t *testing.T) {
 	_, service, original := sendAgainTest(t, StatusUnknown)
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 	require.NoError(t, err)
 
-	dismissed, err := service.Dismiss(t.Context(), 3, original.ID)
+	dismissed, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 
 	require.NoError(t, err)
 	assert.Nil(t, dismissed.DismissedAt)
@@ -920,7 +920,7 @@ func TestDismissNotDismissible(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			storage, service, original := sendAgainTest(t, status)
 
-			_, err := service.Dismiss(t.Context(), 3, original.ID)
+			_, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 
 			require.ErrorIs(t, err, ErrNotDismissible)
 			assert.Nil(t, storage.messages[0].DismissedAt)
@@ -931,7 +931,7 @@ func TestDismissNotDismissible(t *testing.T) {
 func TestDismissOtherMembers(t *testing.T) {
 	_, service, original := sendAgainTest(t, StatusFailed)
 
-	_, err := service.Dismiss(t.Context(), 4, original.ID)
+	_, err := service.Dismiss(t.Context(), memberid.From(4), original.ID)
 
 	require.ErrorIs(t, err, ErrNotFound)
 }
@@ -939,13 +939,13 @@ func TestDismissOtherMembers(t *testing.T) {
 // A dismissed message can still be sent again.
 func TestSendAgainDismissed(t *testing.T) {
 	_, service, original := sendAgainTest(t, StatusFailed)
-	_, err := service.Dismiss(t.Context(), 3, original.ID)
+	_, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 	require.NoError(t, err)
 
-	copied, err := service.SendAgain(t.Context(), 3, original.ID, nil)
+	copied, err := service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 
 	require.NoError(t, err)
-	read, err := service.Get(t.Context(), 3, original.ID)
+	read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 	require.NoError(t, err)
 	assert.Equal(t, &copied.ID, read.SentAgainAs)
 }
@@ -965,10 +965,10 @@ func TestAllowedActionsMatchDismiss(t *testing.T) {
 					at := createNow.Add(-time.Hour)
 					storage.messages[0].DismissedAt = &at
 				}
-				read, err := service.Get(t.Context(), 3, original.ID)
+				read, err := service.Get(t.Context(), memberid.From(3), original.ID)
 				require.NoError(t, err)
 
-				dismissed, err := service.Dismiss(t.Context(), 3, original.ID)
+				dismissed, err := service.Dismiss(t.Context(), memberid.From(3), original.ID)
 
 				listed := slices.Contains(read.AllowedActions(true), ActionDismiss)
 				changed := err == nil && read.DismissedAt == nil && dismissed.DismissedAt != nil
@@ -985,14 +985,14 @@ func TestMessagesCarryTheirAccount(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 
-	created, err := service.Create(t.Context(), 3, testDraft())
+	created, err := service.Create(t.Context(), memberid.From(3), testDraft())
 	require.NoError(t, err)
 	account := storage.accounts[5]
 	account.sender.NeedsReconnect = true
 	storage.accounts[5] = account
-	read, err := service.Get(t.Context(), 3, created.ID)
+	read, err := service.Get(t.Context(), memberid.From(3), created.ID)
 	require.NoError(t, err)
-	listed, err := service.List(t.Context(), 3)
+	listed, err := service.List(t.Context(), memberid.From(3))
 	require.NoError(t, err)
 
 	assert.Equal(t, connectedaccount.StatusUsable, created.Account.Status)
@@ -1007,15 +1007,15 @@ func TestMessagesCarryTheirAccount(t *testing.T) {
 func TestWriteRetriedAfterAccountsFail(t *testing.T) {
 	for name, write := range map[string]func(*Service, Message) (Message, error){
 		"create": func(service *Service, _ Message) (Message, error) {
-			return service.Create(t.Context(), 3, Draft{ConnectedAccountID: 5, IdempotencyKey: lunchKey, Content: testContent()})
+			return service.Create(t.Context(), memberid.From(3), Draft{ConnectedAccountID: 5, IdempotencyKey: lunchKey, Content: testContent()})
 		},
 		"reply": func(service *Service, _ Message) (Message, error) {
 			reply := testReply()
 			reply.IdempotencyKey = lunchKey
-			return service.Reply(t.Context(), 3, reply)
+			return service.Reply(t.Context(), memberid.From(3), reply)
 		},
 		"send again": func(service *Service, original Message) (Message, error) {
-			return service.SendAgain(t.Context(), 3, original.ID, nil)
+			return service.SendAgain(t.Context(), memberid.From(3), original.ID, nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1023,7 +1023,7 @@ func TestWriteRetriedAfterAccountsFail(t *testing.T) {
 			storage.answered[answeredID] = testAnswered()
 			fail := false
 			service := NewService(storage, failingAccounts{memoryAccounts{storage}, &fail}, func() time.Time { return createNow })
-			original, err := service.Create(t.Context(), 3, testDraft())
+			original, err := service.Create(t.Context(), memberid.From(3), testDraft())
 			require.NoError(t, err)
 			storage.messages[0].Status = StatusFailed
 			saved := len(storage.messages)
@@ -1038,7 +1038,7 @@ func TestWriteRetriedAfterAccountsFail(t *testing.T) {
 			require.NoError(t, err)
 			assert.Len(t, storage.messages, saved+1, "saved once")
 			assert.Equal(t, storage.messages[saved].ID, again.ID)
-			assert.Len(t, storage.attempts[3], saved+1, "one attempt per message")
+			assert.Len(t, storage.attempts[memberid.From(3)], saved+1, "one attempt per message")
 			assert.Equal(t, connectedaccount.StatusUsable, again.Account.Status)
 		})
 	}
@@ -1052,22 +1052,22 @@ func TestList(t *testing.T) {
 	storage := newMemoryStorage()
 	now := createNow
 	service := newTestService(storage, &now)
-	for range maxListed + 1 {
-		_, err := service.Create(t.Context(), 3, testDraft())
+	for range MaxListed + 1 {
+		_, err := service.Create(t.Context(), memberid.From(3), testDraft())
 		require.NoError(t, err)
 		now = now.Add(time.Hour)
 	}
 	draft := testDraft()
 	draft.ConnectedAccountID = 8
-	_, err := service.Create(t.Context(), 4, draft)
+	_, err := service.Create(t.Context(), memberid.From(4), draft)
 	require.NoError(t, err)
 
-	listed, err := service.List(t.Context(), 3)
+	listed, err := service.List(t.Context(), memberid.From(3))
 
 	require.NoError(t, err)
-	require.Len(t, listed, maxListed)
-	assert.Equal(t, storage.messages[maxListed].ID, listed[0].ID, "newest first")
-	assert.Equal(t, storage.messages[1].ID, listed[maxListed-1].ID, "the oldest left out")
+	require.Len(t, listed, MaxListed)
+	assert.Equal(t, storage.messages[MaxListed].ID, listed[0].ID, "newest first")
+	assert.Equal(t, storage.messages[1].ID, listed[MaxListed-1].ID, "the oldest left out")
 }
 
 // disconnect deletes accountID's messages and their keys, as a disconnect
@@ -1087,11 +1087,11 @@ func (m *memoryStorage) disconnect(accountID int64) {
 // refused for an account it may not name.
 func TestCreateKeyFreed(t *testing.T) {
 	storage := newMemoryStorage()
-	storage.accounts[7] = memoryAccount{userID: 3, sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
+	storage.accounts[7] = memoryAccount{userID: memberid.From(3), sender: Sender{ConnectedAccountID: 7, Email: "work@gmail.com"}}
 	now := createNow
 	service := newTestService(storage, &now)
 	draft := testDraft()
-	_, err := service.Create(t.Context(), 3, draft)
+	_, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
 	storage.beforeKeyRead = func() {
 		storage.beforeKeyRead = nil
@@ -1099,7 +1099,7 @@ func TestCreateKeyFreed(t *testing.T) {
 	}
 	draft.ConnectedAccountID = 7
 
-	message, err := service.Create(t.Context(), 3, draft)
+	message, err := service.Create(t.Context(), memberid.From(3), draft)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(7), message.ConnectedAccountID)
@@ -1112,17 +1112,17 @@ func TestCreateKeyFreedTwice(t *testing.T) {
 	now := createNow
 	service := newTestService(storage, &now)
 	draft := testDraft()
-	_, err := service.Create(t.Context(), 3, draft)
+	_, err := service.Create(t.Context(), memberid.From(3), draft)
 	require.NoError(t, err)
 	reads := 0
 	storage.beforeKeyRead = func() {
 		reads++
 		storage.disconnect(5)
 		// The member saves the key again from the same account.
-		storage.keys[memoryKey{3, draft.IdempotencyKey}] = memoryKeyed{messageID: uuid.New()}
+		storage.keys[memoryKey{memberid.From(3), draft.IdempotencyKey}] = memoryKeyed{messageID: uuid.New()}
 	}
 
-	_, err = service.Create(t.Context(), 3, draft)
+	_, err = service.Create(t.Context(), memberid.From(3), draft)
 
 	require.ErrorIs(t, err, errKeyFreed)
 	assert.Equal(t, 2, reads)

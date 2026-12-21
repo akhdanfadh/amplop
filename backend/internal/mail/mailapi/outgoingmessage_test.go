@@ -19,6 +19,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/memberid"
 )
 
 type fakeOutgoingMessages struct {
@@ -26,7 +27,7 @@ type fakeOutgoingMessages struct {
 	messages []outgoingmessage.Message
 	err      error
 
-	userID    int64
+	userID    memberid.ID
 	draft     outgoingmessage.Draft
 	reply     outgoingmessage.Reply
 	messageID uuid.UUID
@@ -34,37 +35,37 @@ type fakeOutgoingMessages struct {
 	calls     int
 }
 
-func (f *fakeOutgoingMessages) Reply(_ context.Context, userID int64, reply outgoingmessage.Reply) (outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) Reply(_ context.Context, userID memberid.ID, reply outgoingmessage.Reply) (outgoingmessage.Message, error) {
 	f.calls++
 	f.userID, f.reply = userID, reply
 	return f.message, f.err
 }
 
-func (f *fakeOutgoingMessages) Create(_ context.Context, userID int64, draft outgoingmessage.Draft) (outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) Create(_ context.Context, userID memberid.ID, draft outgoingmessage.Draft) (outgoingmessage.Message, error) {
 	f.calls++
 	f.userID, f.draft = userID, draft
 	return f.message, f.err
 }
 
-func (f *fakeOutgoingMessages) SendAgain(_ context.Context, userID int64, messageID uuid.UUID, edits *outgoingmessage.Content) (outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) SendAgain(_ context.Context, userID memberid.ID, messageID uuid.UUID, edits *outgoingmessage.Content) (outgoingmessage.Message, error) {
 	f.calls++
 	f.userID, f.messageID, f.edits = userID, messageID, edits
 	return f.message, f.err
 }
 
-func (f *fakeOutgoingMessages) Dismiss(_ context.Context, userID int64, messageID uuid.UUID) (outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) Dismiss(_ context.Context, userID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error) {
 	f.calls++
 	f.userID, f.messageID = userID, messageID
 	return f.message, f.err
 }
 
-func (f *fakeOutgoingMessages) Get(_ context.Context, userID int64, messageID uuid.UUID) (outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) Get(_ context.Context, userID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error) {
 	f.calls++
 	f.userID, f.messageID = userID, messageID
 	return f.message, f.err
 }
 
-func (f *fakeOutgoingMessages) List(_ context.Context, userID int64) ([]outgoingmessage.Message, error) {
+func (f *fakeOutgoingMessages) List(_ context.Context, userID memberid.ID) ([]outgoingmessage.Message, error) {
 	f.calls++
 	f.userID = userID
 	return f.messages, f.err
@@ -127,7 +128,7 @@ func TestSendMessage(t *testing.T) {
 	assert.JSONEq(t, `{"data":{`+lunchSummaryJSON+`,"body":"Are you free?"}}`, response.Body.String())
 	assert.NotContains(t, response.Body.String(), "gmail-secret-id")
 	assert.NotContains(t, response.Body.String(), "abc@example.com", "amplop's Message-ID stays on the server")
-	assert.Equal(t, int64(42), messages.userID)
+	assert.Equal(t, memberid.From(42), messages.userID)
 	assert.Equal(t, outgoingmessage.Draft{ConnectedAccountID: 3, IdempotencyKey: lunchKey, Content: lunch.Content}, messages.draft)
 }
 
@@ -212,12 +213,12 @@ func TestSendMessageRefused(t *testing.T) {
 		retryAfter string
 		input      map[string]any
 	}{
-		{"needs reconnect", outgoingmessage.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType, "", nil},
-		{"token unreadable", outgoingmessage.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, "", nil},
+		{"needs reconnect", connectedaccount.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType, "", nil},
+		{"token unreadable", connectedaccount.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, "", nil},
 		{"throttled", throttled, http.StatusTooManyRequests, sendThrottledType, "90", nil},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType, "", nil},
-		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, "", nil},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
+		{"deactivated meanwhile", connectedaccount.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, "", nil},
+		{"other member's account", connectedaccount.ErrNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.connectedAccountId", "message": "Choose one of your connected accounts."}},
 		{"no recipients", outgoingmessage.ErrNoRecipients, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error", "",
 			map[string]any{"location": "body.to", "message": "Add at least one recipient."}},
@@ -279,7 +280,7 @@ func TestListOutgoingMessages(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.JSONEq(t, c.want, response.Body.String())
-			assert.Equal(t, int64(42), messages.userID)
+			assert.Equal(t, memberid.From(42), messages.userID)
 		})
 	}
 }
@@ -341,7 +342,7 @@ func TestSendMessageAgain(t *testing.T) {
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.Equal(t, lunchCopyID.String(), decodeJSON(t, response.Body.Bytes())["data"].(map[string]any)["id"])
 	assert.Equal(t, lunchID, messages.messageID)
-	assert.Equal(t, int64(42), messages.userID)
+	assert.Equal(t, memberid.From(42), messages.userID)
 	assert.Nil(t, messages.edits, "no body copies the message's content")
 }
 
@@ -394,11 +395,11 @@ func TestSendMessageAgainRefused(t *testing.T) {
 	}{
 		{"not failed", outgoingmessage.ErrNotSendableAgain, http.StatusConflict, notSendableAgainType, ""},
 		{"sent again otherwise", outgoingmessage.ErrSentAgainOtherwise, http.StatusConflict, sentAgainOtherwiseType, ""},
-		{"needs reconnect", outgoingmessage.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType, ""},
-		{"token unreadable", outgoingmessage.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, ""},
+		{"needs reconnect", connectedaccount.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType, ""},
+		{"token unreadable", connectedaccount.ErrTokenUnreadable, http.StatusConflict, sendingAccountNeedsReconnectType, ""},
 		{"not found", outgoingmessage.ErrNotFound, http.StatusNotFound, outgoingMessageNotFoundType, ""},
 		{"throttled", throttled, http.StatusTooManyRequests, sendThrottledType, "90"},
-		{"deactivated meanwhile", outgoingmessage.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, ""},
+		{"deactivated meanwhile", connectedaccount.ErrDeactivated, http.StatusUnauthorized, httpapi.Unauthenticated().Type, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := newOutgoingMessagesAPI(&fakeOutgoingMessages{err: c.err})
@@ -438,7 +439,7 @@ func TestDismissOutgoingMessage(t *testing.T) {
 			assert.Equal(t, "2026-11-09T11:30:00Z", data["dismissedAt"])
 			assert.Equal(t, false, data["outstanding"])
 			assert.Equal(t, lunchID, messages.messageID)
-			assert.Equal(t, int64(42), messages.userID)
+			assert.Equal(t, memberid.From(42), messages.userID)
 		})
 	}
 }
@@ -498,7 +499,7 @@ func TestReplyToMessage(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{`+strings.Replace(lunchSummaryJSON, `"subject":"Lunch"`, `"subject":"Re: Lunch"`, 1)+`,"body":"Are you free?"}}`, response.Body.String())
-	assert.Equal(t, int64(42), messages.userID)
+	assert.Equal(t, memberid.From(42), messages.userID)
 	assert.Equal(t, outgoingmessage.Reply{
 		ConnectedAccountID: 3,
 		IdempotencyKey:     lunchKey,
@@ -547,9 +548,9 @@ func TestReplyToMessageRefused(t *testing.T) {
 		typ  string
 	}{
 		{"answered message not found", outgoingmessage.ErrAnsweredNotFound, http.StatusNotFound, messageNotFoundType},
-		{"needs reconnect", outgoingmessage.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType},
+		{"needs reconnect", connectedaccount.ErrNeedsReconnect, http.StatusConflict, sendingAccountNeedsReconnectType},
 		{"key reused", outgoingmessage.ErrKeyReused, http.StatusUnprocessableEntity, idempotencyKeyReusedType},
-		{"other member's account", outgoingmessage.ErrAccountNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error"},
+		{"other member's account", connectedaccount.ErrNotFound, http.StatusUnprocessableEntity, httpapi.ProblemPrefix + "validation-error"},
 		{"throttled", &attemptlimit.Error{Err: outgoingmessage.ErrThrottled, Wait: time.Minute}, http.StatusTooManyRequests, sendThrottledType},
 	} {
 		t.Run(c.name, func(t *testing.T) {

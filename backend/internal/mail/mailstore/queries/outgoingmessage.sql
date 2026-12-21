@@ -9,14 +9,6 @@ FROM connected_accounts
 WHERE id = @id AND user_id = @user_id
 FOR KEY SHARE;
 
--- name: LockSendingMember :one
--- Serializes a member's sends, so the limit counts every attempt and a
--- repeated Idempotency-Key finds the message the first request saved, and
--- reads whether a deactivation committed first. No key column changes, so
--- rows referencing the member need not wait.
-SELECT (NOT active)::boolean AS deactivated
-FROM members WHERE id = @user_id FOR NO KEY UPDATE;
-
 -- name: OutgoingMessageKeyExists :one
 SELECT EXISTS (SELECT 1 FROM outgoing_message_keys
     WHERE user_id = @user_id AND idempotency_key = @idempotency_key);

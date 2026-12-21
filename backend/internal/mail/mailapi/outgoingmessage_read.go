@@ -25,7 +25,7 @@ func registerOutgoingMessageList(api *httpapi.API, handler outgoingMessageHandle
 }
 
 func (h outgoingMessageHandler) handleListOutgoingMessages(ctx context.Context, _ *struct{}) (*httpapi.Output[outgoingMessages], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	messages, err := h.service.List(ctx, memberID)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func registerOutgoingMessageRead(api *httpapi.API, handler outgoingMessageHandle
 }
 
 func (h outgoingMessageHandler) handleGetOutgoingMessage(ctx context.Context, in *outgoingMessageInput) (*httpapi.Output[outgoingMessage], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 	message, err := h.service.Get(ctx, memberID, in.ID)
 	if err != nil {
 		return nil, outgoingMessageProblem(err)

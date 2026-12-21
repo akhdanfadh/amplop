@@ -14,6 +14,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/memberid"
 )
 
 // storedRecipient is one address of an outgoing message's list as the
@@ -24,15 +25,15 @@ type storedRecipient struct {
 	Address string `json:"address"`
 }
 
-// InsertOutgoingMessage locks the member attempt.UserID, refuses a key the
+// InsertOutgoingMessage locks the member attempt.MemberID, refuses a key the
 // member saved a message with, reads the member's account request.AccountID
 // under a key share lock, the member's attempts, and their synchronized
 // message request.AnsweredID when set, calls build with them, and saves the
 // message build returns as waiting, with its job, the attempt, and request,
 // in one transaction. It returns the saved message,
-// [outgoingmessage.ErrDeactivated], [outgoingmessage.ErrKeyExists],
-// [outgoingmessage.ErrAccountNotFound] when the member has no such account,
-// or [outgoingmessage.ErrAnsweredNotFound] when they have no such message.
+// [connectedaccount.ErrDeactivated], [outgoingmessage.ErrKeyExists],
+// [connectedaccount.ErrNotFound] when the member has no such account, or
+// [outgoingmessage.ErrAnsweredNotFound] when they have no such message.
 func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage.Attempt, request outgoingmessage.Request, build func(outgoingmessage.CreateState) (outgoingmessage.NewMessage, error)) (outgoingmessage.Message, error) {
 	var saved outgoingmessage.Message
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
@@ -40,13 +41,13 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 
 		// 1. Lock the member before the account, as connecting does, so
 		// a repeated key finds the first request's message committed.
-		if err := lockSendingMember(ctx, queries, attempt.UserID); err != nil {
+		if err := lockMember(ctx, queries, attempt.MemberID); err != nil {
 			return err
 		}
 
 		// 2. Refuse a used key before the limit, which a repeat must not
 		// count against.
-		exists, err := queries.OutgoingMessageKeyExists(ctx, sqlc.OutgoingMessageKeyExistsParams{UserID: attempt.UserID, IdempotencyKey: request.Key})
+		exists, err := queries.OutgoingMessageKeyExists(ctx, sqlc.OutgoingMessageKeyExistsParams{UserID: attempt.MemberID.Int64(), IdempotencyKey: request.Key})
 		if err != nil {
 			return fmt.Errorf("check idempotency key: %w", err)
 		}
@@ -56,14 +57,14 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 
 		// 3. Lock the account, so a disconnect waits and then deletes the
 		// message with it.
-		account, err := queries.LockOutgoingMessageSender(ctx, sqlc.LockOutgoingMessageSenderParams{ID: request.AccountID, UserID: attempt.UserID})
+		account, err := queries.LockOutgoingMessageSender(ctx, sqlc.LockOutgoingMessageSenderParams{ID: request.AccountID, UserID: attempt.MemberID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return outgoingmessage.ErrAccountNotFound
+			return connectedaccount.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("lock sending account: %w", err)
 		}
-		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.UserID, Since: attempt.Since})
+		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since})
 		if err != nil {
 			return fmt.Errorf("list send attempts: %w", err)
 		}
@@ -73,7 +74,7 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 		// build decide.
 		state := outgoingmessage.CreateState{Sender: senderFromRow(account), Attempts: attempts}
 		if request.AnsweredID != nil {
-			answered, err := readAnswered(ctx, queries, attempt.UserID, *request.AnsweredID)
+			answered, err := readAnswered(ctx, queries, attempt.MemberID, *request.AnsweredID)
 			if err != nil {
 				return err
 			}
@@ -90,7 +91,7 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 			return err
 		}
 		err = queries.InsertOutgoingMessageKey(ctx, sqlc.InsertOutgoingMessageKeyParams{
-			UserID:            attempt.UserID,
+			UserID:            attempt.MemberID.Int64(),
 			IdempotencyKey:    request.Key,
 			MessageID:         saved.ID,
 			AnsweredMessageID: request.AnsweredID,
@@ -106,13 +107,13 @@ func (db *DB) InsertOutgoingMessage(ctx context.Context, attempt outgoingmessage
 	return saved, nil
 }
 
-// InsertOutgoingMessageCopy locks the member attempt.UserID, reads their
+// InsertOutgoingMessageCopy locks the member attempt.MemberID, reads their
 // message messageID, and returns the copy it was sent again as, if any.
 // Otherwise it reads the message's account under a key share lock, calls
 // build with them and the member's attempts, and saves the copy build
 // returns as waiting, with its job, the original's link to it, and the
 // attempt, in one transaction. It returns the copy,
-// [outgoingmessage.ErrDeactivated], or [outgoingmessage.ErrNotFound] when
+// [connectedaccount.ErrDeactivated], or [outgoingmessage.ErrNotFound] when
 // the member has no such message.
 func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmessage.Attempt, messageID uuid.UUID, build func(outgoingmessage.CopyState) (outgoingmessage.NewMessage, error)) (outgoingmessage.Message, error) {
 	var saved outgoingmessage.Message
@@ -121,12 +122,12 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 
 		// 1. Lock the member first, as every send does, so a second
 		// request finds the first one's copy committed.
-		if err := lockSendingMember(ctx, queries, attempt.UserID); err != nil {
+		if err := lockMember(ctx, queries, attempt.MemberID); err != nil {
 			return err
 		}
 
 		// 2. Read the message, and return a copy already made.
-		row, err := queries.ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: messageID, UserID: attempt.UserID})
+		row, err := queries.ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: messageID, UserID: attempt.MemberID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
 		}
@@ -134,7 +135,7 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 			return fmt.Errorf("read outgoing message: %w", err)
 		}
 		if row.SentAgainAs != nil {
-			copied, err := queries.ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: *row.SentAgainAs, UserID: attempt.UserID})
+			copied, err := queries.ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: *row.SentAgainAs, UserID: attempt.MemberID.Int64()})
 			if err != nil {
 				return fmt.Errorf("read copy sent again: %w", err)
 			}
@@ -147,7 +148,7 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 		// message is not locked: build reads only what a failed or unknown
 		// message no longer changes, and only a Send again, which holds the
 		// member's lock, sets sent_again_as.
-		account, err := queries.LockOutgoingMessageSender(ctx, sqlc.LockOutgoingMessageSenderParams{ID: row.ConnectedAccountID, UserID: attempt.UserID})
+		account, err := queries.LockOutgoingMessageSender(ctx, sqlc.LockOutgoingMessageSenderParams{ID: row.ConnectedAccountID, UserID: attempt.MemberID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
 		}
@@ -158,7 +159,7 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 		if err != nil {
 			return err
 		}
-		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.UserID, Since: attempt.Since})
+		attempts, err := queries.ListSendAttemptTimes(ctx, sqlc.ListSendAttemptTimesParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since})
 		if err != nil {
 			return fmt.Errorf("list send attempts: %w", err)
 		}
@@ -188,10 +189,10 @@ func (db *DB) InsertOutgoingMessageCopy(ctx context.Context, attempt outgoingmes
 	return saved, nil
 }
 
-// readAnswered returns userID's synchronized message messageID, or
-// [outgoingmessage.ErrAnsweredNotFound] when userID has none.
-func readAnswered(ctx context.Context, queries *sqlc.Queries, userID int64, messageID uuid.UUID) (outgoingmessage.Answered, error) {
-	row, err := queries.ReadAnsweredMessage(ctx, sqlc.ReadAnsweredMessageParams{ID: messageID, UserID: userID})
+// readAnswered returns memberID's synchronized message messageID, or
+// [outgoingmessage.ErrAnsweredNotFound] when memberID has none.
+func readAnswered(ctx context.Context, queries *sqlc.Queries, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Answered, error) {
+	row, err := queries.ReadAnsweredMessage(ctx, sqlc.ReadAnsweredMessageParams{ID: messageID, UserID: memberID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return outgoingmessage.Answered{}, outgoingmessage.ErrAnsweredNotFound
 	}
@@ -206,19 +207,6 @@ func readAnswered(ctx context.Context, queries *sqlc.Queries, userID int64, mess
 		InReplyTo:          row.InReplyTo,
 		References:         row.InternetReferences,
 	}, nil
-}
-
-// lockSendingMember locks userID's row, or returns
-// [outgoingmessage.ErrDeactivated] when the member is deactivated or gone.
-func lockSendingMember(ctx context.Context, queries *sqlc.Queries, userID int64) error {
-	deactivated, err := queries.LockSendingMember(ctx, userID)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && deactivated {
-		return outgoingmessage.ErrDeactivated
-	}
-	if err != nil {
-		return fmt.Errorf("lock sending member: %w", err)
-	}
-	return nil
 }
 
 // saveOutgoingMessage saves next in tx as waiting, from account accountID,
@@ -260,10 +248,10 @@ func (db *DB) saveOutgoingMessage(ctx context.Context, tx pgx.Tx, attempt outgoi
 	}
 
 	// 2. Count the attempt, and forget those no window counts.
-	if err := queries.InsertSendAttempt(ctx, sqlc.InsertSendAttemptParams{UserID: attempt.UserID, CreatedAt: attempt.At}); err != nil {
+	if err := queries.InsertSendAttempt(ctx, sqlc.InsertSendAttemptParams{UserID: attempt.MemberID.Int64(), CreatedAt: attempt.At}); err != nil {
 		return outgoingmessage.Message{}, fmt.Errorf("insert send attempt: %w", err)
 	}
-	if err := queries.DeleteOldSendAttempts(ctx, sqlc.DeleteOldSendAttemptsParams{UserID: attempt.UserID, Since: attempt.Since}); err != nil {
+	if err := queries.DeleteOldSendAttempts(ctx, sqlc.DeleteOldSendAttemptsParams{UserID: attempt.MemberID.Int64(), Since: attempt.Since}); err != nil {
 		return outgoingmessage.Message{}, fmt.Errorf("delete old send attempts: %w", err)
 	}
 
@@ -285,18 +273,18 @@ func (db *DB) saveOutgoingMessage(ctx context.Context, tx pgx.Tx, attempt outgoi
 	}, nil
 }
 
-// DismissOutgoingMessage locks userID's message messageID, calls dismiss
+// DismissOutgoingMessage locks memberID's message messageID, calls dismiss
 // with it, and when dismiss returns true saves it dismissed at at, in one
 // transaction. It returns the message as saved, or
-// [outgoingmessage.ErrNotFound] when userID has no such message.
-func (db *DB) DismissOutgoingMessage(ctx context.Context, userID int64, messageID uuid.UUID, at time.Time, dismiss func(outgoingmessage.Message) (bool, error)) (outgoingmessage.Message, error) {
+// [outgoingmessage.ErrNotFound] when memberID has no such message.
+func (db *DB) DismissOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, at time.Time, dismiss func(outgoingmessage.Message) (bool, error)) (outgoingmessage.Message, error) {
 	var saved outgoingmessage.Message
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the message, so dismiss decides on what is saved, e.g. a
 		// second Dismiss keeps the first's time.
-		row, err := queries.LockMemberOutgoingMessage(ctx, sqlc.LockMemberOutgoingMessageParams{ID: messageID, UserID: userID})
+		row, err := queries.LockMemberOutgoingMessage(ctx, sqlc.LockMemberOutgoingMessageParams{ID: messageID, UserID: memberID.Int64()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outgoingmessage.ErrNotFound
 		}
@@ -327,10 +315,10 @@ func (db *DB) DismissOutgoingMessage(ctx context.Context, userID int64, messageI
 	return saved, nil
 }
 
-// ReadOutgoingMessage returns userID's message messageID, or
-// [outgoingmessage.ErrNotFound] when userID has no such message.
-func (db *DB) ReadOutgoingMessage(ctx context.Context, userID int64, messageID uuid.UUID) (outgoingmessage.Message, error) {
-	row, err := sqlc.New(db.pool).ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: messageID, UserID: userID})
+// ReadOutgoingMessage returns memberID's message messageID, or
+// [outgoingmessage.ErrNotFound] when memberID has no such message.
+func (db *DB) ReadOutgoingMessage(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error) {
+	row, err := sqlc.New(db.pool).ReadOutgoingMessage(ctx, sqlc.ReadOutgoingMessageParams{ID: messageID, UserID: memberID.Int64()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return outgoingmessage.Message{}, outgoingmessage.ErrNotFound
 	}
@@ -340,19 +328,19 @@ func (db *DB) ReadOutgoingMessage(ctx context.Context, userID int64, messageID u
 	return outgoingMessageFromRow(row)
 }
 
-// ReadOutgoingMessageByKey returns userID's message saved with key and the
-// request that saved it, or [outgoingmessage.ErrNotFound] when userID has
+// ReadOutgoingMessageByKey returns memberID's message saved with key and the
+// request that saved it, or [outgoingmessage.ErrNotFound] when memberID has
 // none, including a message a disconnect deleted between the two reads.
-func (db *DB) ReadOutgoingMessageByKey(ctx context.Context, userID int64, key uuid.UUID) (outgoingmessage.Message, outgoingmessage.Request, error) {
+func (db *DB) ReadOutgoingMessageByKey(ctx context.Context, memberID memberid.ID, key uuid.UUID) (outgoingmessage.Message, outgoingmessage.Request, error) {
 	queries := sqlc.New(db.pool)
-	keyed, err := queries.ReadOutgoingMessageKey(ctx, sqlc.ReadOutgoingMessageKeyParams{UserID: userID, IdempotencyKey: key})
+	keyed, err := queries.ReadOutgoingMessageKey(ctx, sqlc.ReadOutgoingMessageKeyParams{UserID: memberID.Int64(), IdempotencyKey: key})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return outgoingmessage.Message{}, outgoingmessage.Request{}, outgoingmessage.ErrNotFound
 	}
 	if err != nil {
 		return outgoingmessage.Message{}, outgoingmessage.Request{}, fmt.Errorf("read outgoing message key: %w", err)
 	}
-	message, err := db.ReadOutgoingMessage(ctx, userID, keyed.MessageID)
+	message, err := db.ReadOutgoingMessage(ctx, memberID, keyed.MessageID)
 	if err != nil {
 		return outgoingmessage.Message{}, outgoingmessage.Request{}, err
 	}
@@ -360,10 +348,11 @@ func (db *DB) ReadOutgoingMessageByKey(ctx context.Context, userID int64, key uu
 	return message, request, nil
 }
 
-// ListOutgoingMessages returns userID's newest messages, at most limit,
-// newest first, each with an empty body.
-func (db *DB) ListOutgoingMessages(ctx context.Context, userID int64, limit int) ([]outgoingmessage.Message, error) {
-	rows, err := sqlc.New(db.pool).ListOutgoingMessages(ctx, sqlc.ListOutgoingMessagesParams{UserID: userID, MaxCount: int32(min(limit, math.MaxInt32))})
+// ListOutgoingMessages returns memberID's messages, at most limit: the
+// outstanding ones first, then the rest, each newest first, each with an
+// empty body.
+func (db *DB) ListOutgoingMessages(ctx context.Context, memberID memberid.ID, limit int) ([]outgoingmessage.Message, error) {
+	rows, err := sqlc.New(db.pool).ListOutgoingMessages(ctx, sqlc.ListOutgoingMessagesParams{UserID: memberID.Int64(), MaxCount: int32(min(limit, math.MaxInt32))})
 	if err != nil {
 		return nil, fmt.Errorf("list outgoing messages: %w", err)
 	}

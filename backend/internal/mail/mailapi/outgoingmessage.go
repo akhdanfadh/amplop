@@ -13,6 +13,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/memberid"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"
@@ -32,12 +33,12 @@ const (
 const sendLimitDescription = "Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts."
 
 type outgoingMessageService interface {
-	Create(ctx context.Context, userID int64, draft outgoingmessage.Draft) (outgoingmessage.Message, error)
-	Reply(ctx context.Context, userID int64, reply outgoingmessage.Reply) (outgoingmessage.Message, error)
-	SendAgain(ctx context.Context, userID int64, messageID uuid.UUID, edits *outgoingmessage.Content) (outgoingmessage.Message, error)
-	Dismiss(ctx context.Context, userID int64, messageID uuid.UUID) (outgoingmessage.Message, error)
-	Get(ctx context.Context, userID int64, messageID uuid.UUID) (outgoingmessage.Message, error)
-	List(ctx context.Context, userID int64) ([]outgoingmessage.Message, error)
+	Create(ctx context.Context, memberID memberid.ID, draft outgoingmessage.Draft) (outgoingmessage.Message, error)
+	Reply(ctx context.Context, memberID memberid.ID, reply outgoingmessage.Reply) (outgoingmessage.Message, error)
+	SendAgain(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, edits *outgoingmessage.Content) (outgoingmessage.Message, error)
+	Dismiss(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error)
+	Get(ctx context.Context, memberID memberid.ID, messageID uuid.UUID) (outgoingmessage.Message, error)
+	List(ctx context.Context, memberID memberid.ID) ([]outgoingmessage.Message, error)
 }
 
 type outgoingMessageHandler struct {
@@ -167,17 +168,17 @@ func outgoingMessageProblem(err error) error {
 	switch {
 	case errors.Is(err, outgoingmessage.ErrNotFound):
 		return httpapi.NewProblem(http.StatusNotFound, outgoingMessageNotFoundType, "Message not found", "The message does not exist.")
-	case errors.Is(err, outgoingmessage.ErrNeedsReconnect):
+	case errors.Is(err, connectedaccount.ErrNeedsReconnect):
 		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting the sending account's permission. Reconnect it to send.")
 	// The same type: either way the member reconnects the account.
-	case errors.Is(err, outgoingmessage.ErrTokenUnreadable):
+	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "amplop can't open the permission it saved for the sending account. Reconnect it to send.")
 	case errors.Is(err, errGmailNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't send until an administrator sets up a Google client.")
 	case errors.Is(err, outgoingmessage.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, sendThrottledType, "Too many messages", "Too many messages were sent recently."), err)
 	// The member was deactivated after the session was checked.
-	case errors.Is(err, outgoingmessage.ErrDeactivated):
+	case errors.Is(err, connectedaccount.ErrDeactivated):
 		return httpapi.Unauthenticated()
 	default:
 		return err
@@ -190,7 +191,7 @@ func outgoingMessageSendProblem(err error) error {
 	switch {
 	case errors.Is(err, outgoingmessage.ErrKeyReused):
 		return httpapi.NewProblem(http.StatusUnprocessableEntity, idempotencyKeyReusedType, "Idempotency key reused", "This Idempotency-Key was used for another request. Use a new key for a new message.")
-	case errors.Is(err, outgoingmessage.ErrAccountNotFound):
+	case errors.Is(err, connectedaccount.ErrNotFound):
 		input = httpapi.InputError{Location: "body.connectedAccountId", Message: "Choose one of your connected accounts."}
 	case errors.Is(err, outgoingmessage.ErrNoRecipients):
 		input = httpapi.InputError{Location: "body.to", Message: "Add at least one recipient."}
@@ -229,8 +230,8 @@ func sendResponses(responses map[string]*huma.Response) {
 	conflict.Description = "The sending account needs reconnecting: Google stopped accepting its permission, or no key amplop has opens the permission it saved. Nothing is sent from it until its permission is usable again. " +
 		"Or no Google client is configured, so Gmail is not offered and nothing is saved. The account's allowedActions in List Connected Accounts says whether it can send now."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"needsReconnect":     {Value: outgoingMessageProblem(outgoingmessage.ErrNeedsReconnect)},
-		"tokenUnreadable":    {Value: outgoingMessageProblem(outgoingmessage.ErrTokenUnreadable)},
+		"needsReconnect":     {Value: outgoingMessageProblem(connectedaccount.ErrNeedsReconnect)},
+		"tokenUnreadable":    {Value: outgoingMessageProblem(connectedaccount.ErrTokenUnreadable)},
 		"gmailNotConfigured": {Value: outgoingMessageProblem(errGmailNotConfigured)},
 	}
 
