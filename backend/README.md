@@ -1022,6 +1022,7 @@ not depend on these keys.
 
 To rotate, generate a key, put it first under an unused ID, keep the old
 entries, and restart every copy with the same list.
+If a system email password was saved while copies restarted, send a test message afterwards.
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, and a refresh
@@ -1047,9 +1048,10 @@ HTTP 500. Their unused backup codes still sign in, and members can use one to
 turn TOTP off and enroll again. Administrators cannot remove the factor
 themselves; use [administrator
 recovery](../deploy/README.md#administrator-recovery). A lost key also
-makes the system email password unreadable: test messages fail with HTTP
-500 and the settings lose their tested time until an administrator
-enters the password again and saves. The web app shows that 500 as a
+makes the system email password unreadable: every send fails, with
+HTTP 500 where a request sent it, and clears the settings' tested time,
+which pauses registration until an administrator enters the password
+again, saves, and a test message passes. The web app shows that 500 as a
 lost test result. A lost key also makes the Gmail refresh tokens it
 sealed unreadable: Gmail work
 for those accounts fails with `connectedaccount.ErrTokenUnreadable` until
