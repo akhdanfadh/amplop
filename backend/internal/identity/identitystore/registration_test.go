@@ -453,6 +453,11 @@ func TestRegistrationCompleteReads(t *testing.T) {
 		Link:          &registration.Link{TokenHash: hash, Email: "member@example.org", CreatedAt: requestNow, ExpiresAt: requestNow.Add(24 * time.Hour)},
 		AccountExists: true,
 	}
+	// The locked read leaves out whether system email passed a test: a
+	// completion does not depend on it.
+	lockedOpen := registration.Record{State: registration.StateOpen}
+	lockedWant := want
+	lockedWant.Registration = lockedOpen
 	refused := errors.New("refused")
 	var locked registration.CompleteState
 	lockedRead := func(hash [sha256.Size]byte, email string) registration.CompleteState {
@@ -468,14 +473,14 @@ func TestRegistrationCompleteReads(t *testing.T) {
 	state, err := db.ReadCompletion(t.Context(), hash)
 	require.NoError(t, err)
 	assert.Equal(t, want, state)
-	assert.Equal(t, want, lockedRead(hash, "member@example.org"))
+	assert.Equal(t, lockedWant, lockedRead(hash, "member@example.org"))
 
 	// An unknown hash has no link; the locked read still checks the email.
 	unknown := sha256.Sum256([]byte("unknown"))
 	state, err = db.ReadCompletion(t.Context(), unknown)
 	require.NoError(t, err)
 	assert.Equal(t, registration.CompleteState{Registration: open}, state)
-	assert.Equal(t, registration.CompleteState{Registration: open, AccountExists: true}, lockedRead(unknown, "member@example.org"))
+	assert.Equal(t, registration.CompleteState{Registration: lockedOpen, AccountExists: true}, lockedRead(unknown, "member@example.org"))
 }
 
 // The member gets the link's email, whatever email the caller passed, and a
@@ -593,23 +598,6 @@ func TestRegistrationCloseWaitsForCompletion(t *testing.T) {
 		events = append(events, event.Action)
 	}
 	assert.Equal(t, []string{"member-registered", "registration-closed"}, events)
-}
-
-// Clearing the system email's tested time waits for a completion in
-// progress, so none completes while registration is paused.
-func TestSystemEmailSaveWaitsForCompletion(t *testing.T) {
-	db, conn := setupStorage(t)
-	openRegistration(t, conn)
-	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-
-	finish := holdCompletion(t, db, hash, "visitor@example.org")
-	saved := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := db.pool.Exec(t.Context(), "UPDATE system_email SET tested_at = NULL")
-		return err
-	}, "the save did not wait for the completion")
-
-	require.NoError(t, finish())
-	require.NoError(t, <-saved)
 }
 
 // The cleanup deletes links expiring at or before the cutoff, at most limit

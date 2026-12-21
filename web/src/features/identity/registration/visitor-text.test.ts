@@ -102,16 +102,16 @@ describe("completeEnd", () => {
     expect(completeEnd(refusal("POST", status, type, detail))).toBe(end);
   });
 
-  // Pausing keeps links, so the same link may work later.
-  it("keeps the form when registration is closed", () => {
+  // Closing deletes every link, so the same link cannot work again.
+  it("ends the page when registration is closed", () => {
     const err = refusal(
       "POST",
       409,
       "/api/v0/problems/registration-closed",
-      "Registration is not open right now.",
+      "Registration is closed, and links sent before it closed no longer work.",
     );
 
-    expect(completeEnd(err)).toBeUndefined();
+    expect(completeEnd(err)).toBe("closed");
   });
 });
 
@@ -178,16 +178,43 @@ describe("endOf", () => {
     });
   });
 
-  it("says an earlier try may have made the account when an expiry ends the page", () => {
+  it("asks for an administrator when registration is closed", () => {
+    const closed = refusal(
+      "POST",
+      409,
+      "/api/v0/problems/registration-closed",
+      "Registration is closed, and links sent before it closed no longer work.",
+    );
+
+    expect(endOf(closed, "closed", "refused")).toEqual({
+      title: "Registration is closed",
+      message:
+        "Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.",
+      links: ["sign-in"],
+    });
+  });
+
+  it("says an earlier try may have made the account when a close or an expiry ends the page", () => {
+    const closed = refusal(
+      "POST",
+      409,
+      "/api/v0/problems/registration-closed",
+      "Registration is closed, and links sent before it closed no longer work.",
+    );
     const expired = refusal(
       "POST",
       404,
       "/api/v0/problems/registration-link-invalid",
       "This link has expired or is not valid. Ask for a new one.",
     );
+    const maybeCreated =
+      " An earlier try may have created your account: sign in with the password you sent then.";
 
+    expect(endOf(closed, "closed", "unknown").message).toBe(
+      `Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.${maybeCreated}`,
+    );
     expect(endOf(expired, "link-invalid", "unknown").message).toBe(
-      "This link has expired or is not valid. Ask for a new one. An earlier try may have created your account: sign in with the password you sent then.",
+      `This link has expired or is not valid. Ask for a new one.${maybeCreated}`,
     );
   });
 });

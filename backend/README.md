@@ -1452,14 +1452,15 @@ use passed a test, the same rule `PUT` refuses through.
   target.
 - Saving new system email settings, or a failed test, clears their tested
   time. Registration then reports `paused`: still open, but no visitor can
-  register until a test passes. Nothing closes it behind the administrator's back.
+  ask for a link until a test passes, while a link already delivered still
+  works. Nothing closes it behind the administrator's back.
 - Closing deletes every registration attempt and link, so no visitor's
   email or IP address is kept while it stays closed. The cost: a link sent
   before the close stops working even after registration reopens, and the
   limits below start from zero.
 
 `GET /api/v0/registration` is public and answers `{"open": true}` only when
-visitors can register now; paused answers `false`.
+visitors can ask for a link now; paused answers `false`.
 
 ### Asking for a link
 
@@ -1528,9 +1529,8 @@ later take back with a password reset.
 2. It hashes the password with Argon2id, waiting for room in the hash
    budget (`budget` in `passwordhash`), so one live link sent
    many times at once cannot start a hash per request.
-3. In one transaction it locks the registration row, the system email row,
-   the `users` table (the lock setup takes), and the link, then checks
-   everything again.
+3. In one transaction it locks the registration row, the `users` table
+   (the lock setup takes), and the link, then checks everything again.
 4. It creates a member with `email_verified_at` set, since following the
    link proved the email, and records `member-registered` with the new
    member as `target_user_id` and no actor. The link stays until it
@@ -1543,8 +1543,8 @@ visitor to sign in. Other answers:
 - 422 on `body.email` for an invalid email, or "Enter the email address
   this link was sent to." for another one. It names no address.
 - 404 `registration-link-invalid`: unknown or expired.
-- 409 `registration-closed`: closed or paused. Pausing keeps links, so the
-  link may work later; closing deleted it.
+- 409 `registration-closed`: closed, which deleted the link. A pause does
+  not refuse: it holds back only links not yet sent.
 - 409 `registration-account-exists`: the email got an account first, e.g.
   through an earlier submission of the same link.
 

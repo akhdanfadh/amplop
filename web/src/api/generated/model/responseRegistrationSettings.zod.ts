@@ -9,7 +9,7 @@ import * as zod from 'zod';
 export const ResponseRegistrationSettings = zod.object({
   "data": zod.object({
   "allowedActions": zod.array(zod.enum(['open', 'close'])).describe('What an administrator can ask of registration now: open (Save Registration Settings with open true) and close (with open false). open is missing until the system email settings in use pass a test. An action that would change nothing succeeds without a change: closing registration already closed, which is listed, and opening registration already opened, which is not listed while it is paused. A listed action can still be refused when the settings changed since this read. Clients ignore values they don\'t know.'),
-  "status": zod.enum(['closed', 'open', 'paused']).describe('Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot register until one does.'),
+  "status": zod.enum(['closed', 'open', 'paused']).describe('Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot ask for a link until one does, though a link already delivered still works.'),
   "systemEmailTested": zod.boolean().describe('Whether the system email settings in use passed a test, which opening registration needs.')
 })
 })

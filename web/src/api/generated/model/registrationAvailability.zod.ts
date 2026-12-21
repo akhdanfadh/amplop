@@ -7,7 +7,7 @@
 import * as zod from 'zod';
 
 export const RegistrationAvailability = zod.object({
-  "open": zod.boolean().describe('Whether visitors can register now: an administrator opened registration and the system email settings in use passed a test.')
+  "open": zod.boolean().describe('Whether visitors can ask for a registration link now: an administrator opened registration and the system email settings in use passed a test.')
 })
 
 export type RegistrationAvailability = zod.input<typeof RegistrationAvailability>;

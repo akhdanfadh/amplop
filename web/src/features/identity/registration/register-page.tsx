@@ -51,7 +51,7 @@ export function RegisterPage(): ReactElement {
       </SignedOutPage>
     );
 
-  // Paused reads as closed: no visitor can register until it resumes.
+  // Paused reads as closed: no visitor can ask for a link until it resumes.
   if (open === false)
     return (
       <SignedOutPage

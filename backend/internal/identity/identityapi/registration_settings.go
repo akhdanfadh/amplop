@@ -13,7 +13,7 @@ import (
 )
 
 type registrationSettings struct {
-	Status            registration.Status `json:"status" enum:"closed,open,paused" doc:"Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot register until one does."`
+	Status            registration.Status `json:"status" enum:"closed,open,paused" doc:"Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot ask for a link until one does, though a link already delivered still works."`
 	SystemEmailTested bool                `json:"systemEmailTested" doc:"Whether the system email settings in use passed a test, which opening registration needs."`
 	// Listed here, so every client offers only what the service accepts
 	// instead of restating its rule (AGENTS.md, "API contract").

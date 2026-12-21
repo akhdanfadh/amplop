@@ -49,7 +49,7 @@ func registerRegistration(api *httpapi.API, service registrationService, request
 }
 
 type registrationAvailability struct {
-	Open bool `json:"open" doc:"Whether visitors can register now: an administrator opened registration and the system email settings in use passed a test."`
+	Open bool `json:"open" doc:"Whether visitors can ask for a registration link now: an administrator opened registration and the system email settings in use passed a test."`
 }
 
 func registerGetRegistration(api *httpapi.API, handler registrationHandler) {
@@ -59,7 +59,7 @@ func registerGetRegistration(api *httpapi.API, handler registrationHandler) {
 		Path:        registrationPath,
 		Summary:     "Get Registration Status",
 		Tags:        []string{tagRegistration},
-		Description: "Whether visitors can register.",
+		Description: "Whether visitors can ask for a registration link.",
 	}, handler.handleGetRegistration)
 }
 
@@ -68,6 +68,7 @@ func (h registrationHandler) handleGetRegistration(ctx context.Context, _ *struc
 	if err != nil {
 		return nil, err
 	}
-	// Paused is closed to visitors; only administrators see why.
+	// Paused reads as closed here: visitors cannot ask for a link, though a
+	// link already delivered still works.
 	return httpapi.Data(registrationAvailability{Open: settings.Status == registration.StatusOpen}), nil
 }

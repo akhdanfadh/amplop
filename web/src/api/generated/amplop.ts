@@ -3109,7 +3109,7 @@ export const getGetRegistrationUrl = () => {
 }
 
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export const getRegistration = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationAvailability> => {
@@ -3158,7 +3158,7 @@ export type GetRegistrationQueryError = ErrorType<FetchDestinationRefusedRespons
 
 
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3172,7 +3172,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3186,7 +3186,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3194,7 +3194,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(

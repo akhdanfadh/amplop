@@ -47,9 +47,9 @@ type completeStorage interface {
 	// its email, without a lock.
 	ReadCompletion(ctx context.Context, hash [sha256.Size]byte) (CompleteState, error)
 
-	// CompleteRegistration locks the registration state, the system email
-	// settings, user writes, and the link with hash, reads the
-	// [CompleteState] for that link and email, and calls create. If create
+	// CompleteRegistration locks the registration state, user writes, and
+	// the link with hash, reads the [CompleteState] for that link and email,
+	// leaving [Record.SystemEmailTested] unset, and calls create. If create
 	// succeeds, it creates a member with the link's email and the change,
 	// and records a member-registered event at the change's time, all in
 	// one transaction, and returns the member. An error from create rolls back
@@ -72,9 +72,9 @@ func NewCompletion(storage completeStorage, now func() time.Time) *Completion {
 // registration link with secret was sent to, when email is that one, and
 // returns the member. It creates no session. It returns
 // [account.ErrPasswordInvalid] for a password outside the length rule,
-// [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] unless
-// registration is open, [ErrAccountExists] when the link's email already has
-// an account, [ErrLinkInvalid] for a link that is malformed, unknown, or
+// [emailaddress.ErrInvalid] for an invalid email, [ErrClosed] when an
+// administrator has closed registration, [ErrAccountExists] when the link's
+// email already has an account, [ErrLinkInvalid] for a link that is malformed, unknown, or
 // expired, [ErrEmailMismatch] for a live link sent to another email, and
 // the context's error if it ends while waiting to hash.
 //
@@ -132,9 +132,10 @@ func (c *Completion) Complete(ctx context.Context, secret, email, password strin
 // checkCompletion returns why state cannot create a member at now for email,
 // or nil.
 func checkCompletion(state CompleteState, email string, now time.Time) error {
-	// Closing deletes every link, so this comes first: a visitor whose link
-	// stopped working learns that registration closed.
-	if statusOf(state.Registration) != StatusOpen {
+	// A pause holds back only links not yet sent, so it does not stop a link
+	// that arrived. Closing deletes every link, so a closed registration has
+	// none left; this comes first to say why.
+	if state.Registration.State != StateOpen {
 		return ErrClosed
 	}
 	if state.Link == nil || !state.Link.ExpiresAt.After(now) {

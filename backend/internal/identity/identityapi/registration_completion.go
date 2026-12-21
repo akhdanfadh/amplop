@@ -61,7 +61,7 @@ func registrationCompleteResponses(api *httpapi.API) map[string]*huma.Response {
 	notFound.Content[httpapi.ProblemContentType].Example = registrationCompleteProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
-	conflict.Description = "Registration is closed or paused, or the email already has an account."
+	conflict.Description = "Registration is closed, or the email already has an account."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"closed":        {Value: registrationCompleteProblem(registration.ErrClosed)},
 		"accountExists": {Value: registrationCompleteProblem(registration.ErrAccountExists)},
@@ -89,10 +89,8 @@ func registrationCompleteProblem(err error) error {
 	case errors.Is(err, registration.ErrLinkInvalid):
 		return httpapi.NewProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired or is not valid. Ask for a new one.")
 	case errors.Is(err, registration.ErrClosed):
-		// Pausing keeps links, so this one may work again; closing deletes
-		// them, so a new one is needed.
 		return httpapi.NewProblem(http.StatusConflict, registrationClosedType, "Registration not open",
-			"Registration is not open right now. Try this link again later; if it no longer works, ask for a new one.")
+			"Registration is closed, and links sent before it closed no longer work.")
 	case errors.Is(err, registration.ErrAccountExists):
 		return httpapi.NewProblem(http.StatusConflict, registrationAccountExistsType, "Account exists", "This email already has an account. Sign in instead.")
 	}

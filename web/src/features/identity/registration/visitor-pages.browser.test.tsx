@@ -97,6 +97,30 @@ describe("registration's visitor pages", () => {
     expect(server.requests.filter((asked) => asked.path === redeemPath)).toHaveLength(2);
   });
 
+  it("end the page when a completion finds registration closed", async () => {
+    const server = fakeServer();
+    server.on("POST", redeemPath, () =>
+      problem(conflict, "/api/v0/problems/registration-closed", {
+        detail: "Registration is closed, and links sent before it closed no longer work.",
+      }),
+    );
+    await open("/register/complete#secret=abc", server);
+    await fillCompleteForm("ana@example.com");
+
+    await userEvent.click(page.getByRole("button", { name: "Create account" }));
+
+    await expect
+      .element(page.getByRole("heading", { name: "Registration is closed" }))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.",
+        ),
+      )
+      .toBeVisible();
+  });
+
   it("keep a title still when a check finds the form under it", async () => {
     await open("/register", registration({ open: true }));
 

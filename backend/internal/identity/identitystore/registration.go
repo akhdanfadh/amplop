@@ -224,21 +224,14 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 			return fmt.Errorf("lock registration: %w", err)
 		}
 
-		// 2. Lock the system email settings. No saved settings have nothing to
-		// lock and have not passed a test.
-		tested, err := queries.LockSystemEmailTested(ctx)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("lock system email: %w", err)
-		}
-
-		// 3. Lock user writes. Setup inserts users too: waiting for it lets
+		// 2. Lock user writes. Setup inserts users too: waiting for it lets
 		// the account check see its administrator.
 		if err := queries.LockUsers(ctx); err != nil {
 			return fmt.Errorf("lock users: %w", err)
 		}
 
-		// 4. Read the email's account and the link.
-		state := registration.CompleteState{Registration: registration.Record{State: registrationState(open), SystemEmailTested: tested}}
+		// 3. Read the email's account and the link.
+		state := registration.CompleteState{Registration: registration.Record{State: registrationState(open)}}
 		state.AccountExists, err = queries.HasUserEmail(ctx, email)
 		if err != nil {
 			return fmt.Errorf("read user email: %w", err)
@@ -251,7 +244,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 			state.Link = &registration.Link{TokenHash: hash, Email: row.Email, CreatedAt: row.CreatedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC()}
 		}
 
-		// 5. Let create accept or refuse.
+		// 4. Let create accept or refuse.
 		change, err := create(state)
 		if err != nil {
 			return err
@@ -261,7 +254,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 			return errNoLink
 		}
 
-		// 6. Insert the member. The link decides the email, whatever the
+		// 5. Insert the member. The link decides the email, whatever the
 		// caller passed.
 		inserted, err := queries.InsertMemberUser(ctx, sqlc.InsertMemberUserParams{
 			Email: state.Link.Email, PasswordHash: change.PasswordHash, EmailVerifiedAt: &change.At, CreatedAt: change.At,
@@ -270,7 +263,7 @@ func (db *DB) CompleteRegistration(ctx context.Context, hash [sha256.Size]byte, 
 			return fmt.Errorf("insert member user: %w", err)
 		}
 
-		// 7. Record the event. No session is needed to complete: whoever
+		// 6. Record the event. No session is needed to complete: whoever
 		// holds the link acts, so the event names no actor.
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberRegisteredAction, nil, &inserted.ID); err != nil {
 			return fmt.Errorf("record member registration: %w", err)

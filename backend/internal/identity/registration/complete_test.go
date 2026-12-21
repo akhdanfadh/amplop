@@ -130,7 +130,6 @@ func TestCompleteRefuses(t *testing.T) {
 		{name: "unknown secret", secret: func(string) string { secret, _ := randomsecret.New(); return secret.Reveal() }, want: ErrLinkInvalid},
 		{name: "expired link", change: func(m *completeMemory) { m.links[0].ExpiresAt = testNow }, want: ErrLinkInvalid},
 		{name: "closed", change: func(m *completeMemory) { m.registration.State = StateClosed }, want: ErrClosed},
-		{name: "paused", change: func(m *completeMemory) { m.registration.SystemEmailTested = false }, want: ErrClosed},
 		// Closing deleted the link: the visitor learns why it stopped working.
 		{name: "closed without the link", change: func(m *completeMemory) { m.registration.State = StateClosed; m.links = nil }, want: ErrClosed},
 		{name: "account exists", change: func(m *completeMemory) { m.accounts = []string{visitor} }, want: ErrAccountExists},
@@ -167,7 +166,6 @@ func TestCompleteRechecksUnderLock(t *testing.T) {
 		want   error
 	}{
 		{name: "closed", change: func(m *completeMemory) { m.registration.State = StateClosed; m.links = nil }, want: ErrClosed},
-		{name: "paused", change: func(m *completeMemory) { m.registration.SystemEmailTested = false }, want: ErrClosed},
 		{name: "link deleted", change: func(m *completeMemory) { m.links = nil }, want: ErrLinkInvalid},
 		// Another submission of the link created the account.
 		{name: "account created", change: func(m *completeMemory) { m.accounts = []string{visitor} }, want: ErrAccountExists},
@@ -182,6 +180,34 @@ func TestCompleteRechecksUnderLock(t *testing.T) {
 			require.ErrorIs(t, err, c.want)
 			assert.Equal(t, 1, storage.locked)
 			assert.Empty(t, storage.members)
+		})
+	}
+}
+
+// A pause holds back only links not yet sent, so a delivered link completes,
+// whether the pause came before the read or while the password was hashed.
+func TestCompleteWhilePaused(t *testing.T) {
+	pause := func(m *completeMemory) { m.registration.SystemEmailTested = false }
+	cases := []struct {
+		name   string
+		before func(*completeMemory)
+		during func(*completeMemory)
+	}{
+		{name: "paused before", before: pause},
+		{name: "paused while hashing", during: pause},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			storage, secret := completeSetup(t)
+			if c.before != nil {
+				c.before(storage)
+			}
+			storage.beforeLock = c.during
+
+			_, err := testCompletion(storage).Complete(t.Context(), secret, visitor, testPassword)
+
+			require.NoError(t, err)
+			assert.Len(t, storage.members, 1)
 		})
 	}
 }

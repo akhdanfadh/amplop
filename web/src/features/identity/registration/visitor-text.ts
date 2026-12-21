@@ -10,9 +10,9 @@ const accountExistsType: ProblemType = "/api/v0/problems/registration-account-ex
 
 /**
  * CompleteEnd is a refused completion that no retry with the same link can
- * change: "link-invalid" or "account-exists".
+ * change: "link-invalid", "account-exists", or "closed".
  */
-export type CompleteEnd = "link-invalid" | "account-exists";
+export type CompleteEnd = "link-invalid" | "account-exists" | "closed";
 
 /**
  * requested answers every accepted request for a sign-up link: a lead under
@@ -27,7 +27,8 @@ export const requested = {
 
 /**
  * registrationClosed reports whether err refused a request because
- * registration is not open, which includes paused.
+ * registration is not open, which includes paused, or a completion because
+ * it is closed.
  */
 export function registrationClosed(err: ApiError): boolean {
   return err.status === conflict && err.problem?.type === closedType;
@@ -48,12 +49,13 @@ export function requestErrorMessage(err: ApiError): string {
 
 /**
  * completeEnd returns why err ends the page, or undefined when another try
- * may work, e.g. after registration reopens.
+ * may work, e.g. after an answer that was lost.
  */
 export function completeEnd(err: ApiError): CompleteEnd | undefined {
   const type = err.problem?.type;
   if (err.status === notFound && type === linkInvalidType) return "link-invalid";
   if (err.status === conflict && type === accountExistsType) return "account-exists";
+  if (registrationClosed(err)) return "closed";
   return undefined;
 }
 
@@ -107,12 +109,18 @@ export function endOf(err: ApiError, end: CompleteEnd, earlier: EarlierTries): E
       links: ["sign-in"],
     };
   }
-  // An expiry is refused before the account is looked at, so after a try
-  // whose answer was lost the account may exist all the same.
+  // A close or an expiry is refused before the account is looked at, so
+  // after a try whose answer was lost the account may exist all the same.
   const maybeCreated =
     earlier === "unknown"
       ? " An earlier try may have created your account: sign in with the password you sent then."
       : "";
+  if (end === "closed")
+    return {
+      title: "Registration is closed",
+      message: `${completeErrorMessage(err)} Ask an administrator to open it again.${maybeCreated}`,
+      links: ["sign-in"],
+    };
   return {
     title: "This link no longer works",
     message: `${completeErrorMessage(err)}${maybeCreated}`,

@@ -2528,7 +2528,7 @@
         "additionalProperties": false,
         "properties": {
           "open": {
-            "description": "Whether visitors can register now: an administrator opened registration and the system email settings in use passed a test.",
+            "description": "Whether visitors can ask for a registration link now: an administrator opened registration and the system email settings in use passed a test.",
             "type": "boolean"
           }
         },
@@ -2568,7 +2568,7 @@
             "type": "array"
           },
           "status": {
-            "description": "Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot register until one does.",
+            "description": "Closed: visitors cannot register. Open: anyone who can reach this amplop can register. Paused: opened, but the system email settings in use have not passed a test, so visitors cannot ask for a link until one does, though a link already delivered still works.",
             "enum": [
               "closed",
               "open",
@@ -8680,7 +8680,7 @@
     },
     "/registration": {
       "get": {
-        "description": "Whether visitors can register.",
+        "description": "Whether visitors can ask for a registration link.",
         "operationId": "getRegistration",
         "responses": {
           "200": {
@@ -9001,7 +9001,7 @@
                       "type": "/api/v0/problems/registration-closed",
                       "status": 409,
                       "title": "Registration not open",
-                      "detail": "Registration is not open right now. Try this link again later; if it no longer works, ask for a new one."
+                      "detail": "Registration is closed, and links sent before it closed no longer work."
                     }
                   }
                 },
@@ -9010,7 +9010,7 @@
                 }
               }
             },
-            "description": "Registration is closed or paused, or the email already has an account.",
+            "description": "Registration is closed, or the email already has an account.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"

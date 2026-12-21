@@ -41,8 +41,8 @@ const (
 )
 
 var (
-	// ErrClosed means visitors cannot register now: registration is closed,
-	// or paused until system email passes a test.
+	// ErrClosed means visitors cannot register now: a request is refused
+	// while it is closed or paused, a completion only while it is closed.
 	ErrClosed = errors.New("registration is not open")
 	// ErrThrottled means the client, or everyone together, has asked for too
 	// many registration emails recently.
