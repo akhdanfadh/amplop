@@ -36,8 +36,7 @@ export function sendErrorMessage(err: ApiError): string {
 }
 
 /**
- * linkInvalid reports whether the API refused a link as expired, used, or
- * unknown.
+ * linkInvalid reports whether the API refused a link as expired or unknown.
  */
 export function linkInvalid(err: ApiError): boolean {
   return err.status === notFound && err.problem?.type === linkInvalidType;
@@ -48,8 +47,8 @@ export function linkInvalid(err: ApiError): boolean {
  * signed-in account's address is verified, false when signed out.
  */
 export function redeemErrorMessage(err: ApiError, verified: boolean): string {
-  // A used link is gone, so an account verified by it reads "not valid" on a
-  // second visit.
+  // A link that expired after it verified the account reads "not valid" on a
+  // later visit.
   if (linkInvalid(err) && verified)
     return "This link is no longer valid, but your email address is already verified.";
   if (!uncertainOutcome(err)) return userMessage(err);

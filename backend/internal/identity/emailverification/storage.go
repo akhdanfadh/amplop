@@ -19,10 +19,10 @@ type Storage interface {
 	RequestEmailVerification(ctx context.Context, memberID memberid.ID, create func(RequestState) (Link, error)) error
 
 	// RedeemEmailVerification finds the link with hash, locks its user, reads
-	// their [RedeemState], and calls redeem. If redeem succeeds, it deletes
-	// all the user's links and, when [RedeemChange.VerifiedAt] is set, saves
-	// it and records an email-verified event at that time, with the user as
-	// target and no actor, all in one transaction. A link that is missing,
+	// their [RedeemState], and calls redeem. If redeem succeeds and
+	// [RedeemChange.VerifiedAt] is set, it saves it and records an
+	// email-verified event at that time, with the user as target and no
+	// actor, all in one transaction. A link that is missing,
 	// deleted while waiting for the lock, or owned by a deactivated user
 	// returns [ErrLinkInvalid]. An error from redeem rolls back and is
 	// returned unchanged.

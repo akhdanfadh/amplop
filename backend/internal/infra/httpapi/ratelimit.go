@@ -34,7 +34,7 @@ const (
 // rateLimitKey names one client's bucket for one operation.
 type rateLimitKey struct {
 	operation string       // the operation's ID
-	client    netip.Prefix // from [clientprefix.Of]
+	client    netip.Prefix // from [clientprefix.Parse]
 }
 
 // rateLimiter keeps a token bucket per operation and client, in memory.
@@ -115,15 +115,16 @@ func withRateLimit(limiter *rateLimiter) func(huma.Context, func(huma.Context)) 
 			next(ctx)
 			return
 		}
-		var client netip.Addr
-		// Only a non-TCP listener lacks an address. The request then passes
-		// unlimited; operations that need the address refuse it themselves.
-		if errs := ClientAddr(ctx, &client); errs != nil {
+		// Only a non-TCP listener lacks an address, which Parse refuses. The
+		// request then passes unlimited; operations that need the address
+		// refuse it themselves.
+		client, err := clientprefix.Parse(selectedAddr(ctx))
+		if err != nil {
 			next(ctx)
 			return
 		}
 
-		wait := limiter.take(rateLimitKey{operation: op.OperationID, client: clientprefix.Of(client)})
+		wait := limiter.take(rateLimitKey{operation: op.OperationID, client: client})
 		if wait == 0 {
 			next(ctx)
 			return

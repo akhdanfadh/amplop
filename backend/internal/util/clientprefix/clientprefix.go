@@ -6,17 +6,28 @@
 // a host one client.
 package clientprefix
 
-import "net/netip"
+import (
+	"errors"
+	"net/netip"
+)
+
+// ErrInvalid means an address names no client: it is the zero [netip.Addr].
+var ErrInvalid = errors.New("invalid client address")
 
 // ipv6Bits is the IPv6 prefix one client is counted by.
 const ipv6Bits = 64
 
-// Of returns the prefix addr counts as: an IPv4 address alone, also when
+// Parse returns the prefix addr counts as: an IPv4 address alone, also when
 // written as an IPv4-mapped IPv6 address, or its IPv6 /64, without a zone.
-func Of(addr netip.Addr) netip.Prefix {
+// It returns [ErrInvalid] for the zero address.
+func Parse(addr netip.Addr) (netip.Prefix, error) {
+	// A zero address would put every such caller in one shared count.
+	if !addr.IsValid() {
+		return netip.Prefix{}, ErrInvalid
+	}
 	addr = addr.Unmap().WithZone("")
 	if addr.Is4() {
-		return netip.PrefixFrom(addr, addr.BitLen())
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
 	}
-	return netip.PrefixFrom(addr, ipv6Bits).Masked()
+	return netip.PrefixFrom(addr, ipv6Bits).Masked(), nil
 }

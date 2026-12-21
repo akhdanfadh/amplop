@@ -37,7 +37,11 @@ var (
 
 // keyFor returns the key of client's bucket for operation.
 func keyFor(operation string, client netip.Addr) rateLimitKey {
-	return rateLimitKey{operation: operation, client: clientprefix.Of(client)}
+	prefix, err := clientprefix.Parse(client)
+	if err != nil {
+		panic(err)
+	}
+	return rateLimitKey{operation: operation, client: prefix}
 }
 
 func TestRateLimiterBudget(t *testing.T) {
@@ -170,6 +174,16 @@ func TestWithRateLimit(t *testing.T) {
 	// A second later, one more request fits.
 	clock.now = clock.now.Add(time.Second)
 	assert.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, client, "").Code)
+}
+
+// A request whose client has no address passes unlimited, rather than
+// sharing one count with every other such request.
+func TestRateLimitNoAddress(t *testing.T) {
+	api, _ := testAPI()
+
+	for i := range requestBurst + 1 {
+		require.Equal(t, http.StatusUnprocessableEntity, sendEmpty(api, testWritePath, "invalid", "").Code, "request %d", i+1)
+	}
 }
 
 // The client is the address Gin trusts: the forwarded one from a trusted

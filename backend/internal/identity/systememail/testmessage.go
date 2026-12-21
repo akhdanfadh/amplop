@@ -41,9 +41,6 @@ func (s *Service) SendTestMessage(ctx context.Context, recipient string) (TestMe
 	result := TestMessageResult{Accepted: true}
 	if failed, ok := errors.AsType[*SendError](err); ok {
 		result = TestMessageResult{Reason: failed.Reason}
-	} else if errors.Is(err, ErrPasswordUnreadable) {
-		// Settings that cannot be decrypted cannot send, so they have not passed.
-		return TestMessageResult{}, errors.Join(err, s.storage.UpdateSystemEmailTestedAt(ctx, revision, nil))
 	} else if err != nil {
 		return TestMessageResult{}, err
 	}

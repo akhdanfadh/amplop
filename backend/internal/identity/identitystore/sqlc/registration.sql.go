@@ -41,8 +41,8 @@ type DeleteExpiredRegistrationLinkBatchParams struct {
 	BatchSize int32
 }
 
-// The cleanup job deletes expired links, a batch at a time. Rows a
-// completion holds are left for a later batch instead of waited for.
+// The cleanup job deletes expired links, a batch at a time. Rows another
+// transaction holds are left for a later batch instead of waited for.
 func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg DeleteExpiredRegistrationLinkBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRegistrationLinkBatch, arg.ExpiredBy, arg.BatchSize)
 	if err != nil {
@@ -51,22 +51,28 @@ func (q *Queries) DeleteExpiredRegistrationLinkBatch(ctx context.Context, arg De
 	return result.RowsAffected(), nil
 }
 
-const deleteOldRegistrationAttempts = `-- name: DeleteOldRegistrationAttempts :exec
-DELETE FROM registration_attempts WHERE created_at <= $1
+const deleteOldRegistrationAttemptBatch = `-- name: DeleteOldRegistrationAttemptBatch :execrows
+DELETE FROM registration_attempts WHERE id IN (
+    SELECT old.id FROM registration_attempts old
+    WHERE old.created_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) DeleteOldRegistrationAttempts(ctx context.Context, since time.Time) error {
-	_, err := q.db.Exec(ctx, deleteOldRegistrationAttempts, since)
-	return err
+type DeleteOldRegistrationAttemptBatchParams struct {
+	Since     time.Time
+	BatchSize int32
 }
 
-const deleteRegistrationLinksByEmail = `-- name: DeleteRegistrationLinksByEmail :exec
-DELETE FROM registration_links WHERE email = $1
-`
-
-func (q *Queries) DeleteRegistrationLinksByEmail(ctx context.Context, email string) error {
-	_, err := q.db.Exec(ctx, deleteRegistrationLinksByEmail, email)
-	return err
+// The cleanup job deletes attempts no limit counts, a batch at a time.
+// Rows another transaction holds are left for a later batch instead of
+// waited for.
+func (q *Queries) DeleteOldRegistrationAttemptBatch(ctx context.Context, arg DeleteOldRegistrationAttemptBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldRegistrationAttemptBatch, arg.Since, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertRegistrationAttempt = `-- name: InsertRegistrationAttempt :exec
@@ -115,6 +121,7 @@ func (q *Queries) InsertRegistrationLink(ctx context.Context, arg InsertRegistra
 
 const listRegistrationAttempts = `-- name: ListRegistrationAttempts :many
 SELECT email, client_prefix, outcome, created_at FROM registration_attempts
+WHERE created_at > $1
 `
 
 type ListRegistrationAttemptsRow struct {
@@ -124,8 +131,9 @@ type ListRegistrationAttemptsRow struct {
 	CreatedAt    time.Time
 }
 
-func (q *Queries) ListRegistrationAttempts(ctx context.Context) ([]ListRegistrationAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listRegistrationAttempts)
+// The attempts within the longest window; the cleanup deletes older ones.
+func (q *Queries) ListRegistrationAttempts(ctx context.Context, since time.Time) ([]ListRegistrationAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listRegistrationAttempts, since)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +161,7 @@ const lockRegistration = `-- name: LockRegistration :one
 SELECT open FROM registration FOR UPDATE
 `
 
-// Serialize writers.
+// Completions take turns here, and a save's update of the row waits for them.
 func (q *Queries) LockRegistration(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, lockRegistration)
 	var open bool
@@ -165,48 +173,22 @@ const lockRegistrationAttempts = `-- name: LockRegistrationAttempts :exec
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.registration-attempt', 0))
 `
 
-// Serialize every registration request: the instance limit counts them all.
+// Serialize every registration request and every save of the state: the
+// instance limit counts every request, and a close deletes what requests save.
 func (q *Queries) LockRegistrationAttempts(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockRegistrationAttempts)
 	return err
 }
 
-const lockRegistrationLink = `-- name: LockRegistrationLink :one
-SELECT email, created_at, expires_at FROM registration_links
-WHERE token_hash = $1 FOR UPDATE
-`
-
-type LockRegistrationLinkRow struct {
-	Email     string
-	CreatedAt time.Time
-	ExpiresAt time.Time
-}
-
-func (q *Queries) LockRegistrationLink(ctx context.Context, tokenHash []byte) (LockRegistrationLinkRow, error) {
-	row := q.db.QueryRow(ctx, lockRegistrationLink, tokenHash)
-	var i LockRegistrationLinkRow
-	err := row.Scan(&i.Email, &i.CreatedAt, &i.ExpiresAt)
-	return i, err
-}
-
 const readRegistration = `-- name: ReadRegistration :one
-SELECT open,
-    COALESCE((SELECT tested_at IS NOT NULL FROM system_email), false)::boolean AS system_email_tested
-FROM registration
+SELECT open FROM registration
 `
 
-type ReadRegistrationRow struct {
-	Open              bool
-	SystemEmailTested bool
-}
-
-// Registration needs system email settings that passed a test; none saved
-// counts as untested.
-func (q *Queries) ReadRegistration(ctx context.Context) (ReadRegistrationRow, error) {
+func (q *Queries) ReadRegistration(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, readRegistration)
-	var i ReadRegistrationRow
-	err := row.Scan(&i.Open, &i.SystemEmailTested)
-	return i, err
+	var open bool
+	err := row.Scan(&open)
+	return open, err
 }
 
 const readRegistrationLink = `-- name: ReadRegistrationLink :one

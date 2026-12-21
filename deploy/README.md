@@ -585,9 +585,9 @@ link by email.
 Anyone who can reach your domain can join, and each member adds storage
 and sync work to the server. If only some people should join, close
 registration again once they have, or keep amplop behind a VPN. amplop
-sends at most 50 registration emails an hour, links and notices for all
-visitors together, so strangers cannot make it send unlimited mail through
-your mail account.
+limits the registration emails it sends each hour, links and notices for
+all visitors together, so strangers cannot make it send unlimited mail
+through your mail account.
 
 ### Firewalls
 

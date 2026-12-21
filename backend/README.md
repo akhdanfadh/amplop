@@ -203,6 +203,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | Schedule | Deletes | Runs |
 |---|---|---|
 | `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
+| `amplop.cleanup.registration-attempts` | registration attempts that no limit has counted for at least an hour | every hour on the hour |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
@@ -211,7 +212,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
-Registration links and reset attempts go hourly because their rows hold
+Registration rows and reset attempts go hourly because their rows hold
 data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. Runs go hourly for their number. The
 other rows hold no one else's data and wait up to a day. The hour of
@@ -243,7 +244,7 @@ host recovery; see
 ### Password reset link
 
 The workflow `amplop.password-reset-link`, run from the queue
-`amplop.email`, sends the link a [password reset request](#asking-for-a-link-1)
+`amplop.email`, sends the link a [password reset request](#asking-for-a-link)
 asked for. The API saves it in the request's own transaction, so a request
 that was answered always gets its job, even if its copy stops right after.
 Its input is the request's attempt ID and the ID of the account with the
@@ -1022,6 +1023,7 @@ not depend on these keys.
 
 To rotate, generate a key, put it first under an unused ID, keep the old
 entries, and restart every copy with the same list.
+If a system email password was saved while copies restarted, send a test message afterwards.
 Existing secrets are not re-encrypted; each keeps its original key until
 that factor is removed and enrolled again, and the system email password
 keeps its key until an administrator saves a new password, and a refresh
@@ -1047,9 +1049,10 @@ HTTP 500. Their unused backup codes still sign in, and members can use one to
 turn TOTP off and enroll again. Administrators cannot remove the factor
 themselves; use [administrator
 recovery](../deploy/README.md#administrator-recovery). A lost key also
-makes the system email password unreadable: test messages fail with HTTP
-500 and the settings lose their tested time until an administrator
-enters the password again and saves. The web app shows that 500 as a
+makes the system email password unreadable: every send fails, with
+HTTP 500 where a request sent it, and clears the settings' tested time,
+which pauses registration until an administrator enters the password
+again, saves, and a test message passes. The web app shows that 500 as a
 lost test result. A lost key also makes the Gmail refresh tokens it
 sealed unreadable: Gmail work
 for those accounts fails with `connectedaccount.ErrTokenUnreadable` until
@@ -1424,139 +1427,6 @@ fresh authenticator code or an unused backup code in `code`. Success returns
 HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
 and every backup code are removed together; existing sessions stay signed
 in. Administrators receive HTTP 403 and must keep TOTP enabled.
-
-## Registration
-
-While an administrator keeps registration open, anyone who can reach amplop
-can create a member account. A visitor gives only an email first. The
-password comes after they follow a link emailed to them, so no one can
-choose the password of an email they do not control, and no half-made
-account ever exists.
-
-### Opening and closing
-
-`GET` and `PUT /api/v0/registration/settings` need administrator access.
-`PUT` takes `{"open": true}` or `{"open": false}`. Registration starts
-closed. Both answer `{status, systemEmailTested, allowedActions}`:
-`allowedActions` is `close`, plus `open` once the system email settings in
-use passed a test, the same rule `PUT` refuses through.
-
-- Opening needs system email settings that passed a test message;
-  otherwise it answers 409 `system-email-not-tested`. Closing always
-  works.
-- Every save records `registration-opened` or `registration-closed` with
-  the administrator as `actor_user_id` and no target, even a save that
-  changes nothing.
-- Saving new system email settings, or a failed test, clears their tested
-  time. Registration then reports `paused`: still open, but no visitor can
-  register until a test passes. Nothing closes it behind the administrator's back.
-- Closing deletes every registration attempt and link, so no visitor's
-  email or IP address is kept while it stays closed. The cost: a link sent
-  before the close stops working even after registration reopens, and the
-  limits below start from zero.
-
-`GET /api/v0/registration` is public and answers `{"open": true}` only when
-visitors can register now; paused answers `false`.
-
-### Asking for a link
-
-`POST /api/v0/registration/links` takes `{"email"}` and answers 200
-`{"status": "requested"}` whatever happens to that email:
-
-- an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a random secret, which
-  expires after 24 hours; only the secret's SHA-256 hash is saved, in
-  `registration_links`;
-- an email with an account gets a notice instead: someone tried to register
-  it, and here is the sign-in page. A deactivated account gets it too, since
-  the answer must not depend on the account's state;
-- an email that got 3 messages in the last hour, or 5 in 24 hours, gets
-  nothing. Links and notices count; requests that sent nothing do not.
-
-The same answer for all three keeps the response from telling whether an
-email has an account. Other answers:
-
-- 409 `registration-closed`: registration is closed or paused.
-- 429 `registration-throttled` with `Retry-After`: this client (an IPv4
-  address or an IPv6 /64) asked 10 times in 15 minutes, or everyone
-  together asked 50 times in the last hour. Both limits are checked before
-  the email's own, so a 429 never depends on the email. A refusal by the
-  limit on everyone logs a warning,
-  `msg="registration limit on everyone reached" wait=...`, since it refuses
-  every visitor and may mean someone is keeping it full.
-- 502 `email-not-sent`: the send failed. The link stays saved and counts,
-  and an [unconfirmed](internal/identity/systememail/sender.go) message
-  may still arrive. The warning logged has `purpose="registration link"`
-  and no server reply, or `purpose="registration notice"` and the reply.
-
-The email counts exactly as `Parse` returns it: `kate+news@example.org` and
-`kate@example.org` are two emails. Folding them would need each provider's
-rules and can hand an account to the wrong person, so it is left out.
-
-Two differences remain, and both are accepted: a request that sends
-nothing answers sooner, and while mail is failing it still answers 200
-where the others answer 502. Either shows that the email was asked about
-recently, never whether it has an account. Anyone can also use up the 50
-per hour and block registration for an hour; nothing stops that, but
-amplop logs a warning when it happens.
-
-How it runs: every request first reads whether registration is open, so a
-closed amplop answers without waiting. It then waits for one PostgreSQL
-advisory lock that all registration requests share
-(`LockRegistrationAttempts`), because the 50 per hour is one count over
-everyone. Under the lock it
-deletes attempts older than 24 hours, checks again that registration is
-open, counts the limits, and saves the attempt and the link. The worker's
-[cleanup](#scheduled-cleanup) deletes expired links.
-
-### Creating the account
-
-`POST /api/v0/registration/links/redeem` takes `{"secret", "email",
-"password"}` and needs no session. The password follows setup's rule, 15 to
-128 characters, validated by `account.ValidatePassword`. The email is the one
-the visitor types; it must be the link's, after `emailaddress.Parse`. Otherwise
-someone could ask for a link to an address they control, send it to a
-visitor, and have the visitor create that account, which its owner can
-later take back with a password reset.
-
-1. It reads the link without a lock. An unknown or expired link, or one
-   sent to another email, is refused here, so a guessed secret costs no
-   password hash.
-2. It hashes the password with Argon2id, waiting for room in the hash
-   budget (`budget` in `passwordhash`), so one live link sent
-   many times at once cannot start a hash per request.
-3. In one transaction it locks the registration row, the system email row,
-   the `users` table (the lock setup takes), and the link, then checks
-   everything again.
-4. It creates a member with `email_verified_at` set, since following the
-   link proved the email, deletes every link to that email, and records
-   `member-registered` with the new member as `target_user_id` and no
-   actor.
-
-It answers 201 `{"id", "email"}` and sets no cookie; the web app sends the
-visitor to sign in. Other answers:
-
-- 422 on `body.password` for a password outside the rule.
-- 422 on `body.email` for an invalid email, or "Enter the email address
-  this link was sent to." for another one. It names no address.
-- 404 `registration-link-invalid`: unknown, used, or expired.
-- 409 `registration-closed`: closed or paused. Pausing keeps links, so the
-  link may work later; closing deleted it.
-- 409 `registration-account-exists`: the email got an account first, e.g.
-  through a second submission of the same link that waited for the first.
-
-There is no attempt limit: a 256-bit secret cannot be guessed. Both
-registration writes also pass the in-memory request limit every public
-write has (see [Sign-in and browser sessions](#sign-in-and-browser-sessions)).
-
-To list registration events:
-
-```sql
-SELECT id, occurred_at, action, actor_user_id, target_user_id
-FROM audit_events
-WHERE action IN ('registration-opened', 'registration-closed', 'member-registered')
-ORDER BY id DESC;
-```
 
 ## Password reset
 
@@ -2567,8 +2437,8 @@ them together with the migrations and generates typed Go methods, e.g.
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
 `InsertSignInChallenge` for `sign_in_challenges`. A query file is named
-for the feature that owns its tables, and only that file writes them,
-apart from the exceptions `rules.go` lists. Another feature reaches an owner's write through the owner's query, or a
+for the feature that owns its tables, and only that file writes them.
+Another feature reaches an owner's write through the owner's query, or a
 function in the owner's store file, inside a transaction, and through
 the owner's service outside one. Which query file may write or name
 which table is checked by `make lint`, with the program in
@@ -2658,10 +2528,10 @@ every feature of the area, for `server` to mount.
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
 - A feature uses another feature through its `*Service`, or through an
-  interface it declares: `emailverification` sends through the
-  `*systememail.Service` that `identity.New` hands it, and `registration`
-  and `passwordreset` through their own `mailer`, which `identity.New`
-  fills with a `*systememail.Service`. A feature may import another's
+  interface it declares: `emailverification` and `registration` send
+  through the `*systememail.Service` that `identity.New` hands them, and
+  `passwordreset` through its own `mailer`, which `identity.New` fills
+  with a `*systememail.Service`. A feature may import another's
   plain rules directly: `registration` uses `account.ValidatePassword`
   and `account.User`.
 - `account` holds what the identity features share about one account:
@@ -2718,7 +2588,7 @@ every feature of the area, for `server` to mount.
   call features through their `Services`, which the area's own package
   fills in `New`, each with a feature's `*Service`, e.g.
   `*recovery.Service`, or an interface the jobs package declares, e.g.
-  for `registration.Cleanup`.
+  for `passwordreset.Cleanup`.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and

@@ -62,8 +62,7 @@ const words: Record<RegistrationAction, Words> = {
     verb: "close",
     working: "Closing...",
     title: "Close registration?",
-    description:
-      "Sign-up links that haven't been used stop working. Existing members keep their accounts.",
+    description: "Sign-up links already sent stop working. Existing members keep their accounts.",
     saved: "Registration closed.",
     done: "closed",
   },
@@ -78,7 +77,7 @@ const statuses: Record<RegistrationSettings["status"], string> = {
   // A save or a failed test clears the tested time, so "changed" would be
   // wrong after a failed test.
   paused:
-    "Paused. Registration is open, but visitors can't create accounts until a test message passes with the system email settings in use.",
+    "Paused. Registration is open, but visitors can't ask for a sign-up link until a test message passes with the system email settings in use. Links already sent still work.",
 };
 
 // The page's name, in the settings sidebar and as its title, its lead,

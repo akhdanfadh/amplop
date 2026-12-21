@@ -28,8 +28,6 @@ var (
 	// ErrThrottled means the client has asked for too many reset links
 	// recently.
 	ErrThrottled = errors.New("password reset requests throttled")
-
-	errClientAddr = errors.New("invalid client address")
 )
 
 // requestStorage records reset requests.
@@ -79,14 +77,15 @@ func (r *Requests) Request(ctx context.Context, email string, client netip.Addr)
 	if err != nil {
 		return err
 	}
-	if !client.IsValid() {
-		return errClientAddr
+	prefix, err := clientprefix.Parse(client)
+	if err != nil {
+		return err
 	}
 
 	// 2. Under the client's lock, check its limit, record the attempt, and
 	// save the job that sends its link.
 	since := r.now().UTC().Add(-attemptRetention)
-	return r.storage.RecordPasswordResetRequest(ctx, clientprefix.Of(client).String(), email, since, func(times []time.Time) (time.Time, error) {
+	return r.storage.RecordPasswordResetRequest(ctx, prefix.String(), email, since, func(times []time.Time) (time.Time, error) {
 		// Read under the lock, so a request that waited counts from now.
 		now := r.now().UTC()
 		if wait := attemptlimit.Wait(times, now, clientLimit); wait > 0 {

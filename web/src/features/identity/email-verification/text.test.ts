@@ -13,7 +13,7 @@ const notConfiguredProblem = {
 };
 const linkInvalidProblem = {
   type: "/api/v0/problems/email-verification-link-invalid",
-  detail: "This link has expired, was already used, or is not valid. Ask for a new one.",
+  detail: "This link has expired or is not valid. Ask for a new one.",
 };
 
 describe("sendErrorMessage", () => {

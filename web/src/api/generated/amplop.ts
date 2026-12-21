@@ -156,7 +156,7 @@ export const getRequestEmailVerificationUrl = () => {
 }
 
 /**
- * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.
+ * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
 export const requestEmailVerification = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseSentEmailVerification> => {
@@ -210,7 +210,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. At most 3 links are sent in 15 minutes and 10 in 24 hours.
+ * Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every link works until it expires. At most 3 links are sent in 15 minutes and 10 in 24 hours.
  * @summary Send Verification Link
  */
 export const useRequestEmailVerification = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>,
@@ -1492,7 +1492,7 @@ export const getRedeemEmailVerificationUrl = () => {
 }
 
 /**
- * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.
+ * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.
  * @summary Verify Email Address
  */
 export const redeemEmailVerification = async (emailVerificationSecret: EmailVerificationSecret, options?: Parameters<typeof transport>[1]): Promise<ResponseEmailVerificationResult> => {
@@ -1546,7 +1546,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemEmailVerificationMutationVariables = {data: EmailVerificationSecret}
 
     /**
- * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.
+ * Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.
  * @summary Verify Email Address
  */
 export const useRedeemEmailVerification = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -3109,7 +3109,7 @@ export const getGetRegistrationUrl = () => {
 }
 
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export const getRegistration = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationAvailability> => {
@@ -3158,7 +3158,7 @@ export type GetRegistrationQueryError = ErrorType<FetchDestinationRefusedRespons
 
 
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3172,7 +3172,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3186,7 +3186,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3194,7 +3194,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Whether visitors can register.
+ * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
  */
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
@@ -3224,7 +3224,7 @@ export const getRequestRegistrationLinkUrl = () => {
 }
 
 /**
- * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.
+ * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times in 1 hour.
  * @summary Send Registration Link
  */
 export const requestRegistrationLink = async (newRegistrationRequest: NewRegistrationRequest, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationRequestResult> => {
@@ -3278,7 +3278,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestRegistrationLinkMutationVariables = {data: NewRegistrationRequest}
 
     /**
- * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in the last hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times an hour.
+ * An email without an account gets a link that expires in 24 hours; an email with an account gets a notice instead. An email that got 3 messages in 1 hour or 5 in 24 hours gets nothing. While sending works, the response is the same in every case. One client may ask 10 times in 15 minutes, and everyone together 50 times in 1 hour.
  * @summary Send Registration Link
  */
 export const useRequestRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -3301,7 +3301,7 @@ export const getRedeemRegistrationLinkUrl = () => {
 }
 
 /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const redeemRegistrationLink = async (newMember: NewMember, options?: Parameters<typeof transport>[1]): Promise<ResponseRegisteredMember> => {
@@ -3355,7 +3355,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RedeemRegistrationLinkMutationVariables = {data: NewMember}
 
     /**
- * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. Uses up every link sent to that email. Needs no session and signs no one in.
+ * Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. A link works until it expires or registration closes. Needs no session and signs no one in.
  * @summary Complete Registration
  */
 export const useRedeemRegistrationLink = <TError = ErrorType<InvalidRequestResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | TooManyRequestsResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -3480,7 +3480,7 @@ export const getSaveRegistrationSettingsUrl = () => {
 }
 
 /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.
+ * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
  * @summary Save Registration Settings
  */
 export const saveRegistrationSettings = async (newRegistrationSettings: NewRegistrationSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseRegistrationSettings> => {
@@ -3534,7 +3534,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveRegistrationSettingsMutationVariables = {data: NewRegistrationSettings}
 
     /**
- * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. Each save is recorded in the audit log.
+ * Opens or closes registration. Opening needs system email settings that passed a test; closing always succeeds. A save that changes the state is recorded in the audit log.
  * @summary Save Registration Settings
  */
 export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>,

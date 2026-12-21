@@ -43,7 +43,7 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 		Path:        "/account/email-verification",
 		Summary:     "Send Verification Link",
 		Tags:        []string{tagEmailVerification},
-		Description: fmt.Sprintf("Emails the signed-in account a link that verifies its email address. The link expires in %s, and every unexpired link works until one is used. "+
+		Description: fmt.Sprintf("Emails the signed-in account a link that verifies its email address. The link expires in %s, and every link works until it expires. "+
 			"At most %d links are sent in %s and %d in %s.",
 			duration.Words(emailverification.LinkLifetime),
 			emailverification.MaxBurstLinks, duration.Words(emailverification.BurstWindow),
@@ -121,7 +121,7 @@ func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerification
 		Path:        "/email-verifications/redeem",
 		Summary:     "Verify Email Address",
 		Tags:        []string{tagEmailVerification},
-		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. Redeeming a link uses up every link sent to that account.",
+		Description: "Verifies the email address an emailed link was sent to. Needs no session and signs no one in. A link works until it expires, and verifying again changes nothing.",
 		Responses:   emailVerificationRedeemResponses(api),
 	}, handler.handleRedeemEmailVerification)
 }
@@ -137,14 +137,14 @@ func emailVerificationRedeemResponses(api *httpapi.API) map[string]*huma.Respons
 	responses := api.ProblemResponses(http.StatusNotFound)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
-	notFound.Description = "The link is unknown, used, expired, was sent to an address the account no longer has, or belongs to a deactivated account."
+	notFound.Description = "The link is unknown, expired, was sent to an address the account no longer has, or belongs to a deactivated account."
 	notFound.Content[httpapi.ProblemContentType].Example = emailVerificationRedeemProblem(emailverification.ErrLinkInvalid)
 	return responses
 }
 
 func emailVerificationRedeemProblem(err error) error {
 	if errors.Is(err, emailverification.ErrLinkInvalid) {
-		return httpapi.NewProblem(http.StatusNotFound, emailVerificationLinkInvalidType, "Link not valid", "This link has expired, was already used, or is not valid. Ask for a new one.")
+		return httpapi.NewProblem(http.StatusNotFound, emailVerificationLinkInvalidType, "Link not valid", "This link has expired or is not valid. Ask for a new one.")
 	}
 	return err
 }

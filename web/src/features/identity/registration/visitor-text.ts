@@ -10,9 +10,9 @@ const accountExistsType: ProblemType = "/api/v0/problems/registration-account-ex
 
 /**
  * CompleteEnd is a refused completion that no retry with the same link can
- * change: "link-invalid" or "account-exists".
+ * change: "link-invalid", "account-exists", or "closed".
  */
-export type CompleteEnd = "link-invalid" | "account-exists";
+export type CompleteEnd = "link-invalid" | "account-exists" | "closed";
 
 /**
  * requested answers every accepted request for a sign-up link: a lead under
@@ -27,7 +27,8 @@ export const requested = {
 
 /**
  * registrationClosed reports whether err refused a request because
- * registration is not open, which includes paused.
+ * registration is not open, which includes paused, or a completion because
+ * it is closed.
  */
 export function registrationClosed(err: ApiError): boolean {
   return err.status === conflict && err.problem?.type === closedType;
@@ -48,12 +49,13 @@ export function requestErrorMessage(err: ApiError): string {
 
 /**
  * completeEnd returns why err ends the page, or undefined when another try
- * may work, e.g. after registration reopens.
+ * may work, e.g. after an answer that was lost.
  */
 export function completeEnd(err: ApiError): CompleteEnd | undefined {
   const type = err.problem?.type;
   if (err.status === notFound && type === linkInvalidType) return "link-invalid";
   if (err.status === conflict && type === accountExistsType) return "account-exists";
+  if (registrationClosed(err)) return "closed";
   return undefined;
 }
 
@@ -63,11 +65,9 @@ export function completeEnd(err: ApiError): CompleteEnd | undefined {
  */
 export function completeErrorMessage(err: ApiError): string {
   if (!uncertainOutcome(err)) return userMessage(err);
-  // A created account deletes its link, so the next try reads "not valid".
-  return uncertainMessage(
-    err,
-    "We couldn't confirm whether your account was created. Try again. If the link is then no longer valid, sign in with this password.",
-  );
+  // A try after the account was created answers that it exists, so another
+  // try is safe and tells.
+  return uncertainMessage(err, "We couldn't confirm whether your account was created. Try again.");
 }
 
 /**
@@ -92,25 +92,38 @@ export type Ended = { title: string; message: string; links: readonly EndLink[] 
  * earlier tries.
  */
 export function endOf(err: ApiError, end: CompleteEnd, earlier: EarlierTries): Ended {
-  if (end === "account-exists")
+  if (end === "account-exists") {
+    // After a try whose answer was lost, that try most likely made the
+    // account. The fields may have been edited since, so this names that
+    // try, not the last one.
+    if (earlier === "unknown")
+      return {
+        title: "Your account was probably created",
+        message:
+          "An earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
+        links: ["sign-in"],
+      };
     return {
       title: "You already have an account",
       message: completeErrorMessage(err),
       links: ["sign-in"],
     };
-  // A created account deletes its link, so an unknown try likely worked.
-  // The fields may have been edited since, so this names that try, not the
-  // last one.
-  if (earlier === "unknown")
+  }
+  // A close or an expiry is refused before the account is looked at, so
+  // after a try whose answer was lost the account may exist all the same.
+  const maybeCreated =
+    earlier === "unknown"
+      ? " An earlier try may have created your account: sign in with the password you sent then."
+      : "";
+  if (end === "closed")
     return {
-      title: "Your account was probably created",
-      message:
-        "This link no longer works, so an earlier try probably created your account. Sign in with the password you sent then. If you're not sure which one that was, reset your password from the sign-in page.",
-      links: ["sign-in", "new-link"],
+      title: "Registration is closed",
+      message: `${completeErrorMessage(err)} Ask an administrator to open it again.${maybeCreated}`,
+      links: ["sign-in"],
     };
   return {
     title: "This link no longer works",
-    message: completeErrorMessage(err),
+    message: `${completeErrorMessage(err)}${maybeCreated}`,
     links: ["new-link", "sign-in"],
   };
 }

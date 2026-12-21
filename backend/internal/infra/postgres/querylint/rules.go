@@ -57,12 +57,4 @@ var tableRules = rules{
 	// outgoing_messages does today, in its body; message_parts holds a
 	// message's shape and where its bytes are, in the content store.
 	contentTables: []string{"outgoing_messages"},
-
-	// The findings today's queries are allowed, each a query's file and
-	// name and its finding as the lint words it, e.g. "writes users". Each
-	// is a write or a read that belongs in the owner's file; once the query
-	// moves there, its entry goes, and the lint fails while it stays.
-	exceptions: []exception{
-		{identityQueries + "registration.sql", "ReadRegistration", "names system_email"},
-	},
 }

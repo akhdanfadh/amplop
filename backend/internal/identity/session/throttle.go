@@ -17,7 +17,7 @@ var (
 	// pairLimit counts one email from one client.
 	pairLimit = attemptlimit.Limit{Window: attemptWindow, Max: 5}
 	// clientLimit counts every email, and setup, from one client: an IPv4
-	// address or an IPv6 /64, as [clientprefix.Of] counts it.
+	// address or an IPv6 /64, as [clientprefix.Parse] counts it.
 	clientLimit = attemptlimit.Limit{Window: attemptWindow, Max: 50}
 )
 
@@ -83,15 +83,16 @@ func (t *Throttle) Succeed(ctx context.Context, id int64) error {
 // begin reserves an attempt and checks the limits that apply to it.
 func (t *Throttle) begin(ctx context.Context, email *string, addr netip.Addr) (int64, error) {
 	// 1. Refuse an invalid address before storage.
-	if !addr.IsValid() {
-		return 0, errors.New("invalid client address")
+	prefix, err := clientprefix.Parse(addr)
+	if err != nil {
+		return 0, err
 	}
 
 	// 2. Reserve the attempt if the earlier ones from the client, and for
 	// the email, leave room.
 	now := t.now().UTC()
 	cutoff := now.Add(-attemptWindow)
-	attempt := Attempt{Email: email, ClientPrefix: clientprefix.Of(addr).String(), CreatedAt: now}
+	attempt := Attempt{Email: email, ClientPrefix: prefix.String(), CreatedAt: now}
 	return t.storage.ReserveAttempt(ctx, attempt, cutoff, func(rows []Attempt) error {
 		var client, pair []time.Time
 		for _, row := range rows {

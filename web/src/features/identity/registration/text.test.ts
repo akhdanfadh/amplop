@@ -13,7 +13,7 @@ describe("statusMessage", () => {
 
   it("says why paused registration takes no one and how it resumes", () => {
     expect(statusMessage("paused")).toBe(
-      "Paused. Registration is open, but visitors can't create accounts until a test message passes with the system email settings in use.",
+      "Paused. Registration is open, but visitors can't ask for a sign-up link until a test message passes with the system email settings in use. Links already sent still work.",
     );
   });
 });
@@ -45,7 +45,7 @@ describe("actionWords", () => {
 
   it("says what closing cancels and keeps", () => {
     expect(actionWords("close").description).toBe(
-      "Sign-up links that haven't been used stop working. Existing members keep their accounts.",
+      "Sign-up links already sent stop working. Existing members keep their accounts.",
     );
   });
 });

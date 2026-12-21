@@ -40,9 +40,10 @@ const (
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: four cleanups hourly, the other four daily at 02:00.
+// saves, by name: five cleanups hourly, the other four daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
+	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
 	resetAttemptsCleanup:                      "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
@@ -131,6 +132,16 @@ func useMailServer(t *testing.T, api *servertest.Copy, admin *http.Client) *smtp
 	resp := put(t, admin, api.URL.JoinPath("/api/v0/system-email").String(), body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return mail
+}
+
+// linkSecret returns the secret of the link to the web app's path, e.g.
+// "/verify-email", that message carries.
+func linkSecret(t *testing.T, message smtptest.Message, path string) string {
+	t.Helper()
+	_, after, found := strings.Cut(messageText(t, message), path+"#secret=")
+	require.True(t, found, "the message has no link to %s", path)
+	secret, _, _ := strings.Cut(after, "\n")
+	return strings.TrimSpace(secret)
 }
 
 // askResetLink asks api for a password reset link for email, as the web

@@ -1,5 +1,5 @@
 -- +goose Up
--- Sign-in and registration attempts count a client as clientprefix.Of does:
+-- Sign-in and registration attempts count a client as clientprefix.Parse does:
 -- an IPv4 address alone, or an IPv6 /64. Each saved address becomes that
 -- prefix, written as Go writes it, so attempts made before still count.
 ALTER TABLE sign_in_attempts RENAME COLUMN client_addr TO client_prefix;

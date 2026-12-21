@@ -1,16 +1,11 @@
 package apitests
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"maps"
-	"mime/quotedprintable"
 	"net/http"
-	"net/mail"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -588,26 +583,8 @@ func statusEvents(t *testing.T, deployment *servertest.Deployment) []statusEvent
 // the test's own, which receives the link.
 func register(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, admin *http.Client, email string) {
 	t.Helper()
-	mailServer := useMailServer(t, api, admin)
-	resp := post(t, admin, api.URL.JoinPath("/api/v0/system-email/test-message").String(), `{"recipient":"`+servertest.AdminEmail+`"}`)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	resp = put(t, admin, api.URL.JoinPath("/api/v0/registration/settings").String(), `{"open":true}`)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	resp = post(t, deployment.Client, api.URL.JoinPath("/api/v0/registration/links").String(), `{"email":"`+email+`"}`)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	// The link is the last message's; its secret follows #secret=.
-	messages := mailServer.Messages()
-	require.NotEmpty(t, messages)
-	message, err := mail.ReadMessage(bytes.NewReader(messages[len(messages)-1].Data))
-	require.NoError(t, err)
-	body, err := io.ReadAll(quotedprintable.NewReader(message.Body))
-	require.NoError(t, err)
-	_, after, found := strings.Cut(string(body), "/register/complete#secret=")
-	require.True(t, found, "the registration message has no link: %s", body)
-	secret, _, _ := strings.Cut(after, "\n")
-
-	resp = post(t, deployment.Client, api.URL.JoinPath("/api/v0/registration/links/redeem").String(),
-		`{"secret":"`+strings.TrimSpace(secret)+`","email":"`+email+`","password":"kate's test password"}`)
-	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	mailServer := openRegistration(t, api, admin)
+	secret := sendLink(t, deployment, api, mailServer, email)
+	status, body := sendRequest(t, deployment.Client, completionRequest(t, api, secret, email, memberPassword))
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
 }

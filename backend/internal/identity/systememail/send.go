@@ -57,11 +57,11 @@ type Outgoing struct {
 // settings' revision. It returns [emailaddress.ErrInvalid] for an invalid
 // [Outgoing.To] before reading the settings, [ErrNotConfigured] when nothing
 // is saved, [ErrNotTested] when [Outgoing.RequireTested] is set and the
-// settings have not passed a test, [ErrPasswordUnreadable] when the
-// password cannot be decrypted, a [*SendError] when the server or network
-// fails, without the server's reply when outgoing is private, and the
-// [Sender]'s other errors unchanged. Every error after the settings are read
-// comes with their revision.
+// settings have not passed a test, [ErrPasswordUnreadable] after clearing
+// the tested time when the password cannot be decrypted, a [*SendError]
+// when the server or network fails, without the server's reply when
+// outgoing is private, and the [Sender]'s other errors unchanged. Every
+// error after the settings are read comes with their revision.
 func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	// 1. Refuse an invalid recipient before reading the settings.
 	to, err := emailaddress.Parse(outgoing.To)
@@ -84,7 +84,12 @@ func (s *Service) Send(ctx context.Context, outgoing Outgoing) (int64, error) {
 	if saved.Password != nil {
 		plaintext, err := s.keys.Open(saved.Password.KeyID, saved.Password.Ciphertext, passwordOwner(saved.Server))
 		if err != nil {
-			return saved.Revision, fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
+			unreadable := fmt.Errorf("%w: %w", ErrPasswordUnreadable, err)
+			// Settings that cannot be decrypted cannot send, so they have not
+			// passed. A save since the read changed the revision, so it keeps
+			// its own. Clearing the tested time pauses registration until a
+			// test message passes.
+			return saved.Revision, errors.Join(unreadable, s.storage.UpdateSystemEmailTestedAt(ctx, saved.Revision, nil))
 		}
 		password = plaintext
 	}

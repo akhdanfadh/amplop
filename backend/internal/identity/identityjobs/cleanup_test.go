@@ -13,7 +13,6 @@ import (
 
 	"amplop/internal/identity/identitystore"
 	"amplop/internal/identity/passwordreset"
-	"amplop/internal/identity/registration"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
@@ -44,13 +43,13 @@ func triggerCleanup(t *testing.T, worker *dbosutil.Worker, name string) (int, er
 	return handle.GetResult(dbos.WithHandleTimeout(wait))
 }
 
-// With the features' real cleanups, a run deletes links of every kind that
+// With the features' real cleanups, a run deletes password reset links that
 // expired an hour or more ago, and password reset attempts no limit has
 // counted for an hour or more, and keeps the rest, including ones within
 // that hour; running again deletes nothing more.
 func TestCleanupLinks(t *testing.T) {
-	// Given links of both kinds that expired an hour or more ago, less than
-	// an hour ago, and not yet.
+	// Given password reset links that expired an hour or more ago, less
+	// than an hour ago, and not yet.
 	url := postgrestest.Migrated(t)
 	pool, err := postgres.Open(t.Context(), databaseSettings(url), "amplop test")
 	require.NoError(t, err)
@@ -63,9 +62,6 @@ func TestCleanupLinks(t *testing.T) {
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	for _, sql := range []string{
 		"INSERT INTO users (email, password_hash, role, created_at) VALUES ('member@example.org', 'unused', 'member', now())",
-		`INSERT INTO registration_links (token_hash, email, created_at, expires_at)
-		SELECT decode(hash, 'hex'), 'visitor@example.org', expires_at - interval '24 hours', expires_at
-		FROM (VALUES ('04', $1::timestamptz - interval '1 hour'), ('05', $1 - interval '30 minutes')) AS v(hash, expires_at)`,
 		`INSERT INTO password_reset_links (token_hash, user_id, email, created_at, expires_at)
 		SELECT decode(hash, 'hex'), (SELECT id FROM users), 'member@example.org', expires_at - interval '1 hour', expires_at
 		FROM (VALUES ('07', $1::timestamptz - interval '1 hour'), ('08', $1 - interval '59 minutes')) AS v(hash, expires_at)`,
@@ -82,7 +78,6 @@ func TestCleanupLinks(t *testing.T) {
 
 	clock := func() time.Time { return now }
 	worker := cleanupWorker(t, url, Services{
-		RegistrationCleanup:         registration.NewCleanup(db, clock),
 		PasswordResetCleanup:        passwordreset.NewCleanup(db, clock),
 		PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, clock),
 	})
@@ -90,7 +85,7 @@ func TestCleanupLinks(t *testing.T) {
 	// When each cleanup runs twice.
 	runEach := func() map[string]int {
 		deleted := map[string]int{}
-		for _, name := range []string{"registration-links", "password-reset-links", "password-reset-attempts"} {
+		for _, name := range []string{"password-reset-links", "password-reset-attempts"} {
 			n, err := triggerCleanup(t, worker, name)
 			require.NoError(t, err)
 			deleted[name] = n
@@ -103,18 +98,15 @@ func TestCleanupLinks(t *testing.T) {
 	// Then the first deletes the links past the grace and the second
 	// nothing.
 	assert.Equal(t, map[string]int{
-		"registration-links":   1,
 		"password-reset-links": 1, "password-reset-attempts": 1,
 	}, first)
 	assert.Equal(t, map[string]int{
-		"registration-links":   0,
 		"password-reset-links": 0, "password-reset-attempts": 0,
 	}, second)
-	rows, err := conn.Query(t.Context(), `SELECT encode(token_hash, 'hex') FROM registration_links
-		UNION ALL SELECT encode(token_hash, 'hex') FROM password_reset_links
+	rows, err := conn.Query(t.Context(), `SELECT encode(token_hash, 'hex') FROM password_reset_links
 		UNION ALL SELECT client_prefix FROM password_reset_attempts ORDER BY 1`)
 	require.NoError(t, err)
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
-	assert.Equal(t, []string{"05", "08", "within the hour"}, left)
+	assert.Equal(t, []string{"08", "within the hour"}, left)
 }
