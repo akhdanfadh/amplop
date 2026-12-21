@@ -25,7 +25,7 @@ export const ResponseOutgoingMessages = zod.object({
   "status": zod.enum(['waiting', 'sending', 'sent', 'failed', 'unknown']).describe('waiting: saved, not started. sending: in progress. sent: Gmail accepted it. failed: not sent, for failure\'s reason. unknown: it may have reached Gmail, and amplop cannot tell; check the account\'s Sent folder before sending it again.'),
   "subject": zod.string(),
   "to": zod.array(zod.string())
-})).describe('The newest 50, newest first.')
+})).describe('At most 50: the outstanding ones first, then the rest, each newest first.')
 })
 })
 

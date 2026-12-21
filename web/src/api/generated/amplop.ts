@@ -2300,7 +2300,7 @@ export const getReplyToMessageUrl = (id: string,) => {
 }
 
 /**
- * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Reply to Message
  */
 export const replyToMessage = async (id: string,
@@ -2355,7 +2355,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplyToMessageMutationVariables = {id: string;data: NewReply}
 
     /**
- * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. Its subject is the answered message's, cut at 500 characters, with "Re: " added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Reply to Message
  */
 export const useReplyToMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -2493,7 +2493,7 @@ export const getSendMessageUrl = () => {
 }
 
 /**
- * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message
  */
 export const sendMessage = async (newOutgoingMessage: NewOutgoingMessage, options?: Parameters<typeof transport>[1]): Promise<ResponseOutgoingMessage> => {
@@ -2547,7 +2547,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendMessageMutationVariables = {data: NewOutgoingMessage}
 
     /**
- * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message
  */
 export const useSendMessage = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,
@@ -2762,7 +2762,7 @@ export const getSendMessageAgainUrl = (id: string,) => {
 }
 
 /**
- * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message Again
  */
 export const sendMessageAgain = async (id: string,
@@ -2817,7 +2817,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendMessageAgainMutationVariables = {id: string;data?: MessageEdits}
 
     /**
- * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts.
+ * Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. Sending counts toward the signed-in account's limit of 30 messages within 15 minutes and 200 within 24 hours, from all its connected accounts.
  * @summary Send Message Again
  */
 export const useSendMessageAgain = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse | ServiceBusyResponse>,

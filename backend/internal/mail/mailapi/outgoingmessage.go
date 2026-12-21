@@ -2,6 +2,7 @@ package mailapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/util/duration"
 )
 
 const outgoingMessagesPath = "/outgoing-messages"
@@ -28,7 +30,28 @@ const (
 
 // sendLimitDescription states the member's send limit, which
 // outgoingmessage counts.
-const sendLimitDescription = "Sending counts toward the signed-in account's limit of 30 messages per 15 minutes and 200 per 24 hours, from all its connected accounts."
+func sendLimitDescription() string {
+	short, long := outgoingmessage.SendLimits()
+	return fmt.Sprintf("Sending counts toward the signed-in account's limit of %d messages within %s and %d within %s, from all its connected accounts.",
+		short.Max, duration.Words(short.Window), long.Max, duration.Words(long.Window))
+}
+
+// withContentLimits limits the to, cc, bcc, subject, and body s has with
+// outgoingmessage's own limits, and returns s.
+func withContentLimits(s *huma.Schema) *huma.Schema {
+	maxRecipients := outgoingmessage.MaxRecipients
+	for _, name := range []string{"to", "cc", "bcc"} {
+		s.Properties[name].MaxItems = &maxRecipients
+	}
+	// A reply takes no subject.
+	if subject := s.Properties["subject"]; subject != nil {
+		maxSubject := outgoingmessage.MaxSubjectLength
+		subject.MaxLength = &maxSubject
+	}
+	maxBody := outgoingmessage.MaxBodyLength
+	s.Properties["body"].MaxLength = &maxBody
+	return s
+}
 
 type outgoingMessageHandler struct {
 	service *outgoingmessage.Service

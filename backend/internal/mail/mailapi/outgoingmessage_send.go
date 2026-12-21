@@ -3,6 +3,7 @@ package mailapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,11 +43,17 @@ func (in idempotencyKeyInput) parseKey() (uuid.UUID, error) {
 // newOutgoingMessage is a message to send. Its limits are amplop's choices.
 type newOutgoingMessage struct {
 	ConnectedAccountID int64    `json:"connectedAccountId" minimum:"1" doc:"The sending account, one of the signed-in account's connected accounts."`
-	To                 []string `json:"to" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
-	Cc                 []string `json:"cc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Bcc                []string `json:"bcc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Subject            string   `json:"subject" maxLength:"500" doc:"May be empty. No line breaks or other control characters."`
-	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
+	To                 []string `json:"to" nullable:"false" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
+	Cc                 []string `json:"cc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Bcc                []string `json:"bcc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Subject            string   `json:"subject" doc:"May be empty. No line breaks or other control characters."`
+	Body               string   `json:"body" doc:"Plain text."`
+}
+
+// TransformSchema limits the message's content with outgoingmessage's own
+// limits.
+func (newOutgoingMessage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withContentLimits(s)
 }
 
 func registerOutgoingMessageSend(api *httpapi.API, handler outgoingMessageHandler) {
@@ -57,7 +64,7 @@ func registerOutgoingMessageSend(api *httpapi.API, handler outgoingMessageHandle
 		Summary:     "Send Message",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Saves a message from one of the signed-in account's connected accounts, waiting to be sent, and returns it. A background job sends it; read it again to follow its status. " +
-			sendLimitDescription,
+			sendLimitDescription(),
 		DefaultStatus: http.StatusCreated,
 		Responses:     outgoingMessageSendResponses(api),
 		Extensions:    httpapi.Idempotent(),
@@ -139,10 +146,16 @@ type replyInput struct {
 // the reply takes from the answered message.
 type newReply struct {
 	ConnectedAccountID int64    `json:"connectedAccountId" minimum:"1" doc:"The sending account, one of the signed-in account's connected accounts. It need not be the account that holds the answered message."`
-	To                 []string `json:"to" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
-	Cc                 []string `json:"cc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Bcc                []string `json:"bcc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Body               string   `json:"body" maxLength:"100000" doc:"Plain text."`
+	To                 []string `json:"to" nullable:"false" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
+	Cc                 []string `json:"cc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Bcc                []string `json:"bcc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Body               string   `json:"body" doc:"Plain text."`
+}
+
+// TransformSchema limits the reply's content with outgoingmessage's own
+// limits.
+func (newReply) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withContentLimits(s)
 }
 
 func registerReplyToMessage(api *httpapi.API, handler outgoingMessageHandler) {
@@ -153,9 +166,9 @@ func registerReplyToMessage(api *httpapi.API, handler outgoingMessageHandler) {
 		Summary:     "Reply to Message",
 		Tags:        []string{tagOutgoingMessages},
 		Description: "Saves a reply to one of the signed-in account's messages, from one of its connected accounts, waiting to be sent, and returns it as an outgoing message. " +
-			"Its subject is the answered message's, cut at 500 characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. " +
+			fmt.Sprintf("Its subject is the answered message's, cut at %d characters, with \"Re: \" added when it has none and still fits, and it carries the In-Reply-To and References headers that thread it when the answered message has a valid Message-ID. ", outgoingmessage.MaxSubjectLength) +
 			"Sent from the account that holds the answered message, it asks Gmail for that message's thread; from another account, it carries only the headers and starts a new thread in that account's Gmail. " +
-			sendLimitDescription,
+			sendLimitDescription(),
 		DefaultStatus: http.StatusCreated,
 		Responses:     replyResponses(api),
 		Extensions:    httpapi.Idempotent(),

@@ -2,15 +2,24 @@ package mailapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/outgoingmessage"
 )
 
 type outgoingMessages struct {
-	Messages []outgoingMessageSummary `json:"messages" nullable:"false" doc:"The newest 50, newest first."`
+	Messages []outgoingMessageSummary `json:"messages" nullable:"false"`
+}
+
+// TransformSchema describes messages with [outgoingmessage.MaxListed].
+func (outgoingMessages) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["messages"].Description = fmt.Sprintf(
+		"At most %d: the outstanding ones first, then the rest, each newest first.", outgoingmessage.MaxListed)
+	return s
 }
 
 func registerOutgoingMessageList(api *httpapi.API, handler outgoingMessageHandler) {
@@ -20,7 +29,8 @@ func registerOutgoingMessageList(api *httpapi.API, handler outgoingMessageHandle
 		Path:        outgoingMessagesPath,
 		Summary:     "List Outgoing Messages",
 		Tags:        []string{tagOutgoingMessages},
-		Description: "Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.",
+		Description: fmt.Sprintf("Lists at most %d messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past %d outstanding, the oldest of those are left out.",
+			outgoingmessage.MaxListed, outgoingmessage.MaxListed),
 	}, handler.handleListOutgoingMessages)
 }
 

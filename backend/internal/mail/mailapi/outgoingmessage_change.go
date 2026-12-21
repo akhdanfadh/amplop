@@ -21,11 +21,16 @@ type sendAgainInput struct {
 // messageEdits is the content of a copy sent again with edits; the limits
 // are a new message's ([newOutgoingMessage]).
 type messageEdits struct {
-	To      []string `json:"to" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
-	Cc      []string `json:"cc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Bcc     []string `json:"bcc" nullable:"false" maxItems:"100" format:"idn-email" maxLength:"254"`
-	Subject string   `json:"subject" maxLength:"500" doc:"May be empty. No line breaks or other control characters. A reply's must be its own (reply in Get Outgoing Message)."`
-	Body    string   `json:"body" maxLength:"100000" doc:"Plain text."`
+	To      []string `json:"to" nullable:"false" format:"idn-email" maxLength:"254" doc:"To, Cc, and Bcc together need at least one address."`
+	Cc      []string `json:"cc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Bcc     []string `json:"bcc" nullable:"false" format:"idn-email" maxLength:"254"`
+	Subject string   `json:"subject" doc:"May be empty. No line breaks or other control characters. A reply's must be its own (reply in Get Outgoing Message)."`
+	Body    string   `json:"body" doc:"Plain text."`
+}
+
+// TransformSchema limits the edits with a new message's limits.
+func (messageEdits) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withContentLimits(s)
 }
 
 func registerSendAgain(api *httpapi.API, handler outgoingMessageHandler) {
@@ -38,7 +43,7 @@ func registerSendAgain(api *httpapi.API, handler outgoingMessageHandler) {
 		Description: "Saves a copy of a failed or unknown message, waiting to be sent from the same account's current address, and returns the copy. " +
 			"With a body, the copy has the body's recipients, subject, and text instead of the message's, checked as a new message's; this is how a message Gmail refused is edited and sent. A reply's copy keeps its threading and subject either way. " +
 			"The message then names the copy in sentAgainAs, and sending it again returns the same copy, so it is sent again at most once; with a body other than the copy's content, that is refused. " +
-			sendLimitDescription,
+			sendLimitDescription(),
 		DefaultStatus: http.StatusCreated,
 		Responses:     sendAgainResponses(api),
 		Extensions:    httpapi.Idempotent(),

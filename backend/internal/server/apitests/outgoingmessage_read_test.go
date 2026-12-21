@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/server/servertest"
 )
 
@@ -50,6 +51,29 @@ func TestOutgoingMessageList(t *testing.T) {
 	}
 	assert.Empty(t, listed[0].AllowedActions, "waiting")
 	assert.Equal(t, []string{"send-again", "dismiss"}, listed[1].AllowedActions)
+}
+
+// The list holds at most [outgoingmessage.MaxListed] messages, the number
+// its contract describes.
+func TestOutgoingMessageListCapped(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &outgoingSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	account := connectGmail(t, deployment, api, member)
+	first := sendMessage(t, api, member, account, "Copied")
+	// The rest are copies of the first, saved by SQL: sending each would
+	// meet the send limit first.
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO outgoing_messages (connected_account_id, from_address,
+		to_addresses, cc_addresses, bcc_addresses, subject, body, amplop_message_id, created_at)
+		SELECT connected_account_id, from_address, to_addresses, cc_addresses, bcc_addresses, subject, body,
+			'<' || gen_random_uuid() || '@example.com>', created_at
+		FROM outgoing_messages, generate_series(1, $2) WHERE id = $1`, first, outgoingmessage.MaxListed)
+	require.NoError(t, err)
+
+	listed := listOutgoing(t, api, member)
+
+	assert.Len(t, listed, outgoingmessage.MaxListed)
 }
 
 // A member reads their message with its body; another member's, or one
