@@ -1,4 +1,4 @@
-package httpapi
+package duration
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 
 // A duration reads in the largest unit that divides it exactly, singular
 // for one.
-func TestSpan(t *testing.T) {
+func TestWords(t *testing.T) {
 	for _, c := range []struct {
 		in   time.Duration
 		want string
@@ -27,16 +27,16 @@ func TestSpan(t *testing.T) {
 		{90 * 24 * time.Hour, "90 days"},
 	} {
 		t.Run(c.want, func(t *testing.T) {
-			assert.Equal(t, c.want, Span(c.in))
+			assert.Equal(t, c.want, Words(c.in))
 		})
 	}
 }
 
 // A duration no whole second divides, zero, or a negative one panics.
-func TestSpanPanics(t *testing.T) {
+func TestWordsPanics(t *testing.T) {
 	for _, in := range []time.Duration{0, -time.Second, time.Nanosecond, 1500 * time.Millisecond} {
 		t.Run(in.String(), func(t *testing.T) {
-			assert.Panics(t, func() { Span(in) })
+			assert.Panics(t, func() { Words(in) })
 		})
 	}
 }

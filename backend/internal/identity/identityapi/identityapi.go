@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/microtime"
 )
 
@@ -98,7 +99,7 @@ func addTags(api *httpapi.API) {
 // accessOverview returns the API overview's paragraph on who may call what.
 func accessOverview() string {
 	return `An administrator without two-factor authentication gets a session that lasts
-` + httpapi.Span(session.EnrollmentSessionLifetime) + ` and can only set it up: Get Current Session, Sign Out, Get
+` + duration.Words(session.EnrollmentSessionLifetime) + ` and can only set it up: Get Current Session, Sign Out, Get
 Two-Factor Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment
 Code, Show Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel
 Two-Factor Enrollment. Every other operation that needs a session answers 403

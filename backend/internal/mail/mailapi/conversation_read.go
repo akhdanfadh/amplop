@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/duration"
 )
 
 const conversationNotFoundType = httpapi.ProblemPrefix + "conversation-not-found"
@@ -56,7 +57,7 @@ type conversationMessage struct {
 func (conversationMessage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	s.Properties["attachments"].Description = fmt.Sprintf(
 		"Whether it has an attachment. amplop knows only once it has fetched the message's content: that of the last %s in the background, others when opened. False until then.",
-		httpapi.Span(mailsync.Window))
+		duration.Words(mailsync.Window))
 	return s
 }
 

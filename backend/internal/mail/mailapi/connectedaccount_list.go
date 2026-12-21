@@ -11,6 +11,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/duration"
 )
 
 type connectedAccounts struct {
@@ -23,7 +24,7 @@ type connectedAccounts struct {
 func (connectedAccounts) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	s.Properties["syncStopped"].Description = fmt.Sprintf(
 		"Whether syncing has stopped on this amplop: no run of the every-minute sync schedule succeeded in the last %s, e.g. as no worker runs. Only an administrator can fix it.",
-		httpapi.Span(mailsync.StoppedAfter))
+		duration.Words(mailsync.StoppedAfter))
 	return s
 }
 

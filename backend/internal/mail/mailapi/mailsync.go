@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/duration"
 )
 
 const (
@@ -40,7 +41,7 @@ func (accountSync) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema
 	}
 	s.Properties["status"].Description = fmt.Sprintf(
 		"waiting: the first full sync, or the next after a reconnect, has not started. running: a full sync copies the last %s; new mail still arrives. complete: the copy is current, and kept so every minute. failed: the last full sync failed; amplop tries again %s later.",
-		httpapi.Span(mailsync.Window), httpapi.Span(mailsync.FailedRetryAfter))
+		duration.Words(mailsync.Window), duration.Words(mailsync.FailedRetryAfter))
 	return s
 }
 
@@ -73,7 +74,7 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
-	throttled.Description = fmt.Sprintf("The account's sync was requested in the last %s.", httpapi.Span(mailsync.RequestWindow))
+	throttled.Description = fmt.Sprintf("The account's sync was requested in the last %s.", duration.Words(mailsync.RequestWindow))
 	throttled.Content[httpapi.ProblemContentType].Example = accountSyncProblem(mailsync.ErrRequestThrottled)
 
 	huma.Register(api.Member(), huma.Operation{
@@ -84,7 +85,7 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts a connected account's sync now instead of at the next minute: a check for new mail, or a full sync when one is due. " +
 			"A sync already waiting or running keeps its place, with the same answer; it checks for mail again before it ends, or the next minute's check does. " +
-			fmt.Sprintf("One request per account every %s. ", httpapi.Span(mailsync.RequestWindow)) +
+			fmt.Sprintf("One request per account every %s. ", duration.Words(mailsync.RequestWindow)) +
 			"The account's allowedActions in the list says whether it can sync now.",
 		DefaultStatus: http.StatusAccepted,
 		Responses:     responses,

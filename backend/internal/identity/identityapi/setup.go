@@ -13,6 +13,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 )
 
@@ -100,7 +101,7 @@ func registerFirstAdmin(api *httpapi.API, handler setupHandler) {
 		Path:          setupPath,
 		Summary:       "Create First Administrator",
 		Tags:          []string{tagSetup},
-		Description:   "Creates the first administrator with the setup token and signs them in with a session that lasts " + httpapi.Span(session.EnrollmentSessionLifetime) + " and can only set up two-factor authentication. Works once, and only while a setup token is configured.",
+		Description:   "Creates the first administrator with the setup token and signs them in with a session that lasts " + duration.Words(session.EnrollmentSessionLifetime) + " and can only set up two-factor authentication. Works once, and only while a setup token is configured.",
 		DefaultStatus: http.StatusCreated,
 		Responses:     firstAdminResponses(api),
 	}, handler.handleCreateFirstAdmin)
