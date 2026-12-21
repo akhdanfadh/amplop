@@ -38,14 +38,6 @@ type rules struct {
 	// settingsTables and contentTables are named only by their owner's
 	// file.
 	settingsTables, contentTables []string
-	// exceptions are the findings a query is allowed.
-	exceptions []exception
-}
-
-// exception allows one finding, worded as [finding.short] is, to one
-// query of one file.
-type exception struct {
-	file, query, finding string
 }
 
 func main() {
@@ -67,8 +59,7 @@ func main() {
 // lint returns a line for each break of r: of migrationFiles, the folder
 // of Goose migrations, each table or view an Up part leaves with no owner,
 // and each owner of a relation none leaves; of backend, each query in a
-// .sql file in a queries/ folder that breaks r; and each exception no
-// query needs.
+// .sql file in a queries/ folder that breaks r.
 func lint(migrationFiles, backend fs.FS, r rules) []string {
 	var problems []string
 	created, err := createdRelations(migrationFiles)
@@ -90,7 +81,6 @@ func lint(migrationFiles, backend fs.FS, r rules) []string {
 	if err != nil {
 		return append(problems, err.Error())
 	}
-	used := map[exception]bool{}
 	for _, file := range files {
 		data, err := fs.ReadFile(backend, file)
 		if err != nil {
@@ -120,59 +110,41 @@ func lint(migrationFiles, backend fs.FS, r rules) []string {
 				continue
 			}
 			for _, f := range findings(r, file, written, named) {
-				if allowed := (exception{file, query, f.short}); slices.Contains(r.exceptions, allowed) {
-					used[allowed] = true
-					continue
-				}
-				problems = append(problems, fmt.Sprintf("%s: %s %s", file, query, f.message))
+				problems = append(problems, fmt.Sprintf("%s: %s %s", file, query, f))
 			}
-		}
-	}
-	for _, allowed := range r.exceptions {
-		if !used[allowed] {
-			problems = append(problems, fmt.Sprintf("querylint's rules.go: the exception %q of %s in %s is no longer needed: remove it from exceptions.", allowed.finding, allowed.query, allowed.file))
 		}
 	}
 	return problems
 }
 
-// finding is one break of a query: short is how an exception names it,
-// message says what to do instead.
-type finding struct {
-	short, message string
-}
-
 // findings returns the breaks of a query in file that writes the
-// relations written and names those in named.
-func findings(r rules, file string, written, named []string) []finding {
-	var found []finding
+// relations written and names those in named, each saying what to do
+// instead.
+func findings(r rules, file string, written, named []string) []string {
+	var found []string
 	for _, relation := range named {
 		owner, ok := r.owners[relation]
 		writes := slices.Contains(written, relation)
-		short := "names " + relation
-		if writes {
-			short = "writes " + relation
-		}
 		switch {
 		case !ok && writes:
-			found = append(found, finding{short, fmt.Sprintf("writes %s, which has no owner: add it to owners in querylint's rules.go, with the one query file that writes it. If it holds a message's text or bytes, add it to contentTables too.", relation)})
+			found = append(found, fmt.Sprintf("writes %s, which has no owner: add it to owners in querylint's rules.go, with the one query file that writes it. If it holds a message's text or bytes, add it to contentTables too.", relation))
 		case !ok:
 			// A common table expression or a locking clause's alias: every
 			// table and view of the schema has an owner.
 		case area(owner) == "infra" && area(file) != "infra" && writes:
-			found = append(found, finding{short, fmt.Sprintf("writes %s, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.", relation)})
+			found = append(found, fmt.Sprintf("writes %s, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.", relation))
 		case area(owner) == "infra" && area(file) != "infra":
-			found = append(found, finding{short, fmt.Sprintf("names %s, which the database kit owns: add the query to %s and call it through the kit.", relation, owner)})
+			found = append(found, fmt.Sprintf("names %s, which the database kit owns: add the query to %s and call it through the kit.", relation, owner))
 		case writes && isFolder(owner):
-			found = append(found, finding{short, fmt.Sprintf("writes %s, a view nothing writes: write the table under it through the query file that owns that table.", relation)})
+			found = append(found, fmt.Sprintf("writes %s, a view nothing writes: write the table under it through the query file that owns that table.", relation))
 		case area(owner) != area(file) && !isFolder(owner):
-			found = append(found, finding{short, fmt.Sprintf("%s %s, which belongs to %s: a query names only its own area's tables and the views another area offers, e.g. members; reach %s through an interface its feature declares, or a view of it.", verb(writes), relation, area(owner), area(owner))})
+			found = append(found, fmt.Sprintf("%s %s, which belongs to %s: a query names only its own area's tables and the views another area offers, e.g. members; reach %s through an interface its feature declares, or a view of it.", verb(writes), relation, area(owner), area(owner)))
 		case writes && owner != file:
-			found = append(found, finding{short, fmt.Sprintf("writes %s, which %s owns: move the write to %s and call it through the database package.", relation, owner, path.Base(owner))})
+			found = append(found, fmt.Sprintf("writes %s, which %s owns: move the write to %s and call it through the database package.", relation, owner, path.Base(owner)))
 		case owner != file && slices.Contains(r.settingsTables, relation):
-			found = append(found, finding{short, fmt.Sprintf("names %s, a settings table only %s names: move the query there and call it through the database package.", relation, owner)})
+			found = append(found, fmt.Sprintf("names %s, a settings table only %s names: move the query there and call it through the database package.", relation, owner))
 		case owner != file && slices.Contains(r.contentTables, relation):
-			found = append(found, finding{short, fmt.Sprintf("names %s, which holds message content only %s names: move the query there and call it through the database package.", relation, owner)})
+			found = append(found, fmt.Sprintf("names %s, which holds message content only %s names: move the query there and call it through the database package.", relation, owner))
 		}
 	}
 	return found

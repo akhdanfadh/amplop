@@ -22,7 +22,6 @@ var testRules = rules{
 	},
 	settingsTables: []string{"system_email"},
 	contentTables:  []string{"outgoing_messages"},
-	exceptions:     []exception{{identityQueries + "sessions.sql", "DeactivateSessionUser", "writes users"}},
 }
 
 // schema is a small set of migrations: a table for each kind of rule, the
@@ -59,13 +58,10 @@ DROP VIEW members;
 
 // allowed are query files that keep the rules, among them a lock through
 // a view and a lock on another feature's table, which name a relation and
-// write nothing, and a write to another file's table that testRules allows.
+// write nothing.
 var allowed = files(map[string]string{
 	identityQueries + "sessions.sql": `-- name: DeleteUserSessions :exec
 DELETE FROM sessions WHERE user_id = @user_id;
-
--- name: DeactivateSessionUser :exec
-UPDATE users SET deactivated_at = now() WHERE id = @id;
 `,
 	identityQueries + "users.sql": `-- name: LockUserSessions :exec
 LOCK TABLE sessions IN SHARE ROW EXCLUSIVE MODE;
@@ -124,7 +120,6 @@ func TestLint(t *testing.T) {
 	cases := []struct {
 		name                string
 		migrations, queries fstest.MapFS
-		exceptions          []exception
 		want                []string
 	}{
 		{
@@ -158,7 +153,7 @@ DROP TRIGGER IF EXISTS users ON sessions;
 			},
 		},
 		{
-			name: "a second writer", migrations: schema, exceptions: []exception{},
+			name: "a second writer", migrations: schema,
 			queries: files(map[string]string{
 				identityQueries + "sessions.sql": "-- name: DeactivateSessionUser :exec\nUPDATE users SET deactivated_at = now() WHERE id = @id;\n",
 				identityQueries + "users.sql": `-- name: ClearSessions :exec
@@ -175,7 +170,7 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			},
 		},
 		{
-			name: "a settings table read elsewhere", migrations: schema, exceptions: []exception{},
+			name: "a settings table read elsewhere", migrations: schema,
 			queries: files(map[string]string{
 				identityQueries + "users.sql": "-- name: ReadUserMailHost :one\nSELECT host FROM system_email;\n",
 			}),
@@ -184,28 +179,28 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			},
 		},
 		{
-			name: "a content table read elsewhere", migrations: schema, exceptions: []exception{},
+			name: "a content table read elsewhere", migrations: schema,
 			queries: mailFile("-- name: CountAccountBodies :one\nSELECT count(*) FROM outgoing_messages om\nJOIN connected_accounts ca ON ca.id = om.connected_account_id;\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: CountAccountBodies names outgoing_messages, which holds message content only " + mailQueries + "outgoingmessage.sql names: move the query there and call it through the database package.",
 			},
 		},
 		{
-			name: "a mail query that names users", migrations: schema, exceptions: []exception{},
+			name: "a mail query that names users", migrations: schema,
 			queries: mailFile("-- name: ReadAccountMember :one\nSELECT u.deactivated_at\nFROM connected_accounts ca\nJOIN users u ON u.id = ca.user_id\nWHERE ca.id = @id;\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: ReadAccountMember names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
 			},
 		},
 		{
-			name: "a table hidden behind a common table expression", migrations: schema, exceptions: []exception{},
+			name: "a table hidden behind a common table expression", migrations: schema,
 			queries: mailFile("-- name: ReadUserIDs :many\nWITH users AS (SELECT 1 AS id) SELECT id FROM public.users;\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: ReadUserIDs names users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
 			},
 		},
 		{
-			name: "an identity query that names a mail table", migrations: schema, exceptions: []exception{},
+			name: "an identity query that names a mail table", migrations: schema,
 			queries: files(map[string]string{
 				identityQueries + "users.sql": "-- name: CountUserAccounts :one\nWITH accounts AS (\n    SELECT id FROM connected_accounts WHERE user_id = @user_id\n)\nSELECT count(*) FROM accounts;\n",
 			}),
@@ -214,28 +209,28 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			},
 		},
 		{
-			name: "a write to members", migrations: schema, exceptions: []exception{},
+			name: "a write to members", migrations: schema,
 			queries: mailFile("-- name: DeleteMember :exec\nDELETE FROM members WHERE id = @id;\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: DeleteMember writes members, a view nothing writes: write the table under it through the query file that owns that table.",
 			},
 		},
 		{
-			name: "an area that writes the audit table", migrations: schema, exceptions: []exception{},
+			name: "an area that writes the audit table", migrations: schema,
 			queries: mailFile("-- name: InsertAccountAudit :exec\nINSERT INTO audit_events (id, action) VALUES (@id, 'connected');\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: InsertAccountAudit writes audit_events, which the database kit owns: record an audit event with the kit's InsertAuditEvent instead.",
 			},
 		},
 		{
-			name: "an area that reads the audit table", migrations: schema, exceptions: []exception{},
+			name: "an area that reads the audit table", migrations: schema,
 			queries: mailFile("-- name: CountAudits :one\nSELECT count(*) FROM audit_events;\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: CountAudits names audit_events, which the database kit owns: add the query to " + kitQueries + "auditevents.sql and call it through the kit.",
 			},
 		},
 		{
-			name: "the kit naming an area's table", migrations: schema, exceptions: []exception{},
+			name: "the kit naming an area's table", migrations: schema,
 			queries: files(map[string]string{
 				kitQueries + "auditevents.sql": "-- name: InsertUserAudit :exec\nINSERT INTO audit_events (id, action) SELECT id, 'seen' FROM users;\n",
 			}),
@@ -244,14 +239,14 @@ MERGE INTO sessions s USING users u ON s.user_id = u.id WHEN MATCHED THEN DELETE
 			},
 		},
 		{
-			name: "a write to a table with no owner", migrations: schema, exceptions: []exception{},
+			name: "a write to a table with no owner", migrations: schema,
 			queries: mailFile("-- name: InsertDraft :exec\nINSERT INTO drafts (id, body) VALUES (@id, @body);\n"),
 			want: []string{
 				mailQueries + "connectedaccount.sql: InsertDraft writes drafts, which " + noOwner,
 			},
 		},
 		{
-			name: "a query named in a block comment", migrations: schema, exceptions: []exception{},
+			name: "a query named in a block comment", migrations: schema,
 			queries: mailFile(`/* name: ReadUserIDs :many */
 SELECT id FROM users;
 
@@ -267,36 +262,16 @@ SELECT id FROM users;
 			},
 		},
 		{
-			name: "a name line with no name", migrations: schema, exceptions: []exception{},
+			name: "a name line with no name", migrations: schema,
 			queries: mailFile("-- name: CountAccounts :one\nSELECT count(*) FROM connected_accounts;\n\n-- name: \n"),
 			want: []string{
 				mailQueries + `connectedaccount.sql: a "-- name:" line names no query: give it the query's name.`,
 			},
 		},
-		{
-			name: "an exception no query needs", migrations: schema, queries: allowed,
-			exceptions: append([]exception{{identityQueries + "users.sql", "LockSessions", "writes sessions"}}, testRules.exceptions...),
-			want: []string{
-				`querylint's rules.go: the exception "writes sessions" of LockSessions in ` + identityQueries + `users.sql is no longer needed: remove it from exceptions.`,
-			},
-		},
-		{
-			name: "an exception's query name in another file", migrations: schema,
-			queries: mailFile("-- name: DeactivateSessionUser :exec\nUPDATE users SET deactivated_at = now() WHERE id = @id;\n"),
-			want: []string{
-				mailQueries + "connectedaccount.sql: DeactivateSessionUser writes users, which belongs to identity: " + fmt.Sprintf(otherArea, "identity"),
-				`querylint's rules.go: the exception "writes users" of DeactivateSessionUser in ` + identityQueries + `sessions.sql is no longer needed: remove it from exceptions.`,
-			},
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			given := testRules
-			if c.exceptions != nil {
-				given.exceptions = c.exceptions
-			}
-
-			problems := lint(c.migrations, c.queries, given)
+			problems := lint(c.migrations, c.queries, testRules)
 
 			assert.Equal(t, c.want, problems)
 		})
