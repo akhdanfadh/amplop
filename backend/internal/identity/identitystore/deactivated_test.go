@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
-	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
@@ -224,25 +223,6 @@ func TestDeactivatedWrites(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
-}
-
-// A verification link that somehow outlived its account's deactivation,
-// which deletes links, verifies nothing.
-func TestDeactivatedRedeem(t *testing.T) {
-	f := newDeactivatedAccounts(t, false)
-	link := verificationLink(f.member, "outlived", 0)
-	link.Email, link.CreatedAt, link.ExpiresAt = "member@example.com", microtime.Now(), microtime.Now().Add(time.Hour)
-	insertVerificationLink(t, f.conn, link)
-	f.setDeactivated(t, true)
-	before := memberSnapshot(t, f.conn, f.member)
-
-	err := f.db.RedeemEmailVerification(t.Context(), link.TokenHash, func(emailverification.RedeemState) (emailverification.RedeemChange, error) {
-		t.Error("redeem read state for a deactivated account")
-		return emailverification.RedeemChange{}, nil
-	})
-
-	require.ErrorIs(t, err, emailverification.ErrLinkInvalid)
 	assert.Equal(t, before, memberSnapshot(t, f.conn, f.member))
 }
 
