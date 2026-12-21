@@ -216,18 +216,16 @@ data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. Runs go hourly for their number. The
 other rows hold no one else's data and wait up to a day. The hour of
 grace covers a worker clock running ahead of the API's, which checks
-expiry and limits with its own clock. Registration and password reset
-requests no longer delete these rows themselves; a user's own expired
-verification links still go when they ask for a new one. A cleanup
-deletes up to 1,000 rows per step until a step finds fewer, and stops
-after 100 steps; anything left waits for its next run. Rows a request is
-using are skipped, not waited for. A cleanup that fails logs `cleanup
-failed` and ends its own run in error; the others are not affected, and
-its next run tries again. No cleanup makes up for runs missed while the
-worker was down. Deleting is tidying, not protection: redeeming refuses
-an expired link whether or not its row is still there. While the worker
-is down, expired rows, which hold a token hash and an email address,
-simply stay longer.
+expiry and limits with its own clock. No request deletes these rows
+itself. A cleanup deletes up to 1,000 rows per step until a step finds
+fewer, and stops after 100 steps; anything left waits for its next run.
+Rows a request is using are skipped, not waited for. A cleanup that
+fails logs `cleanup failed` and ends its own run in error; the others
+are not affected, and its next run tries again. No cleanup makes up for
+runs missed while the worker was down. Deleting is tidying, not
+protection: redeeming refuses an expired link whether or not its row is
+still there. While the worker is down, expired rows, which hold a token
+hash and an email address, simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -1463,63 +1461,6 @@ HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
 and every backup code are removed together; existing sessions stay signed
 in. Administrators receive HTTP 403 and must keep TOTP enabled.
 
-## Email verification
-
-A signed-in account proves it controls its email address by following a
-link amplop emails to it. Nothing sends a link automatically: the user asks
-for one on the web app's Security page. An unverified account signs in and
-works as before; `GET /api/v0/sessions/current` reports `emailVerified`.
-
-`POST /api/v0/account/email-verification` sends a link to the session's own
-account and returns the address it went to. It answers 409
-`email-already-verified`, 409 `system-email-not-configured` before system
-email is saved, or 429 `email-verification-throttled` after 3 links in 15
-minutes or 10 in 24 hours, with `Retry-After`, like the other limits. The
-limit counts the account's saved links, so anything that deletes them, such
-as a redeem, starts it over. The link is saved before the send, so a 502
-`email-not-sent` still counts toward the limit, and an
-[unconfirmed](internal/identity/systememail/sender.go) message may
-arrive and work. A failed send logs the same warning as a test message,
-with `purpose="email verification"`, but without the server's reply,
-which can quote the link. A test message to the same server shows the
-reply, except at sign-in, where it shows only the reply's code.
-
-The link is `AMPLOP_PUBLIC_URL` + `/verify-email#secret=` + a 32-byte random
-secret in unpadded base64url. Browsers never send the part after `#` to a
-server, so the secret stays out of amplop's and its proxy's request logs and
-out of Referer headers. It still sits in the email, in the browser's
-history, and with any service that rewrites links in mail. Only the secret's
-SHA-256 hash is saved, in `email_verification_links`, with the email it was
-sent to. A link expires after 24 hours. Every unexpired link works until one
-is used.
-
-`POST /api/v0/email-verifications/redeem` takes the secret, needs no session,
-and signs no one in. It marks the account verified, records an
-`email-verified` audit event with the account as `target_user_id` and no
-actor, and deletes every link of that account. A link for an account that is
-already verified succeeds without changing its verified time or recording an
-event. An unknown, used, or expired link, or one sent to an address the
-account no longer has, answers 404 `email-verification-link-invalid`. The
-address must match exactly; both are saved lowercased, as
-[Email addresses](#email-addresses) describes. Redeem has no attempt limit:
-a 256-bit secret cannot be guessed.
-
-A deactivated account cannot ask for a link: the request answers like a
-signed-out one, HTTP 401. Deactivation deletes its unused links, so a link
-sent before it answers 404. Sending a link deletes the account's expired
-links; a refused request or redeem changes nothing. The worker's
-[cleanup](#scheduled-cleanup) deletes every account's expired links.
-Deleting an account deletes its links.
-
-To list verifications:
-
-```sql
-SELECT id, occurred_at, target_user_id
-FROM audit_events
-WHERE action = 'email-verified'
-ORDER BY id DESC;
-```
-
 ## Registration
 
 While an administrator keeps registration open, anyone who can reach amplop
@@ -1559,9 +1500,9 @@ visitors can register now; paused answers `false`.
 `{"status": "requested"}` whatever happens to that email:
 
 - an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a secret, made and stored
-  like an [email verification](#email-verification) link (only its SHA-256
-  hash is saved, in `registration_links`), which expires after 24 hours;
+  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a random secret, which
+  expires after 24 hours; only the secret's SHA-256 hash is saved, in
+  `registration_links`;
 - an email with an account gets a notice instead: someone tried to register
   it, and here is the sign-in page. A deactivated account gets it too, since
   the answer must not depend on the account's state;
@@ -2900,8 +2841,9 @@ every feature of the area, for `server` to mount.
   (which addresses count as one client), `encryption` (stored secrets
   under a rotating key list), `sensitive` (a secret that prints as a
   placeholder and that encoders refuse), `access` (the four levels an
-  operation asks of its caller), `memberid` (a member's ID), or
-  `microtime` (the clock, at the precision PostgreSQL stores).
+  operation asks of its caller), `memberid` (a member's ID), `duration`
+  (durations in words), or `microtime` (the clock, at the precision
+  PostgreSQL stores).
 - A helper that one area alone uses sits in that area's `util/`, a
   package each, named for its rule: `mail/util/msgid` (which msg-ids
   amplop writes, and how References is trimmed, for sync and replies)
@@ -2915,11 +2857,13 @@ every feature of the area, for `server` to mount.
   connection pool, the migrations, audit events, a session's advisory
   lock, and `querylint`, the query files' check), `httpapi`, the HTTP
   kit, and `webapp`.
-- A feature can use another feature through an interface it declares:
-  `emailverification` sends through a `mailer` interface, which
-  `identity.New` fills with `*systememail.Service`. A feature may
-  import another's plain rules directly: `registration` uses
-  `account.ValidatePassword` and `account.User`.
+- A feature uses another feature through its `*Service`, or through an
+  interface it declares: `emailverification` sends through the
+  `*systememail.Service` that `identity.New` hands it, and `registration`
+  and `passwordreset` through their own `mailer`, which `identity.New`
+  fills with a `*systememail.Service`. A feature may import another's
+  plain rules directly: `registration` uses `account.ValidatePassword`
+  and `account.User`.
 - `account` holds what the identity features share about one account:
   `User`, `Role`, the stored credentials and their check, and the
   password rule. `members`, `setup`, and `recovery` are features of their
@@ -2974,7 +2918,7 @@ every feature of the area, for `server` to mount.
   call features through their `Services`, which the area's own package
   fills in `New`, each with a feature's `*Service`, e.g.
   `*recovery.Service`, or an interface the jobs package declares, e.g.
-  for `emailverification.Cleanup`.
+  for `registration.Cleanup`.
   Each `Client` saves workflows inside a storage transaction, from
   `recover-admin`, a request, or a worker's own steps:
   `identityjobs.Client` implements `identitystore.Jobs`, and
@@ -3120,19 +3064,20 @@ resumes at the first step without one. The rules every job follows:
 To add work to the [scheduled cleanup](#scheduled-cleanup), e.g. expired
 rows of a new table, as password reset's links and attempts were added:
 
-1. The feature: a `Cleanup` type whose `DeleteExpired(ctx)` deletes one
+1. The feature: a method on the feature's `Service` that deletes one
    batch and returns how many and whether more may remain, as
-   `internal/identity/emailverification/cleanup.go` does.
+   `emailverification.Service.DeleteExpiredLinks` does.
 2. The area's database package: a query deleting up to a batch of
    expired rows with `FOR UPDATE SKIP LOCKED`, and its `DB` method,
    tested against PostgreSQL with a row another transaction holds, which
    it skips without waiting, as `DeleteExpiredEmailVerificationLinks` is.
-3. The area's jobs package: a field in `Services`, and one `AddCleanup`
-   call in the feature's file, called from `Register`, as
-   `identityjobs/emailverification.go` has, with a name that stays fixed
-   and an interval, hourly or daily, with the reason for it.
+3. The area's jobs package: a field in `Services` for the feature's
+   `*Service`, and one `AddCleanup` call in the feature's file, called
+   from `Register`, as `identityjobs/emailverification.go` has, with a
+   name that stays fixed and an interval, hourly or daily, with the
+   reason for it.
 4. The area's own package, e.g. `internal/identity/identity.go`: set the
-   field to the feature's `Cleanup` in `New`.
+   field to the feature's service in `New`.
    Test its run in a [server test](#server-tests) that fires the
    schedule, as `TestWorkerClock` does.
 

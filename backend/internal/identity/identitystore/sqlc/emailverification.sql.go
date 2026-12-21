@@ -24,28 +24,14 @@ type DeleteExpiredEmailVerificationLinkBatchParams struct {
 }
 
 // The cleanup job deletes every user's expired links, a batch at a time.
-// Rows a user's request or redeem holds are left for a later batch instead
-// of waited for, so the two cannot deadlock.
+// Rows a user's redeem or deactivation holds are left for a later batch
+// instead of waited for, so the two cannot deadlock.
 func (q *Queries) DeleteExpiredEmailVerificationLinkBatch(ctx context.Context, arg DeleteExpiredEmailVerificationLinkBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredEmailVerificationLinkBatch, arg.ExpiredBy, arg.BatchSize)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteExpiredEmailVerificationLinks = `-- name: DeleteExpiredEmailVerificationLinks :exec
-DELETE FROM email_verification_links WHERE user_id = $1 AND expires_at <= $2
-`
-
-type DeleteExpiredEmailVerificationLinksParams struct {
-	UserID    int64
-	ExpiredBy time.Time
-}
-
-func (q *Queries) DeleteExpiredEmailVerificationLinks(ctx context.Context, arg DeleteExpiredEmailVerificationLinksParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredEmailVerificationLinks, arg.UserID, arg.ExpiredBy)
-	return err
 }
 
 const deleteUserEmailVerificationLinks = `-- name: DeleteUserEmailVerificationLinks :exec
@@ -103,27 +89,6 @@ func (q *Queries) ListEmailVerificationLinkTimes(ctx context.Context, userID int
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockEmailVerificationUser = `-- name: LockEmailVerificationUser :one
-SELECT email, email_verified_at, (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockEmailVerificationUserRow struct {
-	Email           string
-	EmailVerifiedAt *time.Time
-	Deactivated     bool
-}
-
-// Serializes a user's link requests and redeems, so the throttle counts every
-// link and a link verifies once, and reads whether a deactivation committed
-// first.
-func (q *Queries) LockEmailVerificationUser(ctx context.Context, userID int64) (LockEmailVerificationUserRow, error) {
-	row := q.db.QueryRow(ctx, lockEmailVerificationUser, userID)
-	var i LockEmailVerificationUserRow
-	err := row.Scan(&i.Email, &i.EmailVerifiedAt, &i.Deactivated)
-	return i, err
 }
 
 const readEmailVerificationLink = `-- name: ReadEmailVerificationLink :one

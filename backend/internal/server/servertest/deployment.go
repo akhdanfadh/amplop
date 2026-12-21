@@ -34,10 +34,10 @@ import (
 // "with users" template's saved secrets and links stay valid in every
 // test.
 const (
-	// publicURL is where members would open amplop: links in emails start
+	// PublicURL is where members would open amplop: links in emails start
 	// with it, and Google sends a browser back to it. Tests reach a copy at
 	// [Copy.URL] instead.
-	publicURL      = "https://mail.example.com"
+	PublicURL      = "https://mail.example.com"
 	encryptionKeys = "1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 )
 
@@ -162,7 +162,7 @@ func NewDeployment(t testing.TB, options Options) *Deployment {
 	if options.Gmail != nil {
 		seed := *options.Gmail
 		client := googleClient
-		client.RedirectURIs = []string{mailapi.GoogleCallbackURL(mustParse(publicURL))}
+		client.RedirectURIs = []string{mailapi.GoogleCallbackURL(mustParse(PublicURL))}
 		seed.Clients = append([]googleemulator.Client{client}, seed.Clients...)
 		d.Gmail = googleemulator.Start(t, seed)
 	}
@@ -240,7 +240,7 @@ func copyConfig(dbURL string, gmail *googleemulator.Emulator, prefix, bucket str
 	env := map[string]string{
 		"AMPLOP_DATABASE_URL":         postgrestest.Address(dbURL),
 		"AMPLOP_DATABASE_PASSWORD":    postgrestest.Password(),
-		"AMPLOP_PUBLIC_URL":           publicURL,
+		"AMPLOP_PUBLIC_URL":           PublicURL,
 		"AMPLOP_ENCRYPTION_KEYS":      encryptionKeys,
 		"AMPLOP_MEILISEARCH_URL":      systems.searchURL,
 		"AMPLOP_MEILISEARCH_KEY":      systems.searchKey,

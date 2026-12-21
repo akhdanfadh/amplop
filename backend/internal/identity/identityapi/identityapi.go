@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"time"
 
+	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/microtime"
 )
 
@@ -33,7 +35,7 @@ const (
 // no request calls them, e.g. in a test of one feature's operations:
 // registering an operation calls none of them.
 type Services struct {
-	EmailVerification       emailVerificationService
+	EmailVerification       *emailverification.Service
 	Members                 *members.Service
 	SystemEmail             *systememail.Service
 	Registration            registrationService
@@ -88,7 +90,7 @@ func addTags(api *httpapi.API) {
 	api.AddTag(tagSetup, "Create the first administrator of a new instance.")
 	api.AddTag(tagSessions, "Sign in and out, and see or end the signed-in account's sessions.")
 	api.AddTag(tagTwoFactor, "Enroll an authenticator, replace backup codes, or turn two-factor authentication off.")
-	api.AddTag(tagEmailVerification, "Verify the signed-in account's email address with an emailed link.")
+	api.AddTag(tagEmailVerification, "Verify the signed-in account's email address with an emailed link. A link is sent only when the account asks.")
 	api.AddTag(tagPasswordReset, "Set a forgotten password with an emailed link.")
 	api.AddTag(tagRegistration, "Open or close registration, and create member accounts with emailed links.")
 	api.AddTag(tagMembers, "List, deactivate, and reactivate accounts. Administrators only.")
@@ -98,7 +100,7 @@ func addTags(api *httpapi.API) {
 // accessOverview returns the API overview's paragraph on who may call what.
 func accessOverview() string {
 	return `An administrator without two-factor authentication gets a session that lasts
-` + httpapi.Span(session.EnrollmentSessionLifetime) + ` and can only set it up: Get Current Session, Sign Out, Get
+` + duration.Words(session.EnrollmentSessionLifetime) + ` and can only set it up: Get Current Session, Sign Out, Get
 Two-Factor Status, Start Two-Factor Enrollment, Check Two-Factor Enrollment
 Code, Show Waiting Backup Codes, Finish Two-Factor Enrollment, and Cancel
 Two-Factor Enrollment. Every other operation that needs a session answers 403

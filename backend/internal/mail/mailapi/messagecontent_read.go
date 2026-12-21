@@ -11,6 +11,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/duration"
 )
 
 // messageContent is what the view of a message shows.
@@ -57,7 +58,7 @@ func registerMessageContentRead(api *httpapi.API, handler messageContentHandler)
 		Summary:     "Get Message Content",
 		Tags:        []string{tagMessages},
 		Description: "Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. " +
-			"Content not stored yet, e.g. of a message older than the " + httpapi.Span(mailsync.Window) + " kept in the background, is fetched from the mail provider first, which can take a few seconds.",
+			"Content not stored yet, e.g. of a message older than the " + duration.Words(mailsync.Window) + " kept in the background, is fetched from the mail provider first, which can take a few seconds.",
 		Responses: messageContentResponses(api, messagecontent.ErrMessageNotFound),
 	}, handler.handleGetMessageContent)
 }

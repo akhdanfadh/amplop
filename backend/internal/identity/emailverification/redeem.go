@@ -35,9 +35,9 @@ type RedeemChange struct {
 //
 // DESIGN: Redeem has no throttle. The secret has 256 random bits, so guessing
 // one is hopeless however fast the guesses come.
-func (s *Service) Redeem(ctx context.Context, secret string) error {
+func (s *Service) Redeem(ctx context.Context, secret sensitive.Text) error {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(sensitive.NewText(secret))
+	hash, err := randomsecret.Hash(secret)
 	if err != nil {
 		return ErrLinkInvalid
 	}
@@ -50,6 +50,9 @@ func (s *Service) Redeem(ctx context.Context, secret string) error {
 		if !state.Link.ExpiresAt.After(now) || state.Link.Email != state.Email {
 			return RedeemChange{}, ErrLinkInvalid
 		}
+		// Verifying deletes the account's links, so only an account marked
+		// verified some other way, e.g. in the database, still has one. It
+		// keeps its verified time and gets no second event.
 		if state.Verified {
 			return RedeemChange{}, nil
 		}

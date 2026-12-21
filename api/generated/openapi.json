@@ -5504,7 +5504,7 @@
                 }
               }
             },
-            "description": "The link is unknown, used, expired, or was sent to an address the account no longer has.",
+            "description": "The link is unknown, used, expired, was sent to an address the account no longer has, or belongs to a deactivated account.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
@@ -11850,7 +11850,7 @@
       "name": "Two-Factor Authentication"
     },
     {
-      "description": "Verify the signed-in account's email address with an emailed link.",
+      "description": "Verify the signed-in account's email address with an emailed link. A link is sent only when the account asks.",
       "name": "Email Verification"
     },
     {

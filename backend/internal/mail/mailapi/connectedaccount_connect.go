@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -28,7 +29,7 @@ type authorization struct {
 func (authorization) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	s.Properties["url"].Description = fmt.Sprintf(
 		"Google's consent page. Open it in the same browser tab; Google then sends the browser back to amplop, which ends on the web app's /connected-accounts page with an outcome. The address works once, for %s, and only for this session.",
-		httpapi.Span(connectedaccount.StateLifetime))
+		duration.Words(connectedaccount.StateLifetime))
 	return s
 }
 
@@ -41,7 +42,7 @@ func registerGmailConnect(api *httpapi.API, handler connectedAccountHandler) {
 		Tags:        []string{tagConnectedAccounts},
 		Description: "Starts connecting a Gmail account: returns the address of Google's consent page. " +
 			fmt.Sprintf("At most %d connections or reconnections may be unfinished at once; each counts for %s unless finished.",
-				connectedaccount.MaxUnfinishedStarts, httpapi.Span(connectedaccount.StateLifetime)),
+				connectedaccount.MaxUnfinishedStarts, duration.Words(connectedaccount.StateLifetime)),
 		Responses: connectStartResponses(api),
 	}, handler.handleConnectGmail)
 }

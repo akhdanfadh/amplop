@@ -17,6 +17,8 @@ import (
 
 const systemEmailPath = "/system-email"
 
+const emailNotSentType = httpapi.ProblemPrefix + "email-not-sent"
+
 type systemEmailHandler struct {
 	service *systememail.Service
 }
@@ -27,6 +29,12 @@ func registerSystemEmail(api *httpapi.API, service *systememail.Service) {
 	registerSystemEmailSettings(api, handler)
 	registerSystemEmailSave(api, handler)
 	registerSystemEmailTestMessage(api, handler)
+}
+
+// emailNotSentProblem returns the 502 problem for a system email that failed
+// to send.
+func emailNotSentProblem() *httpapi.Problem {
+	return httpapi.NewProblem(http.StatusBadGateway, emailNotSentType, "Email not sent", "The email could not be sent. Try again later.")
 }
 
 type systemEmail struct {

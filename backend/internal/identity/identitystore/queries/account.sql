@@ -24,6 +24,11 @@ WHERE email = @email;
 -- now and keep it so until commit, e.g. a role checked before a recovery.
 SELECT id, email, role, deactivated_at FROM users WHERE id = @user_id FOR UPDATE;
 
+-- name: ReadUserEmailVerified :one
+-- Whether the account's address is verified. Run after LockUser, as its
+-- own statement, so it reads the row as the lock holds it.
+SELECT (email_verified_at IS NOT NULL)::boolean AS verified FROM users WHERE id = @user_id;
+
 -- name: LockSignInUser :one
 -- Compare password proof with the current hash while recovery shares this lock,
 -- and see a deactivation that committed while the password was checked.

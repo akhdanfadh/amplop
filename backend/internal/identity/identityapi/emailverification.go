@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -12,32 +13,23 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 )
 
-type emailVerificationService interface {
-	Request(ctx context.Context, userID int64) (string, error)
-	Redeem(ctx context.Context, secret string) error
-}
-
 type emailVerificationHandler struct {
-	service emailVerificationService
+	service *emailverification.Service
 }
 
-func registerEmailVerification(api *httpapi.API, service emailVerificationService) {
+func registerEmailVerification(api *httpapi.API, service *emailverification.Service) {
 	handler := emailVerificationHandler{service: service}
 
 	registerEmailVerificationRequest(api, handler)
 	registerEmailVerificationRedeem(api, handler)
 }
 
-// ========================
-// Email verification request
-// ========================
-
 const (
 	emailAlreadyVerifiedType       = httpapi.ProblemPrefix + "email-already-verified"
 	emailVerificationThrottledType = httpapi.ProblemPrefix + "email-verification-throttled"
-	emailNotSentType               = httpapi.ProblemPrefix + "email-not-sent"
 )
 
 type sentEmailVerification struct {
@@ -51,15 +43,17 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 		Path:        "/account/email-verification",
 		Summary:     "Send Verification Link",
 		Tags:        []string{tagEmailVerification},
-		Description: "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. " +
-			"At most 3 links are sent in 15 minutes and 10 in 24 hours.",
+		Description: fmt.Sprintf("Emails the signed-in account a link that verifies its email address. The link expires in %s, and every unexpired link works until one is used. "+
+			"At most %d links are sent in %s and %d in %s.",
+			duration.Words(emailverification.LinkLifetime),
+			emailverification.MaxBurstLinks, duration.Words(emailverification.BurstWindow),
+			emailverification.MaxDailyLinks, duration.Words(emailverification.DailyWindow)),
 		Responses: emailVerificationRequestResponses(api),
 	}, handler.handleRequestEmailVerification)
 }
 
 func (h emailVerificationHandler) handleRequestEmailVerification(ctx context.Context, _ *struct{}) (*httpapi.Output[sentEmailVerification], error) {
-	user := currentFrom(ctx).Identity.User
-	address, err := h.service.Request(ctx, user.ID.Int64())
+	address, err := h.service.Request(ctx, currentFrom(ctx).Identity.User.ID)
 	if err != nil {
 		return nil, emailVerificationRequestProblem(err)
 	}
@@ -105,20 +99,10 @@ func emailVerificationRequestProblem(err error) error {
 	return err
 }
 
-// emailNotSentProblem returns the 502 problem for a system email that failed
-// to send.
-func emailNotSentProblem() *httpapi.Problem {
-	return httpapi.NewProblem(http.StatusBadGateway, emailNotSentType, "Email not sent", "The email could not be sent. Try again later.")
-}
-
-// ========================
-// Email verification redeem
-// ========================
-
 const emailVerificationLinkInvalidType = httpapi.ProblemPrefix + "email-verification-link-invalid"
 
 type emailVerificationSecret struct {
-	Secret string `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
+	Secret httpapi.SecretText `json:"secret" writeOnly:"true" doc:"The secret= value after # in the emailed link."`
 }
 
 // emailVerificationStatus is the result of redeeming a link.
@@ -143,7 +127,7 @@ func registerEmailVerificationRedeem(api *httpapi.API, handler emailVerification
 }
 
 func (h emailVerificationHandler) handleRedeemEmailVerification(ctx context.Context, in *struct{ Body emailVerificationSecret }) (*httpapi.Output[emailVerificationResult], error) {
-	if err := h.service.Redeem(ctx, in.Body.Secret); err != nil {
+	if err := h.service.Redeem(ctx, in.Body.Secret.Text); err != nil {
 		return nil, emailVerificationRedeemProblem(err)
 	}
 	return httpapi.Data(emailVerificationResult{Status: emailVerificationVerified}), nil
@@ -153,7 +137,7 @@ func emailVerificationRedeemResponses(api *httpapi.API) map[string]*huma.Respons
 	responses := api.ProblemResponses(http.StatusNotFound)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
-	notFound.Description = "The link is unknown, used, expired, or was sent to an address the account no longer has."
+	notFound.Description = "The link is unknown, used, expired, was sent to an address the account no longer has, or belongs to a deactivated account."
 	notFound.Content[httpapi.ProblemContentType].Example = emailVerificationRedeemProblem(emailverification.ErrLinkInvalid)
 	return responses
 }

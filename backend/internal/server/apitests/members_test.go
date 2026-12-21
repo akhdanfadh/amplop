@@ -504,16 +504,6 @@ func changeMember(t *testing.T, api *servertest.Copy, client *http.Client, id in
 	return sendRequest(t, client, changeRequest(t, api, id, action))
 }
 
-// sendInto returns an operation for [postgrestest.Blocked] that sends
-// request with client and keeps the answer in got, to read once the
-// operation ended.
-func sendInto(got *awayAnswer, client *http.Client, request *http.Request) func() error {
-	return func() error {
-		*got = <-sendAway(client, request)
-		return got.err
-	}
-}
-
 // saveSignInRows saves, at the deployment's time, what no request of these
 // tests makes: for the template's member a confirmed authenticator with a
 // backup code and an attempt at a code, and for every account an
