@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/server/servertest"
 )
 
@@ -89,6 +90,53 @@ func TestContractAllowedActions(t *testing.T) {
 		assert.NotEmpty(t, actions.Value.Items.Value.Enum, "%s lists allowedActions without their values", name)
 	}
 	assert.NotZero(t, lists, "no schema has allowedActions: the test reads the contract wrongly")
+}
+
+// publicOperations are the operations anyone may call, by operation ID,
+// each with the security it lists: none, or for signing in with a code,
+// the cookie of the challenge the password step started.
+var publicOperations = map[string][]string{
+	"getHealth":                {},
+	"getSetupStatus":           {},
+	"createFirstAdmin":         {},
+	"createSession":            {},
+	"createSessionWithCode":    {"challengeCookie"},
+	"getRegistration":          {},
+	"requestRegistrationLink":  {},
+	"redeemRegistrationLink":   {},
+	"requestPasswordResetLink": {},
+	"redeemPasswordResetLink":  {},
+	"redeemEmailVerification":  {},
+}
+
+// Every operation but [publicOperations] lists the session cookie as its
+// one security scheme, so a client knows to sign in first; each public one
+// lists what it does. An operation registered public by mistake, or a
+// public one registered signed-in, shows here, whatever its tests call it
+// as.
+func TestContractSession(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	public := map[string]bool{}
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			schemes := []string{}
+			if op.Security != nil {
+				for _, requirement := range *op.Security {
+					schemes = append(schemes, slices.Sorted(maps.Keys(requirement))...)
+				}
+			}
+			want, ok := publicOperations[op.OperationID]
+			if !ok {
+				want = []string{httpapi.SessionScheme}
+			}
+			public[op.OperationID] = ok
+			assert.Equal(t, want, schemes, "%s (%s %s)", op.OperationID, method, path)
+		}
+	}
+	for id := range publicOperations {
+		assert.True(t, public[id], "%s is no operation of the contract", id)
+	}
 }
 
 // memberWords are the words amplop's contract and code call a member by.
