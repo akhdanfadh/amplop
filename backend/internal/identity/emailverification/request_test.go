@@ -122,23 +122,10 @@ func TestRequestUnderLimit(t *testing.T) {
 	}
 }
 
-// Deleting expired links must not lower the throttle's count.
+// The cleanup deletes only expired links, so a link must live at least as
+// long as the longest limit counts it.
 func TestLinkLifetimeCoversThrottle(t *testing.T) {
 	assert.GreaterOrEqual(t, linkLifetime, longLimit.Window)
-}
-
-// A request deletes the user's expired links and keeps live ones and other
-// users' links.
-func TestRequestCleanup(t *testing.T) {
-	storage, mailer := unverified(), &fakeMailer{}
-	live, expired, others := sentLink(testUserID, time.Hour), sentLink(testUserID, 24*time.Hour), sentLink(8, 48*time.Hour)
-	storage.links = []Link{live, expired, others}
-
-	_, err := testService(storage, mailer).Request(t.Context(), testUserID)
-	require.NoError(t, err)
-
-	require.Len(t, storage.links, 3)
-	assert.Equal(t, []Link{live, others}, storage.links[:2])
 }
 
 // A failed send is returned, and the link stays saved: it counts toward the

@@ -38,11 +38,9 @@ type RequestState struct {
 	LinksCreatedAt []time.Time // creation times of the user's saved links
 }
 
-// RequestChange is the [Link] to save and the cutoff for deleting the user's
-// expired links.
+// RequestChange is the [Link] to save.
 type RequestChange struct {
-	Link      Link
-	ExpiredBy time.Time
+	Link Link
 }
 
 // Request saves a verification link for userID's current address and emails
@@ -69,9 +67,7 @@ func (s *Service) Request(ctx context.Context, userID int64) (string, error) {
 			return RequestChange{}, systememail.ErrNotConfigured
 		}
 		link = Link{TokenHash: hash, UserID: userID, Email: state.Email, CreatedAt: now, ExpiresAt: now.Add(linkLifetime)}
-		// Expired links have also left the throttle's longest window, because
-		// linkLifetime is at least longLimit.Window, so deleting them loses no count.
-		return RequestChange{Link: link, ExpiredBy: now}, nil
+		return RequestChange{Link: link}, nil
 	})
 	if err != nil {
 		return "", err

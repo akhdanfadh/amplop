@@ -25,9 +25,8 @@ type Link struct {
 // Storage keeps verification links and the users' verified state.
 type Storage interface {
 	// RequestEmailVerification locks the user, reads their [RequestState], and
-	// calls create. If create succeeds, it deletes the user's links expiring at
-	// or before [RequestChange.ExpiredBy] and saves [RequestChange.Link] as the
-	// user's, all in one transaction. A missing or deactivated user returns
+	// calls create. If create succeeds, it saves [RequestChange.Link] as the
+	// user's, in the same transaction. A missing or deactivated user returns
 	// account.ErrUserNotFound. An error from create rolls back and is
 	// returned unchanged.
 	RequestEmailVerification(ctx context.Context, userID int64, create func(RequestState) (RequestChange, error)) error

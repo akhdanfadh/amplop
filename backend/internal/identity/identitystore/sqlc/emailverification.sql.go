@@ -24,28 +24,14 @@ type DeleteExpiredEmailVerificationLinkBatchParams struct {
 }
 
 // The cleanup job deletes every user's expired links, a batch at a time.
-// Rows a user's request or redeem holds are left for a later batch instead
-// of waited for, so the two cannot deadlock.
+// Rows a user's redeem or deactivation holds are left for a later batch
+// instead of waited for, so the two cannot deadlock.
 func (q *Queries) DeleteExpiredEmailVerificationLinkBatch(ctx context.Context, arg DeleteExpiredEmailVerificationLinkBatchParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredEmailVerificationLinkBatch, arg.ExpiredBy, arg.BatchSize)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteExpiredEmailVerificationLinks = `-- name: DeleteExpiredEmailVerificationLinks :exec
-DELETE FROM email_verification_links WHERE user_id = $1 AND expires_at <= $2
-`
-
-type DeleteExpiredEmailVerificationLinksParams struct {
-	UserID    int64
-	ExpiredBy time.Time
-}
-
-func (q *Queries) DeleteExpiredEmailVerificationLinks(ctx context.Context, arg DeleteExpiredEmailVerificationLinksParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredEmailVerificationLinks, arg.UserID, arg.ExpiredBy)
-	return err
 }
 
 const deleteUserEmailVerificationLinks = `-- name: DeleteUserEmailVerificationLinks :exec

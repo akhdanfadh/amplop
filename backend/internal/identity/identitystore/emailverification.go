@@ -52,16 +52,9 @@ func (db *DB) RequestEmailVerification(ctx context.Context, userID int64, create
 			return err
 		}
 
-		// 4. Delete the user's expired links.
-		if err := queries.DeleteExpiredEmailVerificationLinks(ctx, sqlc.DeleteExpiredEmailVerificationLinksParams{
-			UserID: userID, ExpiredBy: change.ExpiredBy,
-		}); err != nil {
-			return fmt.Errorf("delete expired email verification links: %w", err)
-		}
-		link := change.Link
-
-		// 5. Save the link. The locked user owns it, whatever create put in
+		// 4. Save the link. The locked user owns it, whatever create put in
 		// it.
+		link := change.Link
 		if err := queries.InsertEmailVerificationLink(ctx, sqlc.InsertEmailVerificationLinkParams{
 			TokenHash: link.TokenHash[:],
 			UserID:    userID,

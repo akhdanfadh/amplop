@@ -78,16 +78,16 @@ func savedVerificationLinks(t *testing.T, conn *pgx.Conn) []emailverification.Li
 }
 
 // verificationRequestRecording returns a create function that records the state it reads
-// and saves link, deleting links that expired by [verificationNow].
+// and saves link.
 func verificationRequestRecording(seen *emailverification.RequestState, link emailverification.Link) func(emailverification.RequestState) (emailverification.RequestChange, error) {
 	return func(state emailverification.RequestState) (emailverification.RequestChange, error) {
 		*seen = state
-		return emailverification.RequestChange{Link: link, ExpiredBy: verificationNow}, nil
+		return emailverification.RequestChange{Link: link}, nil
 	}
 }
 
-// A request reads the user's state, deletes only their expired links, and
-// saves the new one.
+// A request reads the user's state and saves the new link, keeping the
+// others.
 func TestEmailVerificationRequest(t *testing.T) {
 	db, conn := setupStorage(t)
 	user := verificationUser(t, conn, "user@example.com")
@@ -108,7 +108,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	assert.False(t, seen.Verified)
 	assert.True(t, seen.MailConfigured)
 	assert.ElementsMatch(t, []time.Time{expired.CreatedAt, live.CreatedAt}, utcTimes(seen.LinksCreatedAt))
-	assert.Equal(t, []emailverification.Link{othersExpired, live, added}, savedVerificationLinks(t, conn))
+	assert.Equal(t, []emailverification.Link{othersExpired, expired, live, added}, savedVerificationLinks(t, conn))
 }
 
 func TestEmailVerificationRequestState(t *testing.T) {
@@ -126,7 +126,7 @@ func TestEmailVerificationRequestState(t *testing.T) {
 	assert.Empty(t, seen.LinksCreatedAt)
 }
 
-// A refused request changes nothing, not even expired links.
+// A refused request changes nothing.
 func TestEmailVerificationRequestRefused(t *testing.T) {
 	db, conn := setupStorage(t)
 	user := verificationUser(t, conn, "user@example.com")
@@ -165,7 +165,7 @@ func TestEmailVerificationRequestSerializes(t *testing.T) {
 	// Given a first request holding the user's lock.
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
 		return db.RequestEmailVerification(t.Context(), user, func(emailverification.RequestState) (emailverification.RequestChange, error) {
-			return emailverification.RequestChange{Link: first, ExpiredBy: verificationNow}, pause()
+			return emailverification.RequestChange{Link: first}, pause()
 		})
 	})
 

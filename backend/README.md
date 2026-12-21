@@ -216,18 +216,16 @@ data about someone who may not be a member: an email address, or the
 address prefix of whoever asked. Runs go hourly for their number. The
 other rows hold no one else's data and wait up to a day. The hour of
 grace covers a worker clock running ahead of the API's, which checks
-expiry and limits with its own clock. Registration and password reset
-requests no longer delete these rows themselves; a user's own expired
-verification links still go when they ask for a new one. A cleanup
-deletes up to 1,000 rows per step until a step finds fewer, and stops
-after 100 steps; anything left waits for its next run. Rows a request is
-using are skipped, not waited for. A cleanup that fails logs `cleanup
-failed` and ends its own run in error; the others are not affected, and
-its next run tries again. No cleanup makes up for runs missed while the
-worker was down. Deleting is tidying, not protection: redeeming refuses
-an expired link whether or not its row is still there. While the worker
-is down, expired rows, which hold a token hash and an email address,
-simply stay longer.
+expiry and limits with its own clock. No request deletes these rows
+itself. A cleanup deletes up to 1,000 rows per step until a step finds
+fewer, and stops after 100 steps; anything left waits for its next run.
+Rows a request is using are skipped, not waited for. A cleanup that
+fails logs `cleanup failed` and ends its own run in error; the others
+are not affected, and its next run tries again. No cleanup makes up for
+runs missed while the worker was down. Deleting is tidying, not
+protection: redeeming refuses an expired link whether or not its row is
+still there. While the worker is down, expired rows, which hold a token
+hash and an email address, simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -1506,10 +1504,9 @@ a 256-bit secret cannot be guessed.
 
 A deactivated account cannot ask for a link: the request answers like a
 signed-out one, HTTP 401. Deactivation deletes its unused links, so a link
-sent before it answers 404. Sending a link deletes the account's expired
-links; a refused request or redeem changes nothing. The worker's
-[cleanup](#scheduled-cleanup) deletes every account's expired links.
-Deleting an account deletes its links.
+sent before it answers 404. A refused request or redeem changes nothing.
+The worker's [cleanup](#scheduled-cleanup) deletes every account's expired
+links. Deleting an account deletes its links.
 
 To list verifications:
 

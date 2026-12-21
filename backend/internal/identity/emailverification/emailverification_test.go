@@ -42,13 +42,7 @@ func (m *memoryStorage) RequestEmailVerification(_ context.Context, userID int64
 	if err != nil {
 		return err
 	}
-	kept := m.links[:0:0]
-	for _, link := range m.links {
-		if link.UserID != userID || link.ExpiresAt.After(change.ExpiredBy) {
-			kept = append(kept, link)
-		}
-	}
-	m.links = append(kept, change.Link)
+	m.links = append(m.links, change.Link)
 	return nil
 }
 
