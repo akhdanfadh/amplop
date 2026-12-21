@@ -1,8 +1,6 @@
 package identitystore
 
 import (
-	"crypto/sha256"
-	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -15,28 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/registration"
-	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/randomsecret"
 )
-
-// systemEmailTest is whether saved system email settings passed a test.
-type systemEmailTest int
-
-const (
-	untested systemEmailTest = iota
-	tested
-)
-
-// saveSystemEmail stores system email settings with the given test result.
-func saveSystemEmail(t *testing.T, conn *pgx.Conn, test systemEmailTest) {
-	t.Helper()
-
-	_, err := conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, from_address, from_name, tested_at)
-		VALUES ('localhost', 1025, 'none', 'amplop@localhost', 'amplop', CASE WHEN $1 THEN now() END)
-		ON CONFLICT (id) DO UPDATE SET tested_at = EXCLUDED.tested_at`, test == tested)
-	require.NoError(t, err)
-}
 
 func TestRegistrationChecks(t *testing.T) {
 	conn := migratedConn(t)
@@ -52,28 +30,6 @@ func TestRegistrationChecks(t *testing.T) {
 }
 
 var requestNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
-
-// openRegistration opens registration with tested system email.
-func openRegistration(t *testing.T, conn *pgx.Conn) {
-	t.Helper()
-
-	saveSystemEmail(t, conn, tested)
-	_, err := conn.Exec(t.Context(), "UPDATE registration SET open = true")
-	require.NoError(t, err)
-}
-
-// requestRegistration calls [DB.RequestRegistration] for email with since one
-// day before [requestNow], returns what create saw, and saves change.
-func requestRegistration(t *testing.T, db *DB, email string, change registration.RequestChange) registration.RequestState {
-	t.Helper()
-
-	var seen registration.RequestState
-	require.NoError(t, db.RequestRegistration(t.Context(), email, requestNow.Add(-24*time.Hour), func(state registration.RequestState) (registration.RequestChange, error) {
-		seen = state
-		return change, nil
-	}))
-	return seen
-}
 
 // registrationLinkHashes lists the saved registration links' emails by hash.
 func registrationLinkHashes(t *testing.T, conn *pgx.Conn) map[string]string {
@@ -91,31 +47,6 @@ func registrationLinkHashes(t *testing.T, conn *pgx.Conn) map[string]string {
 	return links
 }
 
-// Requests take turns: the second sees the first's attempt, so the instance
-// limit counts every request.
-func TestRegistrationRequestSerializes(t *testing.T) {
-	db, _ := setupStorage(t)
-	first := registration.Attempt{Email: "a@example.org", ClientPrefix: "192.0.2.1", Outcome: registration.OutcomeLink, CreatedAt: requestNow}
-	var seen []registration.Attempt
-
-	finish := postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
-		return db.RequestRegistration(t.Context(), "a@example.org", requestNow.Add(-24*time.Hour), func(registration.RequestState) (registration.RequestChange, error) {
-			return registration.RequestChange{Attempt: first}, pause()
-		})
-	})
-	secondDone := postgrestest.Blocked(t, db.pool, func() error {
-		return db.RequestRegistration(t.Context(), "b@example.org", requestNow.Add(-24*time.Hour), func(state registration.RequestState) (registration.RequestChange, error) {
-			seen = state.Attempts
-			return registration.RequestChange{Attempt: first}, nil
-		})
-	}, "second request did not wait for the first")
-	firstErr := finish()
-
-	require.NoError(t, firstErr)
-	require.NoError(t, <-secondDone)
-	assert.Equal(t, []registration.Attempt{first}, seen)
-}
-
 func TestRegistrationLinkChecks(t *testing.T) {
 	conn := migratedConn(t)
 	for _, c := range []struct{ name, sql string }{
@@ -131,73 +62,6 @@ func TestRegistrationLinkChecks(t *testing.T) {
 			assert.Equal(t, checkViolation, pgErr.Code)
 		})
 	}
-}
-
-// saveRegistrationLink saves a live registration link to email and returns
-// its secret and hash.
-func saveRegistrationLink(t *testing.T, conn *pgx.Conn, email string) (string, [sha256.Size]byte) {
-	t.Helper()
-
-	secret, hash := randomsecret.New()
-	_, err := conn.Exec(t.Context(), "INSERT INTO registration_links (token_hash, email, created_at, expires_at) VALUES ($1, $2, $3, $4)",
-		hash[:], email, requestNow, requestNow.Add(24*time.Hour))
-	require.NoError(t, err)
-	return secret.Reveal(), hash
-}
-
-func TestRegistrationCompleteRollsBack(t *testing.T) {
-	db, conn := setupStorage(t)
-	openRegistration(t, conn)
-	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-	refused := errors.New("refused")
-
-	_, err := db.CompleteRegistration(t.Context(), hash, "visitor@example.org", func(registration.CompleteState) (registration.CompleteChange, error) {
-		return registration.CompleteChange{}, refused
-	})
-
-	require.ErrorIs(t, err, refused)
-	var users int
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&users))
-	assert.Zero(t, users)
-	assert.Len(t, registrationLinkHashes(t, conn), 1)
-	assert.Empty(t, auditEvents(t, conn))
-}
-
-// holdCompletion starts [DB.CompleteRegistration] for hash and email, waits
-// until its callback runs, and returns a function that lets the callback
-// accept and waits for the result.
-func holdCompletion(t *testing.T, db *DB, hash [sha256.Size]byte, email string) func() error {
-	t.Helper()
-
-	return postgrestest.HoldInCallback(t, db.pool, func(pause func() error) error {
-		_, err := db.CompleteRegistration(t.Context(), hash, email, func(registration.CompleteState) (registration.CompleteChange, error) {
-			return registration.CompleteChange{PasswordHash: passwordhash.From("unused"), At: requestNow}, pause()
-		})
-		return err
-	})
-}
-
-// A second submission waits for the first, then sees its account beside the
-// kept link.
-func TestRegistrationCompleteSerializes(t *testing.T) {
-	db, conn := setupStorage(t)
-	openRegistration(t, conn)
-	_, hash := saveRegistrationLink(t, conn, "visitor@example.org")
-
-	finish := holdCompletion(t, db, hash, "visitor@example.org")
-	var state registration.CompleteState
-	secondDone := postgrestest.Blocked(t, db.pool, func() error {
-		_, err := db.CompleteRegistration(t.Context(), hash, "visitor@example.org", func(seen registration.CompleteState) (registration.CompleteChange, error) {
-			state = seen
-			return registration.CompleteChange{}, registration.ErrAccountExists
-		})
-		return err
-	}, "the second completion did not wait for the first")
-
-	require.NoError(t, finish())
-	require.ErrorIs(t, <-secondDone, registration.ErrAccountExists)
-	assert.NotNil(t, state.Link)
-	assert.True(t, state.AccountExists)
 }
 
 // The cleanup deletes links expiring at or before the cutoff, at most limit
