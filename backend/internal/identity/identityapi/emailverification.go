@@ -3,6 +3,7 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -12,6 +13,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 )
 
 type emailVerificationHandler struct {
@@ -41,8 +43,11 @@ func registerEmailVerificationRequest(api *httpapi.API, handler emailVerificatio
 		Path:        "/account/email-verification",
 		Summary:     "Send Verification Link",
 		Tags:        []string{tagEmailVerification},
-		Description: "Emails the signed-in account a link that verifies its email address. The link expires in 24 hours, and every unexpired link works until one is used. " +
-			"At most 3 links are sent in 15 minutes and 10 in 24 hours.",
+		Description: fmt.Sprintf("Emails the signed-in account a link that verifies its email address. The link expires in %s, and every unexpired link works until one is used. "+
+			"At most %d links are sent in %s and %d in %s.",
+			duration.Words(emailverification.LinkLifetime),
+			emailverification.MaxBurstLinks, duration.Words(emailverification.BurstWindow),
+			emailverification.MaxDailyLinks, duration.Words(emailverification.DailyWindow)),
 		Responses: emailVerificationRequestResponses(api),
 	}, handler.handleRequestEmailVerification)
 }
@@ -132,7 +137,7 @@ func emailVerificationRedeemResponses(api *httpapi.API) map[string]*huma.Respons
 	responses := api.ProblemResponses(http.StatusNotFound)
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
-	notFound.Description = "The link is unknown, used, expired, or was sent to an address the account no longer has."
+	notFound.Description = "The link is unknown, used, expired, was sent to an address the account no longer has, or belongs to a deactivated account."
 	notFound.Content[httpapi.ProblemContentType].Example = emailVerificationRedeemProblem(emailverification.ErrLinkInvalid)
 	return responses
 }

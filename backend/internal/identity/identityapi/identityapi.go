@@ -90,7 +90,7 @@ func addTags(api *httpapi.API) {
 	api.AddTag(tagSetup, "Create the first administrator of a new instance.")
 	api.AddTag(tagSessions, "Sign in and out, and see or end the signed-in account's sessions.")
 	api.AddTag(tagTwoFactor, "Enroll an authenticator, replace backup codes, or turn two-factor authentication off.")
-	api.AddTag(tagEmailVerification, "Verify the signed-in account's email address with an emailed link.")
+	api.AddTag(tagEmailVerification, "Verify the signed-in account's email address with an emailed link. A link is sent only when the account asks.")
 	api.AddTag(tagPasswordReset, "Set a forgotten password with an emailed link.")
 	api.AddTag(tagRegistration, "Open or close registration, and create member accounts with emailed links.")
 	api.AddTag(tagMembers, "List, deactivate, and reactivate accounts. Administrators only.")

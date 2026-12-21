@@ -1461,62 +1461,6 @@ HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
 and every backup code are removed together; existing sessions stay signed
 in. Administrators receive HTTP 403 and must keep TOTP enabled.
 
-## Email verification
-
-A signed-in account proves it controls its email address by following a
-link amplop emails to it. Nothing sends a link automatically: the user asks
-for one on the web app's Security page. An unverified account signs in and
-works as before; `GET /api/v0/sessions/current` reports `emailVerified`.
-
-`POST /api/v0/account/email-verification` sends a link to the session's own
-account and returns the address it went to. It answers 409
-`email-already-verified`, 409 `system-email-not-configured` before system
-email is saved, or 429 `email-verification-throttled` after 3 links in 15
-minutes or 10 in 24 hours, with `Retry-After`, like the other limits. The
-limit counts the account's saved links, so anything that deletes them, such
-as a redeem, starts it over. The link is saved before the send, so a 502
-`email-not-sent` still counts toward the limit, and an
-[unconfirmed](internal/identity/systememail/sender.go) message may
-arrive and work. A failed send logs the same warning as a test message,
-with `purpose="email verification"`, but without the server's reply,
-which can quote the link. A test message to the same server shows the
-reply, except at sign-in, where it shows only the reply's code.
-
-The link is `AMPLOP_PUBLIC_URL` + `/verify-email#secret=` + a 32-byte random
-secret in unpadded base64url. Browsers never send the part after `#` to a
-server, so the secret stays out of amplop's and its proxy's request logs and
-out of Referer headers. It still sits in the email, in the browser's
-history, and with any service that rewrites links in mail. Only the secret's
-SHA-256 hash is saved, in `email_verification_links`, with the email it was
-sent to. A link expires after 24 hours. Every unexpired link works until one
-is used.
-
-`POST /api/v0/email-verifications/redeem` takes the secret, needs no session,
-and signs no one in. It marks the account verified, records an
-`email-verified` audit event with the account as `target_user_id` and no
-actor, and deletes every link of that account. A link for an account that is
-already verified succeeds without changing its verified time or recording an
-event. An unknown, used, or expired link, or one sent to an address the
-account no longer has, answers 404 `email-verification-link-invalid`. The
-address must match exactly; both are saved lowercased, as
-[Email addresses](#email-addresses) describes. Redeem has no attempt limit:
-a 256-bit secret cannot be guessed.
-
-A deactivated account cannot ask for a link: the request answers like a
-signed-out one, HTTP 401. Deactivation deletes its unused links, so a link
-sent before it answers 404. A refused request or redeem changes nothing.
-The worker's [cleanup](#scheduled-cleanup) deletes every account's expired
-links. Deleting an account deletes its links.
-
-To list verifications:
-
-```sql
-SELECT id, occurred_at, target_user_id
-FROM audit_events
-WHERE action = 'email-verified'
-ORDER BY id DESC;
-```
-
 ## Registration
 
 While an administrator keeps registration open, anyone who can reach amplop
@@ -1556,9 +1500,9 @@ visitors can register now; paused answers `false`.
 `{"status": "requested"}` whatever happens to that email:
 
 - an email without an account gets a link,
-  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a secret, made and stored
-  like an [email verification](#email-verification) link (only its SHA-256
-  hash is saved, in `registration_links`), which expires after 24 hours;
+  `AMPLOP_PUBLIC_URL/register/complete#secret=` + a random secret, which
+  expires after 24 hours; only the secret's SHA-256 hash is saved, in
+  `registration_links`;
 - an email with an account gets a notice instead: someone tried to register
   it, and here is the sign-in page. A deactivated account gets it too, since
   the answer must not depend on the account's state;
