@@ -2,6 +2,7 @@ package mailjobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -487,4 +488,43 @@ func TestSearchRebuildResumes(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close(context.Background())) })
 	assert.Equal(t, 1, runs(t, conn, searchMemberRebuildWorkflow))
+}
+
+// The names and shapes DBOS saves for the search index's jobs outlive the
+// code: a run an older release saved resumes on this one, which reads them
+// back (https://docs.dbos.dev/golang/tutorials/upgrading-workflows). DBOS
+// saves inputs and outputs as JSON unless given another serializer, which
+// amplop is not
+// (https://docs.dbos.dev/golang/reference/workflows-steps#serialization).
+func TestSearchSavedShapes(t *testing.T) {
+	// Given a member's messages and account.
+	message := uuid.MustParse("bfd62c98-8013-4f82-b058-bb9a15f96d6d")
+	encoded := func(value any) string {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		require.NoError(t, err)
+		return string(raw)
+	}
+
+	// When each name and shape is written as DBOS saves it, then it is what
+	// earlier releases saved.
+	assert.Equal(t, "amplop.search-indexing", searchIndexingWorkflow)
+	assert.Equal(t, "amplop.search-account-removal", searchAccountRemovalWorkflow)
+	assert.Equal(t, "amplop.search-rebuild", searchRebuildWorkflow)
+	assert.Equal(t, "amplop.search-rebuild-schedule", searchRebuildScheduleWorkflow)
+	assert.Equal(t, "amplop.search-member-rebuild", searchMemberRebuildWorkflow)
+	assert.Equal(t, "amplop.search-rebuild.nightly", searchRebuildSchedule)
+	assert.Equal(t, "amplop.search", searchQueue)
+	assert.Equal(t, "amplop.search-rebuild", searchRebuildQueue)
+	assert.Equal(t, []string{"index messages", "remove account", "list owners", "rebuild member"},
+		[]string{indexMessagesStep, removeAccountStep, listOwnersStep, rebuildMemberStep})
+	// A member's runs share a partition across releases, or two overlap.
+	assert.Equal(t, "42", searchPartition(42))
+	assert.JSONEq(t, `{"OwnerUserID":42,"MessageIDs":["bfd62c98-8013-4f82-b058-bb9a15f96d6d"]}`,
+		encoded(SearchIndexingInput{OwnerUserID: 42, MessageIDs: []uuid.UUID{message}}))
+	assert.JSONEq(t, `{"OwnerUserID":42,"AccountID":7}`, encoded(SearchAccountRemovalInput{OwnerUserID: 42, AccountID: 7}))
+	assert.JSONEq(t, `{"OwnerUserID":42}`, encoded(searchMemberRebuildInput{OwnerUserID: 42}))
+	assert.JSONEq(t, `{"Messages":3,"Leftovers":1,"Removed":false}`, encoded(search.Rebuilt{Messages: 3, Leftovers: 1}))
+	assert.JSONEq(t, `{"Members":2,"Messages":3,"Leftovers":1,"Removed":1}`,
+		encoded(SearchRebuildOutput{Members: 2, Messages: 3, Leftovers: 1, Removed: 1}))
 }

@@ -40,7 +40,9 @@ func NewRebuild(index Index, storage RebuildStorage, indexer indexing) *Rebuild 
 	return &Rebuild{index: index, storage: storage, indexer: indexer}
 }
 
-// Rebuilt is what one member's rebuild did.
+// Rebuilt is what one member's rebuild did. A job saves it as JSON, so its
+// field names are a saved format: a run an older release left unfinished
+// reads them back.
 type Rebuilt struct {
 	// Messages is how many of the member's messages it wrote.
 	Messages int

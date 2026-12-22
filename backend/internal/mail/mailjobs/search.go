@@ -22,6 +22,16 @@ const (
 	searchAccountRemovalWorkflow = "amplop.search-account-removal"
 )
 
+// The search index's jobs' step names, which DBOS records for each run. A
+// run an older release left unfinished resumes on this one only while they
+// stay the same (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	indexMessagesStep = "index messages"
+	removeAccountStep = "remove account"
+	listOwnersStep    = "list owners"
+	rebuildMemberStep = "rebuild member"
+)
+
 // SearchIndexingInput is the search indexing workflow's input: the
 // messages a transaction changed, by ID, and their member. The steps read
 // the messages when they run, so the input names no mail.
@@ -81,7 +91,7 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 		// runs, so a repeat writes the same or newer.
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, index.Index(stepCtx, input.OwnerUserID, batch)
-		}, append(retries.Options(), dbos.WithStepName("index messages"))...)
+		}, append(retries.Options(), dbos.WithStepName(indexMessagesStep))...)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.WarnContext(ctx, "search indexing failed", "user_id", input.OwnerUserID, "err", err)
@@ -101,7 +111,7 @@ func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAc
 	// nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, index.RemoveAccount(stepCtx, input.OwnerUserID, input.AccountID)
-	}, append(retries.Options(), dbos.WithStepName("remove account"))...)
+	}, append(retries.Options(), dbos.WithStepName(removeAccountStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search account removal failed", "user_id", input.OwnerUserID, "account_id", input.AccountID, "err", err)
 	}
@@ -203,7 +213,7 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		return rebuild.Owners(stepCtx)
-	}, append(retries.Options(), dbos.WithStepName("list owners"))...)
+	}, append(retries.Options(), dbos.WithStepName(listOwnersStep))...)
 	if err != nil {
 		return SearchRebuildOutput{}, err
 	}
@@ -262,7 +272,7 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 	// and the restore steps run.
 	rebuilt, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (search.Rebuilt, error) {
 		return rebuild.Owner(stepCtx, input.OwnerUserID)
-	}, append(retries.Options(), dbos.WithStepName("rebuild member"))...)
+	}, append(retries.Options(), dbos.WithStepName(rebuildMemberStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search member rebuild failed", "user_id", input.OwnerUserID, "err", err)
 	}
