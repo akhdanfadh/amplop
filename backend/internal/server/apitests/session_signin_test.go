@@ -1091,10 +1091,14 @@ func signInRequest(t *testing.T, api *servertest.Copy, email, password string) *
 	return request
 }
 
-// passwordOf returns the password of the template's account with email.
+// passwordOf returns the password of the account with email, the
+// template's or [adminWithoutTOTP]'s.
 func passwordOf(email string) string {
-	if email == servertest.AdminEmail {
+	switch email {
+	case servertest.AdminEmail:
 		return servertest.AdminPassword
+	case firstAdminEmail:
+		return firstAdminPassword
 	}
 	return servertest.MemberPassword
 }
@@ -1108,9 +1112,9 @@ func codeRequest(t *testing.T, api *servertest.Copy, code string) *http.Request 
 	return jsonRequest(t, http.MethodPost, api.URL.JoinPath("/api/v0/sessions/totp").String(), string(body))
 }
 
-// startCodeSignIn proves the password of the template's account with email
-// through api, which has two-factor authentication, so client keeps a
-// challenge, and returns the challenge's secret.
+// startCodeSignIn proves the password of the account with email through
+// api, which has two-factor authentication, so client keeps a challenge,
+// and returns the challenge's secret. [passwordOf] must know the account.
 func startCodeSignIn(t *testing.T, api *servertest.Copy, client *http.Client, email string) string {
 	t.Helper()
 	got := answerOf(t, client, signInRequest(t, api, email, passwordOf(email)))

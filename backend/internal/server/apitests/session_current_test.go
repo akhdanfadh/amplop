@@ -304,10 +304,10 @@ func assertSessionRefused(t *testing.T, got awayAnswer) {
 	assertClearsCookie(t, got.header, sessionCookieName)
 }
 
-// signInAs signs the template's account with email in through api from a
-// new browser, which calls itself userAgent, and returns the browser's
-// client and its session's secret. The account must have no two-factor
-// authentication.
+// signInAs signs the account with email in through api from a new browser,
+// which calls itself userAgent, and returns the browser's client and its
+// session's secret. [passwordOf] must know the account, which must have no
+// two-factor authentication.
 func signInAs(t *testing.T, api *servertest.Copy, email, userAgent string) (*http.Client, string) {
 	t.Helper()
 	client := servertest.NewClient(t)

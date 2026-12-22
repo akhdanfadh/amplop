@@ -74,6 +74,8 @@ func TestSetupFirstAdmin(t *testing.T) {
 	// The clock moves away from the real time, so a session counted from
 	// the real time would show.
 	deployment.Clock.Advance(time.Hour)
+	// Someone tried to sign in from this client before there was an account.
+	saveSignInFailures(t, deployment, "someone@example.org", visitorClient, 1, deployment.Clock.Now())
 	const userAgent = "the setup browser"
 
 	request := setupRequest(t, api, setupToken, "First@Example.COM", setupPassword)
@@ -122,21 +124,31 @@ func TestSetupFirstAdmin(t *testing.T) {
 
 // A setup that fails once the administrator is saved, in the first
 // sign-in or in giving back its attempt, answers a server error, and the
-// administrator then signs in as usual.
+// administrator then signs in as usual. One who turned on two-factor
+// authentication in that moment gets no session without a code.
 func TestSetupFirstSignInFailed(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, table, event string }{
-		{"session refused", "sessions", "INSERT"},
-		{"attempt not given back", "sign_in_attempts", "DELETE"},
+	const refuse = "BEGIN RAISE EXCEPTION 'write refused'; END"
+	for _, c := range []struct {
+		name string
+		// table and event are the write that runs function, at moment.
+		table, moment, event, function string
+		// next is the body of the administrator's next sign-in.
+		next string
+	}{
+		{"session refused", "sessions", "BEFORE", "INSERT", refuse, signInCompleteBody},
+		{"attempt not given back", "sign_in_attempts", "BEFORE", "DELETE", refuse, signInCompleteBody},
+		{"two-factor turned on meanwhile", "users", "AFTER", "INSERT", `BEGIN
+			INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at)
+			VALUES (NEW.id, '1', 'ciphertext', NEW.created_at, NEW.created_at); RETURN NULL; END`, signInCodeBody},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
 			api := deployment.StartCopy(t, withSetupToken)
 			_, err := deployment.DB.Exec(t.Context(), `
-				CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
-				$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;
-				CREATE TRIGGER refuse_write BEFORE `+c.event+` ON `+c.table+` FOR EACH ROW EXECUTE FUNCTION refuse_write();`)
+				CREATE FUNCTION interfere() RETURNS trigger LANGUAGE plpgsql AS $$ `+c.function+` $$;
+				CREATE TRIGGER interfere `+c.moment+` `+c.event+` ON `+c.table+` FOR EACH ROW EXECUTE FUNCTION interfere();`)
 			require.NoError(t, err)
 
 			request := servertest.ExpectStatus(setupRequest(t, api, setupToken, setupEmail, setupPassword), http.StatusInternalServerError)
@@ -152,10 +164,11 @@ func TestSetupFirstSignInFailed(t *testing.T) {
 			var role string
 			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT role FROM users WHERE email = $1", setupEmail).Scan(&role))
 			assert.Equal(t, "admin", role)
-			_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON "+c.table)
+			_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER interfere ON "+c.table)
 			require.NoError(t, err)
 			status, body := postSignIn(t, api, servertest.NewClient(t), setupEmail, setupPassword)
-			assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			assert.JSONEq(t, c.next, string(body))
 		})
 	}
 }
