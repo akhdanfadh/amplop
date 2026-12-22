@@ -10,8 +10,8 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// SearchStorage reads what a search shows, and where it looks.
-type SearchStorage interface {
+// Storage is what search reads of the mail database.
+type Storage interface {
 	// OwnsAccount reports whether member owner has connected account
 	// accountID.
 	OwnsAccount(ctx context.Context, owner memberid.ID, accountID int64) (bool, error)
@@ -28,17 +28,11 @@ type SearchStorage interface {
 	// conversation, in any order. An ID owner has no such message with,
 	// e.g. one deleted since, or a draft alone in its thread, is left out.
 	FoundMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]Stored, error)
-}
 
-// IndexStorage reads what documents are made of.
-type IndexStorage interface {
 	// IndexSources returns owner's messages among ids, in any order. An ID
 	// owner has no message with, e.g. one deleted since, is left out.
 	IndexSources(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]Source, error)
-}
 
-// RebuildStorage reads what a rebuild compares members' indexes with.
-type RebuildStorage interface {
 	// UserIDs returns the ID of every member, with mail or not.
 	UserIDs(ctx context.Context) ([]memberid.ID, error)
 

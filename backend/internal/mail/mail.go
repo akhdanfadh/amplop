@@ -55,7 +55,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	accounts := connectedaccount.New(db, keys, gmail, now)
 	syncs := mailsync.New(db, accounts, jobClient, gmail, now, logger)
 	messageContent := messagecontent.New(db, accounts, syncs, content, gmail, now, logger)
-	indexer := search.NewIndexer(index, db, messageContent)
+	searches := search.New(db, messageContent, index)
 	outgoingMessages := outgoingmessage.New(db, accounts, gmail, now)
 
 	return &Area{
@@ -65,7 +65,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			Syncs:             syncs,
 			Conversations:     conversation.New(db, accounts, syncs, gmail, logger),
 			Labels:            label.New(db, accounts, syncs, gmail, logger),
-			Search:            search.NewSearcher(index, db),
+			Search:            searches,
 			MessageContent:    messageContent,
 		},
 		jobs: mailjobs.Services{
@@ -74,8 +74,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			Syncs:            syncs,
 			ContentStore:     content,
 			MessageContent:   messageContent,
-			SearchIndex:      indexer,
-			SearchRebuild:    search.NewRebuild(index, db, indexer),
+			Search:           searches,
 		},
 		logger: logger,
 	}

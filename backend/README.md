@@ -1824,7 +1824,7 @@ changed, so the job commits with the change and a rollback drops it:
 | `DeleteConnectedAccount`: an account disconnected | `amplop.search-account-removal` for the account |
 
 A job's input is the member and the message IDs, never mail. When it
-runs, `search.Indexer` reads those messages as PostgreSQL holds them
+runs, `search.Service.IndexMessages` reads those messages as PostgreSQL holds them
 then, upserts the ones it finds, and deletes the ones it does not, e.g.
 deleted since. Both jobs run on the queue `amplop.search`, partitioned by
 member with one run at a time in each partition
@@ -1931,12 +1931,11 @@ read re-reads its stored body text too.
   rest `AltText`, so a stub such as "View in browser" never stands in for
   HTML a reader sees, and the words of an HTML message that is only images
   are still found in its plain-text alternative.
-- `search.Indexer` is what the jobs call: `Index` brings a member's
-  messages up to date from `IndexStorage`, which `mailstore`
-  implements, and `RemoveAccount` removes a disconnected account.
-- `search.Rebuild` is what a rebuild calls, below: `Owners` lists whom it
-  covers from `RebuildStorage`, which `mailstore` implements,
-  and the index, and `Owner` rebuilds one member through `Indexer`.
+- `search.Service` is what the jobs and the handler call, on `Storage`,
+  which `mailstore` implements: `IndexMessages` brings a member's messages
+  up to date, `RemoveAccount` removes a disconnected account, and for a
+  rebuild, below, `OwnersToRebuild` lists whom it covers and
+  `RebuildOwner` rebuilds one member.
 - `searchtest` holds `Fake`, an `Index` in memory for tests of code
   that uses one, and `RunContract`, the tests both `Fake` and
   `meilisearch` pass, so the fake behaves as Meilisearch does apart from
@@ -1950,8 +1949,7 @@ read re-reads its stored body text too.
 ### Searching
 
 Search Conversations (`GET /api/v0/conversations/search`) calls
-`search.Searcher`, which reads through `SearchStorage`, which
-`mailstore` implements. It searches the places `place` names,
+`search.Service.Search`. It searches the places `place` names,
 repeated for up to 20, each a view or a label as List Conversations reads
 it; a conversation in any of them matches, and none searches All mail. A
 place holds the conversations its list shows, found through their
@@ -2061,14 +2059,14 @@ runs of a job that gave up. A rebuild
 makes each member's index what PostgreSQL and stored text hold, in
 place:
 
-1. `Rebuild.Owners` lists every member in PostgreSQL, with mail or not,
+1. `OwnersToRebuild` lists every member in PostgreSQL, with mail or not,
    and every owner Meilisearch keeps an index for.
 2. For each, in the member's partition of `amplop.search`, so live jobs
-   wait while it runs, `Rebuild.Owner` deletes the whole index of a
+   wait while it runs, `RebuildOwner` deletes the whole index of a
    member PostgreSQL no longer has. Otherwise it lists the IDs the
    index holds, writes each of the member's messages 100 at a time with
-   `Indexer.Index`, then passes the listed IDs it did not write to
-   `Indexer.Index` too, which deletes them, or writes one that came back.
+   `IndexMessages`, then passes the listed IDs it did not write to
+   `IndexMessages` too, which deletes them, or writes one that came back.
 
 It never empties an index first, so searches keep finding what the index
 held while it runs. A member's rebuild is one DBOS step, not one per

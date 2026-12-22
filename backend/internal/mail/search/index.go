@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
 	"uuid"
 
 	"amplop/internal/util/memberid"
@@ -89,7 +88,7 @@ type Result struct {
 // where in its text the query matched. A match covers the word matched,
 // or the typed start of a longer word, as a search-as-you-type prefix. An
 // index may return matches that overlap or leave their text; the
-// [Searcher] drops those that leave it and merges those that overlap.
+// [Service] drops those that leave it and merges those that overlap.
 type Hit struct {
 	ID uuid.UUID
 	// Subject is the message's subject as the index holds it, which
@@ -207,10 +206,21 @@ func ValidateDocuments(documents []Document) error {
 	return nil
 }
 
+// ValidateRange holds a search's received-date range to the rule every
+// [Index] checks before it runs one. It returns [ErrBadRange] when since is
+// not before before, a range nothing is in; a zero time leaves its end
+// open.
+func ValidateRange(since, before time.Time) error {
+	if !since.IsZero() && !before.IsZero() && !since.Before(before) {
+		return ErrBadRange
+	}
+	return nil
+}
+
 // ValidateQuery holds a search to the rules every [Index] checks before it
 // runs one. It returns [ErrNoOwner] from [ValidateOwner], [ErrBadPage]
-// when the page or the page size is below 1, and [ErrBadRange] when
-// [Query.Since] is not before [Query.Before], a range nothing is in.
+// when the page or the page size is below 1, and [ErrBadRange] from
+// [ValidateRange].
 func ValidateQuery(owner memberid.ID, query Query) error {
 	if err := ValidateOwner(owner); err != nil {
 		return err
@@ -218,8 +228,5 @@ func ValidateQuery(owner memberid.ID, query Query) error {
 	if query.Page < 1 || query.PageSize < 1 {
 		return ErrBadPage
 	}
-	if !query.Since.IsZero() && !query.Before.IsZero() && !query.Since.Before(query.Before) {
-		return ErrBadRange
-	}
-	return nil
+	return ValidateRange(query.Since, query.Before)
 }

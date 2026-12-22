@@ -10,27 +10,6 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// indexing makes owner's messages with ids in the index what storage holds
-// now, e.g. [Indexer.Index].
-type indexing interface {
-	Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error
-}
-
-// Rebuild brings members' indexes back to what storage holds after the
-// index lost or missed changes, e.g. a new, empty Meilisearch, documents
-// an earlier release wrote, or a database restored from a backup.
-type Rebuild struct {
-	index   Index
-	storage RebuildStorage
-	indexer indexing
-}
-
-// NewRebuild returns a rebuild of index from what storage holds, writing
-// each message as indexer does.
-func NewRebuild(index Index, storage RebuildStorage, indexer indexing) *Rebuild {
-	return &Rebuild{index: index, storage: storage, indexer: indexer}
-}
-
 // Rebuilt is what one member's rebuild did. A job saves it as JSON, so its
 // field names are a saved format: a run an older release left unfinished
 // reads them back.
@@ -46,15 +25,16 @@ type Rebuilt struct {
 	Removed bool
 }
 
-// Owners returns, sorted, every owner a rebuild covers: each member
+// OwnersToRebuild returns, sorted, every owner a rebuild covers: each member
 // storage has, with mail or not, and each owner the index keeps documents
-// for, e.g. a member a restored database no longer has.
-func (r *Rebuild) Owners(ctx context.Context) ([]memberid.ID, error) {
-	members, err := r.storage.UserIDs(ctx)
+// for, e.g. a member a restored database no longer has. The search rebuild
+// job calls it, then has [Service.RebuildOwner] called for each.
+func (s *Service) OwnersToRebuild(ctx context.Context) ([]memberid.ID, error) {
+	members, err := s.storage.UserIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
-	indexed, err := r.index.Owners(ctx)
+	indexed, err := s.index.Owners(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,45 +49,43 @@ func ownersOf(members, indexed []memberid.ID) []memberid.ID {
 	return slices.Compact(owners)
 }
 
-// Owner makes owner's index what storage holds now, in place: it writes
-// each of owner's messages, then the index's documents of messages storage
-// did not return, which removes them. It deletes the index whole when
-// storage has no such member. It returns [ErrNoOwner] before reading
-// anything.
+// RebuildOwner brings owner's index back to what storage holds now, in
+// place, after the index lost or missed changes, e.g. a new, empty
+// Meilisearch, documents an earlier release wrote, or a database restored
+// from a backup. It writes each of owner's messages, then the index's
+// documents of messages storage did not return, which removes them. It
+// deletes the index whole when storage has no such member. The search
+// rebuild job calls it.
 //
 // DESIGN: it never empties the index first, so the member's searches keep
-// finding what the index held while it runs. Like [Indexer.Index], it needs
-// no other write to owner's index while it runs, as the search queue runs one
-// of owner's runs at a time: it lists the index's documents page by page, and
-// writes what it read earlier.
-func (r *Rebuild) Owner(ctx context.Context, owner memberid.ID) (Rebuilt, error) {
-	if err := ValidateOwner(owner); err != nil {
-		return Rebuilt{}, err
-	}
-
+// finding what the index held while it runs. Like [Service.IndexMessages], it
+// needs no other write to owner's index while it runs, as the search queue
+// runs one of owner's runs at a time: it lists the index's documents page by
+// page, and writes what it read earlier.
+func (s *Service) RebuildOwner(ctx context.Context, owner memberid.ID) (Rebuilt, error) {
 	// 1. Check the member exists now, not when the rebuild was asked for:
 	// a restored database can give a removed member's ID to a new one.
-	exists, err := r.storage.UserExists(ctx, owner)
+	exists, err := s.storage.UserExists(ctx, owner)
 	if err != nil {
 		return Rebuilt{}, fmt.Errorf("check member: %w", err)
 	}
 	if !exists {
-		return Rebuilt{Removed: true}, r.index.DeleteOwner(ctx, owner)
+		return Rebuilt{Removed: true}, s.index.DeleteOwner(ctx, owner)
 	}
 
 	// 2. List the index's documents before writing any, so the listing's
 	// pages do not shift under the rebuild's own writes.
-	indexed, err := r.index.DocumentIDs(ctx, owner)
+	indexed, err := s.index.DocumentIDs(ctx, owner)
 	if err != nil {
 		return Rebuilt{}, err
 	}
 
 	// 3. Write every message storage has.
-	ids, err := r.storage.MessageIDs(ctx, owner)
+	ids, err := s.storage.MessageIDs(ctx, owner)
 	if err != nil {
 		return Rebuilt{}, fmt.Errorf("list messages: %w", err)
 	}
-	if err := r.write(ctx, owner, ids); err != nil {
+	if err := s.write(ctx, owner, ids); err != nil {
 		return Rebuilt{}, err
 	}
 
@@ -115,7 +93,7 @@ func (r *Rebuild) Owner(ctx context.Context, owner memberid.ID) (Rebuilt, error)
 	// again rather than deleting them blindly, so a message that came back
 	// since is written, and every other one deleted.
 	left := leftovers(indexed, ids)
-	if err := r.write(ctx, owner, left); err != nil {
+	if err := s.write(ctx, owner, left); err != nil {
 		return Rebuilt{}, err
 	}
 	return Rebuilt{Messages: len(ids), Leftovers: len(left)}, nil
@@ -138,9 +116,9 @@ func leftovers(indexed, written []uuid.UUID) []uuid.UUID {
 }
 
 // write indexes owner's messages with ids, [BatchSize] at a time.
-func (r *Rebuild) write(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
+func (s *Service) write(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	for batch := range slices.Chunk(ids, BatchSize) {
-		if err := r.indexer.Index(ctx, owner, batch); err != nil {
+		if err := s.IndexMessages(ctx, owner, batch); err != nil {
 			return err
 		}
 	}

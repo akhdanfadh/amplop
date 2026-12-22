@@ -17,6 +17,7 @@ import (
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/mail/provider"
+	"amplop/internal/mail/search"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
@@ -43,12 +44,9 @@ type Services struct {
 	// accounts the minute's body schedule finds them due. Register does not
 	// check the second, as for Syncs.
 	MessageContent *messagecontent.Service
-	// SearchIndex keeps members' search indexes in step with their mail.
-	SearchIndex searchIndex
-	// SearchRebuild rebuilds members' search indexes, when asked and
-	// nightly. Each member's rebuild runs on the search queue, which a
-	// worker takes runs from only with [Services.SearchIndex] set too.
-	SearchRebuild searchRebuild
+	// Search keeps members' search indexes in step with their mail, and
+	// rebuilds them when asked and nightly.
+	Search *search.Service
 }
 
 // Register adds the mail area's jobs to w: the queues they run on, the
@@ -94,8 +92,8 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 			return fmt.Errorf("schedule message bodies: %w", err)
 		}
 	}
-	if err := registerSearchRebuild(w, services.SearchRebuild, waits.SearchRetries, logger); err != nil {
-		return fmt.Errorf("schedule search rebuild: %w", err)
+	if err := registerSearch(w, services.Search, waits.SearchRetries, logger); err != nil {
+		return fmt.Errorf("register search: %w", err)
 	}
 
 	if err := registerContentDeletion(w, services.ContentStore, waits.ContentRetries, logger); err != nil {
@@ -110,9 +108,6 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 		if err := registerOutgoingMessage(w, services.OutgoingMessages, waits, logger); err != nil {
 			return err
 		}
-	}
-	if err := registerSearch(w, services.SearchIndex, waits.SearchRetries, logger); err != nil {
-		return err
 	}
 
 	// googleQueue carries removal, sync and body runs: a worker without

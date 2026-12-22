@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/search"
 )
 
 // Each of mail's operations lists one of these tags, or the kit's
@@ -33,7 +34,7 @@ type Services struct {
 	Syncs             *mailsync.Service
 	MessageContent    *messagecontent.Service
 	Conversations     *conversation.Service
-	Search            searchService
+	Search            *search.Service
 	Labels            *label.Service
 }
 

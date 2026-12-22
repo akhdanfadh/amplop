@@ -11,48 +11,23 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// BatchSize is the most messages one [Indexer.Index] call should take.
+// BatchSize is the most messages one [Service.IndexMessages] call should take.
 //
 // DESIGN: 100 documents, each with two body fields of at most maxBodyText,
 // stay under about 13 MB, far below Meilisearch's 100 MB request limit,
 // and their stored text is read in one call's time.
 const BatchSize = 100
 
-// texts reads the stored text of a message's text parts, the ones a view
-// shows apart from the rest, e.g. [messagecontent.Service].
-type texts interface {
-	Texts(ctx context.Context, accountID int64, messageID uuid.UUID, limits messagecontent.TextLimits) (messagecontent.MessageTexts, error)
-}
-
-// Indexer keeps a member's index in step with what storage holds.
-type Indexer struct {
-	index   Index
-	storage IndexStorage
-	texts   texts
-}
-
-// NewIndexer returns an indexer that writes to index what storage and
-// texts hold.
-func NewIndexer(index Index, storage IndexStorage, texts texts) *Indexer {
-	return &Indexer{index: index, storage: storage, texts: texts}
-}
-
-// Index makes owner's messages with ids in the index what storage holds
-// now: it upserts those storage has, and deletes the rest, e.g. messages
-// deleted since. It returns [ErrNoOwner] before reading anything.
+// IndexMessages makes owner's messages with ids in the index what storage
+// holds now: it upserts those storage has, and deletes the rest, e.g.
+// messages deleted since. The search indexing job calls it.
 //
 // DESIGN: it reads the messages when it runs rather than taking their
 // documents from the change that queued it, so whichever call runs last
 // writes the latest state. That holds only while one call at a time runs for
 // an owner, as the search queue runs them: the index orders no writes itself.
-func (x *Indexer) Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
-	if err := ValidateOwner(owner); err != nil {
-		return err
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	sources, err := x.storage.IndexSources(ctx, owner, ids)
+func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
+	sources, err := s.storage.IndexSources(ctx, owner, ids)
 	if err != nil {
 		return fmt.Errorf("read messages to index: %w", err)
 	}
@@ -68,7 +43,7 @@ func (x *Indexer) Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID)
 			// No more than BodyText reads of one field, shared by both, so
 			// the store sends nothing it drops and a sender's message costs
 			// no more.
-			texts, err = x.texts.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
+			texts, err = s.content.Texts(ctx, source.AccountID, source.ID, messagecontent.TextLimits{Parts: maxParts, Bytes: maxInput})
 			if err != nil {
 				return fmt.Errorf("read body text: %w", err)
 			}
@@ -83,16 +58,16 @@ func (x *Indexer) Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID)
 		}
 	}
 
-	if err := x.index.Upsert(ctx, documents); err != nil {
+	if err := s.index.Upsert(ctx, documents); err != nil {
 		return err
 	}
-	return x.index.Delete(ctx, owner, gone)
+	return s.index.Delete(ctx, owner, gone)
 }
 
 // RemoveAccount removes every message of owner's connected account
-// accountID from the index. It returns [ErrNoOwner] before removing.
-func (x *Indexer) RemoveAccount(ctx context.Context, owner memberid.ID, accountID int64) error {
-	return x.index.DeleteAccount(ctx, owner, accountID)
+// accountID from the index. The search account removal job calls it.
+func (s *Service) RemoveAccount(ctx context.Context, owner memberid.ID, accountID int64) error {
+	return s.index.DeleteAccount(ctx, owner, accountID)
 }
 
 // documentOf returns owner's message source as the index holds it, with

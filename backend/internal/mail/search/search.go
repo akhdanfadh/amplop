@@ -10,11 +10,11 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
 	"uuid"
 
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 	"amplop/internal/util/memberid"
 )
 
@@ -76,33 +76,34 @@ type Page struct {
 	Total int
 }
 
-// Searcher searches members' mail through the index, and shows what
-// storage holds.
-type Searcher struct {
+// Service finds members' mail through the index, and keeps the index in
+// step with what storage holds.
+type Service struct {
+	storage Storage
+	content *messagecontent.Service
 	index   Index
-	storage SearchStorage
 }
 
-// NewSearcher returns a searcher that finds messages in index and reads
-// them from storage.
-func NewSearcher(index Index, storage SearchStorage) *Searcher {
-	return &Searcher{index: index, storage: storage}
+// New returns the search service: it reads mail from storage and stored
+// text from content, and finds and writes through index.
+func New(storage Storage, content *messagecontent.Service, index Index) *Service {
+	return &Service{storage: storage, content: content, index: index}
 }
 
 // Search returns one page of owner's conversations in any of request's places
 // whose messages match request, each by its best match, or with no words its
 // newest. A place shows a conversation as its list does, through a message in
 // neither Spam, Trash, nor drafts, or for Spam and Trash any message but a
-// draft. It returns [ErrNoOwner], [ErrBadPage], or [ErrBadRange] before
-// reading anything, [conversation.ErrAccountNotFound] for an account owner
+// draft. It returns [conversation.ErrAccountNotFound] for an account owner
 // does not have, [conversation.ErrLabelNotFound] for a label owner does not
 // have, and an error wrapping [ErrUnavailable] when the index does not
-// answer.
+// answer. The index, once it is asked, refuses an owner, a page, or a range
+// with [ErrNoOwner], [ErrBadPage], or [ErrBadRange].
 //
 // DESIGN: the index may lag behind storage, so storage decides what is shown:
 // the index finds messages in the places it last saw, and storage drops those
 // no longer there.
-func (s *Searcher) Search(ctx context.Context, owner memberid.ID, request Request) (Page, error) {
+func (s *Service) Search(ctx context.Context, owner memberid.ID, request Request) (Page, error) {
 	query := Query{
 		Text:           request.Text,
 		From:           request.From,
@@ -111,9 +112,6 @@ func (s *Searcher) Search(ctx context.Context, owner memberid.ID, request Reques
 		WithAttachment: request.WithAttachment,
 		Page:           request.Page,
 		PageSize:       request.Limit,
-	}
-	if err := ValidateQuery(owner, query); err != nil {
-		return Page{}, err
 	}
 	places := request.Places
 	if len(places) == 0 {
@@ -152,10 +150,6 @@ func (s *Searcher) Search(ctx context.Context, owner memberid.ID, request Reques
 		return Page{}, err
 	}
 
-	if len(result.Hits) == 0 {
-		return Page{Found: []Found{}, Total: result.Total}, nil
-	}
-
 	// 3. Read the messages found as storage holds them now, and keep those
 	// still in the places.
 	ids := make([]uuid.UUID, len(result.Hits))
@@ -189,7 +183,7 @@ func pageOf(result Result, stored []Stored, places []conversation.Place) Page {
 
 // checkLabels returns [conversation.ErrLabelNotFound] when a place among
 // places is a label owner does not have.
-func (s *Searcher) checkLabels(ctx context.Context, owner memberid.ID, places []conversation.Place) error {
+func (s *Service) checkLabels(ctx context.Context, owner memberid.ID, places []conversation.Place) error {
 	var wanted []uuid.UUID
 	for _, place := range places {
 		if place.View == "" {

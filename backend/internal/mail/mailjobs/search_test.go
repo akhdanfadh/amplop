@@ -195,8 +195,7 @@ func searchServices(t *testing.T, url string, index search.Index) Services {
 	t.Cleanup(pool.Close)
 	db := mailstore.New(pool, nil)
 
-	indexer := search.NewIndexer(index, db, built.MessageContent)
-	return Services{SearchIndex: indexer, SearchRebuild: search.NewRebuild(index, db, indexer)}
+	return Services{Search: search.New(db, built.MessageContent, index)}
 }
 
 // launchSearch launches a worker on url that keeps index, retrying as waits
@@ -204,55 +203,6 @@ func searchServices(t *testing.T, url string, index search.Index) Services {
 func launchSearch(t *testing.T, url string, index search.Index, waits Waits) *dbosutil.Worker {
 	t.Helper()
 	worker, err := newWorker(url, "worker", searchServices(t, url, index), waits, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
-}
-
-// searchCall is one call a [fakeSearch] took.
-type searchCall struct {
-	Owner     int64
-	IDs       []uuid.UUID
-	AccountID int64 // set for a removal
-}
-
-// fakeSearch records each call and answers err.
-type fakeSearch struct {
-	err error
-
-	mu    sync.Mutex
-	calls []searchCall
-}
-
-func (f *fakeSearch) Index(_ context.Context, owner memberid.ID, ids []uuid.UUID) error {
-	f.record(searchCall{Owner: owner.Int64(), IDs: slices.Clone(ids)})
-	return f.err
-}
-
-func (f *fakeSearch) RemoveAccount(_ context.Context, owner memberid.ID, accountID int64) error {
-	f.record(searchCall{Owner: owner.Int64(), AccountID: accountID})
-	return f.err
-}
-
-func (f *fakeSearch) record(call searchCall) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, call)
-}
-
-// state returns the calls so far.
-func (f *fakeSearch) state() []searchCall {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.calls)
-}
-
-// searchWorker launches a worker on url writing to index, retrying as jobs
-// says.
-func searchWorker(t *testing.T, url string, index searchIndex, jobs Waits) *dbosutil.Worker {
-	t.Helper()
-	worker, err := newWorker(url, "worker", Services{SearchIndex: index}, jobs, discard)
 	require.NoError(t, err)
 	require.NoError(t, worker.Launch())
 	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
@@ -380,21 +330,6 @@ func TestSearchRetryPolicy(t *testing.T) {
 	assert.Equal(t, dbosutil.Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().SearchRetries)
 }
 
-// An account removal removes the account from its member's index.
-func TestSearchAccountRemoval(t *testing.T) {
-	index := &fakeSearch{}
-	worker := searchWorker(t, postgrestest.Migrated(t), index, DefaultWaits())
-
-	handle, err := dbos.Enqueue[struct{}](worker.Context(), searchQueue, searchAccountRemovalWorkflow,
-		SearchAccountRemovalInput{OwnerUserID: 7, AccountID: 21},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(7))))
-	require.NoError(t, err)
-	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, []searchCall{{Owner: 7, AccountID: 21}}, index.state())
-}
-
 // The search queue runs one of a member's runs at a time even after it was
 // changed at runtime: every start restores it.
 func TestSearchQueueRestored(t *testing.T) {
@@ -414,29 +349,21 @@ func TestSearchQueueRestored(t *testing.T) {
 }
 
 // A sync write and a body save each save a search run in the member's
-// partition, which a search worker runs.
+// partition.
 func TestClientSearchIndexing(t *testing.T) {
 	s := newContentStack(t)
 	var member int64
 	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT user_id FROM connected_accounts WHERE id = $1", s.account).Scan(&member))
 	require.NotEqual(t, member, s.account, "a run keyed by the account would pass")
-	var message uuid.UUID
-	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM messages WHERE connected_account_id = $1", s.account).Scan(&message))
 
 	queued := queuedRuns(t, s.url, searchIndexingWorkflow)
 
-	index := &fakeSearch{}
-	searchWorker(t, s.url, index, DefaultWaits())
-	require.Eventually(t, func() bool { return len(index.state()) == 2 }, wait, 50*time.Millisecond)
-
 	run := queuedRun{searchQueue, searchPartition(memberid.From(member))}
 	assert.Equal(t, []queuedRun{run, run}, queued)
-	assert.Equal(t, []searchCall{{Owner: member, IDs: []uuid.UUID{message}}, {Owner: member, IDs: []uuid.UUID{message}}}, index.state())
 }
 
 // A disconnect saves the removal of the account's messages from the
-// search index on the search queue, in the member's partition, and a
-// search worker removes the account's messages from the member's index.
+// search index on the search queue, in the member's partition.
 func TestClientSearchAccountRemoval(t *testing.T) {
 	// Given a member's connected account, through storage that saves
 	// workflows with a Client.
@@ -452,12 +379,6 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 
 	// Then one removal is saved in the member's partition.
 	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
-
-	// And a search worker removes the account from the member's index.
-	index := &fakeSearch{}
-	searchWorker(t, url, index, DefaultWaits())
-	require.Eventually(t, func() bool { return len(index.state()) == 1 }, wait, 50*time.Millisecond)
-	assert.Equal(t, []searchCall{{Owner: member, AccountID: account.ID}}, index.state())
 }
 
 // runs counts the saved runs of the workflow name.
@@ -466,60 +387,6 @@ func runs(t *testing.T, conn *pgx.Conn, name string) int {
 	var count int
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM dbos.workflow_status WHERE name = $1", name).Scan(&count))
 	return count
-}
-
-// fakeRebuild lists owners and records each member's rebuild, answering
-// rebuilt, or the owner's error in errs. A rebuild for an owner in hold
-// waits until its channel closes.
-type fakeRebuild struct {
-	owners  []int64
-	rebuilt map[int64]search.Rebuilt
-	errs    map[int64]error
-	hold    map[int64]chan struct{}
-
-	mu     sync.Mutex
-	calls  []int64
-	listed int
-}
-
-func (f *fakeRebuild) Owners(context.Context) ([]memberid.ID, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.listed++
-	return memberIDs(f.owners), nil
-}
-
-func (f *fakeRebuild) Owner(ctx context.Context, member memberid.ID) (search.Rebuilt, error) {
-	owner := member.Int64()
-	f.mu.Lock()
-	f.calls = append(f.calls, owner)
-	f.mu.Unlock()
-	if gate, ok := f.hold[owner]; ok {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return search.Rebuilt{}, ctx.Err()
-		}
-	}
-	return f.rebuilt[owner], f.errs[owner]
-}
-
-// rebuilds returns the owners rebuilt so far, in order.
-func (f *fakeRebuild) rebuilds() []int64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.calls)
-}
-
-// rebuildWorker launches a worker on url that indexes with index and
-// rebuilds with rebuild, retrying as jobs says.
-func rebuildWorker(t *testing.T, url string, index searchIndex, rebuild searchRebuild, jobs Waits) *dbosutil.Worker {
-	t.Helper()
-	worker, err := newWorker(url, "worker", Services{SearchIndex: index, SearchRebuild: rebuild}, jobs, discard)
-	require.NoError(t, err)
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
 }
 
 // saveMessages saves n messages, whose bodies are not stored, in a new
@@ -575,27 +442,6 @@ func queuedRuns(t *testing.T, url, name string) []queuedRun {
 	}
 	slices.SortFunc(runs, func(a, b queuedRun) int { return strings.Compare(a.Partition, b.Partition) })
 	return runs
-}
-
-// A rebuild asked for through the client rebuilds each owner in their own
-// partition, and returns what the members' rebuilds did, summed.
-func TestSearchRebuild(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	rebuild := &fakeRebuild{owners: []int64{7, 8, 9}, rebuilt: map[int64]search.Rebuilt{
-		7: {Messages: 3, Leftovers: 1},
-		8: {Messages: 2},
-		9: {Removed: true},
-	}}
-	rebuildWorker(t, url, &fakeSearch{}, rebuild, DefaultWaits())
-
-	output, err := newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
-
-	require.NoError(t, err)
-	assert.Equal(t, SearchRebuildOutput{Members: 3, Messages: 5, Leftovers: 1, Removed: 1}, output)
-	assert.ElementsMatch(t, []int64{7, 8, 9}, rebuild.rebuilds())
-	// On the search queue, so a member's rebuild never runs beside their
-	// indexing.
-	assert.Equal(t, []queuedRun{{searchQueue, "7"}, {searchQueue, "8"}, {searchQueue, "9"}}, queuedRuns(t, url, searchMemberRebuildWorkflow))
 }
 
 // A rebuild runs each owner in their own partition of the search queue, so
@@ -875,41 +721,6 @@ func TestSearchRebuildStopsWaiting(t *testing.T) {
 		require.NoError(t, err)
 		return len(runs) == 1
 	}, wait, 50*time.Millisecond)
-}
-
-// The worker schedules the rebuild nightly at 03:00 UTC, and deletes the
-// schedule when it does not rebuild.
-func TestSearchRebuildSchedule(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	first, err := newWorker(url, "worker", Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}, DefaultWaits(), discard)
-	require.NoError(t, err)
-	schedule, err := dbos.GetSchedule(first.Context(), searchRebuildSchedule)
-	require.NoError(t, err)
-	assert.Equal(t, "0 0 3 * * *", schedule.Schedule)
-	assert.Equal(t, "UTC", schedule.CronTimezone)
-	assert.Equal(t, searchRebuildScheduleWorkflow, schedule.WorkflowName)
-	require.NoError(t, first.Shutdown())
-
-	second, err := newWorker(url, "worker", Services{}, DefaultWaits(), discard)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, second.Shutdown()) })
-	_, err = dbos.GetSchedule(second.Context(), searchRebuildSchedule)
-
-	require.Error(t, err)
-}
-
-// The nightly run rebuilds every member as an asked-for one does.
-func TestSearchRebuildNightly(t *testing.T) {
-	rebuild := &fakeRebuild{owners: []int64{7, 8}, rebuilt: map[int64]search.Rebuilt{7: {Messages: 1}}}
-	worker := rebuildWorker(t, postgrestest.Migrated(t), &fakeSearch{}, rebuild, DefaultWaits())
-
-	handle, err := dbos.TriggerSchedule[SearchRebuildOutput](worker.Context(), searchRebuildSchedule)
-	require.NoError(t, err)
-	output, err := handle.GetResult(dbos.WithHandleTimeout(wait))
-
-	require.NoError(t, err)
-	assert.Equal(t, SearchRebuildOutput{Members: 2, Messages: 1}, output)
-	assert.ElementsMatch(t, []int64{7, 8}, rebuild.rebuilds())
 }
 
 // A rebuild whose queueing waits for a lock held elsewhere stops at its

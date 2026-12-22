@@ -20,27 +20,16 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// searchService searches members' mail, e.g. [search.Searcher].
-type searchService interface {
-	Search(ctx context.Context, owner memberid.ID, request search.Request) (search.Page, error)
-}
-
 type searchHandler struct {
-	searches searchService
+	searches *search.Service
 	running  *runningSearches
-	logger   *slog.Logger
-	// runTimeout bounds a search, which runs on after its request ends.
-	runTimeout time.Duration
 }
 
-// registerSearch adds searching, for requests that each get timeout to
-// finish.
-func registerSearch(api *httpapi.API, logger *slog.Logger, searches searchService) {
+// registerSearch adds searching, which logs a search that panics to logger.
+func registerSearch(api *httpapi.API, logger *slog.Logger, searches *search.Service) {
 	registerSearchConversations(api, searchHandler{
-		searches:   searches,
-		running:    newRunningSearches(maxRunningSearches),
-		logger:     logger,
-		runTimeout: api.RequestTimeout() + searchRunMargin,
+		searches: searches,
+		running:  newRunningSearches(maxRunningSearches, api.RequestTimeout()+searchRunMargin, logger),
 	})
 }
 
@@ -68,7 +57,7 @@ const maxRunningSearches = 2
 const runningSearchRetry = time.Second
 
 // searchRunMargin is how long a search may run past its request's time,
-// so a search always ends and gives its place back, while a slow one
+// so a search always ends and gives its slot back, while a slow one
 // outlasts its request and still answers that the server is busy.
 const searchRunMargin = 5 * time.Second
 
@@ -199,31 +188,16 @@ func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 	}, handler.handleSearchConversations)
 }
 
-// searchOutcome is what a search running apart from its request returns.
-type searchOutcome struct {
-	page search.Page
-	err  error
-}
-
 func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*httpapi.Output[conversationSearchPage], error) {
 	memberID := httpapi.CallerFrom(ctx).MemberID
 
-	// 1. Refuse a range nothing is in before taking a place, so the answer
+	// 1. Refuse a range nothing is in before taking a slot, so the answer
 	// says what to correct rather than to wait.
-	if !in.Since.IsZero() && !in.Before.IsZero() && !in.Since.Before(in.Before) {
-		return nil, badRangeProblem()
+	if err := search.ValidateRange(in.Since, in.Before); err != nil {
+		return nil, searchProblem(err)
 	}
 
-	// 2. Take one of the member's places, or refuse before asking the
-	// index anything.
-	if !h.running.take(memberID) {
-		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
-	}
-
-	// 3. Search apart from the request, giving the place back only when the
-	// search ends: a client that gives up would otherwise free its place
-	// while the index still works on its search, and could send the next.
-	done := make(chan searchOutcome, 1)
+	// 2. Search, in one of the member's slots.
 	request := search.Request{
 		Text:           in.Q,
 		Account:        in.Account,
@@ -235,37 +209,14 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 		Page:           in.Page,
 		Limit:          in.Limit,
 	}
-	go func() {
-		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.runTimeout)
-		defer cancel()
-		var outcome searchOutcome
-		defer func() {
-			// withRecovery covers only the request's own goroutine: a panic
-			// here would end the process. Logged here, as the request may
-			// have ended.
-			if v := recover(); v != nil {
-				h.logger.ErrorContext(runCtx, "search panicked", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
-				outcome = searchOutcome{err: errSearchPanicked}
-			}
-			// Free the place before answering, so the client's next search
-			// finds it free.
-			h.running.release(memberID)
-			done <- outcome
-		}()
-		outcome.page, outcome.err = h.searches.Search(runCtx, memberID, request)
-	}()
-
-	var outcome searchOutcome
-	select {
-	case outcome = <-done:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	page, err := h.running.run(ctx, memberID, func(runCtx context.Context) (search.Page, error) {
+		return h.searches.Search(runCtx, memberID, request)
+	})
+	if err != nil {
+		return nil, searchProblem(err)
 	}
-	if outcome.err != nil {
-		return nil, searchProblem(outcome.err)
-	}
-	out := conversationSearchPage{Results: make([]foundConversation, 0, len(outcome.page.Found)), Total: outcome.page.Total}
-	for _, f := range outcome.page.Found {
+	out := conversationSearchPage{Results: make([]foundConversation, 0, len(page.Found)), Total: page.Total}
+	for _, f := range page.Found {
 		out.Results = append(out.Results, foundConversation{
 			Conversation: conversationRowOf(f.Conversation),
 			Match: searchMatch{
@@ -314,6 +265,8 @@ func searchProblem(err error) error {
 		return placeProblem(err)
 	case errors.Is(err, search.ErrBadRange):
 		return badRangeProblem()
+	case errors.Is(err, errSearchesRunning):
+		return huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
 	case errors.Is(err, search.ErrUnavailable):
 		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(searchUnavailableRetry)}})
 	default:
@@ -327,11 +280,8 @@ func badRangeProblem() *httpapi.Problem {
 	return httpapi.InvalidInput(httpapi.InputError{Location: "query.before", Message: "Choose an end after the start."})
 }
 
-// errSearchPanicked is a search that panicked, logged where it did.
-var errSearchPanicked = errors.New("search panicked")
-
 // searchesRunningProblem returns the 429 for a search past
-// [maxRunningSearches]; the handler adds its Retry-After.
+// [maxRunningSearches]; [searchProblem] adds its Retry-After.
 func searchesRunningProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
 }
@@ -342,22 +292,81 @@ func searchUnavailableProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }
 
-// runningSearches counts each member's running searches, in this process.
-// It is safe for concurrent use.
+// Errors of [runningSearches.run].
+var (
+	errSearchesRunning = errors.New("the member already runs as many searches as they may")
+	errSearchPanicked  = errors.New("search panicked") // logged where it did
+)
+
+// runningSearches runs members' searches, each for at most a timeout and in
+// one of its member's slots, which it counts in this process. It logs a
+// search that panics. It is safe for concurrent use.
 type runningSearches struct {
+	limit   int // each member's slots
+	timeout time.Duration
+	logger  *slog.Logger
+
 	mu      sync.Mutex
-	limit   int
-	members map[memberid.ID]int // members with a search running, never 0
+	members map[memberid.ID]int // the slots taken of each member with a search running, never 0
 }
 
-// newRunningSearches returns counts that let each member run at most
-// limit searches at once.
-func newRunningSearches(limit int) *runningSearches {
-	return &runningSearches{limit: limit, members: map[memberid.ID]int{}}
+// newRunningSearches returns counts that let each member run at most limit
+// searches at once, each for at most timeout, logging a search that panics
+// to logger.
+func newRunningSearches(limit int, timeout time.Duration, logger *slog.Logger) *runningSearches {
+	return &runningSearches{limit: limit, timeout: timeout, logger: logger, members: map[memberid.ID]int{}}
 }
 
-// take counts one more running search of member's and returns true, or
-// returns false when member already runs the limit.
+// searchOutcome is what a search running apart from its request returns.
+type searchOutcome struct {
+	page search.Page
+	err  error
+}
+
+// run runs find for member apart from ctx and returns what it returned. It
+// returns errSearchesRunning without calling find when member already runs
+// the limit, and ctx's error when ctx ends first; find then runs on, for at
+// most the timeout, and member's slot is given back only when it ends. A
+// find that panics is logged and returns errSearchPanicked.
+//
+// DESIGN: a client that gives up would otherwise free its slot while the
+// index still works on its search, and could send the next.
+func (r *runningSearches) run(ctx context.Context, member memberid.ID, find func(context.Context) (search.Page, error)) (search.Page, error) {
+	if !r.take(member) {
+		return search.Page{}, errSearchesRunning
+	}
+
+	done := make(chan searchOutcome, 1)
+	go func() {
+		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.timeout)
+		defer cancel()
+		var outcome searchOutcome
+		defer func() {
+			// withRecovery covers only the request's own goroutine: a panic
+			// here would end the process. Logged here, as the request may
+			// have ended.
+			if v := recover(); v != nil {
+				r.logger.ErrorContext(runCtx, "search panicked", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+				outcome = searchOutcome{err: errSearchPanicked}
+			}
+			// Free the slot before answering, so the client's next search
+			// finds it free.
+			r.release(member)
+			done <- outcome
+		}()
+		outcome.page, outcome.err = find(runCtx)
+	}()
+
+	select {
+	case outcome := <-done:
+		return outcome.page, outcome.err
+	case <-ctx.Done():
+		return search.Page{}, ctx.Err()
+	}
+}
+
+// take takes one of member's slots and returns true, or returns false when
+// none is free.
 func (r *runningSearches) take(member memberid.ID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -368,7 +377,7 @@ func (r *runningSearches) take(member memberid.ID) bool {
 	return true
 }
 
-// release counts one of member's searches as ended.
+// release gives one of member's slots back.
 func (r *runningSearches) release(member memberid.ID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
