@@ -313,10 +313,7 @@ func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, own
 func (c *Client) RebuildSearch(ctx context.Context, timeout time.Duration) (SearchRebuildOutput, error) {
 	// Every step runs with a copy of DBOS's context that timeout and ctx's
 	// end cancel, as in SyncScheduleSucceeded.
-	scoped, release, err := c.client.Scoped(ctx, timeout)
-	if err != nil {
-		return SearchRebuildOutput{}, err
-	}
+	scoped, release := c.client.Scoped(ctx, timeout)
 	defer release()
 
 	// 1. Queue the rebuild in a transaction of the client's own, which

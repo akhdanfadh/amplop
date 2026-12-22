@@ -28,7 +28,9 @@ const clientPoolSize = 4
 // step, whose workflow context DBOS refuses in a caller's transaction. Each
 // area's jobs package wraps it in its own client.
 type Client struct {
-	client dbos.Client
+	// client is DBOS's client as a context, which [Client.Scoped] derives
+	// from.
+	client dbos.Context
 	// pool is the client's own, which [Client.Close] closes, and whose
 	// settings the transactions the client opens itself connect with.
 	pool *pgxpool.Pool
@@ -37,9 +39,9 @@ type Client struct {
 // NewClient opens a DBOS client on the database settings names, without
 // migrating it, on a pool of its own whose connections show as name in
 // PostgreSQL's pg_stat_activity, and logs to logger. It returns an error
-// if the address is refused, the database does not answer, or the
-// workflow tables are missing or older than the SDK needs, which amplop
-// migrate fixes.
+// if the address is refused, the database does not answer, the workflow
+// tables are missing or older than the SDK needs, which amplop migrate
+// fixes, or DBOS's client cannot take a deadline.
 func NewClient(ctx context.Context, settings postgres.Settings, name string, logger *slog.Logger) (*Client, error) {
 	// 1. Open the pool as amplop opens its others.
 	pool, err := postgres.OpenDBOS(ctx, settings, name, clientPoolSize)
@@ -57,8 +59,29 @@ func NewClient(ctx context.Context, settings postgres.Settings, name string, log
 		pool.Close()
 		return nil, err
 	}
-	return &Client{client: client, pool: pool}, nil
+	return newClient(client, pool)
 }
+
+// newClient returns the kit's client on DBOS's client and its pool. It
+// returns an error, with both closed, if DBOS's client cannot take a
+// deadline, which an SDK upgrade may cause.
+//
+// DESIGN: the check runs once, as the client opens, so amplop does not start
+// on such an SDK, rather than fail at the first call that needs a deadline.
+func newClient(client dbos.Client, pool *pgxpool.Pool) (*Client, error) {
+	// NOTE: dbos.Client has no way to derive a context; the client
+	// dbos.NewClient returns is a dbos.Context, which has (v1.10.0).
+	scoped, ok := client.(dbos.Context)
+	if !ok {
+		err := dbos.Shutdown(client, stageTimeout)
+		pool.Close()
+		return nil, errors.Join(errNotScoped, err)
+	}
+	return &Client{client: scoped, pool: pool}, nil
+}
+
+// errNotScoped means the DBOS client cannot take a deadline.
+var errNotScoped = errors.New("DBOS client cannot take a deadline")
 
 // DBOS returns DBOS's client, e.g. for [dbos.Enqueue].
 func (c *Client) DBOS() dbos.Client {
@@ -78,26 +101,18 @@ func InTx(ctx context.Context, tx pgx.Tx) []dbos.EnqueueOption {
 
 // Scoped returns a copy of DBOS's context that ends after limit or once
 // ctx ends, and the function that releases it, which the caller calls
-// when done. It returns an error if the DBOS client cannot take a
-// deadline, which an SDK upgrade may cause.
+// when done.
 //
 // DESIGN: DBOS's calls run with its own context, not the one given, so a
 // call that must stop with its caller takes this copy: a stalled read
 // must not outlive a request.
-func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context, context.CancelFunc, error) {
-	// NOTE: dbos.Client has no way to derive a context; the client
-	// dbos.NewClient returns is a dbos.Context, which has (v1.10.0).
-	// TestClientScoped checks it on each upgrade.
-	scoped, ok := c.client.(dbos.Context)
-	if !ok {
-		return nil, nil, errNotScoped
-	}
-	scoped, cancel := dbos.WithTimeout(scoped, limit)
+func (c *Client) Scoped(ctx context.Context, limit time.Duration) (dbos.Context, context.CancelFunc) {
+	scoped, cancel := dbos.WithTimeout(c.client, limit)
 	stop := context.AfterFunc(ctx, cancel)
 	return scoped, func() {
 		stop()
 		cancel()
-	}, nil
+	}
 }
 
 // Tx runs enqueue in a transaction on a connection of its own to the
@@ -131,10 +146,6 @@ func (c *Client) Tx(ctx context.Context, enqueue func(pgx.Tx) error) error {
 	}
 	return tx.Commit(ctx)
 }
-
-// errNotScoped means the DBOS client cannot take a deadline, which an SDK
-// upgrade may cause.
-var errNotScoped = errors.New("DBOS client cannot take a deadline")
 
 // callerTx is a transaction whose statements run with ctx, whatever context
 // they are given.
