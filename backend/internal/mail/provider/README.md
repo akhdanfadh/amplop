@@ -2,7 +2,7 @@
 
 A mail provider is a service that keeps a member's mailbox, e.g. Gmail.
 A connector is the one package that talks to one provider: `google` talks to Gmail and to Google's sign-in.
-Each mail feature declares in its own package the interface of what it asks a provider, and `mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
+Each mail feature that calls a provider declares one exported `Provider` interface in its `provider.go`, and `mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
 
 ```mermaid
 flowchart LR
@@ -40,4 +40,11 @@ The provider's own IDs are words the features share: the message and thread IDs 
 One interface in this folder that every feature takes would list in one place what a connector must do.
 It cannot compile: the connector returns the features' own types, e.g. `mailsync.MessagePage`, so this folder would import the features while the features import it, and Go refuses an import cycle ([Import declarations](https://go.dev/ref/spec#Import_declarations)).
 An interface that no feature imports compiles, but then nothing uses it.
-What a connector implements is each feature's interface, e.g. `go doc amplop/internal/mail/mailsync Provider`.
+What a connector implements is each feature's interface:
+
+- [`connectedaccount`](../connectedaccount/provider.go)
+- [`conversation`](../conversation/provider.go)
+- [`label`](../label/provider.go)
+- [`mailsync`](../mailsync/provider.go)
+- [`messagecontent`](../messagecontent/provider.go)
+- [`outgoingmessage`](../outgoingmessage/provider.go)
