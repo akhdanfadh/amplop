@@ -1,4 +1,4 @@
-// Package session owns browser session secrets and lifetime rules.
+// Package session signs people in and keeps their browser sessions.
 package session
 
 import (

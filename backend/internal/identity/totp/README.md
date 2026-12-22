@@ -29,8 +29,8 @@ step atomically with its action.
   `account` for user and role types; it never imports `session`.
 - `session` already imports `account` and may import `totp`. It owns
   password sign-in, sign-in challenges, the code sign-in step, the password
-  check `totp` asks for, and finishing enrollment. Finishing belongs here because
-  it replaces the current session and ends the other sessions.
+  check `totp` asks for, and finishing enrollment.
+  [Its README](../session/README.md#decisions) says why finishing is there.
   Session-secret generation stays private to this package.
 - `session.Storage` has an update-function method for finishing: storage
   locks the user, then the current session, loads the factor and its

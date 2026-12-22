@@ -12,6 +12,7 @@ var ErrCurrentSession = errors.New("current session cannot be ended by ID")
 
 // End ends one of the user's other sessions. A missing, expired, or another
 // user's session returns [ErrNotFound], so the caller cannot tell them apart.
+// It stops that session's next request, not one already running.
 func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) error {
 	// The current session ends by signing out, which also clears its cookie.
 	if id == current.Session.ID() {

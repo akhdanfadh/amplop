@@ -111,6 +111,11 @@ backups, and using your own proxy instead of Caddy.
   also moves your own replies in that conversation to the inbox.
 - amplop checks accounts for new mail on a schedule instead of receiving
   push notifications.
+- You cannot change your password while signed in: reset it by email
+  instead.
+- A member who loses their authenticator and every backup code cannot sign
+  in again. Only an administrator can be recovered, as [Administrator
+  recovery](deploy/README.md#administrator-recovery) says.
 - amplop does not encrypt mail at rest. Encrypt the disk that holds
   Docker's volumes, as the [self-hosting
   guide](deploy/README.md#message-content) says.

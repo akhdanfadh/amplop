@@ -34,7 +34,10 @@ func SessionSecret(ctx huma.Context) sensitive.Text {
 }
 
 // SessionCookie builds the host-only cookie that gives a browser the
-// session with secret for maxAge seconds.
+// session with secret for maxAge seconds. It sets each attribute the
+// __Host- prefix asks for: the name alone sets none, and a browser refuses
+// the cookie without them (MDN, "Set-Cookie", "Cookie prefixes",
+// https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
 func SessionCookie(secret sensitive.Text, maxAge int) http.Cookie {
 	return http.Cookie{Name: sessionCookieName, Value: secret.Reveal(), Path: "/", Secure: true,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
