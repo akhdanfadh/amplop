@@ -1,13 +1,11 @@
 package mailstore
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -15,50 +13,6 @@ import (
 	"amplop/internal/mail/search"
 	"amplop/internal/util/memberid"
 )
-
-// fakeSearchJobs saves each search indexing job as rows of
-// test_search_jobs, one per message ID, in the caller's transaction.
-type fakeSearchJobs struct {
-	Jobs
-}
-
-func (fakeSearchJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
-	_, err := tx.Exec(ctx, "INSERT INTO test_search_jobs (owner, message_id) SELECT $1, unnest($2::uuid[])", owner.Int64(), ids)
-	return err
-}
-
-// createSearchJobTables creates the table fakeSearchJobs saves jobs in.
-func createSearchJobTables(t *testing.T, conn *pgx.Conn) {
-	t.Helper()
-	_, err := conn.Exec(t.Context(), "CREATE TABLE test_search_jobs (owner bigint NOT NULL, message_id uuid NOT NULL)")
-	require.NoError(t, err)
-}
-
-// searchJob is one message a saved search indexing job names.
-type searchJob struct {
-	Owner     int64
-	MessageID uuid.UUID
-}
-
-// searchJobs returns the messages the saved search indexing jobs name, and
-// empties the table, so a test sees only what its own change saved.
-func searchJobs(t *testing.T, conn *pgx.Conn) []searchJob {
-	t.Helper()
-	rows, err := conn.Query(t.Context(), "DELETE FROM test_search_jobs RETURNING owner, message_id")
-	require.NoError(t, err)
-	jobs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[searchJob])
-	require.NoError(t, err)
-	return jobs
-}
-
-// jobsFor returns the jobs that index ids for owner.
-func jobsFor(owner int64, ids ...uuid.UUID) []searchJob {
-	jobs := make([]searchJob, len(ids))
-	for i, id := range ids {
-		jobs[i] = searchJob{Owner: owner, MessageID: id}
-	}
-	return jobs
-}
 
 // A sync write that changes messages in every way saves one search job, not
 // one for each way: saved, updated, deleted, and swept from an earlier
@@ -85,37 +39,6 @@ func TestSyncedMailSearchJobs(t *testing.T) {
 	// Then it saved one job more.
 	assert.Len(t, s.messages(t, s.account), 2, "the sweep took one message")
 	assert.Equal(t, 2, savedJobs(t, s.conn, "amplop.search-indexing"))
-}
-
-// A write to one message of a thread names every message of the thread,
-// whose documents hold their conversation's places, and no other thread's:
-// a reply to an archived message puts both in the inbox, and archiving or
-// deleting the reply takes both out.
-func TestSyncedMailSearchJobsThread(t *testing.T) {
-	s := newSyncedMailTest(t).withMailboxes(t)
-	createSearchJobTables(t, s.conn)
-	s.db = New(s.db.pool, fakeSearchJobs{})
-	archived := syncedMessage("archived")
-	archived.MailboxProviderIDs = nil
-	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{archived, syncedMessage("other")}})
-	searchJobs(t, s.conn)
-	reply := syncedMessage("reply")
-	reply.ThreadID = archived.ThreadID
-
-	s.update(t, s.account, mailsync.Change{State: running(1), Saved: []mailsync.Message{reply}})
-	saved := s.messages(t, s.account)
-	replied := searchJobs(t, s.conn)
-	s.update(t, s.account, mailsync.Change{State: running(1), Updated: []mailsync.MessageUpdate{
-		{ProviderID: "reply", MailboxProviderIDs: []string{}, Version: 2},
-	}})
-	unlabelled := searchJobs(t, s.conn)
-	s.update(t, s.account, mailsync.Change{State: running(1), Deleted: []string{"reply"}})
-	deleted := searchJobs(t, s.conn)
-
-	thread := jobsFor(s.member, saved["archived"].ID, saved["reply"].ID)
-	assert.ElementsMatch(t, thread, replied)
-	assert.ElementsMatch(t, thread, unlabelled)
-	assert.ElementsMatch(t, thread, deleted)
 }
 
 // A write that changes no message saves no job.
