@@ -23,9 +23,10 @@ A connector reports a token the provider refused by calling the token's `Refused
 `google` does it in one place, the transport of its Gmail client.
 The connector's error then wraps [`provider.ErrAccessTokenRefused`](provider.go), which `google` also adds in one place, `redactGmail`.
 A job takes a new token when it next runs the step, or in its next run.
-A member's request has no next try, so `messagecontent` and `label` ask [`connectedaccount.Service.AfterRefusal`](../connectedaccount/access.go) once.
+A member's request has no next try, so `messagecontent`, `label` and `conversation` ask [`connectedaccount.Service.AfterRefusal`](../connectedaccount/access.go) once.
 They answer with the account's state, or, when the provider handed out another token, that trying again may work.
-A refusal that is not the answer is not asked about: the list of labels after a change that already failed.
+A refusal that is not the answer is not asked about: the list of labels after a change that already failed, and the rest of a conversation change the provider made in part.
+Nor is the list of mailboxes a conversation action may need for its write ([An action's path](../conversation/README.md#an-actions-path)).
 
 A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in [`provider.ErrBusy`](provider.go) when the tries run out.
 These return the provider's error at once: the call that creates a label (Gmail may have made it before failing; the label list read before it is retried), the send's calls (the send, the sending mailbox's address, and the check after an unanswered send), the connect flow's profile read, and the OAuth calls (the code exchange, a refresh, a revoke).

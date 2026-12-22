@@ -47,6 +47,9 @@ sequenceDiagram
         Note over C,G: within the budget
         C->>A: Token
         C->>G: Version
+        opt Gmail refused the token, and the account's step ends
+            C->>A: AfterRefusal, once, within the budget
+        end
         C->>G: ChangeThread or ModifyThread, actionConcurrency at a time
         Note over C,D: on the request's own time, past the budget
         C->>S: UpdateMessages, with the token
@@ -54,6 +57,9 @@ sequenceDiagram
         opt a message is in a mailbox amplop has not listed
             S->>G: Mailboxes, with the same token
             S->>D: UpdateSyncedMail with the list, leaving out what is still unknown
+        end
+        opt Gmail refused the token for a thread's change
+            C->>A: AfterRefusal, once, within the budget
         end
     end
     C->>D: ReadConversations, the rows after
@@ -64,13 +70,13 @@ Each package reaches Gmail through its own `Provider` interface: `conversation.P
 `UpdateMessages` takes the token the account's step already holds, so listing the mailboxes costs no second token.
 The writes run on the request's own time, not the budget's, since the provider already has the change: that is where the first gap below comes from.
 When that list fails, nothing is written and the account's changed conversations are refused as `failed`.
-The provider has the change, and the next poll brings it.
+The provider has the change, and the next poll that runs brings it.
 
 ## Accepted gaps
 
 A slow provider and a label amplop has not listed yet can push the list past the reserve, the request's last seconds that the budget leaves for the writes and the answer (`providerbudget.Reserve`).
 The account's changed conversations are then refused as `failed` and the answer has no `places`, or, when another account's conversations changed in the same request, it answers 503 `service-busy`.
-Nothing wrong is saved either way: the change is at the provider, and the next poll brings it.
+Nothing wrong is saved either way: the change is at the provider, and the next poll that runs brings it.
 
 The list can save an older mailbox list over a newer one, as a label change can, when two writers list at different times and the earlier list is saved last.
 A later sync's list puts it right.

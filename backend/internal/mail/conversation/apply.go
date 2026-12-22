@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
@@ -153,6 +154,20 @@ type accountOutcome struct {
 	refused   map[uuid.UUID]Reason
 }
 
+// threadOutcome is one thread's part of an account's: what its provider
+// call came to.
+type threadOutcome struct {
+	id uuid.UUID
+	// updates are what amplop writes of the thread, none when it is
+	// refused.
+	updates []mailsync.MessageUpdate
+	// reason is why the thread is refused, empty when it is not.
+	reason Reason
+	// err is the error of a thread refused as failed. A partly made change
+	// has none here: it is written, so its thread is not refused.
+	err error
+}
+
 // applyAccount applies call to outcome's threads at their provider,
 // calling it within budget, writes what it answered with ctx, and records
 // each thread's result in outcome. It returns an error only for a failure
@@ -196,13 +211,16 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	}
 	if err != nil {
 		s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", outcome.accountID, "err", err)
-		refuseAll(ReasonFailed)
+		reason, err := s.failedReason(budget, outcome.accountID, err)
+		if err != nil {
+			return err
+		}
+		refuseAll(reason)
 		return nil
 	}
 
 	// 3. Change each thread at the provider.
-	updates := make([][]mailsync.MessageUpdate, len(outcome.threads))
-	reasons := make([]Reason, len(outcome.threads))
+	threads := make([]threadOutcome, len(outcome.threads))
 	group := errgroup.Group{}
 	group.SetLimit(actionConcurrency)
 	for i, thread := range outcome.threads {
@@ -219,8 +237,10 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 			case resultFailed:
 				s.logger.WarnContext(ctx, "conversation action failed at provider",
 					"account_id", outcome.accountID, "conversation_id", thread.ID, "err", err)
+				threads[i].err = err
 			}
-			updates[i], reasons[i] = result.written(changed)
+			threads[i].id = thread.ID
+			threads[i].updates, threads[i].reason = result.written(changed)
 			return nil
 		})
 	}
@@ -230,19 +250,51 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 
 	// 4. Write every changed thread's messages at once, with ctx: the
 	// provider has them now, whether or not the budget has run out.
+	if err := s.writeChanged(ctx, token, version, threads, outcome); err != nil {
+		return err
+	}
+
+	// 5. Refuse each thread that failed on a refused token for the
+	// account's state, asked once for them all. Last, since asking can fail
+	// the action, and what the provider changed must be written by then.
+	// When another thread used up the budget, the asking fails too, and the
+	// reason stays failed.
+	first := slices.IndexFunc(threads, func(t threadOutcome) bool { return refusedToken(t.err) })
+	if first < 0 {
+		return nil
+	}
+	reason, err := s.failedReason(budget, outcome.accountID, threads[first].err)
+	if err != nil {
+		return err
+	}
+	for _, thread := range threads {
+		if refusedToken(thread.err) {
+			outcome.refused[thread.id] = reason
+		}
+	}
+	return nil
+}
+
+// writeChanged records each of threads in outcome as refused for its
+// reason, or as changed when it has none, and writes the changed ones'
+// updates with token, in one write, an update without a version at
+// version. A write that cannot be made refuses the changed threads
+// instead; the error returned is only one that fails the whole action,
+// e.g. storage's.
+func (s *Service) writeChanged(ctx context.Context, token connectedaccount.AccessToken, version uint64, threads []threadOutcome, outcome *accountOutcome) error {
 	var written []mailsync.MessageUpdate
-	for i, thread := range outcome.threads {
-		if reasons[i] != "" {
-			outcome.refused[thread.ID] = reasons[i]
+	for _, thread := range threads {
+		if thread.reason != "" {
+			outcome.refused[thread.id] = thread.reason
 			continue
 		}
-		outcome.changed = append(outcome.changed, thread.ID)
-		written = append(written, versioned(updates[i], version)...)
+		outcome.changed = append(outcome.changed, thread.id)
+		written = append(written, versioned(thread.updates, version)...)
 	}
 	if len(outcome.changed) == 0 {
 		return nil
 	}
-	err = s.syncs.UpdateMessages(ctx, token, outcome.accountID, written)
+	err := s.syncs.UpdateMessages(ctx, token, outcome.accountID, written)
 	switch {
 	case errors.Is(err, mailsync.ErrNotFound):
 		// The account was removed meanwhile, with its conversations.
@@ -250,8 +302,10 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 		return nil
 	case errors.Is(err, mailsync.ErrUnknownMailbox):
 		// A message is in a label made since the last sync, and listing
-		// the labels failed: nothing was written, so amplop shows the
-		// threads as before, and the member may try again.
+		// the labels failed, a refused token included: nothing was
+		// written, so amplop shows the threads as before, and the member
+		// may try again. After a refused token, that next action names the
+		// account's state if the account lost its access.
 		s.logger.WarnContext(ctx, "conversation change not written", "account_id", outcome.accountID, "err", err)
 		refuseChanged(outcome, ReasonFailed)
 		return nil
@@ -340,6 +394,34 @@ func tokenReason(err error) (Reason, bool) {
 	default:
 		return "", false
 	}
+}
+
+// refusedToken reports whether err says the provider refused the access
+// token.
+func refusedToken(err error) bool {
+	return errors.Is(err, provider.ErrAccessTokenRefused)
+}
+
+// failedReason returns why threads of account accountID are refused after
+// a provider call for them failed with err: [ReasonFailed], or, when the
+// provider refused the token and hands out no other, the account's state
+// as [tokenReason] names it, logging the error that says so. It returns an
+// error when asking for that state failed in a way that fails the whole
+// action, e.g. storage's.
+func (s *Service) failedReason(ctx context.Context, accountID int64, err error) (Reason, error) {
+	if !refusedToken(err) {
+		return ReasonFailed, nil
+	}
+	after := s.accounts.AfterRefusal(ctx, accountID, err)
+	// The provider handed out a new token: the account is as it was.
+	if refusedToken(after) {
+		return ReasonFailed, nil
+	}
+	if reason, ok := tokenReason(after); ok {
+		s.logger.WarnContext(ctx, "conversation action stopped", "account_id", accountID, "err", after)
+		return reason, nil
+	}
+	return "", after
 }
 
 // uniqueIDs returns ids without repeats, in their first order.

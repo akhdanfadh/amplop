@@ -142,7 +142,8 @@ func changeSeed() googleemulator.Seed {
 // A member changes their conversations at Gmail, and amplop holds what
 // Gmail answered. The subtests run in order on one deployment, with two
 // accounts; each works on conversations no later one reads, or undoes what
-// it changed in amplop; the last stops one account.
+// it changed in amplop; "access removed" stops blair's account, and the
+// last alex's.
 func TestConversationChange(t *testing.T) {
 	t.Parallel()
 	seed := changeSeed()
@@ -425,6 +426,48 @@ func TestConversationChange(t *testing.T) {
 		assert.False(t, conversationsIn(t, api, member, "inbox")["Quick"].Unread)
 	})
 
+	// Asking for the account's state after a refused access token stays
+	// within the budget too: Google's token endpoint not answering refuses
+	// as failed, with time left to answer what Gmail changed and the places,
+	// which an action out of time leaves out.
+	t.Run("account state slow after a refused token", func(t *testing.T) {
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		plans, slow := inbox["Plans"].ID, inbox["Slow"].ID
+		for _, c := range []struct {
+			name, method, path string
+			changed            []uuid.UUID
+			refused            []string
+		}{
+			{"at the version read", http.MethodGet, profilePath, []uuid.UUID{}, []string{plans.String() + " failed", slow.String() + " failed"}},
+			{"at a thread's call", http.MethodPost, messagesPath + "/m6/modify", []uuid.UUID{plans}, []string{slow.String() + " failed"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				// Given an action whose call is held at Gmail.
+				held := deployment.Gmail.Hold(t, c.method, c.path)
+				answered := appliedAway(t, short, member, "star", plans, slow)
+				held.Accepted(t)
+
+				// When Gmail refuses its access token, and Google's token
+				// endpoint does not answer.
+				token := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+				held.Answer(t, http.StatusUnauthorized)
+				got := <-answered
+				token.Release(t)
+
+				// Then the action answers what changed and what did not.
+				applied := appliedOf(t, got)
+				assert.Equal(t, c.changed, idsOf(applied.Conversations))
+				var reasons []string
+				for _, r := range applied.Refused {
+					reasons = append(reasons, r.ID.String()+" "+r.Reason)
+				}
+				assert.Equal(t, c.refused, reasons)
+				assert.NotNil(t, applied.Places)
+			})
+		}
+		applyAction(t, api, member, "unstar", plans)
+	})
+
 	// An account whose version cannot be read changes nothing: its
 	// conversations are refused as failed before any call.
 	t.Run("version unread", func(t *testing.T) {
@@ -440,18 +483,108 @@ func TestConversationChange(t *testing.T) {
 		assert.NotContains(t, gmailLabels(t, alexMail, "m3"), "STARRED")
 	})
 
+	// An access token Gmail refuses once, with the account as it was, is a
+	// failure like any other: trying again may work.
+	t.Run("access token refused once", func(t *testing.T) {
+		held := deployment.Gmail.Hold(t, http.MethodGet, profilePath)
+
+		answered := appliedAway(t, api, member, "star", inbox["Other"].ID)
+		held.Answer(t, http.StatusUnauthorized)
+		refused := appliedOf(t, <-answered)
+
+		assert.Empty(t, refused.Conversations)
+		require.Len(t, refused.Refused, 1)
+		assert.Equal(t, "failed", refused.Refused[0].Reason)
+	})
+
+	// A change Gmail made in part, whose second call meets a refused access
+	// token, is not refused: amplop holds the part Gmail answered.
+	t.Run("access token refused part way", func(t *testing.T) {
+		// Archiving is one call on the thread, and the star, on the newest
+		// message alone, a second.
+		held := deployment.Gmail.Hold(t, http.MethodPost, messagesPath+"/m11/modify")
+
+		answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationChangesPath).String(),
+			`{"changes":[{"ids":["`+inbox["Fresh"].ID.String()+`"],"remove":["inbox"],"starred":true}]}`))
+		held.Answer(t, http.StatusUnauthorized)
+		partly := appliedOf(t, <-answered)
+
+		assert.Empty(t, partly.Refused)
+		require.Len(t, partly.Conversations, 1)
+		assert.False(t, partly.Conversations[0].Inbox)
+		assert.False(t, partly.Conversations[0].Starred)
+	})
+
+	// When Gmail refuses the access token and amplop cannot read the
+	// account to say why, the action fails, rather than refusing the
+	// conversation for a reason nobody checked. What Gmail changed by then
+	// is written all the same.
+	t.Run("account state not readable after a refused token", func(t *testing.T) {
+		for _, c := range []struct {
+			name, method, path string
+			plansUnread        bool
+		}{
+			{"at the version read", http.MethodGet, profilePath, true},
+			{"at a thread's call", http.MethodPost, "/gmail/v1/users/me/threads/t5/modify", false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				// Given an action on two conversations, with a call for the
+				// first held at Gmail.
+				held := deployment.Gmail.Hold(t, c.method, c.path)
+				request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationActionsPath).String(),
+					actionBody(t, "read", []uuid.UUID{inbox["Slow"].ID, inbox["Plans"].ID}))
+				answered := sendAway(member, servertest.ExpectStatus(request, http.StatusInternalServerError))
+				held.Accepted(t)
+
+				// When Gmail refuses its access token while the database
+				// cannot read the account's credential.
+				_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE connected_accounts RENAME COLUMN refresh_token_ciphertext TO gone")
+				require.NoError(t, err)
+				t.Cleanup(func() {
+					_, err := deployment.DB.Exec(context.Background(), "ALTER TABLE connected_accounts RENAME COLUMN gone TO refresh_token_ciphertext")
+					assert.NoError(t, err)
+				})
+				held.Answer(t, http.StatusUnauthorized)
+				got := <-answered
+
+				// Then the action fails as an unexpected error, and amplop
+				// shows the second conversation as Gmail has it.
+				require.NoError(t, got.err)
+				require.Equal(t, http.StatusInternalServerError, got.status, string(got.body))
+				problem, _ := problemOf(t, got.body)
+				assert.Equal(t, "/api/v0/problems/internal-error", problem)
+				assert.Equal(t, c.plansUnread, conversationsIn(t, api, member, "inbox")["Plans"].Unread)
+			})
+		}
+	})
+
+	// Access the member removed at Google shows as Gmail refusing the access
+	// token amplop still holds, and the action that meets it refuses the
+	// conversation as needing a reconnect.
+	t.Run("access removed", func(t *testing.T) {
+		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
+		asked := deployment.Gmail.Requests(http.MethodGet, profilePath)
+
+		refused := applyAction(t, api, member, "archive", inbox["Blair's"].ID)
+
+		assert.Empty(t, refused.Conversations)
+		require.Len(t, refused.Refused, 1)
+		assert.Equal(t, "needs-reconnect", refused.Refused[0].Reason)
+		assert.Equal(t, asked+1, deployment.Gmail.Requests(http.MethodGet, profilePath), "Gmail refused the token")
+		assert.Contains(t, api.Logs(), `msg="conversation action stopped"`)
+	})
+
 	// Each conversation the action cannot change is refused with its reason,
 	// in the order asked: one not the member's or gone from Gmail, one
-	// Gmail fails, one whose account needs reconnecting. A member with no
-	// account gets no places, as an empty list.
+	// Gmail fails, one whose account needs reconnecting, for which Gmail is
+	// not asked. A member with no account gets no places, as an empty list.
 	t.Run("refused", func(t *testing.T) {
-		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
-		syncNow(t, deployment)
 		require.Equal(t, "needs-reconnect", listAccounts(t, api, member)[1].Status)
 		require.NoError(t, alexMail.Users.Threads.Delete("me", "t3").Do())
 		unknown := uuid.New()
 		ids := []uuid.UUID{unknown, inbox["Gone"].ID, inbox["Fails"].ID, inbox["Blair's"].ID}
 		held := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t4/modify")
+		asked := deployment.Gmail.Requests(http.MethodGet, profilePath)
 
 		answered := appliedAway(t, api, member, "archive", ids...)
 		held.Answer(t, http.StatusBadRequest)
@@ -469,8 +602,46 @@ func TestConversationChange(t *testing.T) {
 			ids[2].String() + " failed",
 			ids[3].String() + " needs-reconnect",
 		}, reasons)
+		assert.Equal(t, asked+1, deployment.Gmail.Requests(http.MethodGet, profilePath), "Gmail asked for alex's account alone")
 		require.NotNil(t, alone.Places)
 		assert.Empty(t, *alone.Places)
+	})
+
+	// Access removed while an action's changes are at Gmail refuses each
+	// conversation Gmail no longer changes as needing a reconnect too, and
+	// no other.
+	t.Run("access removed during a change", func(t *testing.T) {
+		// Given an action on three conversations, each one's change held at
+		// Gmail.
+		trashed, other, slow := inbox["Trashed"].ID, inbox["Other"].ID, inbox["Slow"].ID
+		heldTrashed := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t8/modify")
+		heldOther := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t2/modify")
+		heldSlow := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t5/modify")
+		answered := appliedAway(t, api, member, "archive", trashed, other, slow)
+		heldTrashed.Accepted(t)
+		heldOther.Accepted(t)
+		heldSlow.Accepted(t)
+
+		// When the member removes amplop's access, and Gmail makes the first
+		// change and refuses the access token of the other two.
+		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, accounts[0].ID))
+		heldTrashed.Release(t)
+		heldOther.Answer(t, http.StatusUnauthorized)
+		heldSlow.Answer(t, http.StatusUnauthorized)
+		applied := appliedOf(t, <-answered)
+
+		// Then the first is archived, and the two are refused for the
+		// account's state.
+		assert.Equal(t, []uuid.UUID{trashed}, idsOf(applied.Conversations))
+		var reasons []string
+		for _, r := range applied.Refused {
+			reasons = append(reasons, r.ID.String()+" "+r.Reason)
+		}
+		assert.Equal(t, []string{other.String() + " needs-reconnect", slow.String() + " needs-reconnect"}, reasons)
+		listed := conversationsIn(t, api, member, "inbox")
+		assert.NotContains(t, listed, "Trashed")
+		assert.Contains(t, listed, "Other")
+		assert.Contains(t, listed, "Slow")
 	})
 }
 
