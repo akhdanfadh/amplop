@@ -97,6 +97,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		jobs: identityjobs.Services{
 			EmailVerification:           verification,
 			Registration:                registrations,
+			Session:                     sessions,
 			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
 			RecoveryNotices:             recovery.New(db, jobSystemMail, publicURL),

@@ -3,6 +3,7 @@ package identitystore
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,10 +13,10 @@ import (
 )
 
 // ReserveAttempt saves attempt, in one transaction, if check accepts the
-// attempts from its address made after cutoff, and returns its ID. An error
+// attempts from its address made after since, and returns its ID. An error
 // from check is returned unchanged and saves nothing. Password verification
 // happens after this transaction ends.
-func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, cutoff time.Time, check func([]session.Attempt) error) (int64, error) {
+func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, since time.Time, check func([]session.Attempt) error) (int64, error) {
 	var id int64
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -26,11 +27,8 @@ func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, cutof
 			return fmt.Errorf("lock attempt address: %w", err)
 		}
 
-		// 2. Delete attempts older than the window, then read the rest.
-		if err := queries.DeleteOldSignInAttempts(ctx, cutoff); err != nil {
-			return fmt.Errorf("delete old attempts: %w", err)
-		}
-		rows, err := queries.ListSignInAttempts(ctx, attempt.ClientPrefix)
+		// 2. Read the client's attempts within the window.
+		rows, err := queries.ListSignInAttempts(ctx, sqlc.ListSignInAttemptsParams{ClientPrefix: attempt.ClientPrefix, Since: since})
 		if err != nil {
 			return fmt.Errorf("read attempts: %w", err)
 		}
@@ -57,6 +55,17 @@ func (db *DB) ReserveAttempt(ctx context.Context, attempt session.Attempt, cutof
 		return 0, err
 	}
 	return id, nil
+}
+
+// DeleteOldSignInAttempts implements [session.Storage.DeleteOldSignInAttempts].
+func (db *DB) DeleteOldSignInAttempts(ctx context.Context, since time.Time, limit int) (int, error) {
+	deleted, err := sqlc.New(db.pool).DeleteOldSignInAttemptBatch(ctx, sqlc.DeleteOldSignInAttemptBatchParams{
+		Since: since, BatchSize: int32(min(limit, math.MaxInt32)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete old sign-in attempts: %w", err)
+	}
+	return int(deleted), nil
 }
 
 // DeleteAttempt removes an attempt by ID; missing rows are harmless.

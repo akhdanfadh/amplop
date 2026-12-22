@@ -62,16 +62,25 @@ WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
 -- It also covers the first attempt, when there is no row to lock yet.
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.sign-in:' || @client_prefix::text, 0));
 
--- name: DeleteOldSignInAttempts :exec
-DELETE FROM sign_in_attempts WHERE created_at <= @cutoff;
-
 -- name: InsertSignInAttempt :one
 INSERT INTO sign_in_attempts (email, client_prefix, created_at)
 VALUES (@email, @client_prefix, @created_at)
 RETURNING id;
 
 -- name: ListSignInAttempts :many
-SELECT email, client_prefix, created_at FROM sign_in_attempts WHERE client_prefix = @client_prefix;
+-- The client's attempts within the window; the cleanup deletes older ones.
+SELECT email, client_prefix, created_at FROM sign_in_attempts
+WHERE client_prefix = @client_prefix AND created_at > @since;
+
+-- name: DeleteOldSignInAttemptBatch :execrows
+-- The cleanup job deletes attempts no limit counts, a batch at a time.
+-- Rows another transaction holds are left for a later batch instead of
+-- waited for.
+DELETE FROM sign_in_attempts WHERE id IN (
+    SELECT old.id FROM sign_in_attempts old
+    WHERE old.created_at <= @since
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteSignInAttempt :exec
 DELETE FROM sign_in_attempts WHERE id = @id;

@@ -38,14 +38,16 @@ const (
 	syncSchedule          = "amplop.sync.minutely"
 	messageBodiesSchedule = "amplop.message-bodies.minutely"
 	resetAttemptsCleanup  = "amplop.cleanup.password-reset-attempts"
+	signInAttemptCleanup  = "amplop.cleanup.sign-in-attempts"
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: five cleanups hourly, the other four daily at 02:00.
+// saves, by name: six cleanups hourly, the other four daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
 	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
 	resetAttemptsCleanup:                      "0 0 * * * *",
+	signInAttemptCleanup:                      "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
 	"amplop.cleanup.email-verification-links": "0 0 2 * * *",

@@ -204,6 +204,7 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 |---|---|---|
 | `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
 | `amplop.cleanup.registration-attempts` | registration attempts that no limit has counted for at least an hour | every hour on the hour |
+| `amplop.cleanup.sign-in-attempts` | sign-in and setup attempts that no limit has counted for at least an hour | every hour on the hour |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
@@ -212,21 +213,21 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
-Registration rows and reset attempts go hourly because their rows hold
-data about someone who may not be a member: an email address, or the
-address prefix of whoever asked. Runs go hourly for their number. The
-other rows hold no one else's data and wait up to a day. The hour of
-grace covers a worker clock running ahead of the API's, which checks
-expiry and limits with its own clock. No request deletes these rows
-itself. A cleanup deletes up to 1,000 rows per step until a step finds
-fewer, and stops after 100 steps; anything left waits for its next run.
-Rows a request is using are skipped, not waited for. A cleanup that
-fails logs `cleanup failed` and ends its own run in error; the others
-are not affected, and its next run tries again. No cleanup makes up for
-runs missed while the worker was down. Deleting is tidying, not
-protection: redeeming refuses an expired link whether or not its row is
-still there. While the worker is down, expired rows, which hold a token
-hash and an email address, simply stay longer.
+Registration rows, sign-in attempts and reset attempts go hourly because
+their rows hold data about someone who may not be a member: an email
+address, or the address prefix of whoever asked. Runs go hourly for
+their number. The other rows hold no one else's data and wait up to a
+day. The hour of grace covers a worker clock running ahead of the API's,
+which checks expiry and limits with its own clock. No request deletes
+one of these rows for being old. A cleanup deletes up to 1,000 rows per
+step until a step finds fewer, and stops after 100 steps; anything left
+waits for its next run. Rows a request is using are skipped, not waited
+for. A cleanup that fails logs `cleanup failed` and ends its own run in
+error; the others are not affected, and its next run tries again. No
+cleanup makes up for runs missed while the worker was down. Deleting is
+tidying, not protection: redeeming refuses an expired link whether or
+not its row is still there. While the worker is down, expired rows
+simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what

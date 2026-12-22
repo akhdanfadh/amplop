@@ -28,13 +28,28 @@ func (q *Queries) DeleteExpiredSignInChallenges(ctx context.Context, arg DeleteE
 	return err
 }
 
-const deleteOldSignInAttempts = `-- name: DeleteOldSignInAttempts :exec
-DELETE FROM sign_in_attempts WHERE created_at <= $1
+const deleteOldSignInAttemptBatch = `-- name: DeleteOldSignInAttemptBatch :execrows
+DELETE FROM sign_in_attempts WHERE id IN (
+    SELECT old.id FROM sign_in_attempts old
+    WHERE old.created_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) DeleteOldSignInAttempts(ctx context.Context, cutoff time.Time) error {
-	_, err := q.db.Exec(ctx, deleteOldSignInAttempts, cutoff)
-	return err
+type DeleteOldSignInAttemptBatchParams struct {
+	Since     time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes attempts no limit counts, a batch at a time.
+// Rows another transaction holds are left for a later batch instead of
+// waited for.
+func (q *Queries) DeleteOldSignInAttemptBatch(ctx context.Context, arg DeleteOldSignInAttemptBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldSignInAttemptBatch, arg.Since, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteSession = `-- name: DeleteSession :exec
@@ -253,8 +268,14 @@ func (q *Queries) InsertSignInChallenge(ctx context.Context, arg InsertSignInCha
 }
 
 const listSignInAttempts = `-- name: ListSignInAttempts :many
-SELECT email, client_prefix, created_at FROM sign_in_attempts WHERE client_prefix = $1
+SELECT email, client_prefix, created_at FROM sign_in_attempts
+WHERE client_prefix = $1 AND created_at > $2
 `
+
+type ListSignInAttemptsParams struct {
+	ClientPrefix string
+	Since        time.Time
+}
 
 type ListSignInAttemptsRow struct {
 	Email        *string
@@ -262,8 +283,9 @@ type ListSignInAttemptsRow struct {
 	CreatedAt    time.Time
 }
 
-func (q *Queries) ListSignInAttempts(ctx context.Context, clientPrefix string) ([]ListSignInAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listSignInAttempts, clientPrefix)
+// The client's attempts within the window; the cleanup deletes older ones.
+func (q *Queries) ListSignInAttempts(ctx context.Context, arg ListSignInAttemptsParams) ([]ListSignInAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listSignInAttempts, arg.ClientPrefix, arg.Since)
 	if err != nil {
 		return nil, err
 	}

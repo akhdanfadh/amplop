@@ -68,3 +68,33 @@ func TestReserveAttemptParallel(t *testing.T) {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts").Scan(&rows))
 	assert.Equal(t, allowed, rows)
 }
+
+// A reservation reads only its client's attempts made after since; older
+// ones stay for the cleanup.
+func TestReserveAttemptWindow(t *testing.T) {
+	// Given two attempts of one client, one exactly since and one a second
+	// newer.
+	db, conn := setupStorage(t)
+	since := fixtureTime.Add(-15 * time.Minute)
+	newer := since.Add(time.Second)
+	for _, at := range []time.Time{since, newer} {
+		_, err := conn.Exec(t.Context(), "INSERT INTO sign_in_attempts (client_prefix, created_at) VALUES ('192.0.2.1/32', $1)", at)
+		require.NoError(t, err)
+	}
+
+	// When another is reserved.
+	var seen []time.Time
+	_, err := db.ReserveAttempt(t.Context(), session.Attempt{ClientPrefix: "192.0.2.1/32", CreatedAt: fixtureTime}, since, func(rows []session.Attempt) error {
+		for _, row := range rows {
+			seen = append(seen, row.CreatedAt)
+		}
+		return nil
+	})
+
+	// Then it counted the newer one alone, and deleted neither.
+	require.NoError(t, err)
+	assert.Equal(t, []time.Time{newer}, seen)
+	var rows int
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_attempts").Scan(&rows))
+	assert.Equal(t, 3, rows)
+}

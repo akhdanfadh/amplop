@@ -54,15 +54,19 @@ type Storage interface {
 	// deletes nothing; a missing user returns [account.ErrUserNotFound].
 	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte) ([]State, error)
 
-	// ReserveAttempt saves an attempt and returns its ID if check accepts it.
-	// It removes rows created at or before cutoff, then calls check with the
-	// client's remaining rows. A check error saves nothing. Reservations for
-	// one client wait for each other, across every copy of the API, so
-	// attempts sent at once cannot pass a limit together.
-	ReserveAttempt(ctx context.Context, attempt Attempt, cutoff time.Time, check func([]Attempt) error) (int64, error)
+	// ReserveAttempt saves an attempt and returns its ID if check accepts the
+	// client's attempts created after since. A check error saves nothing.
+	// Reservations for one client wait for each other, across every copy of
+	// the API, so attempts sent at once cannot pass a limit together.
+	ReserveAttempt(ctx context.Context, attempt Attempt, since time.Time, check func([]Attempt) error) (int64, error)
 
 	// DeleteAttempt removes an attempt by ID. A missing ID is harmless.
 	DeleteAttempt(ctx context.Context, id int64) error
+
+	// DeleteOldSignInAttempts deletes up to limit attempts created at or
+	// before since, skipping attempts another transaction holds, and returns
+	// how many it deleted.
+	DeleteOldSignInAttempts(ctx context.Context, since time.Time, limit int) (int, error)
 
 	// ChallengeUser returns the user the sign-in challenge with hash belongs
 	// to, without granting them anything, or [ErrNotFound].
