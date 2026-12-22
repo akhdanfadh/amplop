@@ -2862,6 +2862,6 @@ as [Synchronized mail](#synchronized-mail) describes, and return
 `provider.ErrBusy` once the retries run out.
 
 Keep the token out of a step's output: DBOS saves outputs in the
-database. `AccessToken` saves as `{}` in JSON and prints as a
+database. JSON refuses to encode an `AccessToken`, and it prints as a
 placeholder, so a slip shows nothing, but a step should return what
 later steps need, never the token.
