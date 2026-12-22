@@ -12,6 +12,7 @@ import (
 
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 )
 
 // listedSession is one of the user's live sessions. Browser and OS are empty
@@ -21,7 +22,7 @@ type listedSession struct {
 	Browser      string    `json:"browser"`
 	OS           string    `json:"os"`
 	SignedInAt   time.Time `json:"signedInAt"`
-	LastActiveAt time.Time `json:"lastActiveAt" doc:"Updated at most once an hour."`
+	LastActiveAt time.Time `json:"lastActiveAt"`
 	SignedInFrom string    `json:"signedInFrom" doc:"Client address at sign-in. Empty when unknown."`
 	Current      bool      `json:"current" doc:"True for the session that made this request."`
 }
@@ -37,7 +38,8 @@ func registerSessionList(api *httpapi.API, handler sessionHandler) {
 		Path:        sessionsPath,
 		Summary:     "List Sessions",
 		Tags:        []string{tagSessions},
-		Description: "Lists the signed-in account's live sessions.",
+		Description: "Lists the signed-in account's live sessions. A session's lastActiveAt can be up to " +
+			duration.Words(session.TouchInterval) + " behind its last request.",
 	}, handler.handleListSessions)
 }
 

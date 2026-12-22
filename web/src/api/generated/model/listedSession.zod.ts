@@ -10,7 +10,7 @@ export const ListedSession = zod.object({
   "browser": zod.string(),
   "current": zod.boolean().describe('True for the session that made this request.'),
   "id": zod.uuid(),
-  "lastActiveAt": zod.iso.datetime({"offset":true}).describe('Updated at most once an hour.'),
+  "lastActiveAt": zod.iso.datetime({"offset":true}),
   "os": zod.string(),
   "signedInAt": zod.iso.datetime({"offset":true}),
   "signedInFrom": zod.string().describe('Client address at sign-in. Empty when unknown.')

@@ -11,9 +11,12 @@ import (
 )
 
 const (
-	idleTimeout   = 7 * 24 * time.Hour
-	maxLifetime   = 30 * 24 * time.Hour
-	touchInterval = time.Hour
+	idleTimeout = 7 * 24 * time.Hour
+	maxLifetime = 30 * 24 * time.Hour
+
+	// TouchInterval is how old a session's saved last use must be before a
+	// check writes it again.
+	TouchInterval = time.Hour
 
 	// EnrollmentSessionLifetime is the fixed lifetime of a session with
 	// enrollment access. Product policy: enough to set up two-factor
@@ -85,7 +88,7 @@ func checkSession(state State, now func() time.Time) (State, error) {
 		return State{}, errExpired
 	}
 
-	if checkedAt.Sub(state.LastUsedAt) >= touchInterval {
+	if checkedAt.Sub(state.LastUsedAt) >= TouchInterval {
 		state.LastUsedAt = checkedAt.UTC()
 	}
 	return state, nil
