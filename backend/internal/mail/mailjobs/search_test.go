@@ -453,7 +453,9 @@ func queuedRuns(t *testing.T, url, name string) []queuedRun {
 // never beside their indexing, and returns what the owners' rebuilds did,
 // summed. It lists a member's documents before it writes any, then writes the
 // member's messages, and then the leftovers, only the documents of messages
-// storage does not have, each 100 at a time ([search.BatchSize]).
+// storage does not have, each 100 at a time ([search.BatchSize]). Its run
+// records its steps in the order an older release's run resumes by
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 func TestSearchRebuildRun(t *testing.T) {
 	// Given a member with 101 messages, whose index holds two of them and 250
 	// documents of no message, and the indexes of two owners who are no
@@ -465,7 +467,7 @@ func TestSearchRebuildRun(t *testing.T) {
 	indexed, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	require.NoError(t, err)
 	index := &scriptedIndex{owners: []int64{member, 8, 9}, documents: map[int64][]uuid.UUID{member: slices.Concat(indexed, leftovers)}}
-	launchSearch(t, url, index, DefaultWaits())
+	worker := launchSearch(t, url, index, DefaultWaits())
 
 	// When a rebuild is asked for.
 	output, err := newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
@@ -484,6 +486,25 @@ func TestSearchRebuildRun(t *testing.T) {
 		{Method: "Delete", Owner: member, IDs: leftovers[200:]},
 	}, index.calls("Delete"))
 	assert.ElementsMatch(t, []indexCall{{Method: "DeleteOwner", Owner: 8}, {Method: "DeleteOwner", Owner: 9}}, index.calls("DeleteOwner"))
+	// And its own run listed the owners first, then recorded DBOS's steps
+	// alone: one for each owner's run it queued, then one for each result it
+	// read.
+	rebuilds, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchRebuildWorkflow))
+	require.NoError(t, err)
+	require.Len(t, rebuilds, 1)
+	steps, err := dbos.GetWorkflowSteps(worker.Context(), rebuilds[0].ID)
+	require.NoError(t, err)
+	require.Len(t, steps, 1+3+3)
+	names := make([]string, len(steps))
+	for n, step := range steps {
+		require.Equal(t, n, step.StepID)
+		names[n] = step.StepName
+	}
+	// DBOS documents no names for its own steps, so only which are alike
+	// counts.
+	enqueue, result := names[1], names[4]
+	assert.NotEqual(t, enqueue, result)
+	assert.Equal(t, []string{"list owners", enqueue, enqueue, enqueue, result, result, result}, names)
 }
 
 // An index that fails any call a rebuild makes fails the rebuild, rather
