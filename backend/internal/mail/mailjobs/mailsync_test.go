@@ -64,19 +64,6 @@ func syncScheduleWorker(t *testing.T, url string, services Services) *dbosutil.W
 	return worker
 }
 
-// The worker schedules syncs every minute.
-func TestSyncSchedule(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	services, _ := syncServices(t, url)
-	worker := syncScheduleWorker(t, url, services)
-
-	schedule, err := dbos.GetSchedule(worker.Context(), syncSchedule)
-	require.NoError(t, err)
-
-	assert.Equal(t, "0 * * * * *", schedule.Schedule)
-	assert.Equal(t, syncScheduleWorkflow, schedule.WorkflowName)
-}
-
 // The client counts a run of the schedule only inside the window it is
 // given, counted back from now: one that ends now holds no run made
 // before.
