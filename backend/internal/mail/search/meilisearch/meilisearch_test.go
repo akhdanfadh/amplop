@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/search/searchtest"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // A member, and an account of theirs.
@@ -43,7 +44,7 @@ func TestDeadline(t *testing.T) {
 
 // A refused request names Meilisearch's code, not its message.
 func TestRefusedKey(t *testing.T) {
-	index := New(address, "not-the-master-key", newPrefix())
+	index := New(Settings{URL: address, Key: sensitive.NewText("not-the-master-key"), IndexPrefix: newPrefix()})
 
 	_, err := index.Search(t.Context(), owner, search.Query{Text: "invoice", Page: 1, PageSize: 10})
 

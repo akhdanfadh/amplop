@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/sensitive"
 )
 
 // Meilisearch's own matching works on the fields the index searches: typos,
@@ -315,9 +316,9 @@ func TestSearchUnavailable(t *testing.T) {
 	refused.Close()
 	q := search.Query{Text: "invoice", Page: 1, PageSize: 10}
 
-	_, failed := New(failing.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
-	_, unanswered := New(refused.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
-	_, forbidden := New(address, "not-the-key", newPrefix()).Search(t.Context(), owner, q)
+	_, failed := New(Settings{URL: failing.URL, Key: masterKey, IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
+	_, unanswered := New(Settings{URL: refused.URL, Key: masterKey, IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
+	_, forbidden := New(Settings{URL: address, Key: sensitive.NewText("not-the-key"), IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
 
 	require.ErrorIs(t, failed, search.ErrUnavailable)
 	require.ErrorIs(t, unanswered, search.ErrUnavailable)

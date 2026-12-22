@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search/meilisearch"
+	"amplop/internal/util/sensitive"
 )
 
 // searchStandIn returns the address of a Meilisearch stand-in holding one
@@ -79,7 +80,7 @@ func TestApplySearchSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Given a stand-in for Meilisearch and short waits.
 			address, updates := searchStandIn(t, c.failFirst, c.taskStatus)
-			index := meilisearch.New(address, "a-test-master-key", "messages_")
+			index := meilisearch.New(meilisearch.Settings{URL: address, Key: sensitive.NewText("a-test-master-key"), IndexPrefix: "messages_"})
 			jobs := DefaultJobs()
 			jobs.SearchAttempt = 200 * time.Millisecond
 			jobs.SearchRetry = 10 * time.Millisecond

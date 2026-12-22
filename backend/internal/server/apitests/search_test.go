@@ -82,7 +82,7 @@ func searchFor(t testing.TB, api *servertest.Copy, member *http.Client, query st
 // searchIndex returns the search index api uses, for a test to read what
 // was stored in it, or to make it differ from storage.
 func searchIndex(api *servertest.Copy) *meilisearch.Index {
-	return meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)
+	return meilisearch.New(meilisearch.Settings{URL: api.Config.Search.URL, Key: api.Config.Search.Key, IndexPrefix: api.Config.Search.IndexPrefix})
 }
 
 // A search finds a member's conversations by their messages, and shows

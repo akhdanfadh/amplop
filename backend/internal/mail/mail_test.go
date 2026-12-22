@@ -25,7 +25,7 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 	// Real connectors, built without asking anything: a nil store would sit
 	// in a field as a nil pointer.
 	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
-	index := meilisearch.New("http://localhost", "", "")
+	index := meilisearch.New(meilisearch.Settings{URL: "http://localhost"})
 	// Made-up credentials: building the client calls no one.
 	gmail := google.New(google.Settings{ClientID: "test-client", ClientSecret: sensitive.NewText("test-secret")}, microtime.Now)
 	noGmail := google.New(google.Settings{}, microtime.Now)

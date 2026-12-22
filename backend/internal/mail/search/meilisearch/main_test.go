@@ -24,10 +24,14 @@ import (
 	"amplop/internal/mail/search"
 	"amplop/internal/testkit/deployimage"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // Where the package's Meilisearch answers, and its master key.
-var address, masterKey string
+var (
+	address   string
+	masterKey sensitive.Text
+)
 
 // TestMain starts one Meilisearch container for the package, in the image
 // deploy/compose.yaml runs. Docker must be running; without it the tests
@@ -39,8 +43,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	masterKey = rand.Text()
-	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(masterKey))
+	key := rand.Text()
+	masterKey = sensitive.NewText(key)
+	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(key))
 	if err != nil {
 		log.Fatalf("start Meilisearch (is Docker running?): %v", err)
 	}
@@ -63,7 +68,7 @@ func TestMain(m *testing.M) {
 func newIndex(t *testing.T) *Index {
 	t.Helper()
 
-	index := New(address, masterKey, newPrefix())
+	index := New(Settings{URL: address, Key: masterKey, IndexPrefix: newPrefix()})
 	require.NoError(t, index.Prepare(t.Context()))
 	return index
 }
@@ -141,7 +146,7 @@ func scripted(answers *script) *Index {
 	// A name in .invalid, which RFC 2606 keeps from ever resolving: no
 	// request leaves the script.
 	const placeholder = "http://meilisearch.invalid"
-	index := New(placeholder, masterKey, newPrefix())
+	index := New(Settings{URL: placeholder, Key: masterKey, IndexPrefix: newPrefix()})
 	index.client = meili.New(placeholder, append(clientOptions(masterKey), meili.WithCustomClient(&http.Client{Transport: answers}))...)
 	return index
 }

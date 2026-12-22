@@ -9,6 +9,7 @@ import (
 	meili "github.com/meilisearch/meilisearch-go"
 
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -69,19 +70,27 @@ type Index struct {
 	settings     meili.Settings
 }
 
-// New returns the index on the Meilisearch server at url, e.g.
-// http://meilisearch:7700, signing requests with key. Each member's index
-// is named prefix followed by the member's user ID, e.g. messages_42. It
-// connects on the first call.
-func New(url, key, prefix string) *Index {
-	client := meili.New(url, clientOptions(key)...)
-	return &Index{client: client, prefix: prefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
+// Settings say which Meilisearch server holds the index, how to sign in to
+// it, and how its indexes are named.
+type Settings struct {
+	URL string // the server's origin, e.g. http://meilisearch:7700
+	Key sensitive.Text
+	// IndexPrefix starts each member's index's name, which ends in the
+	// member's user ID, e.g. messages_ for messages_42.
+	IndexPrefix string
+}
+
+// New returns the index on the Meilisearch server in settings, signing
+// requests with their key. It connects on the first call.
+func New(settings Settings) *Index {
+	client := meili.New(settings.URL, clientOptions(settings.Key)...)
+	return &Index{client: client, prefix: settings.IndexPrefix, listLimit: listLimit, documentPage: documentPage, settings: indexSettings()}
 }
 
 // clientOptions returns the client's options: it signs requests with key,
 // and sends a request answered 502, 503 or 504 again, up to [maxRetries]
 // times.
-func clientOptions(key string) []meili.Option {
+func clientOptions(key sensitive.Text) []meili.Option {
 	// Sending again is safe: every method may be repeated with the same
 	// input, and a member's documents have one writer at a time (the search
 	// queue's partition), so none of theirs lands between a send and its
@@ -95,7 +104,7 @@ func clientOptions(key string) []meili.Option {
 	// nor that a wait ends with the call's context. amplop relies only on
 	// the wait ending: TestRetries checks it on each upgrade.
 	retriedStatuses := []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
-	return []meili.Option{meili.WithAPIKey(key), meili.WithCustomRetries(retriedStatuses, maxRetries)}
+	return []meili.Option{meili.WithAPIKey(key.Reveal()), meili.WithCustomRetries(retriedStatuses, maxRetries)}
 }
 
 // uid returns the name of owner's index.

@@ -62,7 +62,7 @@ func TestPrepareFailedTask(t *testing.T) {
 // they list the server's indexes: every index would count as a member's,
 // another application's too.
 func TestNoPrefix(t *testing.T) {
-	index := New(address, masterKey, "")
+	index := New(Settings{URL: address, Key: masterKey})
 
 	prepareErr := index.Prepare(t.Context())
 	_, ownersErr := index.Owners(t.Context())

@@ -294,7 +294,7 @@ func googleClient(settings *config.Google, redirectURL string, now func() time.T
 
 // searchIndex returns the search index in cfg, without asking it.
 func searchIndex(cfg config.Search) *meilisearch.Index {
-	return meilisearch.New(cfg.URL, cfg.Key.Reveal(), cfg.IndexPrefix)
+	return meilisearch.New(meilisearch.Settings{URL: cfg.URL, Key: cfg.Key, IndexPrefix: cfg.IndexPrefix})
 }
 
 // s3Settings returns the s3 package's settings for the store in cfg.
