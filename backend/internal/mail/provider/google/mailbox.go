@@ -101,18 +101,15 @@ const labelSeparator = "/"
 // member's own labels nest, and only under each other, the labels they
 // see.
 func nest(mailboxes []mailsync.Mailbox) {
-	own := func(mailbox mailsync.Mailbox) bool {
-		return mailbox.Role == "" && mailbox.MadeBy == mailsync.MadeByMember
-	}
 	byName := make(map[string]string, len(mailboxes))
 	for _, mailbox := range mailboxes {
-		if own(mailbox) {
+		if mailbox.IsLabel() {
 			byName[mailbox.Name] = mailbox.ProviderID
 		}
 	}
 	for i := range mailboxes {
 		mailbox := &mailboxes[i]
-		if !own(*mailbox) {
+		if !mailbox.IsLabel() {
 			continue
 		}
 		name := mailbox.Name

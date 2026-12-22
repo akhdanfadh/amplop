@@ -561,7 +561,7 @@ func TestSearchReadFails(t *testing.T) {
 	// Each renames what its read alone needs, or needs first, for the query.
 	for _, c := range []struct{ name, query, table, column, logged string }{
 		{"whether the account is the member's", "account=" + account, "connected_accounts", "user_id", "check account"},
-		{"whether the label is the member's", "place=" + uuid.New().String(), "mailboxes", "made_by", "check labels"},
+		{"whether the label is the member's", "place=" + uuid.New().String(), "mailboxes", "is_label", "check labels"},
 		{"the mailboxes of a view", "place=inbox", "mailboxes", "role", "list role mailboxes"},
 		{"the messages found", "q=hello", "messages", "preview", "list found messages"},
 		{"the conversations of the messages found", "q=hello", "conversations", "participants", "read conversations"},

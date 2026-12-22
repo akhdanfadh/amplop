@@ -1747,8 +1747,8 @@ Four tables hold it, each deleted with its account:
   `inbox`, `sent`, `junk`, `trash`, or `snoozed`. Of Gmail's
   labels, `UNREAD` and `STARRED` are flags, not mailboxes.
   `made_by` says who made it: the `provider`, for Gmail's labels of type
-  `system`, e.g. `INBOX` or `CATEGORY_SOCIAL`, or the `member`; the
-  labels a member sees have no role and are the member's.
+  `system`, e.g. `INBOX` or `CATEGORY_SOCIAL`, or the `member`.
+  `is_label` holds which are the labels a member sees.
 - `messages`: one row per provider message, with amplop's own random `id`
   (a UUID, never derived from mail), Gmail's message and thread IDs, the
   provider's own timestamp (`internal_date`, Gmail's `internalDate`), the

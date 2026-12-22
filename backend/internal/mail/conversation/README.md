@@ -8,7 +8,7 @@ This file holds what no single comment can.
 
 The API names three things apart.
 A *place* is what a list shows: a view, e.g. `inbox`, or a label's ID, wherever either is accepted, e.g. List Conversations' `place` and a change's `add`.
-A *label* is one of the member's own mailboxes, one they made, with no role: a Gmail label, later an IMAP folder.
+A *label* is a mailbox the member sees as their own, as `mailsync.Mailbox.IsLabel` says: a Gmail label, later an IMAP folder.
 The [`label`](../label/README.md) package changes them.
 A *mailbox* stays inside amplop: every label or folder the provider has, as `mailsync.Mailbox` and the `mailboxes` table hold them.
 

@@ -107,8 +107,7 @@ func (db *DB) RoleMailboxes(ctx context.Context, owner memberid.ID) (map[mailsyn
 	return byRole, nil
 }
 
-// LabelIDs returns those of ids that are member owner's labels, mailboxes
-// of theirs with no role that they made.
+// LabelIDs returns those of ids that are member owner's labels.
 func (db *DB) LabelIDs(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]uuid.UUID, error) {
 	labels, err := sqlc.New(db.pool).ListMemberLabelIDs(ctx, sqlc.ListMemberLabelIDsParams{Owner: owner.Int64(), Ids: ids})
 	if err != nil {

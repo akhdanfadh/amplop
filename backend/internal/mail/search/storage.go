@@ -20,8 +20,7 @@ type Storage interface {
 	// in every account, by role.
 	RoleMailboxes(ctx context.Context, owner memberid.ID) (map[mailsync.Role][]uuid.UUID, error)
 
-	// LabelIDs returns those of ids that are owner's labels, mailboxes of
-	// theirs with no role that they made, in any order.
+	// LabelIDs returns those of ids that are owner's labels, in any order.
 	LabelIDs(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]uuid.UUID, error)
 
 	// FoundMessages returns owner's messages among ids, each with its

@@ -385,9 +385,9 @@ func conversationMessageFromRow(row sqlc.ListConversationMessagesRow) (conversat
 	mailboxes := make([]conversation.Mailbox, len(row.MailboxIds))
 	for i, id := range row.MailboxIds {
 		mailboxes[i] = conversation.Mailbox{
-			ID:     id,
-			Role:   mailsync.Role(row.MailboxRoles[i]),
-			MadeBy: mailsync.Maker(row.MailboxMakers[i]),
+			ID:    id,
+			Role:  mailsync.Role(row.MailboxRoles[i]),
+			Label: row.MailboxLabels[i],
 		}
 	}
 	return conversation.Message{

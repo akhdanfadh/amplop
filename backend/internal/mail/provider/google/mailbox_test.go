@@ -78,6 +78,8 @@ func TestNest(t *testing.T) {
 		// Gmail's own labels are no parents: the member never sees them.
 		{ProviderID: "CATEGORY_SOCIAL", Name: "CATEGORY_SOCIAL", MadeBy: mailsync.MadeByProvider},
 		label("social", "CATEGORY_SOCIAL/Friends"),
+		// Nor do they nest, whatever their name.
+		{ProviderID: "auto", Name: "Work/Auto", MadeBy: mailsync.MadeByProvider},
 	}
 
 	nest(mailboxes)
@@ -92,6 +94,7 @@ func TestNest(t *testing.T) {
 		label("trailing", "Work/"),
 		{ProviderID: "CATEGORY_SOCIAL", Name: "CATEGORY_SOCIAL", MadeBy: mailsync.MadeByProvider},
 		label("social", "CATEGORY_SOCIAL/Friends"),
+		{ProviderID: "auto", Name: "Work/Auto", MadeBy: mailsync.MadeByProvider},
 	}, mailboxes)
 }
 

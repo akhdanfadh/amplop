@@ -64,9 +64,16 @@ type Mailbox struct {
 	// features that read mail never parse names.
 	ProviderParentID string
 	Role             Role
-	// MadeBy is who made it. The labels a member sees are their own: no
-	// role, made by the member.
+	// MadeBy is who made it, which decides with Role whether it is a label
+	// ([Mailbox.IsLabel]).
 	MadeBy Maker
+}
+
+// IsLabel reports whether m is one of the member's labels: a mailbox with
+// no role that the member made. The store computes the same for a saved
+// mailbox, as mailboxes.is_label.
+func (m Mailbox) IsLabel() bool {
+	return m.Role == RoleNone && m.MadeBy == MadeByMember
 }
 
 // Maker is who made a mailbox.

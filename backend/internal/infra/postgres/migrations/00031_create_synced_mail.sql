@@ -56,9 +56,8 @@ CREATE TABLE sync_states (
 -- role, as two IMAP folders may report one special use. name is the
 -- provider's, as received: a nested Gmail label is one name with slashes,
 -- e.g. Work/Projects. made_by is who made it: the provider, for its own
--- purpose, e.g. Gmail's INBOX or CATEGORY_SOCIAL, or the member; the
--- labels a member sees have no role and are the member's. id is amplop's
--- own.
+-- purpose, e.g. Gmail's INBOX or CATEGORY_SOCIAL, or the member. is_label
+-- holds which are the labels a member sees. id is amplop's own.
 CREATE TABLE mailboxes (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     connected_account_id bigint NOT NULL REFERENCES sync_states (connected_account_id) ON DELETE CASCADE,
@@ -67,6 +66,8 @@ CREATE TABLE mailboxes (
     role                 text CHECK (role IN ('all', 'archive', 'drafts', 'flagged', 'important', 'inbox',
                              'junk', 'memos', 'scheduled', 'sent', 'snoozed', 'trash')),
     made_by              text NOT NULL CHECK (made_by IN ('provider', 'member')),
+    -- A label, as a member sees one: no role, and the member's.
+    is_label             boolean NOT NULL GENERATED ALWAYS AS (role IS NULL AND made_by = 'member') STORED,
     -- The provider's ID of the mailbox this one nests under, NULL at the
     -- top, as each provider says it: Gmail by name (Work/Projects under
     -- Work), later IMAP by its server's separator and Outlook by its

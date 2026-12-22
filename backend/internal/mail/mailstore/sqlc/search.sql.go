@@ -162,8 +162,7 @@ FROM mailboxes b
 JOIN connected_accounts a ON a.id = b.connected_account_id
 WHERE a.user_id = $1
     AND b.id = ANY ($2::uuid[])
-    AND b.role IS NULL
-    AND b.made_by = 'member'
+    AND b.is_label
 ORDER BY b.id
 `
 
@@ -172,8 +171,7 @@ type ListMemberLabelIDsParams struct {
 	Ids   []uuid.UUID
 }
 
-// Those of the IDs that are the member's labels: mailboxes of theirs with
-// no role that they made.
+// Those of the IDs that are the member's labels.
 func (q *Queries) ListMemberLabelIDs(ctx context.Context, arg ListMemberLabelIDsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listMemberLabelIDs, arg.Owner, arg.Ids)
 	if err != nil {

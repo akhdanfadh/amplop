@@ -17,8 +17,7 @@ var (
 	// ErrNotFound means the member has no conversation with that ID,
 	// including one of another member's accounts.
 	ErrNotFound = errors.New("conversation not found")
-	// ErrLabelNotFound means the member has no label with the place's ID:
-	// a mailbox of theirs with no role that they made.
+	// ErrLabelNotFound means the member has no label with the place's ID.
 	ErrLabelNotFound = errors.New("label not found")
 	// ErrAccountNotFound means the member has no connected account with the
 	// filter's ID.
@@ -108,8 +107,7 @@ type Conversation struct {
 	InSpam    bool
 	InTrash   bool
 	InAllMail bool
-	// LabelIDs are the member's own mailboxes it is in, in a stable order,
-	// by name.
+	// LabelIDs are the member's labels it is in, in a stable order, by name.
 	LabelIDs []uuid.UUID
 }
 
