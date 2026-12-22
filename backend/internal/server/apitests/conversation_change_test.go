@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -450,6 +451,39 @@ func TestConversationChange(t *testing.T) {
 			})
 		}
 		assert.NotContains(t, short.Logs(), provider.ErrOwnStepOutOfTime.Error(), "the log blames amplop for the provider's wait")
+	})
+
+	// A thread whose access token Gmail refuses is not asked about once
+	// another thread of its account has used the budget up: both are
+	// refused as failed, and the log says that the account's state was not
+	// asked, blaming no step of amplop's own.
+	t.Run("refused token while another thread is slow", func(t *testing.T) {
+		// Given an action on two conversations of one account, each one's
+		// call held at Gmail.
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		quick, slow := inbox["Quick"].ID, inbox["Slow"].ID
+		heldSlow := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t5/modify")
+		heldQuick := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t6/modify")
+		answered := appliedAway(t, short, member, "read", quick, slow)
+
+		// When Gmail refuses the access token of one, and does not answer
+		// the other within the budget.
+		heldQuick.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+		heldSlow.Release(t)
+
+		// Then both are refused as failed, and the log says that the state
+		// was not asked, which it does only after a refusal that came
+		// within the budget, and names no step of amplop's own.
+		applied := appliedOf(t, got)
+		assert.Empty(t, applied.Conversations)
+		require.Len(t, applied.Refused, 2)
+		assert.Equal(t, "failed", applied.Refused[0].Reason)
+		assert.Equal(t, "failed", applied.Refused[1].Reason)
+		assert.Contains(t, short.Logs(),
+			`msg="conversation account state not asked" account_id=`+strconv.FormatInt(accounts[0].ID, 10)+` err="provider budget spent: `,
+			"the skip was not logged, or Gmail's refusal came after the budget: the log then has no \"provider refused the access token\"")
+		assert.NotContains(t, short.Logs(), provider.ErrOwnStepOutOfTime.Error(), "the log blames amplop for Gmail's wait")
 	})
 
 	// Asking for the account's state after a refused access token stays

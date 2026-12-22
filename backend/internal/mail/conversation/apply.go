@@ -24,8 +24,8 @@ const (
 	// ReasonNeedsReconnect means the conversation's account must be
 	// reconnected before amplop can reach its provider.
 	ReasonNeedsReconnect Reason = "needs-reconnect"
-	// ReasonFailed means the provider failed, refused, or took too long;
-	// trying again may work.
+	// ReasonFailed means the provider failed, refused, or took too long, or
+	// amplop ran out of time in a step of its own; trying again may work.
 	ReasonFailed Reason = "failed"
 )
 
@@ -249,10 +249,17 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// 5. Refuse each thread that failed on a refused token for the
 	// account's state, asked once for them all. Last, since asking can fail
 	// the action, and what the provider changed must be written by then.
-	// When another thread used up the budget, the asking fails too, and the
-	// reason stays failed.
+	// Not asked once the budget is over, which then ran out in another
+	// thread's call or in the write above: no time is left to ask in, the
+	// reason stays failed, and the log says that it was not asked. It does
+	// not say which of the two was slow: that takes a look at the budget
+	// before the write too, for a rare state that loses nothing saved.
 	first := slices.IndexFunc(threads, func(t threadOutcome) bool { return refusedToken(t.err) })
 	if first < 0 {
+		return nil
+	}
+	if budget.Err() != nil {
+		s.logger.WarnContext(ctx, "conversation account state not asked", "account_id", outcome.accountID, "err", context.Cause(budget))
 		return nil
 	}
 	reason, err := s.failedReason(budget, outcome.accountID, threads[first].err)
@@ -381,7 +388,7 @@ func tokenReason(err error) (Reason, bool) {
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return ReasonNeedsReconnect, true
 	case errors.Is(err, connectedaccount.ErrRefreshFailed), errors.Is(err, connectedaccount.ErrCredentialChanged),
-		errors.Is(err, context.DeadlineExceeded):
+		errors.Is(err, provider.ErrOwnStepOutOfTime):
 		return ReasonFailed, true
 	default:
 		return "", false

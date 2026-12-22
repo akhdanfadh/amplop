@@ -46,7 +46,7 @@ func actionValues() []any {
 // refusedConversation is a conversation an action left as it was.
 type refusedConversation struct {
 	ID     uuid.UUID           `json:"id" format:"uuid"`
-	Reason conversation.Reason `json:"reason" enum:"not-found,needs-reconnect,failed" doc:"not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long; trying again may work."`
+	Reason conversation.Reason `json:"reason" enum:"not-found,needs-reconnect,failed" doc:"not-found: the signed-in account has no such conversation, or the provider no longer has it. needs-reconnect: its connected account must be reconnected first. failed: the provider failed, refused, or took too long, or amplop ran out of time in a step of its own; trying again may work."`
 }
 
 type conversationActionResult struct {

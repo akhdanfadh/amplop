@@ -59,7 +59,7 @@ sequenceDiagram
             S->>D: UpdateSyncedMail with the list, leaving out what is still unknown
         end
         opt Gmail refused the token for a thread's change
-            C->>A: AfterRefusal, once, within the budget
+            C->>A: AfterRefusal, once, within the budget, unless it is over
         end
     end
     C->>D: ReadConversations, the rows after
