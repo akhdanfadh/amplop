@@ -2022,13 +2022,15 @@ a struct literal compiles and a jobs package reads a nil service as a job
 to leave out. It goes once each area's `Register` refuses a nil service
 at start.
 
-In the Go tests, a stand-in plays only what is outside amplop, e.g.
-Gmail (the [Google emulator](#google-emulator)), a mail server
+In the Go tests, a stand-in plays only what is outside the build under
+test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 (`smtptest`, above), the search engine, the clock
-([Server tests](#server-tests)), or a failure forced at the edge to an
-outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
-amplop's own database code or services: a test on such a fake passes
-when the fake agrees, not when amplop does.
+([Server tests](#server-tests)), a failure forced at the edge to an
+outside system, as `Emulator.Hold` forces one at Gmail's, or an older
+build of amplop that left a job run behind (`leaveOlderRun` in
+`internal/mail/mailjobs`). It never plays this build's own database code
+or services: a test on such a fake passes when the fake agrees, not when
+amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts

@@ -84,21 +84,16 @@ func TestSavedShapes(t *testing.T) {
 
 	// The queues.
 	assert.Equal(t, "amplop.google", googleQueue)
-	assert.Equal(t, "amplop.google-send", googleSendQueue)
 	assert.Equal(t, "amplop.content", contentQueue)
 	assert.Equal(t, "amplop.search", searchQueue)
 	assert.Equal(t, "amplop.search-rebuild", searchRebuildQueue)
 
-	// The send. Its input holds an ID and nothing else: no content, no
-	// token.
-	assert.Equal(t, "amplop.outgoing-message", outgoingMessageWorkflow)
-	assert.Equal(t, []string{"prepare send", "send message", "check sent", "give up"},
-		[]string{prepareSendStep, sendMessageStep, checkSentStep, giveUpStep})
+	// The send, but for what TestOutgoingMessageOlderBuild reads back: its
+	// workflow's name, its queue, and its first two steps. The input holds
+	// an ID and nothing else: no content, no token.
+	assert.Equal(t, []string{"check sent", "give up"}, []string{checkSentStep, giveUpStep})
 	assert.Equal(t, "amplop.outgoing-message/bfd62c98-8013-4f82-b058-bb9a15f96d6d", outgoingMessageWorkflowID(id))
 	assert.JSONEq(t, `{"MessageID":"bfd62c98-8013-4f82-b058-bb9a15f96d6d"}`, encoded(OutgoingMessageInput{MessageID: id}))
-	assert.JSONEq(t, `{"Status":"waiting","HistoryID":"1200"}`,
-		encoded(outgoingmessage.Preparation{Status: outgoingmessage.StatusWaiting, HistoryID: "1200"}))
-	assert.JSONEq(t, `"sending"`, encoded(outgoingmessage.StatusSending))
 
 	// The account removal. A resumed run reads the outcome back to pick its
 	// log level, by this one value. Its input holds an ID and nothing else:

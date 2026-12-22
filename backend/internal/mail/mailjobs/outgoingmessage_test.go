@@ -61,6 +61,8 @@ type scriptedGoogle struct {
 
 	mu    sync.Mutex
 	calls map[string]int
+	// foundSince is the position the last FindSent call looked from.
+	foundSince string
 }
 
 func newScriptedGoogle() *scriptedGoogle {
@@ -124,8 +126,11 @@ func (g *scriptedGoogle) Send(context.Context, connectedaccount.AccessToken, []b
 	return g.sent, nil
 }
 
-func (g *scriptedGoogle) FindSent(context.Context, connectedaccount.AccessToken, string, string) (outgoingmessage.Sent, error) {
+func (g *scriptedGoogle) FindSent(_ context.Context, _ connectedaccount.AccessToken, historyID, _ string) (outgoingmessage.Sent, error) {
 	g.count("find")
+	g.mu.Lock()
+	g.foundSince = historyID
+	g.mu.Unlock()
 	if g.findErr != nil {
 		return outgoingmessage.Sent{}, g.findErr
 	}
@@ -567,4 +572,44 @@ func TestClientOutgoingMessage(t *testing.T) {
 	assert.Contains(t, string(decoded), message.ID.String())
 	assert.NotContains(t, string(decoded), "blair")
 	assert.NotContains(t, string(decoded), "refresh")
+}
+
+// A send an older build left waiting after an unanswered send resumes on
+// this one, which reads back its input and its steps' results, sends
+// nothing again, and looks in Sent from the position the older build noted
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+func TestOutgoingMessageOlderBuild(t *testing.T) {
+	// Given a message whose send an older build left during its wait.
+	s := newSendStack(t)
+	id := s.send(t)
+	deleteOwnRun(t, databaseSettings(s.url), outgoingMessageWorkflow)
+	run := "amplop.outgoing-message/" + id.String()
+	leaveOlderRun(t, databaseSettings(s.url), olderRun{
+		Worker: "worker", Queue: "amplop.google-send", Workflow: "amplop.outgoing-message", ID: run,
+		Input: map[string]any{"MessageID": id.String()},
+		Steps: []olderStep{
+			{Name: "prepare send", Result: map[string]any{"Status": "waiting", "HistoryID": "7700"}},
+			{Name: "send message", Result: "sending"},
+		},
+		Waiting: true,
+	})
+	_, err := s.conn.Exec(t.Context(), "UPDATE outgoing_messages SET status = 'sending' WHERE id = $1", id)
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", workflowStatus(t, s.url, run))
+
+	// When this build's worker starts.
+	worker := s.worker(t, DefaultWaits())
+	resumed, err := dbos.RetrieveWorkflow[outgoingmessage.Status](worker.Context(), run)
+	require.NoError(t, err)
+	status, err := resumed.GetResult(dbos.WithHandleTimeout(wait))
+
+	// Then it sends nothing, finds the message in Sent from that position,
+	// and the message ends sent.
+	require.NoError(t, err)
+	assert.Zero(t, s.gmail.called("send"))
+	assert.Equal(t, 1, s.gmail.called("find"))
+	assert.Equal(t, "7700", s.gmail.foundSince)
+	assert.Equal(t, outgoingmessage.StatusSent, status)
+	saved, _ := s.saved(t, id)
+	assert.Equal(t, outgoingmessage.StatusSent, saved)
 }
