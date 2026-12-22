@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
@@ -177,7 +178,7 @@ func (c connectedAccountsTest) storedToken(t *testing.T, userID, accountID int64
 func (c connectedAccountsTest) insert(t *testing.T, userID int64, identity connectedaccount.Identity, refreshToken string) (connectedaccount.Account, error) {
 	t.Helper()
 	account := connectedaccount.NewAccount{
-		UserID: memberid.From(userID), Provider: connectedaccount.ProviderGmail,
+		UserID: memberid.From(userID), Provider: provider.Gmail,
 		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
 	}
 	return c.db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {
@@ -227,7 +228,7 @@ func TestConnectedAccountStorage(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	connectedAt := time.Date(2031, 5, 6, 7, 8, 9, 0, time.UTC)
 	saved := connectedaccount.NewAccount{
-		UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail,
+		UserID: memberid.From(c.member), Provider: provider.Gmail,
 		Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: connectedAt,
 	}
 
@@ -237,7 +238,7 @@ func TestConnectedAccountStorage(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, memberid.From(c.member), account.UserID)
-	assert.Equal(t, connectedaccount.ProviderGmail, account.Provider)
+	assert.Equal(t, provider.Gmail, account.Provider)
 	assert.Equal(t, "alex@example.com", account.Email)
 	assert.Equal(t, alexIdentity.Subject, account.Subject)
 	assert.Nil(t, account.NeedsReconnectSince)
@@ -324,7 +325,7 @@ func TestConnectedAccountConnectDuringConnect(t *testing.T) {
 	require.NoError(t, err)
 
 	// When the member connects it again meanwhile, and the first commits.
-	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
+	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: provider.Gmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	second := postgrestest.Blocked(t, c.conn, func() error {
 		_, err := c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
 			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{2}}, nil
@@ -514,7 +515,7 @@ func TestAccountColorDuringConnect(t *testing.T) {
 
 	// When this connect starts, and the other commits once it waits.
 	var connected connectedaccount.Account
-	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: connectedaccount.ProviderGmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
+	account := connectedaccount.NewAccount{UserID: memberid.From(c.member), Provider: provider.Gmail, Email: alexIdentity.Email, Subject: alexIdentity.Subject, CreatedAt: microtime.Now().UTC()}
 	done := postgrestest.Blocked(t, c.db.pool, func() (err error) {
 		connected, err = c.db.InsertConnectedAccount(t.Context(), account, func(int64) (connectedaccount.Credential, error) {
 			return connectedaccount.Credential{KeyID: "1", Ciphertext: []byte{1}}, nil

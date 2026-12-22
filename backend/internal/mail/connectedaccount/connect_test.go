@@ -103,17 +103,17 @@ func (s unreachedStorage) InsertConnectState(context.Context, memberid.ID, uuid.
 	return nil
 }
 
-// unreachedProvider is a configured [Provider] a start must not reach: a
+// unreachedConnector is a configured [Connector] a start must not reach: a
 // consent page asked of it fails t.
-type unreachedProvider struct {
-	Provider
+type unreachedConnector struct {
+	Connector
 	t *testing.T
 }
 
-func (unreachedProvider) Configured() bool { return true }
+func (unreachedConnector) Configured() bool { return true }
 
-func (p unreachedProvider) AuthCodeURL(_, _ sensitive.Text) string {
-	p.t.Error("the start reached the provider")
+func (c unreachedConnector) AuthCodeURL(_, _ sensitive.Text) string {
+	c.t.Error("the start reached the provider")
 	return ""
 }
 
@@ -121,8 +121,8 @@ func (p unreachedProvider) AuthCodeURL(_, _ sensitive.Text) string {
 // before anything is saved. Storage would find no such session and call it
 // ended, which signs the member out of the one they have.
 func TestStartWithoutSession(t *testing.T) {
-	// Given a service with a configured provider.
-	service := New(unreachedStorage{t: t}, nil, unreachedProvider{t: t}, microtime.Now)
+	// Given a service with a configured connector.
+	service := New(unreachedStorage{t: t}, nil, unreachedConnector{t: t}, microtime.Now)
 
 	// When a start names no session.
 	_, err := service.Start(t.Context(), memberid.From(7), uuid.UUID{}, 0)

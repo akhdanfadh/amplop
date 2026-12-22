@@ -43,7 +43,7 @@ const messageInvalidLabelName = "Invalid label name"
 // CreateMailbox makes a label named name under the label parentID, or at
 // the top when parentID is empty: Gmail's whole name parent/name, from
 // labels.create. It returns the label's ID, and the errors of
-// [label.Provider].
+// [label.Connector].
 func (c *Client) CreateMailbox(ctx context.Context, token connectedaccount.AccessToken, parentID, name string) (string, error) {
 	service, err := c.gmail(ctx, token)
 	if err != nil {
@@ -75,7 +75,7 @@ func (c *Client) CreateMailbox(ctx context.Context, token connectedaccount.Acces
 // EditMailbox names the label id name and moves it under the label
 // parentID, or to the top when parentID is empty, then gives each label
 // inside it the new whole name in place of the old, each with
-// labels.patch. It returns the errors of [label.Provider], and stops at
+// labels.patch. It returns the errors of [label.Connector], and stops at
 // the first refusal.
 //
 // DESIGN: Gmail renames only the label patched; the labels nested under it
@@ -141,7 +141,7 @@ func (c *Client) EditMailbox(ctx context.Context, token connectedaccount.AccessT
 // DeleteMailbox deletes the label id and every label inside it, the
 // deepest first, with labels.delete, which takes the label off its
 // messages and deletes none. A label already gone counts as deleted. It
-// returns the errors of [label.Provider], and stops at the first failure.
+// returns the errors of [label.Connector], and stops at the first failure.
 //
 // DESIGN: Gmail's API deletes only the label asked, leaving the labels nested
 // under it at the top, while its web app deletes them too (checked against

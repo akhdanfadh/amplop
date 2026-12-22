@@ -148,26 +148,27 @@ type keptToken struct {
 // account, just before returning; a job that must not act for an account gone
 // or a member deactivated since checks again where it acts.
 //
-// It returns [ErrNotConfigured] without credentials, [ErrNotFound] when
-// the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when Google
-// refuses the refresh token, now or before, [ErrTokenUnreadable],
+// It returns [provider.ErrNotConfigured] without credentials, [ErrNotFound]
+// when the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when
+// Google refuses the refresh token, now or before, [ErrTokenUnreadable],
 // [ErrCredentialChanged] when the credential changed twice while this call
-// held it, an error wrapping [ErrRefreshFailed] when Google's token endpoint
-// failed, and any other error, e.g. storage's, as a failure that may pass.
+// held it, an error wrapping [ErrRefreshFailed] when Google's token
+// endpoint failed, and any other error, e.g. storage's, as a failure that
+// may pass.
 //
 // DESIGN: a refresh token Google replaces is left alone at Google, not revoked:
 // revoking it would end the grant the replacement belongs to.
 func (s *Service) Token(ctx context.Context, accountID int64) (AccessToken, error) {
-	provider, err := s.configured()
+	connector, err := s.configured()
 	if err != nil {
 		return AccessToken{}, err
 	}
-	token, err := s.token(ctx, provider, accountID)
+	token, err := s.token(ctx, connector, accountID)
 	// A credential that changed while this call held it, by a reconnect or
 	// another job's replacement, is read again once: the new one may work
 	// where the old did not.
 	if errors.Is(err, ErrCredentialChanged) {
-		return s.token(ctx, provider, accountID)
+		return s.token(ctx, connector, accountID)
 	}
 	return token, err
 }
@@ -215,10 +216,10 @@ func (s *Service) refused(accountID int64, token AccessToken) {
 	}
 }
 
-// token is one attempt of [Service.Token] with provider, returning
+// token is one attempt of [Service.Token] through connector, returning
 // [ErrCredentialChanged] when the credential it read changed before it
 // could write.
-func (s *Service) token(ctx context.Context, provider Provider, accountID int64) (AccessToken, error) {
+func (s *Service) token(ctx context.Context, connector Connector, accountID int64) (AccessToken, error) {
 	// 1. Read the account, and stop before Google for one whose provider
 	// work has stopped, dropping any token kept for it.
 	state, err := s.read(ctx, accountID)
@@ -245,7 +246,7 @@ func (s *Service) token(ctx context.Context, provider Provider, accountID int64)
 
 	// 4. Trade it at Google. A refusal is recorded only against the token
 	// refused: one a reconnect saved meanwhile has not been tried.
-	renewal, err := provider.Refresh(ctx, refreshToken)
+	renewal, err := connector.Refresh(ctx, refreshToken)
 	if errors.Is(err, ErrRefreshRefused) {
 		if err := s.storage.MarkConnectedAccountReconnect(ctx, accountID, state.Credential.Ciphertext, s.now().UTC()); err != nil {
 			return AccessToken{}, err

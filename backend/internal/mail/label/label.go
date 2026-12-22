@@ -5,7 +5,6 @@ package label
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -15,18 +14,17 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
 
 // MaxNameLength is how many characters a label's own name holds at most,
 // amplop's choice: Gmail's limit on a label's whole name, so no own name
 // passes that Gmail refuses alone (checked against Gmail, 2026-11-16). A
-// provider's code also checks the whole name, with the names of the labels it
-// is under.
+// connector also checks the whole name, with the names of the labels it is
+// under.
 const MaxNameLength = 225
 
-// Errors of [Service] a caller shows the member. A [Provider] returns
+// Errors of [Service] a caller shows the member. A [Connector] returns
 // those of names and parents too, and [*SeparatorError].
 var (
 	// ErrNotFound means the member has no label with that ID: a mailbox of
@@ -78,18 +76,18 @@ type Label struct {
 // Service changes a member's labels at their provider, then saves the
 // account's mailboxes as the provider lists them after.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	syncs    *mailsync.Service
-	provider Provider
-	logger   *slog.Logger
+	storage   Storage
+	accounts  *connectedaccount.Service
+	syncs     *mailsync.Service
+	connector Connector
+	logger    *slog.Logger
 }
 
 // New returns a [Service] that reads with storage, takes access tokens
 // from accounts, saves the provider's mailboxes through syncs, calls
-// provider, and logs to logger.
-func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, provider Provider, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, syncs: syncs, provider: provider, logger: logger}
+// the provider through connector, and logs to logger.
+func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, connector Connector, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, syncs: syncs, connector: connector, logger: logger}
 }
 
 // ValidateName returns [ErrNameBlank] for a name with nothing but white
@@ -108,16 +106,16 @@ func ValidateName(name string) error {
 // Create makes a label named name in userID's account accountID, under
 // the label parent, or at the top when parent is [uuid.Nil], and returns
 // it as the provider lists it after, e.g. with its name's white space
-// collapsed. It returns [connectedaccount.ErrNotConfigured] when Gmail is
-// not offered, the errors of [ValidateName] and [Provider],
+// collapsed. It returns [provider.ErrNotConfigured] when Gmail is
+// not offered, the errors of [ValidateName] and [Connector],
 // [connectedaccount.ErrNotFound] when userID has no account accountID, and
 // those of [connectedaccount.Service.Token] for an account the provider
 // can't be reached for.
 func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (Label, error) {
 	// Asked first, so without a Google client every request is refused
 	// alike, whatever it names.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Label{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Label{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.
@@ -139,7 +137,7 @@ func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int6
 	var providerID string
 	after, err := s.write(ctx, userID, accountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
 		var err error
-		providerID, err = s.provider.CreateMailbox(ctx, token, parentID, name)
+		providerID, err = s.connector.CreateMailbox(ctx, token, parentID, name)
 		return err
 	})
 	if err != nil {
@@ -160,8 +158,8 @@ func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int6
 // userID has no label id, and the errors of [Service.Create].
 func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (Label, error) {
 	// Asked first, as [Service.Create] asks.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Label{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Label{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.
@@ -181,7 +179,7 @@ func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, na
 	}
 
 	after, err := s.write(ctx, userID, label.AccountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
-		return s.provider.EditMailbox(ctx, token, label.ProviderID, parentID, name)
+		return s.connector.EditMailbox(ctx, token, label.ProviderID, parentID, name)
 	})
 	if err != nil {
 		return Label{}, err
@@ -202,8 +200,8 @@ func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, na
 // finishes it.
 func (s *Service) Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error) {
 	// Asked first, as [Service.Create] asks.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return nil, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return nil, provider.ErrNotConfigured
 	}
 
 	// 1. Find the label and the labels inside it, as amplop has them now.
@@ -214,7 +212,7 @@ func (s *Service) Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) 
 	subtree := append(inside(labels, id), id)
 
 	after, err := s.write(ctx, userID, label.AccountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
-		return s.provider.DeleteMailbox(ctx, token, label.ProviderID)
+		return s.connector.DeleteMailbox(ctx, token, label.ProviderID)
 	})
 	if err != nil {
 		return nil, err
@@ -255,11 +253,11 @@ func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUI
 	return Label{}, nil, ErrNotFound
 }
 
-// write takes a token for accountID and calls change with it within
-// [providerbudget.Budget], then lists the account's mailboxes at the
-// provider and saves them, whether or not change succeeded. It returns
-// userID's labels of the account after, and change's error when it
-// failed, else the error of listing or saving, either as
+// write takes a token for accountID and calls change with it within the
+// provider budget ([provider.WithBudget]), then lists the account's
+// mailboxes at the provider and saves them, whether or not change
+// succeeded. It returns userID's labels of the account after, and change's
+// error when it failed, else the error of listing or saving, either as
 // [connectedaccount.Service.AfterRefusal] returns it.
 //
 // DESIGN: the list after is saved even after a failure, so amplop shows
@@ -271,20 +269,20 @@ func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUI
 func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
 	// A client that leaves from here on stops nothing: what the provider
 	// changed is still to be listed and saved.
-	ctx, stop := providerbudget.Detached(ctx)
+	ctx, stop := provider.Detached(ctx)
 	defer stop()
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 
 	// 1. Take a token; an account its provider can't be reached for stops
 	// here, changing nothing.
 	token, err := s.accounts.Token(budget, accountID)
 	if err != nil {
-		return nil, busy(budget, err)
+		return nil, provider.BusyIfSpent(budget, err)
 	}
 
 	// 2. Change the mailboxes at the provider.
-	changeErr := busy(budget, s.accounts.AfterRefusal(budget, accountID, change(budget, token)))
+	changeErr := provider.BusyIfSpent(budget, s.accounts.AfterRefusal(budget, accountID, change(budget, token)))
 
 	// 3. List the mailboxes after and save them, with ctx: the change is
 	// at the provider now, whether or not the budget has run out.
@@ -303,16 +301,6 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 		return nil, s.accounts.AfterRefusal(ctx, accountID, saveErr)
 	}
 	return s.storage.ListLabels(ctx, userID, accountID)
-}
-
-// busy returns err, from a call made within budget, as wrapping
-// [provider.ErrBusy] when the budget running out caused it: the provider
-// took too long.
-func busy(budget context.Context, err error) error {
-	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
-	}
-	return err
 }
 
 // parentProviderID returns the provider ID of parent among labels, or ""

@@ -20,7 +20,7 @@ The answer is read after that save, so it shows each name as the provider saved 
 A sync that read the mailboxes before a change and saves after it shows the old ones until the next sync (`write`'s `DESIGN:` paragraph).
 An action's list can do the same ([Conversations](../conversation/README.md#accepted-gaps)).
 
-A slow provider can push the list past the reserve, the request's last seconds that the budget leaves for it (`providerbudget.Reserve`).
+A slow provider can push the list past the reserve, the request's last seconds that the budget leaves for it (`budgetReserve` in `provider`).
 The request then answers 503 `service-busy`, and the change shows once a sync lists the mailboxes.
 
 A rename that fails part way leaves the labels it had not reached at the top under their old names, as Gmail shows a label whose parent is gone; the member can move them.

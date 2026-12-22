@@ -42,7 +42,7 @@ func (s *Service) PrepareSend(ctx context.Context, messageID uuid.UUID) (Prepara
 	if status, stopped, err := s.stopped(ctx, messageID, err, StatusFailed); stopped {
 		return Preparation{Status: status}, err
 	}
-	mailbox, err := s.provider.Mailbox(ctx, token)
+	mailbox, err := s.connector.Mailbox(ctx, token)
 	if err != nil {
 		return Preparation{}, fmt.Errorf("read mailbox: %w", err)
 	}
@@ -85,7 +85,7 @@ func (s *Service) SendPrepared(ctx context.Context, messageID uuid.UUID) (Status
 	// 3. Refuse to send from another address than the member saw: Gmail
 	// would send from the account's address, or an alias, without telling.
 	// Saving Gmail's address shows the member the new one next time.
-	mailbox, err := s.provider.Mailbox(ctx, token)
+	mailbox, err := s.connector.Mailbox(ctx, token)
 	if err != nil {
 		return "", fmt.Errorf("read mailbox: %w", err)
 	}
@@ -124,7 +124,7 @@ func (s *Service) SendPrepared(ctx context.Context, messageID uuid.UUID) (Status
 	// provider's own deadline; a worker killed meanwhile resumes the step,
 	// which finds the message sending and checks it.
 	ctx = context.WithoutCancel(ctx)
-	sent, err := s.provider.Send(ctx, token, raw, message.ProviderThreadID)
+	sent, err := s.connector.Send(ctx, token, raw, message.ProviderThreadID)
 	status, failure, answered := afterSend(err)
 	if !answered {
 		// Unanswered: the message stays sending for the check.
@@ -184,7 +184,7 @@ func (s *Service) CheckSent(ctx context.Context, messageID uuid.UUID, historyID 
 	if status, stopped, err := s.stopped(ctx, messageID, err, StatusUnknown); stopped {
 		return status, err
 	}
-	sent, err := s.provider.FindSent(ctx, token, historyID, message.AmplopMessageID)
+	sent, err := s.connector.FindSent(ctx, token, historyID, message.AmplopMessageID)
 	status, ended := afterCheck(err)
 	if !ended {
 		return "", fmt.Errorf("find sent message: %w", err)

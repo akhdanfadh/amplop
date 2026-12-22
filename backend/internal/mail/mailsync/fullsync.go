@@ -77,7 +77,7 @@ func (s *Service) StartFullSync(ctx context.Context, accountID int64) (Run, erro
 	}
 
 	// 2. List the mailboxes, which the pages' messages name.
-	mailboxes, err := s.provider.Mailboxes(ctx, token)
+	mailboxes, err := s.connector.Mailboxes(ctx, token)
 	if err != nil {
 		return Run{}, providerFailed("list mailboxes", err)
 	}
@@ -88,7 +88,7 @@ func (s *Service) StartFullSync(ctx context.Context, accountID int64) (Run, erro
 
 	// 3. Read the position before any page is listed, so the first poll
 	// replays every change made while the full sync ran.
-	position, err := s.provider.Position(ctx, token)
+	position, err := s.connector.Position(ctx, token)
 	if err != nil {
 		return Run{}, providerFailed("read position", err)
 	}
@@ -131,11 +131,11 @@ func (s *Service) CopyPage(ctx context.Context, accountID int64, run Run, pageTo
 	// 2. List the page and fetch its messages' metadata. Spam and Trash are
 	// copied too, so moving a message in or out of them is a mailbox change.
 	query := ListQuery{Since: run.Since, IncludeJunkAndTrash: true, PageToken: pageToken}
-	listed, err := s.provider.ListMessages(ctx, token, query)
+	listed, err := s.connector.ListMessages(ctx, token, query)
 	if err != nil {
 		return "", providerFailed("list messages", err)
 	}
-	fetched, err := s.provider.Messages(ctx, token, accountID, listed.ProviderIDs)
+	fetched, err := s.connector.Messages(ctx, token, accountID, listed.ProviderIDs)
 	if err != nil {
 		return "", providerFailed("fetch messages", err)
 	}

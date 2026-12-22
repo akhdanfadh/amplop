@@ -25,20 +25,20 @@ var (
 // fetching from the provider what is not stored, and fetches recent
 // messages' bodies in the background.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	syncs    *mailsync.Service
-	store    Store
-	provider Provider
-	now      func() time.Time
-	logger   *slog.Logger
+	storage   Storage
+	accounts  *connectedaccount.Service
+	syncs     *mailsync.Service
+	store     Store
+	connector Connector
+	now       func() time.Time
+	logger    *slog.Logger
 }
 
 // New returns the service given storage, the service that hands out
 // accounts' access tokens, the one that owns synchronized messages, the
-// store that keeps content, the provider it is fetched from, the clock
+// store that keeps content, the connector it is fetched through, the clock
 // that dates failures and counts ages, and a logger for the messages whose
 // fetch fails for good.
-func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, store Store, provider Provider, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, syncs: syncs, store: store, provider: provider, now: now, logger: logger}
+func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, store Store, connector Connector, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, syncs: syncs, store: store, connector: connector, now: now, logger: logger}
 }

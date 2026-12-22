@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
@@ -281,24 +282,24 @@ type Threading struct {
 // sender's address and an active member, is checked in that step, since DBOS
 // reuses an earlier step's result after a restart however long ago it ran.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	provider Provider
-	now      func() time.Time
+	storage   Storage
+	accounts  *connectedaccount.Service
+	connector Connector
+	now       func() time.Time
 }
 
 // New returns the service on storage, reading sending accounts and their
-// tokens through accounts, sending through provider, and counting the send
+// tokens through accounts, sending through connector, and counting the send
 // limit and dating messages by now.
-func New(storage Storage, accounts *connectedaccount.Service, provider Provider, now func() time.Time) *Service {
-	return &Service{storage: storage, accounts: accounts, provider: provider, now: now}
+func New(storage Storage, accounts *connectedaccount.Service, connector Connector, now func() time.Time) *Service {
+	return &Service{storage: storage, accounts: accounts, connector: connector, now: now}
 }
 
 // Create saves draft as memberID's message, waiting to be sent, and returns
 // it. A repeat of a draft's idempotency key returns the message the first
 // saved, when it asks for the same content from the same account.
 //
-// It returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// It returns [provider.ErrNotConfigured] when Gmail is not offered,
 // [connectedaccount.ErrNotFound] when memberID has no account
 // draft.ConnectedAccountID, [connectedaccount.ErrNeedsReconnect] when that
 // account needs a reconnect, an error wrapping
@@ -323,8 +324,8 @@ func (s *Service) create(ctx context.Context, memberID memberid.ID, request Requ
 	// 1. Refuse every send while Gmail is not offered, before anything
 	// else, so a request is refused alike whatever it holds: no worker would
 	// send a saved message.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Message{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Message{}, provider.ErrNotConfigured
 	}
 
 	// 2. Refuse content that cannot be sent before any storage.
@@ -374,7 +375,7 @@ func (s *Service) create(ctx context.Context, memberID memberid.ID, request Requ
 // message's; nil copies the original's. A reply's copy keeps its threading
 // and subject. Sending a message again a second time returns the same copy.
 //
-// It returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// It returns [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrNotFound] when memberID has no such message, [ErrNotSendableAgain]
 // when it did not end failed or unknown, [ErrSentAgainOtherwise] when it
 // was sent again with other content than edits, [ErrReplySubject] when edits
@@ -389,8 +390,8 @@ func (s *Service) create(ctx context.Context, memberID memberid.ID, request Requ
 // count follow that link.
 func (s *Service) SendAgain(ctx context.Context, memberID memberid.ID, messageID uuid.UUID, edits *Content) (Message, error) {
 	// 1. Refuse while Gmail is not offered, as [Service.Create] does.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Message{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Message{}, provider.ErrNotConfigured
 	}
 
 	// 2. Refuse content that cannot be sent before any storage.
@@ -514,7 +515,7 @@ func (s *Service) withAllAllowedActions(ctx context.Context, memberID memberid.I
 	if err != nil {
 		return fmt.Errorf("read sending accounts: %w", err)
 	}
-	offered := s.accounts.Offers(connectedaccount.ProviderGmail)
+	offered := s.accounts.Offers(provider.Gmail)
 	for i := range messages {
 		var sender connectedaccount.Account
 		for _, account := range accounts {

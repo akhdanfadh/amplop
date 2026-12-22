@@ -1,8 +1,11 @@
 # Mail providers
 
 A mail provider is a service that keeps a member's mailbox, e.g. Gmail.
-A connector is the one package that talks to one provider: `google` talks to Gmail and to Google's sign-in.
-Each mail feature that calls a provider declares one exported `Provider` interface in its `provider.go`, and `mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
+In this folder, a connector is the one package that talks to one mail provider: `google` talks to Gmail and to Google's sign-in.
+Each mail feature that calls a provider declares one exported `Connector` interface in its `connector.go` and holds the connector it is given as `connector`; in a feature's code, `provider` is this folder's package.
+`mail.New` hands the connector to each feature, so the build fails where a connector stops fitting.
+The rest of the backend also calls amplop's packages for its other outside systems connectors; their interfaces are named for what they keep or do, e.g. `messagecontent.Store` for the object store.
+So in a mail feature `Connector` always means the mail provider's.
 
 ```mermaid
 flowchart LR
@@ -42,9 +45,9 @@ It cannot compile: the connector returns the features' own types, e.g. `mailsync
 An interface that no feature imports compiles, but then nothing uses it.
 What a connector implements is each feature's interface:
 
-- [`connectedaccount`](../connectedaccount/provider.go)
-- [`conversation`](../conversation/provider.go)
-- [`label`](../label/provider.go)
-- [`mailsync`](../mailsync/provider.go)
-- [`messagecontent`](../messagecontent/provider.go)
-- [`outgoingmessage`](../outgoingmessage/provider.go)
+- [`connectedaccount`](../connectedaccount/connector.go)
+- [`conversation`](../conversation/connector.go)
+- [`label`](../label/connector.go)
+- [`mailsync`](../mailsync/connector.go)
+- [`messagecontent`](../messagecontent/connector.go)
+- [`outgoingmessage`](../outgoingmessage/connector.go)

@@ -39,7 +39,7 @@ func (s *Service) Get(ctx context.Context, userID memberid.ID, id uuid.UUID) (De
 	// A draft shows nowhere: amplop cannot open one.
 	detail.Messages = slices.DeleteFunc(detail.Messages, Message.draft)
 	linkAnswers(detail.Messages)
-	detail.ProviderURL = s.provider.ConversationURL(detail.Source, detail.Conversation)
+	detail.ProviderURL = s.connector.ConversationURL(detail.Source, detail.Conversation)
 	return detail, nil
 }
 

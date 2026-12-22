@@ -38,8 +38,8 @@ var errUnreadablePosition = errors.New("position is not a gmail history id")
 func (c *Client) Changes(ctx context.Context, token connectedaccount.AccessToken, position string, pageToken string) (mailsync.ChangePage, error) {
 	historyID, err := strconv.ParseUint(position, 10, 64)
 	if err != nil {
-		// Only a full sync replaces a position Gmail cannot read; the error
-		// leaves the text out.
+		// Only a full sync replaces a position that is no history ID; the
+		// error leaves the text out.
 		return mailsync.ChangePage{}, fmt.Errorf("%w: %w", mailsync.ErrPositionExpired, errUnreadablePosition)
 	}
 	service, err := c.gmail(ctx, token)

@@ -3,7 +3,7 @@
 `mailsync` keeps amplop's copy of each connected account's mail metadata and mailboxes equal to its provider's; the provider stays authoritative, so a message gone there is deleted here.
 Its one `Service` answers a member's request to sync now, reports where each account's sync stands, picks the accounts the minute's schedule syncs, and runs each step of a full sync or a poll.
 It also writes for other features: `UpdateMessages` the messages a conversation action changed at the provider, `RefreshMailboxes` the mailboxes after a label change, and `MarkBodyFailed` when fetching a message's content last failed for good.
-Three other packages do the rest: `mailjobs` runs those steps in order as DBOS workflows, `mailstore` implements `Storage` on PostgreSQL, and `provider/google` implements `Provider` for Gmail.
+Three other packages do the rest: `mailjobs` runs those steps in order as DBOS workflows, `mailstore` implements `Storage` on PostgreSQL, and `provider/google` implements `Connector` for Gmail.
 The backend README's [Synchronization](../../../README.md#synchronization) and [Synchronized mail](../../../README.md#synchronized-mail) say what an operator sees: the workflows, the schedule, the tables, the retries, and the log lines.
 
 The types follow JMAP Mail, for the reason [Synchronized mail](../../../README.md#synchronized-mail) gives: a mailbox is a named set of messages with an optional `Role`, a message is in a set of mailboxes, and read and starred are flags on the message.
@@ -14,7 +14,7 @@ The types follow JMAP Mail, for the reason [Synchronized mail](../../../README.m
 sequenceDiagram
     participant J as mailjobs
     participant S as mailsync Service
-    participant P as Provider
+    participant P as Connector
     participant D as mailstore
     Note over J: amplop.sync-schedule, every minute
     J->>S: Due, the step pick due syncs

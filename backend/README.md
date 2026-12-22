@@ -845,8 +845,8 @@ logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
 while the client leaves stays an unexpected 500. Once a conversation action
 or change, or a label change, turns to the provider, it goes on to its end
-even if its client leaves, within the request's deadline, with `Detached`
-([providerbudget](internal/mail/util/providerbudget/providerbudget.go)).
+even if its client leaves, within the request's deadline, with
+`provider.Detached` ([detached.go](internal/mail/provider/detached.go)).
 
 Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
 closes those that have not sent a request, e.g. a browser's preconnect,
@@ -1683,7 +1683,7 @@ Four tables hold it, each deleted with its account:
 
 - `mailboxes`: an account's Gmail labels, or later its folders, with the
   provider's ID, its own name and the provider's ID of the mailbox it
-  nests under (`provider_parent_id`; the Gmail adapter stores a label
+  nests under (`provider_parent_id`; the Gmail connector stores a label
   `Work/Projects` as `Projects` under `Work`), and a `role` for the
   special ones, NULL for the member's own. The roles are the purposes in
   IANA's IMAP Mailbox Name Attributes registry, as JMAP names them, e.g.
@@ -1715,7 +1715,7 @@ Four tables hold it, each deleted with its account:
   `failed_at` say why and when the last sync, full or poll, failed, until
   one succeeds: `provider`, `token-unreadable`, or `internal`. A `failed`
   full sync always has one, and a `complete` account keeps a failed
-  poll's. The position is text only the provider's code reads, e.g.
+  poll's. The position is text only the provider's connector reads, e.g.
   Gmail's history ID in decimal, so storage neither parses nor checks it.
   `mailboxes` and `messages` reference this row rather than the account's,
   so a disconnect deletes the account, then the sync state, then the mail,
@@ -1739,7 +1739,7 @@ what it did not see without comparing clocks, and a late write never
 undoes a newer one; [`mailsync`'s README](internal/mail/mailsync/README.md)
 says how, and `mailsync.Change` what one write holds.
 
-`mailsync.Provider` is what synchronization reads from the provider, and
+`mailsync.Connector` is what synchronization reads from the provider, and
 the `google` client implements it for Gmail. Every method only reads and
 takes an access token from [Calling Gmail](#calling-gmail):
 
@@ -1793,7 +1793,7 @@ account at a time keep the worker's whole, while another process's
 fetches, e.g. for a member who opens a message, use that process's own,
 inside the room left. A call whose wait for the pace would outlast its
 context's deadline returns `provider.ErrBusy` at once, sending nothing.
-Each `Provider` call retries a 429, a 403 rate limit, a 500,
+Each `mailsync.Connector` call retries a 429, a 403 rate limit, a 500,
 502, 503, or 504, or a timeout after 1, 2, 4, and 8 seconds, each plus
 up to a second at random, or after the `Retry-After` Gmail sends; past
 five attempts, or for a `Retry-After` over 32 seconds, it returns
@@ -2545,20 +2545,20 @@ every feature of the area, for `server` to mount.
   Google side `connectedaccount` declares for its connect flow, its token
   access, and its revocations: the OAuth client, the ID token checks, the
   refresh token trade, revocation, and Gmail's `users.getProfile`;
-  `outgoingmessage`'s `Provider`: `messages.send` and the check after an
-  unanswered send; `mailsync`'s `Provider`, the Gmail reads
-  synchronization makes; `conversation`'s `Provider`, the thread calls a
+  `outgoingmessage`'s `Connector`: `messages.send` and the check after an
+  unanswered send; `mailsync`'s `Connector`, the Gmail reads
+  synchronization makes; `conversation`'s `Connector`, the thread calls a
   member's actions make and where Gmail's web app shows a conversation;
-  and `label`'s `Provider`, the label writes. It uses `golang.org/x/oauth2`
+  and `label`'s `Connector`, the label writes. It uses `golang.org/x/oauth2`
   and Google's Gmail client, whose types stay inside it; Gmail calls take
   `connectedaccount`'s `AccessToken`. It also implements
-  `messagecontent`'s `Provider`, a message's content in full format and
+  `messagecontent`'s `Connector`, a message's content in full format and
   one part's bytes, turning a Gmail message's parts into
   `messagecontent.Received`, the provider-neutral input of its `Parse`.
   It serves six mail features, so it
   sits in `mail/provider/`, where a second mail provider's package would
-  sit. `mail/provider` itself is a package, which holds what is true of
-  every mail provider and imports no feature.
+  sit. `mail/provider` itself is a package, which holds what the mail
+  features share about a mail provider and imports no feature.
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed, and holds a reply on a test's word.
 - `smtptest` runs mail servers for tests that send system email, and
@@ -2851,13 +2851,13 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 
 A job's service takes the area's one `connectedaccount.Service` where it
 needs a token. Each is built whatever the settings: it refuses with
-`connectedaccount.ErrNotConfigured` what needs Gmail while Gmail is not
+`provider.ErrNotConfigured` what needs Gmail while Gmail is not
 offered, and `mailjobs.Register` registers the jobs that call Gmail only
 while `Service.Offers` is true for Gmail. The worker listens to
 `amplop.google` only while `Service.Offers` is true for Gmail, so a job
 on that queue needs no listen of its own.
 
-The `mailsync.Provider` methods back off Gmail's rate limits themselves,
+The `mailsync.Connector` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return
 `provider.ErrBusy` once the retries run out.
 

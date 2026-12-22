@@ -11,6 +11,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/duration"
 )
 
@@ -33,15 +34,15 @@ func (connectedAccounts) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.
 // NOTE: Huma documents no field of an embedded struct whose type is
 // unexported, so the fields are repeated rather than embedded.
 type listedAccount struct {
-	ID                  int64                         `json:"id"`
-	Provider            connectedaccount.ProviderName `json:"provider" enum:"gmail"`
-	Email               string                        `json:"email"`
-	NeedsReconnectSince *time.Time                    `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
-	Status              connectedaccount.Status       `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
-	CreatedAt           time.Time                     `json:"createdAt"`
-	Name                *string                       `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
-	Color               int                           `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
-	Sync                accountSync                   `json:"sync"`
+	ID                  int64                   `json:"id"`
+	Provider            provider.Name           `json:"provider" enum:"gmail"`
+	Email               string                  `json:"email"`
+	NeedsReconnectSince *time.Time              `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
+	Status              connectedaccount.Status `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
+	CreatedAt           time.Time               `json:"createdAt"`
+	Name                *string                 `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
+	Color               int                     `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
+	Sync                accountSync             `json:"sync"`
 	// Listed here, so every client offers only what the server accepts
 	// instead of restating its rule (AGENTS.md, "API contract").
 	AllowedActions []connectedaccount.Action `json:"allowedActions" nullable:"false" doc:"What the member can ask of this account now: sync (Sync Account Now), send (Send Message, Reply to Message, and Send Message Again from it), change-mail (Apply Conversation Action and Change Conversations on its conversations, and Create Label, Edit Label, and Delete Label in it), reconnect (Reconnect Account), rename (Rename Account), and disconnect (Disconnect Account). sync is missing while the account needs reconnecting, send and change-mail while its status is not usable, and sync, send, change-mail, and reconnect while its provider is not offered (see List Account Providers). A listed action can still be refused when the account or the instance's settings changed since this read. Clients ignore values they don't know."`
@@ -129,7 +130,7 @@ func (h connectedAccountHandler) handleListConnectedAccounts(ctx context.Context
 
 // accountProviders is which providers members can connect accounts with.
 type accountProviders struct {
-	Offered []connectedaccount.ProviderName `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
+	Offered []provider.Name `json:"offered" nullable:"false" enum:"gmail" doc:"Providers an account can be connected or reconnected with now. Gmail only while an administrator has set up a Google client; empty when none is offered."`
 }
 
 func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler) {
@@ -144,9 +145,9 @@ func registerAccountProviders(api *httpapi.API, handler connectedAccountHandler)
 }
 
 func (h connectedAccountHandler) handleListAccountProviders(_ context.Context, _ *struct{}) (*httpapi.Output[accountProviders], error) {
-	providers := accountProviders{Offered: []connectedaccount.ProviderName{}}
-	if h.accounts.Offers(connectedaccount.ProviderGmail) {
-		providers.Offered = append(providers.Offered, connectedaccount.ProviderGmail)
+	providers := accountProviders{Offered: []provider.Name{}}
+	if h.accounts.Offers(provider.Gmail) {
+		providers.Offered = append(providers.Offered, provider.Gmail)
 	}
 	return httpapi.Data(providers), nil
 }

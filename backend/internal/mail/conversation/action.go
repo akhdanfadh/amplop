@@ -8,6 +8,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -51,13 +52,14 @@ func (a Action) OnNewest() bool {
 }
 
 // MaxActionIDs is how many conversations one action or change reaches at
-// most, amplop's choice: half of what [providerbudget.Budget] fits at the
-// slowest rate measured, so Gmail at twice as slow still fits. Against a
-// Gmail account at actionConcurrency (2026-11-16), Gmail changed about 9
-// threads a second, 7 at its slowest (50 in 6.9 s); 100 in one action
-// left 42 unchanged at the budget. Each costs a provider call, e.g. a
-// Gmail call of 5, 10, or 20 of the member's 6,000 quota units a minute
-// (Gmail's usage limits). A client acts on more in requests of this many.
+// most, amplop's choice: half of what the provider budget
+// ([provider.WithBudget]) fits at the slowest rate measured, so Gmail at
+// twice as slow still fits. Against a Gmail account at actionConcurrency
+// (2026-11-16), Gmail changed about 9 threads a second, 7 at its slowest
+// (50 in 6.9 s); 100 in one action left 42 unchanged at the budget. Each
+// costs a provider call, e.g. a Gmail call of 5, 10, or 20 of the member's
+// 6,000 quota units a minute (Gmail's usage limits). A client acts on more
+// in requests of this many.
 const MaxActionIDs = 25
 
 // Errors of [Service.Apply] a caller shows the member.
@@ -72,7 +74,7 @@ var (
 // Apply applies action to userID's conversations of ids at their
 // providers, and writes each thread's messages as the provider answers,
 // one write per account, the accounts at once. It returns
-// [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrInvalidAction] and [ErrInvalidIDs] for bad input, and any other error
 // as a failure of the whole action; a conversation's own failure is a
 // [Refusal].
@@ -83,8 +85,8 @@ var (
 func (s *Service) Apply(ctx context.Context, userID memberid.ID, action Action, ids []uuid.UUID) (Applied, error) {
 	// Asked first, so without a Google client every request is refused
 	// alike, whatever it names.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Applied{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Applied{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.
@@ -103,6 +105,6 @@ func (s *Service) Apply(ctx context.Context, userID memberid.ID, action Action, 
 	}
 	reach := func(uuid.UUID) Reach { return action.Reach() }
 	return s.run(ctx, userID, ids, threads, reach, func(ctx context.Context, token connectedaccount.AccessToken, thread Thread) ([]mailsync.MessageUpdate, error) {
-		return s.provider.ChangeThread(ctx, token, thread, action)
+		return s.connector.ChangeThread(ctx, token, thread, action)
 	})
 }

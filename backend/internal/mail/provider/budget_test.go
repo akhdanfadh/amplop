@@ -1,4 +1,4 @@
-package providerbudget
+package provider
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/microtime"
 )
@@ -17,7 +18,7 @@ import (
 // caller's own deadline. Time in a synctest bubble moves only when every
 // goroutine waits (https://pkg.go.dev/testing/synctest), so the wait read
 // is exact and no real time passes.
-func TestWithin(t *testing.T) {
+func TestWithBudget(t *testing.T) {
 	for name, c := range map[string]struct {
 		deadline time.Duration // 0 for none
 		spent    time.Duration
@@ -39,7 +40,7 @@ func TestWithin(t *testing.T) {
 				time.Sleep(c.spent)
 				start := microtime.Now()
 
-				budget, cancel := Within(ctx)
+				budget, cancel := WithBudget(ctx)
 				defer cancel()
 				<-budget.Done()
 
@@ -50,38 +51,10 @@ func TestWithin(t *testing.T) {
 	}
 }
 
-// Detached work outlives its caller's cancellation, and ends with the
-// caller's deadline when there is one.
-func TestDetached(t *testing.T) {
-	t.Run("a deadline", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			start := microtime.Now()
-			ctx, leave := context.WithTimeout(t.Context(), 10*time.Second)
-
-			detached, stop := Detached(ctx)
-			defer stop()
-			leave()
-			<-detached.Done()
-
-			assert.Equal(t, 10*time.Second, microtime.Now().Sub(start))
-			assert.ErrorIs(t, detached.Err(), context.DeadlineExceeded)
-		})
-	})
-	t.Run("no deadline", func(t *testing.T) {
-		ctx, leave := context.WithCancel(t.Context())
-
-		detached, stop := Detached(ctx)
-		defer stop()
-		leave()
-
-		assert.NoError(t, detached.Err())
-	})
-}
-
-// Only a call the budget itself ended exceeds it: not one whose caller
-// left, whose caller's time ran out before the call, or that failed by
-// itself.
-func TestExceeded(t *testing.T) {
+// Only a call the budget itself ended is reported as [ErrBusy], with the
+// call's error kept: one whose caller left, whose caller's time ran out
+// before the call, or that failed by itself comes back as it was.
+func TestBusyIfSpent(t *testing.T) {
 	// late wraps the error of a call that waits until budget ends.
 	late := func(budget context.Context) error {
 		<-budget.Done()
@@ -90,7 +63,7 @@ func TestExceeded(t *testing.T) {
 	for name, c := range map[string]struct {
 		caller func(t *testing.T) context.Context
 		call   func(budget context.Context) error
-		want   bool
+		busy   bool
 	}{
 		"too slow, no deadline": {(*testing.T).Context, late, true},
 		// net/http fails a read of an answer that stalls with the cause.
@@ -99,7 +72,7 @@ func TestExceeded(t *testing.T) {
 			return fmt.Errorf("read answer: %w", context.Cause(budget))
 		}, true},
 		"too slow, the reserve kept": {func(t *testing.T) context.Context {
-			ctx, cancel := context.WithTimeout(t.Context(), Reserve+time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), budgetReserve+time.Second)
 			t.Cleanup(cancel)
 			return ctx
 		}, late, true},
@@ -121,10 +94,18 @@ func TestExceeded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				budget, cancel := Within(c.caller(t))
+				budget, cancel := WithBudget(c.caller(t))
 				defer cancel()
+				err := c.call(budget)
 
-				assert.Equal(t, c.want, Exceeded(budget, c.call(budget)))
+				got := BusyIfSpent(budget, err)
+
+				if !c.busy {
+					assert.Equal(t, err, got)
+					return
+				}
+				require.ErrorIs(t, got, ErrBusy)
+				assert.ErrorIs(t, got, err)
 			})
 		})
 	}

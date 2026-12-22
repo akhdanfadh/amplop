@@ -11,8 +11,8 @@ import (
 )
 
 // ErrPositionExpired means the provider no longer keeps changes since
-// the position asked for, or the position is not one it can read, so
-// only a full sync brings the copy current.
+// the position asked for, or the position is not one its connector can
+// read, so only a full sync brings the copy current.
 var ErrPositionExpired = errors.New("provider no longer has changes since this position")
 
 // Kind is which sync a run for an account does.
@@ -179,7 +179,7 @@ func (s *Service) ReadChanges(ctx context.Context, accountID int64, position, pa
 	}
 
 	// 2. Read the page.
-	page, err := s.provider.Changes(ctx, token, position, pageToken)
+	page, err := s.connector.Changes(ctx, token, position, pageToken)
 	if err != nil {
 		return ChangePage{}, providerFailed("read changes", err)
 	}
@@ -235,7 +235,7 @@ func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFr
 	// is applied as an update, so one the copy does not hold stays out.
 	change := Change{Deleted: work.deleted, Updated: work.updated}
 	if len(work.fetch) > 0 {
-		fetched, err := s.provider.Messages(ctx, token, accountID, work.fetch)
+		fetched, err := s.connector.Messages(ctx, token, accountID, work.fetch)
 		if err != nil {
 			return false, providerFailed("fetch messages", err)
 		}
@@ -287,7 +287,7 @@ func (s *Service) FailPoll(ctx context.Context, accountID int64, position string
 // mailboxes returns the account's mailboxes, listed with token; an empty
 // list for none, which deletes the saved ones.
 func (s *Service) mailboxes(ctx context.Context, token connectedaccount.AccessToken) ([]Mailbox, error) {
-	mailboxes, err := s.provider.Mailboxes(ctx, token)
+	mailboxes, err := s.connector.Mailboxes(ctx, token)
 	if err != nil {
 		return nil, providerFailed("list mailboxes", err)
 	}

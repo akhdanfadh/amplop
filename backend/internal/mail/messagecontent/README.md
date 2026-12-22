@@ -3,7 +3,7 @@
 `messagecontent` keeps what a message holds, its text, files and inline images, and shows it safely.
 The bytes, called blobs, sit in an object store, and PostgreSQL's `message_parts` keeps one row for each part of a message, naming its blob.
 Its one `Service` answers a member who opens a message, fetches recent messages' bodies in the background, gives search the stored text, and deletes blobs no row names.
-Four other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/s3` implements `Store` on the object store, `provider/google` implements `Provider` for Gmail, and `mailjobs` runs the background jobs.
+Four other packages do the rest: `mailstore` implements `Storage` on PostgreSQL, `messagecontent/s3` implements `Store` on the object store, `provider/google` implements `Connector` for Gmail, and `mailjobs` runs the background jobs.
 Code reaches the store through `Store`, never the S3 SDK.
 The backend README says what an operator sees: [the jobs](../../../README.md#message-bodies) and [the store's settings](../../../README.md#message-content-store).
 
@@ -14,7 +14,7 @@ sequenceDiagram
     participant H as mailapi
     participant J as mailjobs
     participant S as messagecontent Service
-    participant P as Provider
+    participant P as Connector
     participant O as Store
     participant D as mailstore
     Note over H,D: a member opens a message
@@ -24,7 +24,7 @@ sequenceDiagram
     S->>O: Get each body
     alt a row or a blob is missing
         Note over S: refused here when Gmail is not configured
-        S->>P: Message, and PartContent for each text sent apart, within providerbudget
+        S->>P: Message, and PartContent for each text sent apart, within the provider budget
         S->>O: Put each text
         S->>D: SaveMessageParts, the rows and the search job
         S->>D: MessageParts
@@ -86,7 +86,7 @@ An HTML file a message carries never goes this way: `Body` serves only a body th
 
 A large attachment's first download has to arrive from Gmail within the request's own time, and each try starts again from the first byte.
 On a slow line it can answer 503 every time.
-It takes no `providerbudget`, which would only shorten that time.
+It takes no provider budget (`provider.WithBudget`), which would only shorten that time.
 
 Blobs a failed save left stay until the sweep finds them.
 Until then nothing names them, and no member can open them.

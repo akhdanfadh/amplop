@@ -133,7 +133,7 @@ type Message struct {
 	References []string
 }
 
-// Fetched is the metadata of the messages [Provider.Messages] asked for.
+// Fetched is the metadata of the messages [Connector.Messages] asked for.
 type Fetched struct {
 	// Messages are the ones the provider still has, in the order asked,
 	// without a [Message.ID] or [Message.AccountID].
@@ -175,7 +175,7 @@ type SyncState struct {
 	AccountID int64
 	Status    Status
 	// Position is where the account stood at the provider when last read,
-	// which the next poll asks for changes since: text only the [Provider]
+	// which the next poll asks for changes since: text only the [Connector]
 	// reads, e.g. Gmail's history ID. Empty before a full sync records one.
 	Position string
 	// Generation numbers the account's full syncs from 1; 0 before the first
@@ -259,17 +259,17 @@ type Written struct {
 // in order. It also writes what a member changed at the provider, for
 // conversation actions and label changes.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	runs     scheduleRuns
-	provider Provider
-	now      func() time.Time
-	logger   *slog.Logger
+	storage   Storage
+	accounts  *connectedaccount.Service
+	runs      scheduleRuns
+	connector Connector
+	now       func() time.Time
+	logger    *slog.Logger
 }
 
 // New returns sync's service given its storage, connected accounts for
 // access tokens, the job client it asks about the schedule's runs, the
-// mail provider, a clock, and a logger.
-func New(storage Storage, accounts *connectedaccount.Service, runs scheduleRuns, provider Provider, now func() time.Time, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, runs: runs, provider: provider, now: now, logger: logger}
+// mail provider's connector, a clock, and a logger.
+func New(storage Storage, accounts *connectedaccount.Service, runs scheduleRuns, connector Connector, now func() time.Time, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, runs: runs, connector: connector, now: now, logger: logger}
 }

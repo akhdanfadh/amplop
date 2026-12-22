@@ -38,12 +38,12 @@ type Removal struct {
 	Shared bool
 }
 
-// Revoke revokes the token of removal removalID at Google, unless
-// another connected account is the same Google account, then deletes the
-// removal, for the job a disconnect saves. It returns what became of the
-// token, or [ErrNotConfigured] without credentials or Google's error,
-// after which the removal stays for another try. Running it again after a
-// success returns [RevokeGone].
+// Revoke revokes the token of removal removalID at Google, unless another
+// connected account is the same Google account, then deletes the removal,
+// for the job a disconnect saves. It returns what became of the token, or
+// [provider.ErrNotConfigured] without credentials or Google's error, after
+// which the removal stays for another try. Running it again after a success
+// returns [RevokeGone].
 //
 // DESIGN: the same Google account connected by another member shares the
 // grant, which revoking would end too. The check runs here rather than at the
@@ -51,7 +51,7 @@ type Removal struct {
 // same Google account between the check and Google's answer still loses that
 // connection; the window is one call to Google.
 func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, error) {
-	provider, err := s.configured()
+	connector, err := s.configured()
 	if err != nil {
 		return "", err
 	}
@@ -79,7 +79,7 @@ func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, e
 
 	// 4. Revoke it at Google before deleting, so a failure leaves the
 	// removal for another try.
-	if err := provider.Revoke(ctx, token); err != nil {
+	if err := connector.Revoke(ctx, token); err != nil {
 		return "", fmt.Errorf("revoke token: %w", err)
 	}
 	return RevokeRevoked, s.storage.DeleteAccountRemoval(ctx, removalID)

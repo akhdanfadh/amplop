@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/memberid"
 )
@@ -86,7 +87,7 @@ func (s *Service) Stopped(ctx context.Context) (bool, error) {
 
 // Request starts the sync of userID's account accountID now, unless one is
 // already queued or running, which keeps its place, and returns the
-// account's report. It returns [connectedaccount.ErrNotConfigured] when
+// account's report. It returns [provider.ErrNotConfigured] when
 // Gmail is not offered, [ErrNotFound] when userID has no account
 // accountID, [connectedaccount.ErrNeedsReconnect] when it needs
 // reconnecting, and an [*attemptlimit.Error] wrapping
@@ -96,8 +97,8 @@ func (s *Service) Request(ctx context.Context, userID memberid.ID, accountID int
 	// Refuse before the request is saved: without a Google client no
 	// worker syncs Gmail, so an accepted request would wait forever.
 	// Gmail is the only provider, so the account is Gmail's.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Report{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Report{}, provider.ErrNotConfigured
 	}
 
 	return s.storage.RequestSync(ctx, userID, accountID, func(request SyncRequest) (time.Time, error) {

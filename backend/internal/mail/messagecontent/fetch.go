@@ -6,16 +6,15 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 )
 
 // fetchMessage fetches message's content from its provider and saves it,
 // whatever its date, mailbox, or earlier failure, as when a member opens
 // it. A message whose parts are saved keeps them, and its text is stored
 // again under the IDs they name, which restores text the store lost. It
-// returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// returns [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], an access error from
-// [connectedaccount.Service.Token], a [Provider]'s errors,
+// [connectedaccount.Service.Token], a [Connector]'s errors,
 // [provider.ErrBusy] when the provider took too long,
 // [ErrTooManyParts], or a store's or storage's error.
 func (s *Service) fetchMessage(ctx context.Context, message Message) error {
@@ -28,27 +27,18 @@ func (s *Service) fetchMessage(ctx context.Context, message Message) error {
 }
 
 // receiveWithin returns what [Service.receive] does, taking the access
-// token and calling the provider within [providerbudget.Budget].
+// token and calling the provider within the provider budget
+// ([provider.WithBudget]).
 func (s *Service) receiveWithin(ctx context.Context, message Message) (Part, []Text, error) {
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 
 	token, err := s.accounts.Token(budget, message.AccountID)
 	if err != nil {
-		return Part{}, nil, busy(budget, err)
+		return Part{}, nil, provider.BusyIfSpent(budget, err)
 	}
 	root, texts, err := s.receive(budget, token, message)
-	return root, texts, busy(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))
-}
-
-// busy returns err, from a call made within budget, as wrapping
-// [provider.ErrBusy] when the budget running out caused it: the provider
-// took too long.
-func busy(budget context.Context, err error) error {
-	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
-	}
-	return err
+	return root, texts, provider.BusyIfSpent(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))
 }
 
 // fetch fetches message from its provider with token and saves its parts
@@ -64,7 +54,7 @@ func (s *Service) fetch(ctx context.Context, token connectedaccount.AccessToken,
 // receive returns message's part tree and the content of every text part a
 // view may show, from its provider with token.
 func (s *Service) receive(ctx context.Context, token connectedaccount.AccessToken, message Message) (Part, []Text, error) {
-	received, err := s.provider.Message(ctx, token, message.AccountID, message.ProviderID)
+	received, err := s.connector.Message(ctx, token, message.AccountID, message.ProviderID)
 	if err != nil {
 		return Part{}, nil, fmt.Errorf("fetch message: %w", err)
 	}
@@ -75,7 +65,7 @@ func (s *Service) receive(ctx context.Context, token connectedaccount.AccessToke
 	// A provider may send a long text part separately, e.g. Gmail by
 	// attachmentId; without it, the message would show no text.
 	for _, part := range separateTexts(root, texts) {
-		content, contentCharset, err := s.provider.PartContent(ctx, token, message.AccountID, message.ProviderID, part.ID)
+		content, contentCharset, err := s.connector.PartContent(ctx, token, message.AccountID, message.ProviderID, part.ID)
 		if err != nil {
 			return Part{}, nil, fmt.Errorf("fetch part %q: %w", part.ID, err)
 		}
@@ -115,9 +105,9 @@ func separateTexts(root Part, texts []Text) []Part {
 // content converted to UTF-8 as [DecodeFrom] does, any other's as the
 // provider gives it. A part stored before is stored again under its ID,
 // which restores content the store lost. It returns
-// [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], [ErrPartNotFound] when the message's parts went
-// meanwhile, an access error, a [Provider]'s errors, or a store's or
+// meanwhile, an access error, a [Connector]'s errors, or a store's or
 // storage's error.
 func (s *Service) fetchPart(ctx context.Context, message Message, path []int, part Part) (Part, error) {
 	// Within the request's own time, not the provider budget: a large
@@ -126,7 +116,7 @@ func (s *Service) fetchPart(ctx context.Context, message Message, path []int, pa
 	if err != nil {
 		return Part{}, err
 	}
-	content, contentCharset, err := s.provider.PartContent(ctx, token, message.AccountID, message.ProviderID, part.ID)
+	content, contentCharset, err := s.connector.PartContent(ctx, token, message.AccountID, message.ProviderID, part.ID)
 	if err != nil {
 		return Part{}, fmt.Errorf("fetch part: %w", s.accounts.AfterRefusal(ctx, message.AccountID, err))
 	}

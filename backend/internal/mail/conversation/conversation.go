@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // Errors a caller shows the member.
@@ -137,7 +138,7 @@ func (c Conversation) In(place Place) bool {
 // Source is where a conversation comes from: its account's provider and
 // address, and its thread there.
 type Source struct {
-	Provider connectedaccount.ProviderName
+	Provider provider.Name
 	Address  string
 	ThreadID string
 }
@@ -189,16 +190,16 @@ type PlaceCount struct {
 // Service answers a member's reads of their conversations, and applies
 // their actions and changes at the provider, then writes what it answers.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	syncs    *mailsync.Service
-	provider Provider
-	logger   *slog.Logger
+	storage   Storage
+	accounts  *connectedaccount.Service
+	syncs     *mailsync.Service
+	connector Connector
+	logger    *slog.Logger
 }
 
 // New returns a [Service] that reads with storage, takes access tokens
 // from accounts, writes the provider's answers through syncs, calls
-// provider, and logs to logger.
-func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, provider Provider, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, syncs: syncs, provider: provider, logger: logger}
+// the provider through connector, and logs to logger.
+func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, connector Connector, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, syncs: syncs, connector: connector, logger: logger}
 }

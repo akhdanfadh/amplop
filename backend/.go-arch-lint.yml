@@ -100,8 +100,8 @@ components:
   identity-util:       { in: internal/identity/util/* }
   mail-util:           { in: internal/mail/util/* }
 
-  # What holds for every mail provider, which imports no other package of
-  # mail.
+  # What the mail features share about a mail provider, which imports no
+  # other package of mail.
   mail-provider:       { in: internal/mail/provider }
 
   # Connectors: each talks to one outside system for its area, with that
@@ -273,7 +273,8 @@ deps:
     mayDependOn: [dbosutil, identity-rules]
     canUse: [dbos-sdk, pgx]
   mailjobs:
-    mayDependOn: [dbosutil, mail-rules]
+    # mail-provider for provider.Gmail, which Register asks Offers about.
+    mayDependOn: [dbosutil, mail-provider, mail-rules]
     canUse: [dbos-sdk, pgx]
   # An area's database package imports its own area's rules packages,
   # its own generated queries and the database kit.
@@ -285,7 +286,8 @@ deps:
   identity-sqlc:
     canUse: [pgx]
   mailstore:
-    mayDependOn: [mail-rules, mail-sqlc, postgres]
+    # mail-provider for provider.Name, which the store reads from a row.
+    mayDependOn: [mail-provider, mail-rules, mail-sqlc, postgres]
     canUse: [pgerrcode, pgx]
   mail-sqlc:
     canUse: [pgx]

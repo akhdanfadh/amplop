@@ -2,7 +2,7 @@
 
 `outgoingmessage` sends a member's messages, new ones and replies, from their connected accounts, and keeps what became of each in `outgoing_messages`.
 Its one `Service` answers the member's operations (Send Message, Reply to Message, Send Message Again, Dismiss, and the reads), and its step methods are the steps of the job that sends a saved message.
-Four other packages do the rest: `mailapi` answers the operations, `mailstore` implements `Storage` on PostgreSQL, `mailjobs` runs the job, and `provider/google` implements `Provider` for Gmail.
+Four other packages do the rest: `mailapi` answers the operations, `mailstore` implements `Storage` on PostgreSQL, `mailjobs` runs the job, and `provider/google` implements `Connector` for Gmail.
 The backend README says what an operator sees of [the job](../../../README.md#sending-a-message).
 
 ## A message's status

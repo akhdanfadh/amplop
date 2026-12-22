@@ -13,6 +13,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/duration"
 )
 
@@ -182,7 +183,7 @@ func outgoingMessageProblem(err error) error {
 	// The same type: either way the member reconnects the account.
 	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, sendingAccountNeedsReconnectType, "Account needs reconnecting", "amplop can't open the permission it saved for the sending account. Reconnect it to send.")
-	case errors.Is(err, connectedaccount.ErrNotConfigured):
+	case errors.Is(err, provider.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't send until an administrator sets up a Google client.")
 	case errors.Is(err, outgoingmessage.ErrThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, sendThrottledType, "Too many messages", "Too many messages were sent recently."), err)
@@ -241,7 +242,7 @@ func sendResponses(responses map[string]*huma.Response) {
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: outgoingMessageProblem(connectedaccount.ErrNeedsReconnect)},
 		"tokenUnreadable":    {Value: outgoingMessageProblem(connectedaccount.ErrTokenUnreadable)},
-		"gmailNotConfigured": {Value: outgoingMessageProblem(connectedaccount.ErrNotConfigured)},
+		"gmailNotConfigured": {Value: outgoingMessageProblem(provider.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]

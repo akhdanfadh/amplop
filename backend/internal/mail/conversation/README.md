@@ -66,7 +66,7 @@ sequenceDiagram
     C-->>H: rows, refusals, undo
 ```
 
-Each package reaches Gmail through its own `Provider` interface: `conversation.Provider` for the version and the thread calls, `mailsync.Provider` for the list of mailboxes.
+Each package reaches Gmail through its own `Connector` interface: `conversation.Connector` for the version and the thread calls, `mailsync.Connector` for the list of mailboxes.
 `UpdateMessages` takes the token the account's step already holds, so listing the mailboxes costs no second token.
 The writes run on the request's own time, not the budget's, since the provider already has the change: that is where the first gap below comes from.
 When that list fails, nothing is written and the account's changed conversations are refused as `failed`.
@@ -74,7 +74,7 @@ The provider has the change, and the next poll that runs brings it.
 
 ## Accepted gaps
 
-A slow provider and a label amplop has not listed yet can push the list past the reserve, the request's last seconds that the budget leaves for the writes and the answer (`providerbudget.Reserve`).
+A slow provider and a label amplop has not listed yet can push the list past the reserve, the request's last seconds that the budget leaves for the writes and the answer (`budgetReserve` in `provider`).
 The account's changed conversations are then refused as `failed` and the answer has no `places`, or, when another account's conversations changed in the same request, it answers 503 `service-busy`.
 Nothing wrong is saved either way: the change is at the provider, and the next poll that runs brings it.
 

@@ -11,7 +11,6 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
-	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
 
@@ -62,7 +61,7 @@ type Thread struct {
 }
 
 // threadCall applies one action or change to thread at its provider with
-// token, calling it with ctx, as [Provider.ChangeThread] returns.
+// token, calling it with ctx, as [Connector.ChangeThread] returns.
 type threadCall func(ctx context.Context, token connectedaccount.AccessToken, thread Thread) ([]mailsync.MessageUpdate, error)
 
 // actionConcurrency bounds one account's provider calls in flight, amplop's
@@ -106,14 +105,14 @@ func (s *Service) run(ctx context.Context, userID memberid.ID, ids []uuid.UUID, 
 	// a change that is still to be written. The action then fails once
 	// every account has ended. For the same reason a client that leaves
 	// from here on stops nothing.
-	ctx, stop := providerbudget.Detached(ctx)
+	ctx, stop := provider.Detached(ctx)
 	defer stop()
 	outcomes := make([]accountOutcome, 0, len(byAccount))
 	for accountID, accountThreads := range byAccount {
 		outcomes = append(outcomes, accountOutcome{accountID: accountID, threads: accountThreads})
 	}
 	group := errgroup.Group{}
-	budget, cancel := providerbudget.Within(ctx)
+	budget, cancel := provider.WithBudget(ctx)
 	defer cancel()
 	for i := range outcomes {
 		group.Go(func() error {
@@ -205,7 +204,7 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 
 	// 2. Read the account's version before any change, which the changes'
 	// unversioned updates are written at.
-	version, err := s.provider.Version(budget, token)
+	version, err := s.connector.Version(budget, token)
 	if err != nil {
 		s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", outcome.accountID, "err", err)
 		reason, err := s.failedReason(budget, outcome.accountID, err)

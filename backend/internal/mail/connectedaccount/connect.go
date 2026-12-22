@@ -123,14 +123,14 @@ type Callback struct {
 
 // Start saves a new state for userID's session sessionID and returns the
 // address of Google's consent page. accountID names the account to
-// reconnect, or is 0 to connect a new one. It returns [ErrNotConfigured]
-// without credentials, [ErrNotFound] when userID has no account
-// accountID, an [*attemptlimit.Error] wrapping [ErrStartThrottled] when
-// userID has too many unfinished starts, and, when either happened since
-// the session was checked, [ErrDeactivated] for a deactivated userID or
-// [ErrSessionEnded] for an ended session.
+// reconnect, or is 0 to connect a new one. It returns
+// [provider.ErrNotConfigured] without credentials, [ErrNotFound] when
+// userID has no account accountID, an [*attemptlimit.Error] wrapping
+// [ErrStartThrottled] when userID has too many unfinished starts, and,
+// when either happened since the session was checked, [ErrDeactivated] for
+// a deactivated userID or [ErrSessionEnded] for an ended session.
 func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
-	provider, err := s.configured()
+	connector, err := s.configured()
 	if err != nil {
 		return "", err
 	}
@@ -159,7 +159,7 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 	if err != nil {
 		return "", err
 	}
-	return provider.AuthCodeURL(state, verifier), nil
+	return connector.AuthCodeURL(state, verifier), nil
 }
 
 // Finish ends the flow userID's session sessionID started with callback's
@@ -168,8 +168,8 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 // once, whatever the outcome. A callback without a session gives the zero
 // userID, whose state check fails.
 //
-// It returns [ErrNotConfigured] without credentials, before it takes
-// the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
+// It returns [provider.ErrNotConfigured] without credentials, before it
+// takes the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
 // [ErrEmailNotVerified], [ErrNoGmail], [ErrAlreadyConnected],
 // [ErrDifferentAccount], or [ErrNotFound] when the reconnected account went
 // in the moment before the save; any other error is a failure the member
@@ -180,7 +180,7 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 // Google project, which another connection of the same account in the
 // instance may be using.
 func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, callback Callback) (Account, error) {
-	provider, err := s.configured()
+	connector, err := s.configured()
 	if err != nil {
 		return Account{}, err
 	}
@@ -213,7 +213,7 @@ func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid
 
 	// 4. Trade the code. Only this state holds the verifier, so a code taken
 	// from someone else's browser is useless here.
-	grant, err := provider.Exchange(ctx, callback.Code, state.CodeVerifier)
+	grant, err := connector.Exchange(ctx, callback.Code, state.CodeVerifier)
 	if err != nil {
 		return Account{}, fmt.Errorf("exchange code: %w", err)
 	}
@@ -225,7 +225,7 @@ func (s *Service) Finish(ctx context.Context, userID memberid.ID, sessionID uuid
 
 	// 6. Confirm that the token reaches the Google account's own mailbox
 	// before saving it.
-	if err := validateMailbox(ctx, provider, grant); err != nil {
+	if err := validateMailbox(ctx, connector, grant); err != nil {
 		return Account{}, err
 	}
 
@@ -268,9 +268,9 @@ func (s *Service) save(ctx context.Context, userID memberid.ID, accountID int64,
 }
 
 // validateMailbox returns nil when grant's access token reaches the Gmail
-// mailbox of grant's identity at provider, and an error otherwise.
-func validateMailbox(ctx context.Context, provider Provider, grant Grant) error {
-	profile, err := provider.Profile(ctx, grant.AccessToken)
+// mailbox of grant's identity through connector, and an error otherwise.
+func validateMailbox(ctx context.Context, connector Connector, grant Grant) error {
+	profile, err := connector.Profile(ctx, grant.AccessToken)
 	if errors.Is(err, ErrNoGmail) {
 		return ErrNoGmail
 	}
