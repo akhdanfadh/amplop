@@ -3,6 +3,7 @@ package mailapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -16,7 +17,9 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/memberid"
 )
 
@@ -44,8 +47,9 @@ const searchUnavailableRetry = 15 * time.Second
 
 // maxRunningSearches is how many searches one member may have running at
 // once, amplop's choice: the web runs one per search box, but a search the
-// member typed past still runs while the next starts, until it ends. A member past it, e.g. a
-// script, takes no more of the index's time from other members.
+// member typed past still runs while the next starts, until it ends. A
+// member past it, e.g. a script, takes no more of the index's time from
+// other members.
 const maxRunningSearches = 2
 
 // runningSearchRetry is the Retry-After of a search refused for
@@ -68,20 +72,21 @@ type conversationSearchInput struct {
 	// 20 places is amplop's choice: every view and more labels than a
 	// member ticks, while each place adds a clause the index checks for
 	// every message.
-	Place []string `query:"place,explode" nullable:"false" maxItems:"20" doc:"Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each, up to 20. Left out, all: every conversation but those only in Spam or Trash."`
+	Place []string `query:"place,explode" nullable:"false" maxItems:"20" doc:"Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each. Left out, all: every conversation but those only in Spam or Trash."`
 	// places are Place parsed, by Resolve.
 	places []conversation.Place
 	// 10 senders is amplop's choice: a person's or a company's few
 	// addresses. 254 characters is amplop's choice too, after the 254
 	// octets RFC 5321 leaves a mailbox in an SMTP path.
-	From []string `query:"from,explode" nullable:"false" maxItems:"10" format:"idn-email" maxLength:"254" doc:"Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each, up to 10."`
+	From []string `query:"from,explode" nullable:"false" maxItems:"10" format:"idn-email" maxLength:"254" doc:"Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each."`
 	// Instants with their offset, not dates: a day starts at another
 	// moment in each time zone, which the client knows.
 	Since  time.Time `query:"since" doc:"Only messages the provider received at or after this instant, e.g. the member's local midnight, as 2026-11-01T00:00:00+07:00."`
 	Before time.Time `query:"before" doc:"Only messages the provider received before this instant, which must be later than since."`
-	Has    string    `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text. Only messages whose content amplop has fetched can match: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened."`
-	// A page past 1000 holds nothing: a search counts at most
-	// [search.MaxTotal] matches, which TestSearchConversationsBounds ties to it.
+	Has    string    `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text."`
+	// A page past the maximum holds nothing: a search counts at most
+	// [search.MaxTotal] matches, which TestSearchConversationsBounds ties to
+	// it.
 	Page int `query:"page" minimum:"1" maximum:"1000" default:"1" doc:"Which page of results, from 1."`
 	// 50 is amplop's choice: the web's results page, and an index's time
 	// per search grows with each result's body text it cuts.
@@ -155,7 +160,13 @@ type foundConversation struct {
 
 type conversationSearchPage struct {
 	Results []foundConversation `json:"results" nullable:"false" doc:"Most relevant first, each conversation once. A page can hold fewer than limit and still not be the last: keep paging while page times limit is below total."`
-	Total   int                 `json:"total" minimum:"0" maximum:"1000" doc:"How many conversations match, over every page; 1000 means 1000 or more."`
+	Total   int                 `json:"total" minimum:"0" maximum:"1000"`
+}
+
+// TransformSchema describes total with [search.MaxTotal], where it stops.
+func (conversationSearchPage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["total"].Description = fmt.Sprintf("How many conversations match, over every page; %[1]d means %[1]d or more.", search.MaxTotal)
+	return s
 }
 
 func registerSearchConversations(api *httpapi.API, handler searchHandler) {
@@ -178,8 +189,10 @@ func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 			"Each conversation appears once, through its best-matching message, or without q its newest. " +
 			"A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; " +
 			"spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. " +
+			"has=attachment finds only messages whose content amplop has fetched: most mail of the last " + duration.Words(mailsync.Window) +
+			" outside Spam and Trash, a while after it arrives, and any message opened. " +
 			"The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. " +
-			"The signed-in account may have two searches running at once.",
+			fmt.Sprintf("The signed-in account may have %d searches running at once.", maxRunningSearches),
 		Responses: responses,
 	}, handler.handleSearchConversations)
 }
