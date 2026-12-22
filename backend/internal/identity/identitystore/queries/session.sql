@@ -90,7 +90,7 @@ SELECT user_id FROM sign_in_challenges WHERE token_hash = @token_hash;
 -- name: ReadUserSignInChallenge :one
 -- Read under the member's lock, which every write to a challenge takes
 -- first.
-SELECT user_id, expires_at, failures FROM sign_in_challenges
+SELECT expires_at, failures FROM sign_in_challenges
 WHERE user_id = @user_id AND token_hash = @token_hash;
 
 -- name: UpdateSignInChallengeFailures :exec

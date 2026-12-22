@@ -54,7 +54,7 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			if err := deleteUserExpiredSessions(ctx, queries, userID, next.Expiry); err != nil {
 				return err
 			}
-			err = queries.InsertSession(ctx, insertSessionParams(next.Session))
+			err = queries.InsertSession(ctx, insertSessionParams(userID, next.Session))
 		case session.SignInStepTOTP:
 			err = queries.InsertSignInChallenge(ctx, sqlc.InsertSignInChallengeParams{
 				UserID: userID.Int64(), TokenHash: next.Challenge.TokenHash[:], ExpiresAt: next.Challenge.ExpiresAt,

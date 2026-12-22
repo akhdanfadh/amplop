@@ -44,7 +44,7 @@ type Finished struct {
 // was deactivated.
 func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token string, device Device) (Finished, error) {
 	userID := current.Identity.User.ID
-	issued := newSession(userID, device, maxLifetime, s.now)
+	issued := newSession(device, maxLifetime, s.now)
 	var active int
 	err := s.storage.FinishTOTP(ctx, userID, current.Session.hash, func(state EnrollmentState) (EnrollmentChange, error) {
 		// 1. Refuse anything but a live enrollment whose codes wait for this

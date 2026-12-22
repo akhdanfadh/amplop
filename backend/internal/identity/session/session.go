@@ -10,7 +10,6 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/encryption"
-	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -55,10 +54,10 @@ func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, co
 
 // State is the session data saved by storage, without the cookie secret.
 // ID is the public identifier storage assigns; it is the nil UUID before insert.
+// It names no member: storage saves it for the one its method is called with.
 type State struct {
 	TokenHash  [sha256.Size]byte
 	ID         uuid.UUID
-	UserID     memberid.ID
 	CreatedAt  time.Time
 	LastUsedAt time.Time
 	ExpiresAt  time.Time
@@ -74,14 +73,13 @@ type issued struct {
 // newSession creates a fresh secret that lives at most lifetime, normally
 // [maxLifetime]. It keeps the device details of the request that creates
 // the session.
-func newSession(userID memberid.ID, device Device, lifetime time.Duration, now func() time.Time) issued {
+func newSession(device Device, lifetime time.Duration, now func() time.Time) issued {
 	secret, hash := randomsecret.New()
 	createdAt := now().UTC()
 	return issued{
 		secret: secret,
 		state: State{
 			TokenHash:  hash,
-			UserID:     userID,
 			CreatedAt:  createdAt,
 			LastUsedAt: createdAt,
 			ExpiresAt:  createdAt.Add(lifetime),

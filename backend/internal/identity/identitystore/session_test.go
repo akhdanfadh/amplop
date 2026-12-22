@@ -18,17 +18,17 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// sessionOf returns a live session of member, just signed in to at
-// [fixtureTime], whose cookie holds secret.
-func sessionOf(member int64, secret string) session.State {
-	return session.State{TokenHash: sha256.Sum256([]byte(secret)), UserID: memberid.From(member), CreatedAt: fixtureTime, LastUsedAt: fixtureTime, ExpiresAt: fixtureTime.Add(time.Hour)}
+// sessionOf returns a live session, just signed in to at [fixtureTime],
+// whose cookie holds secret.
+func sessionOf(secret string) session.State {
+	return session.State{TokenHash: sha256.Sum256([]byte(secret)), CreatedAt: fixtureTime, LastUsedAt: fixtureTime, ExpiresAt: fixtureTime.Add(time.Hour)}
 }
 
-// insertSession saves state as a sign-in would, for a test that needs a
-// session row without signing in.
-func insertSession(t *testing.T, pool *pgxpool.Pool, state session.State) {
+// insertSession saves state for member as a sign-in would, for a test that
+// needs a session row without signing in.
+func insertSession(t *testing.T, pool *pgxpool.Pool, member memberid.ID, state session.State) {
 	t.Helper()
-	require.NoError(t, sqlc.New(pool).InsertSession(t.Context(), insertSessionParams(state)))
+	require.NoError(t, sqlc.New(pool).InsertSession(t.Context(), insertSessionParams(member, state)))
 }
 
 // readSession omits the storage-assigned ID, so a read row equals the
@@ -50,9 +50,9 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 	// Given a member with two sessions, and a transaction that holds the
 	// member's row, then the session to end.
 	f := newMemberAccounts(t)
-	kept, other := sessionOf(f.member, "kept"), sessionOf(f.member, "other")
-	insertSession(t, f.db.pool, kept)
-	insertSession(t, f.db.pool, other)
+	kept, other := sessionOf("kept"), sessionOf("other")
+	insertSession(t, f.db.pool, memberid.From(f.member), kept)
+	insertSession(t, f.db.pool, memberid.From(f.member), other)
 	holder, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer holder.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
@@ -63,7 +63,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 
 	// When the other sessions are ended, and the holder replaces them all.
 	ended := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.db.DeleteUserOtherSessions(t.Context(), kept.UserID, kept.TokenHash)
+		_, err := f.db.DeleteUserOtherSessions(t.Context(), memberid.From(f.member), kept.TokenHash)
 		return err
 	}, "ending the other sessions did not wait for the member's row")
 	_, err = holder.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.member)

@@ -180,7 +180,7 @@ type scriptedSessions struct {
 func (s scriptedSessions) ReadSessionIdentity(_ context.Context, hash [sha256.Size]byte) (session.IdentityState, error) {
 	now := microtime.Now()
 	state := s.state
-	state.Session = session.State{TokenHash: hash, ID: uuid.New(), UserID: state.User.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)}
+	state.Session = session.State{TokenHash: hash, ID: uuid.New(), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)}
 	return state, nil
 }
 

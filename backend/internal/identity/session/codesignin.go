@@ -119,7 +119,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 		}
 
 		// 7. Issue the session.
-		issued := newSession(userID, device, maxLifetime, s.now)
+		issued := newSession(device, maxLifetime, s.now)
 		result = SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}
 		outcome = nil
 		return CodeSignInChange{

@@ -34,6 +34,8 @@ type confirmationFixture struct {
 	conn       *pgx.Conn
 	sessions   *session.Service
 	current    session.Authenticated
+	user       memberid.ID // the administrator
+	otherUser  memberid.ID
 	state      session.State
 	other      session.State
 	foreign    session.State
@@ -66,13 +68,13 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 
 	// This cookie is the base64url encoding of 32 zero bytes.
 	const cookie = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), UserID: user.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	other, foreign := state, state
 	other.TokenHash = sha256.Sum256([]byte("another session"))
-	foreign.TokenHash, foreign.UserID = sha256.Sum256([]byte("another user's session")), memberid.From(otherUser)
-	for _, row := range []session.State{state, other, foreign} {
-		insertSession(t, db.pool, row)
-	}
+	foreign.TokenHash = sha256.Sum256([]byte("another user's session"))
+	insertSession(t, db.pool, user.ID, state)
+	insertSession(t, db.pool, user.ID, other)
+	insertSession(t, db.pool, memberid.From(otherUser), foreign)
 	sessions := session.New(db, account.New(db), nil, nil, nil, clock)
 	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
@@ -83,7 +85,8 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	f := &confirmationFixture{
-		db: db, conn: conn, sessions: sessions, current: current, state: state, other: other, foreign: foreign,
+		db: db, conn: conn, sessions: sessions, current: current,
+		user: user.ID, otherUser: memberid.From(otherUser), state: state, other: other, foreign: foreign,
 		factor: factor, waiting: readWaitingCodes(t, conn, user.ID.Int64()), codes: codes, now: now,
 	}
 	require.NotNil(t, f.waiting)
@@ -98,11 +101,11 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 // assertPendingConfirmation checks that nothing changed since the fixture.
 func assertPendingConfirmation(t *testing.T, f *confirmationFixture) {
 	t.Helper()
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID.Int64())
+	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
-	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.state.UserID.Int64()))
-	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID.Int64())
+	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.user.Int64()))
+	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	for _, row := range []session.State{f.state, f.other, f.foreign} {
@@ -119,9 +122,9 @@ func TestFinishTOTPParallel(t *testing.T) {
 	f := newMemberAccounts(t)
 	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) VALUES ($1, '1', 'ciphertext', $2)", f.member, fixtureTime)
 	require.NoError(t, err)
-	first, second, replacement := sessionOf(f.member, "first"), sessionOf(f.member, "second"), sessionOf(f.member, "replacement")
-	insertSession(t, f.db.pool, first)
-	insertSession(t, f.db.pool, second)
+	first, second, replacement := sessionOf("first"), sessionOf("second"), sessionOf("replacement")
+	insertSession(t, f.db.pool, memberid.From(f.member), first)
+	insertSession(t, f.db.pool, memberid.From(f.member), second)
 	change := func(state session.EnrollmentState, next session.State) session.EnrollmentChange {
 		factor := *state.Factor
 		factor.ConfirmedAt = &fixtureTime
@@ -138,7 +141,7 @@ func TestFinishTOTPParallel(t *testing.T) {
 	other := postgrestest.Blocked(t, f.db.pool, func() error {
 		return f.db.FinishTOTP(t.Context(), memberid.From(f.member), second.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
 			accepted = true
-			return change(state, sessionOf(f.member, "second replacement")), nil
+			return change(state, sessionOf("second replacement")), nil
 		})
 	}, "the second finish did not wait for the first")
 	require.NoError(t, finish())
@@ -160,8 +163,8 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	f := newMemberAccounts(t)
 	_, err := f.conn.Exec(t.Context(), "INSERT INTO user_totp (user_id, key_id, secret_ciphertext, started_at) VALUES ($1, '1', 'ciphertext', $2)", f.member, fixtureTime)
 	require.NoError(t, err)
-	current, replacement := sessionOf(f.member, "current"), sessionOf(f.member, "replacement")
-	insertSession(t, f.db.pool, current)
+	current, replacement := sessionOf("current"), sessionOf("replacement")
+	insertSession(t, f.db.pool, memberid.From(f.member), current)
 	var id uuid.UUID
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT id FROM sessions WHERE token_hash = $1", current.TokenHash[:]).Scan(&id))
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {

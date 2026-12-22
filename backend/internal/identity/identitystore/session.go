@@ -16,11 +16,12 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// insertSessionParams saves an empty User-Agent or invalid address as NULL.
-// Storage assigns the public ID, so state.ID is ignored.
-func insertSessionParams(state session.State) sqlc.InsertSessionParams {
+// insertSessionParams returns the row that saves state for userID, with an
+// empty User-Agent or invalid address as NULL. Storage assigns the public
+// ID, so state.ID is ignored.
+func insertSessionParams(userID memberid.ID, state session.State) sqlc.InsertSessionParams {
 	params := sqlc.InsertSessionParams{
-		TokenHash: state.TokenHash[:], UserID: state.UserID.Int64(),
+		TokenHash: state.TokenHash[:], UserID: userID.Int64(),
 		CreatedAt: state.CreatedAt, LastUsedAt: state.LastUsedAt, ExpiresAt: state.ExpiresAt,
 	}
 	if agent := state.Device.UserAgent; agent != "" {
@@ -32,13 +33,15 @@ func insertSessionParams(state session.State) sqlc.InsertSessionParams {
 	return params
 }
 
-// sessionState reads a stored row the way the session rules expect it.
+// sessionState reads a stored row the way the session rules expect it. It
+// takes the table's own row type, which sqlc gives a query only when it
+// names every column, so the queries name user_id too, which this ignores.
 func sessionState(row sqlc.Session) (session.State, error) {
 	if len(row.TokenHash) != sha256.Size {
 		return session.State{}, errors.New("invalid stored session hash")
 	}
 	state := session.State{
-		TokenHash: [sha256.Size]byte(row.TokenHash), ID: row.ID, UserID: memberid.From(row.UserID),
+		TokenHash: [sha256.Size]byte(row.TokenHash), ID: row.ID,
 		CreatedAt: row.CreatedAt.UTC(), LastUsedAt: row.LastUsedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
 	}
 	if row.UserAgent != nil {
@@ -161,7 +164,7 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 		return session.IdentityState{}, fmt.Errorf("read session identity: %w", err)
 	}
 	saved, err := sessionState(sqlc.Session{
-		TokenHash: row.TokenHash, UserID: row.UserID, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
+		TokenHash: row.TokenHash, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
 		ExpiresAt: row.ExpiresAt, UserAgent: row.UserAgent, SignedInFrom: row.SignedInFrom, ID: row.ID,
 	})
 	if err != nil {
@@ -169,7 +172,7 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 	}
 	return session.IdentityState{
 		Session:       saved,
-		User:          account.User{ID: saved.UserID, Email: row.Email, Role: account.Role(row.Role)},
+		User:          account.User{ID: memberid.From(row.UserID), Email: row.Email, Role: account.Role(row.Role)},
 		TOTPConfirmed: row.TotpConfirmed,
 		EmailVerified: row.EmailVerified,
 	}, nil

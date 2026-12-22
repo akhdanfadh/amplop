@@ -428,7 +428,7 @@ func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]Session
 }
 
 const readUserSignInChallenge = `-- name: ReadUserSignInChallenge :one
-SELECT user_id, expires_at, failures FROM sign_in_challenges
+SELECT expires_at, failures FROM sign_in_challenges
 WHERE user_id = $1 AND token_hash = $2
 `
 
@@ -438,7 +438,6 @@ type ReadUserSignInChallengeParams struct {
 }
 
 type ReadUserSignInChallengeRow struct {
-	UserID    int64
 	ExpiresAt time.Time
 	Failures  int32
 }
@@ -448,7 +447,7 @@ type ReadUserSignInChallengeRow struct {
 func (q *Queries) ReadUserSignInChallenge(ctx context.Context, arg ReadUserSignInChallengeParams) (ReadUserSignInChallengeRow, error) {
 	row := q.db.QueryRow(ctx, readUserSignInChallenge, arg.UserID, arg.TokenHash)
 	var i ReadUserSignInChallengeRow
-	err := row.Scan(&i.UserID, &i.ExpiresAt, &i.Failures)
+	err := row.Scan(&i.ExpiresAt, &i.Failures)
 	return i, err
 }
 

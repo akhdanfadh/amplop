@@ -67,7 +67,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 
 		// 4. Let update decide.
 		next, err := update(session.CodeSignInState{
-			Challenge: session.Challenge{TokenHash: hash, UserID: memberid.From(row.UserID), ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
+			Challenge: session.Challenge{TokenHash: hash, ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
 			Factor:    factor, BackupCodes: codes, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {
@@ -108,7 +108,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		if err := deleteUserExpiredSessions(ctx, queries, userID, next.Expiry); err != nil {
 			return err
 		}
-		if err := queries.InsertSession(ctx, insertSessionParams(next.Session)); err != nil {
+		if err := queries.InsertSession(ctx, insertSessionParams(userID, next.Session)); err != nil {
 			return fmt.Errorf("save code sign-in session: %w", err)
 		}
 

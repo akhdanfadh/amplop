@@ -72,10 +72,10 @@ func (f deactivatedAccounts) setDeactivated(t *testing.T, deactivated bool) {
 func TestDeactivatedWrites(t *testing.T) {
 	f := newDeactivatedAccounts(t, true)
 	live := session.State{
-		TokenHash: sha256.Sum256([]byte("live")), UserID: memberid.From(f.member),
+		TokenHash: sha256.Sum256([]byte("live")),
 		CreatedAt: microtime.Now(), LastUsedAt: microtime.Now(), ExpiresAt: microtime.Now().Add(time.Hour),
 	}
-	insertSession(t, f.db.pool, live)
+	insertSession(t, f.db.pool, memberid.From(f.member), live)
 	f.setDeactivated(t, true)
 	before := memberSnapshot(t, f.conn, f.member)
 	called := func(t *testing.T) { t.Error("read state for a deactivated account") }

@@ -286,10 +286,10 @@ the encrypted secret nor backup-code hashes.
 ## Sign-in challenge rules
 
 `session.Challenge` represents password proof awaiting a second factor. It
-contains a hash of a fresh 32-byte random secret, the user ID, a fixed
-five-minute expiry, and a wrong-code count. The secret uses the same format
-as a session secret; separate storage tables keep their authority apart.
-A challenge is never an authenticated session.
+contains a hash of a fresh 32-byte random secret, a fixed five-minute
+expiry, and a wrong-code count. The secret uses the same format as a
+session secret; separate storage tables keep their authority apart. A
+challenge is never an authenticated session.
 
 Five minutes and five wrong codes are product policy. The check rejects a
 challenge at its expiry. Retrying does not extend its lifetime or reset

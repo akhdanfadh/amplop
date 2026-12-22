@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -20,19 +19,18 @@ const (
 var ErrInvalidChallenge = errors.New("invalid sign-in challenge")
 
 // Challenge is pending second-factor proof, never an authenticated session.
-// [Storage] receives the hash; only the browser receives the secret.
+// [Storage] receives the hash; only the browser receives the secret. Like
+// [State], it names no member.
 type Challenge struct {
 	TokenHash [sha256.Size]byte
-	UserID    memberid.ID
 	ExpiresAt time.Time
 	Failures  int
 }
 
-func newChallenge(userID memberid.ID, now func() time.Time) (sensitive.Text, Challenge) {
+func newChallenge(now func() time.Time) (sensitive.Text, Challenge) {
 	secret, hash := randomsecret.New()
 	return secret, Challenge{
 		TokenHash: hash,
-		UserID:    userID,
 		ExpiresAt: now().UTC().Add(challengeLifetime),
 	}
 }

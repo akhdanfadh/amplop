@@ -75,7 +75,7 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 		if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("end finishing sessions: %w", err)
 		}
-		if err := queries.InsertSession(ctx, insertSessionParams(next.Session)); err != nil {
+		if err := queries.InsertSession(ctx, insertSessionParams(userID, next.Session)); err != nil {
 			return fmt.Errorf("save finishing session: %w", err)
 		}
 		return nil

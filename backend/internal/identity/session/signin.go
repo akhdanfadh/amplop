@@ -84,13 +84,13 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 
 		// The current factor determines whether a second sign-in step is required.
 		if factorConfirmed(state.Factor) {
-			secret, challenge := newChallenge(credentials.User.ID, s.now)
+			secret, challenge := newChallenge(s.now)
 			result = SignedIn{Step: SignInStepTOTP, Secret: secret, ExpiresAt: challenge.ExpiresAt}
 			return SignInChange{Step: result.Step, Challenge: challenge, Cutoff: s.now().UTC()}, nil
 		}
 
 		var saved State
-		result, saved = s.signedIn(credentials.User.ID, state, device)
+		result, saved = s.signedIn(state, device)
 		return s.sessionChange(saved), nil
 	})
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, devi
 			return SignInChange{}, ErrNotFound
 		}
 		var saved State
-		result, saved = s.signedIn(userID, state, device)
+		result, saved = s.signedIn(state, device)
 		return s.sessionChange(saved), nil
 	})
 	if err != nil {
@@ -163,17 +163,17 @@ func (s *Service) authenticate(ctx context.Context, email string, password sensi
 	return credentials, nil
 }
 
-// signedIn issues a complete sign-in's session for userID with state's
-// role and factor, and returns what the browser gets and the session to
-// save. An administrator without a confirmed factor gets enrollment
-// access, so the session lives only [EnrollmentSessionLifetime]; finishing
-// enrollment replaces it with a full session.
-func (s *Service) signedIn(userID memberid.ID, state SignInState, device Device) (SignedIn, State) {
+// signedIn issues a complete sign-in's session for the user state
+// describes, and returns what the browser gets and the session to save. An
+// administrator without a confirmed factor gets enrollment access, so the
+// session lives only [EnrollmentSessionLifetime]; finishing enrollment
+// replaces it with a full session.
+func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
 	lifetime := maxLifetime
 	if state.Role == account.RoleAdmin && !factorConfirmed(state.Factor) {
 		lifetime = EnrollmentSessionLifetime
 	}
-	issued := newSession(userID, device, lifetime, s.now)
+	issued := newSession(device, lifetime, s.now)
 	return SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}, issued.state
 }
 
