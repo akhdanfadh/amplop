@@ -7,7 +7,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,22 +17,6 @@ import (
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
-
-// fakeSendJobs saves each send job as a row of test_outgoing_message_jobs,
-// in the caller's transaction, or returns err; account removals and full
-// syncs go to [fakeAccountJobs].
-type fakeSendJobs struct {
-	fakeAccountJobs
-	err error
-}
-
-func (w fakeSendJobs) EnqueueOutgoingMessage(ctx context.Context, tx pgx.Tx, messageID uuid.UUID) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_outgoing_message_jobs (message_id) VALUES ($1)", messageID)
-	return err
-}
 
 // outgoingMessagesTest is a migrated database with two members, each with
 // a connected account. Its tests call the store alone: the rules of
@@ -290,14 +273,14 @@ func TestOutgoingMessageJob(t *testing.T) {
 // without one.
 func TestOutgoingMessageJobFails(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	db := New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")})
+	refuseJob(t, o.conn, "amplop.outgoing-message")
 	attempt := o.attempt()
 
-	_, _, err := db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+	_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
 	})
 
-	require.ErrorContains(t, err, "dbos down")
+	require.ErrorContains(t, err, "job refused")
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
 

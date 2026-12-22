@@ -2,7 +2,6 @@ package mailstore
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -18,36 +17,20 @@ import (
 )
 
 // fakeSearchJobs saves each search indexing job as rows of
-// test_search_jobs, one per message ID, and each search account removal
-// as a row of test_search_account_jobs, in the caller's transaction, or
-// fails with err.
+// test_search_jobs, one per message ID, in the caller's transaction.
 type fakeSearchJobs struct {
 	Jobs
-	err error
 }
 
-func (w fakeSearchJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
-	if w.err != nil {
-		return w.err
-	}
+func (fakeSearchJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
 	_, err := tx.Exec(ctx, "INSERT INTO test_search_jobs (owner, message_id) SELECT $1, unnest($2::uuid[])", owner.Int64(), ids)
 	return err
 }
 
-func (w fakeSearchJobs) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner memberid.ID, accountID int64) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_search_account_jobs (owner, account_id) VALUES ($1, $2)", owner.Int64(), accountID)
-	return err
-}
-
-// createSearchJobTables creates the tables fakeSearchJobs saves jobs in.
+// createSearchJobTables creates the table fakeSearchJobs saves jobs in.
 func createSearchJobTables(t *testing.T, conn *pgx.Conn) {
 	t.Helper()
 	_, err := conn.Exec(t.Context(), "CREATE TABLE test_search_jobs (owner bigint NOT NULL, message_id uuid NOT NULL)")
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "CREATE TABLE test_search_account_jobs (owner bigint NOT NULL, account_id bigint NOT NULL)")
 	require.NoError(t, err)
 }
 
@@ -147,14 +130,13 @@ func TestSyncedMailSearchNoJob(t *testing.T) {
 // A search job that cannot be saved writes nothing of the change.
 func TestSyncedMailSearchJobFails(t *testing.T) {
 	s := newSyncedMailTest(t).withMailboxes(t)
-	refused := errors.New("queue refused")
-	s.db = New(s.db.pool, fakeSearchJobs{err: refused})
+	refuseJob(t, s.conn, "amplop.search-indexing")
 
 	_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
 		return mailsync.Change{State: running(1), Saved: []mailsync.Message{syncedMessage("m1")}}, nil
 	})
 
-	require.ErrorIs(t, err, refused)
+	require.ErrorContains(t, err, "job refused")
 	assert.Empty(t, s.messages(t, s.account))
 }
 
@@ -212,15 +194,13 @@ func TestConnectedAccountSearchRemoval(t *testing.T) {
 // A disconnect whose search job cannot be saved keeps the account.
 func TestConnectedAccountSearchRemovalFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	createJobTables(t, c.conn)
 	account, _ := c.connectAlex(t)
-	failed := errors.New("queue refused")
-	jobs := fakeAccountJobs{fakeSearchJobs: fakeSearchJobs{err: failed}}
+	refuseJob(t, c.conn, "amplop.search-account-removal")
 
-	_, err := New(c.db.pool, jobs).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+	_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 	accounts, listErr := c.db.ListConnectedAccounts(t.Context(), memberid.From(c.member))
 
-	require.ErrorIs(t, err, failed)
+	require.ErrorContains(t, err, "job refused")
 	require.NoError(t, listErr)
 	assert.Len(t, accounts, 1)
 }

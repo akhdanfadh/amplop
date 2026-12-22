@@ -100,3 +100,16 @@ func savedJobs(t *testing.T, conn *pgx.Conn, workflow string) int {
 	require.NoError(t, conn.QueryRow(t.Context(), "SELECT count(*) FROM dbos.workflow_status WHERE name = $1", workflow).Scan(&count))
 	return count
 }
+
+// refuseJob makes DBOS refuse to save every run of workflow, one of the
+// tests' own names, from now on, with an error that reads "job refused".
+func refuseJob(t *testing.T, conn *pgx.Conn, workflow string) {
+	t.Helper()
+	_, err := conn.Exec(t.Context(), `CREATE OR REPLACE FUNCTION refuse_job() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'job refused'; END $$`)
+	require.NoError(t, err)
+	// A trigger's WHEN takes no parameter, so the name goes into the text.
+	_, err = conn.Exec(t.Context(), `CREATE TRIGGER "refuse `+workflow+`" BEFORE INSERT ON dbos.workflow_status
+		FOR EACH ROW WHEN (NEW.name = '`+workflow+`') EXECUTE FUNCTION refuse_job()`)
+	require.NoError(t, err)
+}

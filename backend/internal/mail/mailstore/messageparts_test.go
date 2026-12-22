@@ -2,7 +2,6 @@ package mailstore
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"uuid"
 
@@ -15,22 +14,6 @@ import (
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/util/memberid"
 )
-
-// fakeContentJobs saves each content deletion job as rows of
-// test_content_deletions, one per blob ID, in the caller's transaction,
-// or fails with err, and search jobs as [fakeSearchJobs] does.
-type fakeContentJobs struct {
-	fakeSearchJobs
-	err error
-}
-
-func (w fakeContentJobs) EnqueueContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64, blobIDs []uuid.UUID) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_content_deletions (account_id, blob_id) SELECT $1, unnest($2::uuid[])", accountID, blobIDs)
-	return err
-}
 
 // messagePartsTest is a [syncedMailTest] whose accounts have
 // [gmailMailboxes].
@@ -217,13 +200,12 @@ func TestMessagePartsJobFails(t *testing.T) {
 	ids := s.save(t, "m1")
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], storedTree())
 	require.NoError(t, err)
-	refused := errors.New("queue refused")
-	s.db = New(s.db.pool, fakeContentJobs{err: refused})
+	refuseJob(t, s.conn, "amplop.content-deletion")
 
 	_, err = s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
 		return mailsync.Change{State: running(1), Deleted: []string{"m1"}}, nil
 	})
-	require.ErrorIs(t, err, refused)
+	require.ErrorContains(t, err, "job refused")
 
 	assert.Contains(t, s.messages(t, s.account), "m1")
 	_, ok, err := s.db.MessageParts(t.Context(), s.account, ids[0])
