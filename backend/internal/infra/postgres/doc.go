@@ -4,11 +4,14 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// The six read-only ones that fill a page (the conversation list, its
-// count of newer ones, the place counts, one conversation, the labels,
-// and the found messages) run at REPEATABLE READ, so a page's reads share
-// one snapshot. Locks are taken in the order below, so that no two
-// transactions each wait for a lock the other holds. A transaction may
+// One read stays open, because every order gives a result the two requests
+// give one after the other: the kept session when a member ends the others
+// (identitystore's DeleteUserOtherSessions). The six read-only transactions
+// that fill a page (the conversation list, its count of newer ones, the
+// place counts, one conversation, the labels, and the found messages) run
+// at REPEATABLE READ, so a page's reads share one snapshot. Locks are taken
+// in the order below, so that no two transactions each wait for a lock the
+// other holds, but for one pair, named after the list. A transaction may
 // skip ranks and never goes back up:
 //
 //  1. An advisory lock, for a count over rows that may not exist yet: a
@@ -29,12 +32,8 @@
 //     any order, under the member's row. A session alone may be locked
 //     first, by a request that locks nothing else. The registration links
 //     and attempts sit here too, after the registration-attempt lock.
-//     Sign-in attempts are the exception: a sign-in deletes every client's
-//     old attempts under its own client's advisory lock, so two such
-//     deletes, or one and a delete of a member's attempts by email
-//     (identitystore's endSignIns, or password reset's own), lock the same
-//     rows in each statement's own order. That is a deadlock in theory
-//     only.
+//     Sign-in attempts sit here too: a member's are deleted by email under
+//     the member's row, and a single one by its ID with no other lock.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
@@ -43,6 +42,18 @@
 //     session or its account; and a member's send attempts and
 //     idempotency keys, written under the member's lock.
 //  9. The job library's rows, after every amplop lock.
+//
+// DESIGN: A cleanup's batch over amplop's own tables stands outside this
+// order: it takes rows of ranks 5 and 8 with no earlier lock and skips the
+// ones another transaction holds, so it waits for none of them. Deleting a
+// session takes its connect states with it, rank 8, and waits for those.
+//
+// DESIGN: One pair can still deadlock: a statement that deletes several
+// sessions, and a disconnect. Each takes connect states with it, in an
+// order of its own, so when two of the sessions hold a state for the
+// account, each can wait for the other's. PostgreSQL then ends one of the
+// two, which saves nothing: a request answers 500, and a cleanup deletes
+// the rows at its next run (#178 tracks closing it).
 //
 // DESIGN: Mail's colour lock is an advisory lock of rank 1, so connecting
 // an account takes it before the member's row, which the account's

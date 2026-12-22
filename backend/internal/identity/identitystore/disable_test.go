@@ -24,7 +24,7 @@ import (
 func newTurnOff(t *testing.T) (*confirmationFixture, *totp.Disabler) {
 	t.Helper()
 	f, _ := newReplacement(t)
-	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.state.UserID)
+	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
@@ -38,25 +38,25 @@ func TestDisablePersistence(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			f, service := newTurnOff(t)
 			queries := sqlc.New(f.conn)
-			foreign, err := queries.ReadTOTPBackupCodes(t.Context(), f.foreign.UserID)
+			foreign, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
 			require.NoError(t, err)
 
-			err = service.Disable(t.Context(), f.state.UserID, code)
+			err = service.Disable(t.Context(), f.user.Int64(), code)
 
 			require.NoError(t, err)
-			factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+			factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Nil(t, factor)
-			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.state.UserID)
+			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Empty(t, rows)
-			other, err := queries.ReadTOTPBackupCodes(t.Context(), f.foreign.UserID)
+			other, err := queries.ReadTOTPBackupCodes(t.Context(), f.otherUser.Int64())
 			require.NoError(t, err)
 			assert.Equal(t, foreign, other)
 			assert.Equal(t, f.state, readSession(t, f.db, f.state.TokenHash))
 			assert.Equal(t, f.other, readSession(t, f.db, f.other.TokenHash))
 			assert.Equal(t, f.foreign, readSession(t, f.db, f.foreign.TokenHash))
-			attempts, err := queries.ListTOTPAttempts(t.Context(), f.state.UserID)
+			attempts, err := queries.ListTOTPAttempts(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Len(t, attempts, len(f.attemptIDs), "keep earlier failures")
 		})
@@ -65,13 +65,13 @@ func TestDisablePersistence(t *testing.T) {
 
 func TestDisableAdmin(t *testing.T) {
 	f, service := newTurnOff(t)
-	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
+	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
 
-	err = service.Disable(t.Context(), f.state.UserID, "287082")
+	err = service.Disable(t.Context(), f.user.Int64(), "287082")
 
 	require.ErrorIs(t, err, totp.ErrDisableForbidden)
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 }
@@ -85,7 +85,7 @@ func TestDisableRollback(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f, service := newTurnOff(t)
 			queries := sqlc.New(f.conn)
-			old, err := queries.ReadTOTPBackupCodes(t.Context(), f.state.UserID)
+			old, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			_, err = f.conn.Exec(t.Context(), `CREATE FUNCTION reject_turnoff() RETURNS trigger LANGUAGE plpgsql AS
    $$ BEGIN RAISE EXCEPTION 'forced turn-off failure'; END $$;`)
@@ -93,16 +93,16 @@ func TestDisableRollback(t *testing.T) {
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = service.Disable(t.Context(), f.state.UserID, "abcde-fghjk")
+			err = service.Disable(t.Context(), f.user.Int64(), "abcde-fghjk")
 
 			require.ErrorContains(t, err, "forced turn-off failure")
-			factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+			factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Equal(t, f.factor, factor)
-			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.state.UserID)
+			rows, err := queries.ReadTOTPBackupCodes(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Equal(t, old, rows, "rollback restores the matched backup code too")
-			attempts, err := queries.ListTOTPAttempts(t.Context(), f.state.UserID)
+			attempts, err := queries.ListTOTPAttempts(t.Context(), f.user.Int64())
 			require.NoError(t, err)
 			assert.Len(t, attempts, len(f.attemptIDs)+1)
 		})
@@ -115,7 +115,7 @@ func TestDisableParallel(t *testing.T) {
 			f, service := newTurnOff(t)
 			start, results := make(chan struct{}), make(chan error, 2)
 			for range 2 {
-				go func() { <-start; results <- service.Disable(t.Context(), f.state.UserID, code) }()
+				go func() { <-start; results <- service.Disable(t.Context(), f.user.Int64(), code) }()
 			}
 			close(start)
 
@@ -140,12 +140,12 @@ func TestDisablePromotion(t *testing.T) {
 	tx, err := f.conn.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
+	_, err = tx.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
 
 	// The role read must wait, then see the promotion committed by this transaction.
 	results := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.DisableTOTP(t.Context(), f.state.UserID, 0, func(state totp.DisableState) error {
+		return f.db.DisableTOTP(t.Context(), f.user.Int64(), 0, func(state totp.DisableState) error {
 			if state.Role != account.RoleAdmin {
 				return errors.New("loaded stale member role")
 			}
@@ -154,7 +154,7 @@ func TestDisablePromotion(t *testing.T) {
 	})
 	require.NoError(t, tx.Commit(t.Context()))
 	require.ErrorIs(t, <-results, totp.ErrDisableForbidden)
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 }
@@ -194,7 +194,7 @@ func TestDisableHTTP(t *testing.T) {
 
 func TestDisableHTTPAdmin(t *testing.T) {
 	f, disabler := newTurnOff(t)
-	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
+	_, err := f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.user.Int64())
 	require.NoError(t, err)
 	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{Session: f.sessions, Disabler: disabler})
 	request := httptest.NewRequest(http.MethodPost, "/api/v0/totp/disable", strings.NewReader(`{"code":"287082"}`))
@@ -208,7 +208,7 @@ func TestDisableHTTPAdmin(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), `"type":"/api/v0/problems/totp-disable-forbidden"`)
 	assert.Empty(t, response.Result().Cookies())
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.user.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
 }

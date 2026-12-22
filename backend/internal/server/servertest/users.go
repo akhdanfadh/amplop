@@ -84,7 +84,16 @@ func (d *Deployment) AdminCode(t testing.TB) string {
 	require.False(t, d.empty, "the deployment started from an empty database, with no administrator")
 	u, err := withUsers()
 	require.NoError(t, err)
-	code, err := authenticatorCode(u.adminSecret, d.Clock.Now())
+	return d.AuthenticatorCode(t, u.adminSecret)
+}
+
+// AuthenticatorCode returns the code an authenticator with secret, as
+// Start Two-Factor Enrollment answers it, shows at the test clock's time.
+// amplop takes one code once, so a second use needs the clock moved 30
+// seconds on. It fails the test if secret is not one.
+func (d *Deployment) AuthenticatorCode(t testing.TB, secret string) string {
+	t.Helper()
+	code, err := authenticatorCode(secret, d.Clock.Now())
 	require.NoError(t, err)
 	return code
 }

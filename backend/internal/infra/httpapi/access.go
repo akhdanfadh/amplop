@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/util/access"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // accessKey names the operation metadata entry its group's level stamp sits in.
@@ -39,7 +40,7 @@ type Checker interface {
 	// checker's own handlers read. To refuse, it returns a *Problem: the
 	// unauthenticated one when no session is left, or one added with
 	// [API.AddRefusal]. Any other error is a failed check.
-	Check(ctx context.Context, secret string, level access.Level) (Caller, context.Context, error)
+	Check(ctx context.Context, secret sensitive.Text, level access.Level) (Caller, context.Context, error)
 }
 
 // withAccess enforces level, the access level of its group's operations,
@@ -52,7 +53,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 		}
 
 		secret := SessionSecret(ctx)
-		if secret == "" {
+		if secret.IsZero() {
 			refuse(ctx, Unauthenticated())
 			return
 		}
@@ -73,7 +74,7 @@ func withAccess(api huma.API, checker Checker, level access.Level) func(huma.Con
 // unauthenticated one also clears the session cookie.
 func refuse(ctx huma.Context, refusal *Problem) {
 	if refusal.Type == unauthenticatedType {
-		cleared := SessionCookie("", -1)
+		cleared := ClearedSessionCookie()
 		ctx.AppendHeader("Set-Cookie", cleared.String())
 	}
 	writeProblem(humagin.Unwrap(ctx), refusal)
@@ -82,8 +83,8 @@ func refuse(ctx huma.Context, refusal *Problem) {
 // Lookup returns who secret, a session cookie's value, identifies, for an
 // operation that answers a refused session itself. found is false when no
 // session is left or it may not call a member's operation.
-func (a *API) Lookup(ctx context.Context, secret string) (caller Caller, found bool, err error) {
-	if secret == "" {
+func (a *API) Lookup(ctx context.Context, secret sensitive.Text) (caller Caller, found bool, err error) {
+	if secret.IsZero() {
 		return Caller{}, false, nil
 	}
 	caller, _, err = a.checker.Check(ctx, secret, access.Member)

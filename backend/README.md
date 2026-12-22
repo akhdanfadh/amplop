@@ -204,29 +204,35 @@ workflow `amplop.cleanup` with the cleanup's name. Times are UTC:
 |---|---|---|
 | `amplop.cleanup.registration-links` | registration links that expired at least an hour ago | every hour on the hour |
 | `amplop.cleanup.registration-attempts` | registration attempts that no limit has counted for at least an hour | every hour on the hour |
+| `amplop.cleanup.sign-in-attempts` | sign-in and setup attempts that no limit has counted for at least an hour | every hour on the hour |
 | `amplop.cleanup.password-reset-attempts` | password reset attempts that no limit has counted for at least an hour, both of their times being over 25 hours old | every hour on the hour |
 | `amplop.cleanup.succeeded-workflow-runs` | runs that succeeded, as [Inspecting workflows](#inspecting-workflows) describes | every hour on the hour |
 | `amplop.cleanup.failed-workflow-runs` | runs that failed, likewise | every hour on the hour |
 | `amplop.cleanup.email-verification-links` | email verification links that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.password-reset-links` | password reset links that expired at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.sessions` | sessions that expired, by either limit, at least an hour ago | every day at 02:00 |
+| `amplop.cleanup.sign-in-challenges` | sign-in challenges that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.connect-states` | [Gmail connect states](#connecting) that expired at least an hour ago | every day at 02:00 |
 | `amplop.cleanup.unused-message-content` | blobs of the [message content store](#message-content-store) that no message part names and were written over a day ago | every day at 02:00 |
 
-Registration rows and reset attempts go hourly because their rows hold
-data about someone who may not be a member: an email address, or the
-address prefix of whoever asked. Runs go hourly for their number. The
-other rows hold no one else's data and wait up to a day. The hour of
-grace covers a worker clock running ahead of the API's, which checks
-expiry and limits with its own clock. No request deletes these rows
-itself. A cleanup deletes up to 1,000 rows per step until a step finds
-fewer, and stops after 100 steps; anything left waits for its next run.
-Rows a request is using are skipped, not waited for. A cleanup that
-fails logs `cleanup failed` and ends its own run in error; the others
-are not affected, and its next run tries again. No cleanup makes up for
-runs missed while the worker was down. Deleting is tidying, not
-protection: redeeming refuses an expired link whether or not its row is
-still there. While the worker is down, expired rows, which hold a token
-hash and an email address, simply stay longer.
+Registration rows, sign-in attempts and reset attempts go hourly because
+their rows hold data about someone who may not be a member: an email
+address, or the address prefix of whoever asked. Runs go hourly for
+their number. The other rows hold no one else's data and wait up to a
+day. The hour of grace covers a worker clock running ahead of the API's,
+which checks expiry and limits with its own clock. No request deletes
+one of these rows for being old, except a sign-in: it deletes its own
+member's expired sessions and sign-in challenges, which bounds those two
+tables however often someone signs in. A cleanup deletes up to 1,000
+rows per step until a step finds fewer, and stops after 100 steps;
+anything left waits for its next run. Rows of its own table that a
+request is using are skipped, not waited for; a deleted session's
+connect states go with it and are waited for. A cleanup that fails logs
+`cleanup failed` and ends its own run in error; the others are not
+affected, and its next run tries again. No cleanup makes up for runs
+missed while the worker was down. Deleting is tidying, not protection:
+redeeming refuses an expired link whether or not its row is still there.
+While the worker is down, expired rows simply stay longer.
 
 The content sweep deletes up to 1,000 blobs a step: what a save that
 failed between storing content and saving its rows left behind, and what
@@ -733,7 +739,7 @@ code.
 ## API contract
 
 GET, HEAD, and OPTIONS must not perform user actions, such as changing mail.
-Session checks may refresh activity timestamps or delete expired session rows.
+Session checks may refresh activity timestamps.
 Cross-site protection always allows these methods; use write methods for actions.
 
 Access checks run as Huma group middleware, which runs on every operation
@@ -912,16 +918,18 @@ the two, not both. It then closes its DBOS client and its pool, and last
 lets go of its [name's lock](#which-worker-resumes-what), within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
-(`requestTimeout`, `internal/infra/httpapi/timeout.go`), and two kinds of
-work keep their connection past it: a search, which runs up to
+(`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work
+keeps its connection past it: a search, which runs up to
 `searchRunMargin` (`internal/mail/mailapi/search.go`) past its request,
-and the release of a TOTP attempt, which outlives a cancelled request
-for up to its own `releaseTimeout` (`internal/identity/totp/throttle.go`).
-So a stop can take as long as the deadline, plus the longer of those two
-overruns, plus the lock's release; Air and Compose wait for that before
-they kill (`kill_delay` in `backend/.air.toml`, `stop_grace_period` in
-`deploy/compose.yaml`). When DBOS's shutdown leaves work running, the
-copy keeps the client, the pool, and the lock until the process exits.
+and the removal of a TOTP or a sign-in attempt, which outlives a cancelled
+request for up to its own `releaseTimeout`
+(`internal/identity/totp/throttle.go`,
+`internal/identity/session/throttle.go`). So a stop can take as long as
+the deadline, plus the longest of these overruns, plus the lock's release;
+Air and Compose wait for that before they kill (`kill_delay` in
+`backend/.air.toml`, `stop_grace_period` in `deploy/compose.yaml`). When
+DBOS's shutdown leaves work running, the copy keeps the client, the pool,
+and the lock until the process exits.
 The password
 reset link and the password changed notice are [background
 jobs](#background-work) saved with their request, so stopping loses
@@ -1318,173 +1326,6 @@ as meaningful is not supported for amplop's own addresses. Connected Gmail
 accounts are lowercased too, since Gmail ignores an address's case;
 recipients are not.
 
-## Sign-in and browser sessions
-
-`POST /api/v0/sessions` accepts email and password. Without confirmed TOTP, it
-creates a fresh session and returns HTTP 201 with
-`{"data":{"step":"complete"}}`. With confirmed TOTP, it returns
-`{"data":{"step":"totp"}}` and a temporary `__Host-amplop-challenge` cookie; no
-session is created. The factor check and the chosen write share one user lock,
-so finishing two-factor enrollment cannot race a password-only session into
-existence afterward. Unknown email and wrong password return the same HTTP
-401; unknown users still incur an Argon2id password check. A deactivated
-account with the right password returns HTTP 403 `account-deactivated`
-instead.
-
-`POST /api/v0/sessions/totp` accepts a string `code` and the challenge cookie.
-Six ASCII digits select an authenticator code; other input is checked as a
-backup code. Success atomically consumes the challenge and the TOTP step or
-backup code, creates a session, and clears the challenge cookie. Only then
-does the response issue the session cookie. A failed commit reveals no
-session secret and leaves the challenge and code usable.
-
-Challenges expire after five minutes. Wrong codes update their saved failure
-count; the fifth deletes the challenge and requires password sign-in again.
-Starting a new challenge does not reset the shared per-user code allowance:
-5 failed or pending attempts per 15 minutes and 20 per 24 hours. Successful
-code sign-in removes only its own attempt in the same transaction. A code
-request refused before any code is checked, e.g. with an expired challenge,
-TOTP off, or as an administrator turning it off, releases its attempt: only
-guesses count.
-
-Expired challenges are pruned for that user during a successful password
-sign-in. Saving a new session, after a password or a code, also deletes that
-user's expired sessions in the same transaction. There is no scheduled
-cleanup; idle users' expired rows remain unusable until removed. Both cookies
-use Secure, HttpOnly, SameSite=Lax, and Path=/, without Domain.
-
-`GET /api/v0/sessions/current` returns the current email, role,
-`totpRequired`, and `emailVerified`. An administrator with confirmed TOTP receives admin access
-and `totpRequired: false`. An administrator without confirmed TOTP receives
-enrollment access and `totpRequired: true`: only the current session,
-sign-out, and the two-factor enrollment operations accept it, every other
-operation answers 403 `totp-required`, and its session lives 15 minutes.
-Finishing enrollment replaces it with a full session. Members always
-receive member access and `totpRequired: false`, whether or not they enable
-TOTP. Operations take their level from the group they are registered on
-(`access.Enrollment`, `access.Member`, `access.Admin`).
-
-Identity reads the current account and factor through the session row in one
-query. A session revoked by finishing two-factor enrollment cannot gain admin
-access from a previous session check. The web app's two-factor page,
-`/settings/security/two-factor`, handles setup, backup codes, and turn-off;
-an administrator without two-factor sees setup alone at
-`/two-factor-setup`; sign-in shows the code step.
-
-`DELETE /api/v0/sessions/current` deletes the checked session and clears its
-cookie, returning HTTP 204. A missing or expired session returns HTTP 401
-and clears the cookie, also when a handler finds the session ended after
-the access check; the web app treats that as signed out. Signing
-out clears account data and submitted credentials from the web app's Query
-cache while retaining the public setup status.
-
-Each new session saves the request's `User-Agent`, cut to 512 bytes, and the
-client address resolved as in [Reverse proxies](#reverse-proxies). They help
-the owner recognize a session. No access decision uses them, because the
-client chooses its `User-Agent`. Sessions created before these columns
-existed have neither. Both are personal data: an expired row keeps them until
-its user signs in again, with no time limit for users who never return.
-Operators with a retention duty must delete expired rows themselves.
-
-`GET /api/v0/sessions` lists the account's live sessions, newest sign-in
-first, in `data.sessions`. Each has an `id`, `browser` and `os` names read
-from the saved header, `signedInAt`, `lastActiveAt`, `signedInFrom`, and
-`current` for the session that made the request. Unrecognized names and an
-unknown address are empty strings. `lastActiveAt` changes at most hourly, as
-described below. The `id` is a random UUID that names the session to its
-owner; the token hash never leaves the server. Listing deletes nothing.
-
-`DELETE /api/v0/sessions/{id}` ends another session of the account and
-returns HTTP 200 with `{"data":{"ended":1}}`. A missing, expired, or other
-account's session returns the same HTTP 404 (`session-not-found`); an
-expired one is deleted as well. The current session returns HTTP 409
-(`session-is-current`); sign-out ends it. `DELETE /api/v0/sessions/others`
-ends every other session of the account and returns how many live sessions it
-ended, which can be 0. Both are safe to repeat. Ending a session stops its
-next request, not one already running, and does not stop someone who knows
-the password from signing in again; there is no password change yet.
-
-Deactivating a member through the API deletes all their sessions and sign-in
-challenges. The session check and the code step also refuse a deactivated
-account, which matters only when `deactivated_at` is set directly in the
-database. Such a deactivation deletes nothing, so its sessions and links work
-again after a reactivation. Member recovery is not implemented yet. For
-administrators, see
-[Administrator recovery](../deploy/README.md#administrator-recovery).
-
-The cookie is `__Host-amplop-session`, with `Secure`, `HttpOnly`,
-`SameSite=Lax`, `Path=/`, and no `Domain`. `Max-Age` is the remaining maximum
-session lifetime. Go sets these attributes explicitly; the name alone does
-not configure them. See the [cookie attribute reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
-Use HTTPS for deployed instances. For local development, use
-`http://localhost:5173`; browsers provide a localhost exception for Secure
-cookies. If the browser rejects the cookie on plain HTTP, use local HTTPS
-rather than disabling Secure or changing the cookie name.
-
-Session rules are constants, not environment settings:
-
-- Idle expiry is 7 days since the stored last-use time; maximum lifetime is
-  30 days from sign-in and is never extended. A session with enrollment
-  access, an administrator's without confirmed TOTP, lives 15 minutes from
-  sign-in instead (`session.EnrollmentSessionLifetime`).
-- Each authenticated request loads the session and current user from
-  PostgreSQL. It updates last-use time only when at least an hour has passed
-  since the stored value. This reduces writes, not reads.
-- Expiry is checked before that update. An expired row is deleted when used
-  or when its user signs in again; there is no cleanup job. Sign-out deletes
-  the current row.
-- Every sign-in creates a new 32-byte random secret. PostgreSQL stores only
-  its SHA-256 hash. Cookie secrets, passwords, and hashes must not be logged.
-
-Throttling uses PostgreSQL across API instances. Within 15 minutes, at most
-5 failed sign-ins are allowed for one normalized email and client, and 50
-failures for one client across all emails. A client is an IPv4 address or
-an IPv6 /64 (`clientprefix`), as in every limit. Setup attempts share the
-client limit. A pending attempt counts until a successful verification
-removes it, so parallel password checks cannot bypass the limits. A blocked
-attempt returns HTTP 429 with `Retry-After`: the seconds until one more
-attempt fits, rounded up. These limits are constants too.
-
-Every throttle (sign-in, setup, TOTP codes, verification links,
-registration, and password reset links) counts with `attemptlimit.Wait`,
-which says how long until one more attempt fits; a new throttle uses it
-too. Each keeps its own key, storage, and lock: under the lock it counts the
-earlier attempts, then saves this one only if it fits. A
-refusal is an `*attemptlimit.Error` that wraps the feature's `ErrThrottled`
-and carries the wait; `RetryAfter` in `httpapi` turns it into the
-header. Every documented 429 lists the header as required, so a new 429 must
-send it.
-
-In front of those throttles, every write that needs no session (`rateLimited`
-in `httpapi`) passes a limit kept in memory, per operation and client: up to
-20 requests in a row, and each second gives one back, up to 20. A client is
-an IPv4 address, or an IPv6 address's /64 block (`clientprefix`). Past the
-limit, the request gets HTTP 429 `too-many-requests` with `Retry-After`
-before any database work, so a flood cannot hold database connections or
-start password hashes. Over
-any 15 minutes it allows more requests than any database limit, so people
-retrying by hand meet those limits first. Counts are per process and reset on
-restart; at most 100,000 clients are tracked at once. A new public write gets
-the limit, and its 429 in the contract, with no code of its own.
-
-`DELETE /api/v0/totp/enrollment` cancels a signed-in account's pending
-enrollment without a code. Success returns HTTP 200 with `data.status:
-"off"` and `data.backupCodesLeft: 0`; repeating it when no factor remains
-also succeeds. A confirmed authenticator returns HTTP 409 (`totp-already-on`).
-Existing sessions and their cookies stay unchanged.
-
-`POST /api/v0/totp/backup-codes` requires a signed-in account and a fresh
-six-digit authenticator `code`. It replaces all old backup codes and returns
-HTTP 200 with `data.backupCodes`, containing ten replacement codes shown once.
-Backup codes cannot authorize this operation. Existing sessions stay signed
-in, and failure preserves the old set. The shared code-attempt limits apply.
-
-`POST /api/v0/totp/disable` lets a signed-in member turn off TOTP with a
-fresh authenticator code or an unused backup code in `code`. Success returns
-HTTP 200 with `data.status: "off"` and `data.backupCodesLeft: 0`. The factor
-and every backup code are removed together; existing sessions stay signed
-in. Administrators receive HTTP 403 and must keep TOTP enabled.
-
 ## Password reset
 
 A user who forgot their password follows a link sent to their verified
@@ -1510,7 +1351,7 @@ Other answers:
 - 429 `password-reset-throttled` with `Retry-After`: this client asked 10
   times in 15 minutes. It never depends on the email.
 - 429 `too-many-requests`: the in-memory request limit every public write
-  has (see [Sign-in and browser sessions](#sign-in-and-browser-sessions)).
+  has.
 
 The operation calls `passwordreset.Requests.Request` with the email and the
 client's address, which answers the same for every address. Before it
@@ -2178,7 +2019,7 @@ package, `backend/internal/identity/identitystore/queries` and
 `backend/internal/mail/mailstore/queries`, and of the database kit,
 `backend/internal/infra/postgres/queries`. [SQLC](https://sqlc.dev) reads
 them together with the migrations and generates typed Go methods, e.g.
-`LockSignInChallenge`, into the `sqlc` package beside each folder; there,
+`LockUser`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
 `InsertSignInChallenge` for `sign_in_challenges`. A query file is named

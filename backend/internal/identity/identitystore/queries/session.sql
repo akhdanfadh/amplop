@@ -2,25 +2,25 @@
 INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from)
 VALUES (@token_hash, @user_id, @created_at, @last_used_at, @expires_at, @user_agent, @signed_in_from);
 
--- name: LockSession :one
--- Decisions in Go use the latest state after any previous update commits.
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE token_hash = @token_hash FOR UPDATE;
-
 -- name: TouchSession :exec
 UPDATE sessions SET last_used_at = @last_used_at WHERE token_hash = @token_hash;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = @token_hash;
 
--- name: LockUserSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
+-- name: ReadUserSession :one
+SELECT id FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash;
 
--- name: LockUserSessionByID :one
+-- name: LockUserSession :one
+-- An enrollment's finish locks the session it replaces, under the member's
+-- lock, until it has replaced it.
+SELECT id FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
+
+-- name: DeleteUserSessionByID :one
 -- The owner is part of the lookup, so another user's id finds nothing.
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = @user_id AND id = @id FOR UPDATE;
+-- Returns the deleted row so Go can tell a live session from an expired one.
+DELETE FROM sessions WHERE user_id = @user_id AND id = @id
+RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id;
 
 -- name: ReadUserSessions :many
 -- Expiry is a Go rule, so expired rows are returned too. Random ids only
@@ -37,11 +37,16 @@ DELETE FROM sessions WHERE user_id = @user_id;
 DELETE FROM sessions
 WHERE user_id = @user_id AND (expires_at <= @expires_by OR last_used_at <= @last_used_by);
 
--- name: LockSessionUser :one
--- The owner lock comes first, as in finishing two-factor enrollment
--- (FinishTOTP), so deleting several of the user's sessions cannot deadlock
--- with it.
-SELECT id FROM users WHERE id = @user_id FOR UPDATE;
+-- name: DeleteExpiredSessionBatch :execrows
+-- The cleanup job deletes every member's expired sessions, a batch at a
+-- time. Go supplies both limits, so the expiry rule stays in one place.
+-- Sessions a request holds are left for a later batch instead of waited
+-- for; a deleted session's connect states go with it and are waited for.
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT expired.token_hash FROM sessions expired
+    WHERE expired.expires_at <= @expires_by OR expired.last_used_at <= @last_used_by
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteUserOtherSessions :many
 -- Returns the deleted rows so Go can count the ones that were still live.
@@ -49,10 +54,13 @@ DELETE FROM sessions WHERE user_id = @user_id AND token_hash <> @keep
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id;
 
 -- name: ReadSessionIdentity :one
--- Recheck the session together with the account and factor used for access,
--- and read whether the account's email is verified. A deactivated account's
--- session identifies no one.
-SELECT users.id, users.email, users.role,
+-- The session with its account, the factor used for access, and whether
+-- the account's email is verified, read as one snapshot. An expired row is
+-- returned too: the rules in Go decide what a row's times mean. A
+-- deactivated account's session identifies no one.
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
+    sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
+    users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM sessions
@@ -65,16 +73,25 @@ WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
 -- It also covers the first attempt, when there is no row to lock yet.
 SELECT pg_advisory_xact_lock(hashtextextended('amplop.sign-in:' || @client_prefix::text, 0));
 
--- name: DeleteOldSignInAttempts :exec
-DELETE FROM sign_in_attempts WHERE created_at <= @cutoff;
-
 -- name: InsertSignInAttempt :one
 INSERT INTO sign_in_attempts (email, client_prefix, created_at)
 VALUES (@email, @client_prefix, @created_at)
 RETURNING id;
 
 -- name: ListSignInAttempts :many
-SELECT email, client_prefix, created_at FROM sign_in_attempts WHERE client_prefix = @client_prefix;
+-- The client's attempts within the window; the cleanup deletes older ones.
+SELECT email, client_prefix, created_at FROM sign_in_attempts
+WHERE client_prefix = @client_prefix AND created_at > @since;
+
+-- name: DeleteOldSignInAttemptBatch :execrows
+-- The cleanup job deletes attempts no limit counts, a batch at a time.
+-- Rows another transaction holds are left for a later batch instead of
+-- waited for.
+DELETE FROM sign_in_attempts WHERE id IN (
+    SELECT old.id FROM sign_in_attempts old
+    WHERE old.created_at <= @since
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteSignInAttempt :exec
 DELETE FROM sign_in_attempts WHERE id = @id;
@@ -90,10 +107,12 @@ VALUES (@token_hash, @user_id, @expires_at);
 -- Locate the owner before locking the user, then recheck the owned challenge.
 SELECT user_id FROM sign_in_challenges WHERE token_hash = @token_hash;
 
--- name: LockSignInChallenge :one
--- Lock the user first when the action also updates a factor or creates a session.
-SELECT user_id, expires_at, failures FROM sign_in_challenges
-WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
+-- name: ReadUserSignInChallenge :one
+-- Read under the member's lock, which every request that writes a
+-- challenge takes first. The cleanup takes none, and deletes only ones
+-- that no request uses any more.
+SELECT expires_at, failures FROM sign_in_challenges
+WHERE user_id = @user_id AND token_hash = @token_hash;
 
 -- name: UpdateSignInChallengeFailures :exec
 UPDATE sign_in_challenges SET failures = @failures
@@ -105,9 +124,21 @@ DELETE FROM sign_in_challenges
 WHERE user_id = @user_id AND token_hash = @token_hash
 RETURNING token_hash;
 
--- name: DeleteExpiredSignInChallenges :exec
+-- name: DeleteUserExpiredSignInChallenges :exec
+-- The password step prunes its own member's expired challenges, so the
+-- table stays small however often someone signs in.
 DELETE FROM sign_in_challenges
 WHERE user_id = @user_id AND expires_at <= @cutoff;
+
+-- name: DeleteExpiredSignInChallengeBatch :execrows
+-- The cleanup job deletes every member's expired challenges, a batch at a
+-- time. Rows a sign-in holds are left for a later batch instead of waited
+-- for.
+DELETE FROM sign_in_challenges WHERE token_hash IN (
+    SELECT expired.token_hash FROM sign_in_challenges expired
+    WHERE expired.expires_at <= @expired_by
+    LIMIT @batch_size
+    FOR UPDATE SKIP LOCKED);
 
 -- name: DeleteUserSignInChallenges :execrows
 DELETE FROM sign_in_challenges WHERE user_id = @user_id;

@@ -29,14 +29,14 @@ step atomically with its action.
   `account` for user and role types; it never imports `session`.
 - `session` already imports `account` and may import `totp`. It owns
   password sign-in, sign-in challenges, the code sign-in step, the password
-  check `totp` asks for, and finishing enrollment. Finishing belongs here because
-  it replaces the current session and ends the other sessions.
+  check `totp` asks for, and finishing enrollment.
+  [Its README](../session/README.md#decisions) says why finishing is there.
   Session-secret generation stays private to this package.
-- `session.Enrollment` declares an update-function storage method for
-  finishing: storage locks and loads the user, the current session, the
-  factor, and its waiting codes, calls the feature's decision, then
-  confirms the factor, makes the waiting codes active, ends other sessions,
-  and replaces the current session in one transaction.
+- `session.Storage` has an update-function method for finishing: storage
+  locks the user, then the current session, loads the factor and its
+  waiting codes, calls the feature's decision, then confirms the factor,
+  makes the waiting codes active, ends other sessions, and replaces the
+  current session in one transaction.
 - `totp.Storage` uses the same update-function pattern for factor-only
   writes: one `UpdateTOTP` loads the factor and its waiting codes and saves
   the `Change` the feature returns. Turn-off checks the role from the locked user row. Every code
@@ -249,12 +249,13 @@ cookie and password take over the backup codes, and with them sign-in.
 
 ### Finishing
 
-`session.Enrollment.Finish` takes the token. Under the owner's lock, then
-the session's, it rechecks the session, refuses anything but a live enrollment
-whose codes wait for this token, and saves: the factor confirmed, the
-waiting hashes as the active codes, the waiting set deleted, every session
-of the user ended, and a new full-length session, in one transaction. The
-token is 256 random bits, so finishing needs no attempt limit.
+`session.Service.FinishEnrollment` takes the token. Under the owner's lock,
+then the session's, it refuses a session that was ended meanwhile and
+anything but a live enrollment whose codes wait for this token, and saves:
+the factor confirmed, the waiting hashes as the active codes, the waiting
+set deleted, every session of the user ended, and a new full-length
+session, in one transaction. The token is 256 random bits, so finishing
+needs no attempt limit.
 
 The token proves this browser received the codes, which needed the
 enrollment's secret, which needed the password; a stolen session cookie
@@ -274,8 +275,8 @@ allows only the current session, sign-out, and the enrollment operations
 (status, start, code check, waiting codes, finish, cancel), and
 `totpRequired: true`. Members keep
 member access and `totpRequired: false` regardless of TOTP. Identity reads
-account and factor metadata through the session row in one snapshot,
-rejecting proof revoked since the earlier lifetime check.
+the session, its account and the factor in one statement, so a session
+revoked by a finished enrollment is never paired with the confirmed factor.
 
 `GET /api/v0/totp` reads confirmation, start time, the remaining
 backup-code count, and the waiting set's expiry in one database snapshot. It
@@ -285,27 +286,28 @@ the encrypted secret nor backup-code hashes.
 ## Sign-in challenge rules
 
 `session.Challenge` represents password proof awaiting a second factor. It
-contains a hash of a fresh 32-byte random secret, the user ID, a fixed
-five-minute expiry, and a wrong-code count. The secret uses the same format
-as a session secret; separate storage tables keep their authority apart.
-A challenge is never an authenticated session.
+contains a hash of a fresh 32-byte random secret, a fixed five-minute
+expiry, and a wrong-code count. The secret uses the same format as a
+session secret; separate storage tables keep their authority apart. A
+challenge is never an authenticated session.
 
 Five minutes and five wrong codes are product policy. The check rejects a
-challenge at its expiry or after its fifth failure. Retrying does not extend
-its lifetime or reset failures. Storage must check and update it under one
-lock; the code operation must delete it after five wrong codes or success.
+challenge at its expiry. Retrying does not extend its lifetime or reset
+failures. Storage must check and update it under one lock; the code
+operation must delete it after five wrong codes or success.
 
 The data, check rules, and PostgreSQL storage queries are implemented.
 `sign_in_challenges` stores only the hash, owner, expiry, and failure count;
 it has no row in `sessions`. Deleting an account removes its challenges.
 A user-and-expiry index supports pruning that user's expired challenges.
 
-The owner lookup does not authorize a request. Code verification must lock
-the user first, then reload the owned challenge with `FOR UPDATE`. Counter
-changes and challenge deletion belong in that transaction. Deletion uses
-`RETURNING`, so concurrent consumers can succeed only once; rollback keeps
-the challenge usable. The expiry cleanup query uses `expires_at <= cutoff`
-and never removes another user's challenges.
+The owner lookup does not authorize a request. Code verification locks the
+user first, then reads the owned challenge. Counter changes and challenge
+deletion belong in that transaction. Deletion uses `RETURNING`, so
+concurrent consumers can succeed only once; rollback keeps the challenge
+usable. The password step's prune uses `expires_at <= cutoff` and never
+removes another user's challenges; the daily cleanup deletes every member's
+expired ones.
 
 `session.Service.StartSignIn` calls `StartSignIn`, whose transaction locks the
 owner and reads the current factor before choosing a session or challenge.
@@ -318,12 +320,14 @@ access only; finishing enrollment replaces it with a full session.
 First-admin setup signs its new administrator in the same way
 (`session.Service.SignInFirstAdmin`).
 
-`session.CodeSignIn.Complete` locates the challenge owner, reserves a shared
-code attempt, and calls `CompleteSignIn`. Its locked callback checks expiry,
-failure count, and the current confirmed factor. Six ASCII digits select
-TOTP; other inputs try the remaining salted backup hashes. A wrong code
-commits its counter before returning an error. The fifth wrong code or an
-expired challenge commits deletion before asking for password sign-in again.
+`session.Service.CompleteSignIn` locates the challenge owner, reserves a
+shared code attempt, and calls its storage method of the same name. Its
+locked callback checks expiry and the current confirmed factor. Six ASCII
+digits select TOTP; other inputs try the remaining salted backup hashes. A
+wrong code commits its counter before returning an error. The fifth wrong
+code commits deletion before asking for password sign-in again. An expired
+challenge is refused with nothing written: the member's next password step
+or the daily cleanup deletes it.
 
 Success saves the new session while consuming the challenge and the matched
 TOTP step or backup row. It removes the successful attempt in that same

@@ -12,30 +12,20 @@ var ErrCurrentSession = errors.New("current session cannot be ended by ID")
 
 // End ends one of the user's other sessions. A missing, expired, or another
 // user's session returns [ErrNotFound], so the caller cannot tell them apart.
+// It stops that session's next request, not one already running.
 func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) error {
-	// 1. Refuse an empty Authenticated value, which Go permits, before
-	// storage.
-	userID := current.Identity.User.ID.Int64()
-	if current.Session == (Reference{}) || userID <= 0 {
-		return ErrUnauthenticated
+	// The current session ends by signing out, which also clears its cookie.
+	if id == current.Session.ID() {
+		return ErrCurrentSession
 	}
 
-	// 2. Delete the session under its lock, unless it is the current one.
-	var expired bool
-	err := s.storage.UpdateUserSession(ctx, userID, id, func(state State) (Change, error) {
-		if state.TokenHash == current.Session.hash {
-			return Change{}, ErrCurrentSession
-		}
-		// An expired row is already ended; delete it but report it as missing.
-		if _, err := checkSession(state, s.now); err != nil {
-			expired = true
-		}
-		return Change{Action: Delete}, nil
-	})
+	state, err := s.storage.DeleteUserSession(ctx, current.Identity.User.ID, id)
 	if err != nil {
 		return err
 	}
-	if expired {
+	// An expired session had ended already: its row is deleted, and the
+	// caller is told it was not found, as for a missing one.
+	if _, err := checkSession(state, s.now); err != nil {
 		return ErrNotFound
 	}
 	return nil
@@ -44,30 +34,17 @@ func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) 
 // EndOthers ends every session of the user except the current one.
 // It returns how many of them were still live; expired rows go uncounted.
 func (s *Service) EndOthers(ctx context.Context, current Authenticated) (int, error) {
-	// 1. Refuse an empty Authenticated value, which Go permits, before
-	// storage.
-	userID := current.Identity.User.ID.Int64()
-	if current.Session == (Reference{}) || userID <= 0 {
-		return 0, ErrUnauthenticated
-	}
-
-	// 2. Delete the other sessions, if the current one is still live under
-	// the lock.
-	deleted, err := s.storage.DeleteUserOtherSessions(ctx, userID, current.Session.hash, func(state State) error {
-		// Current's earlier check can become stale: a session that expired
-		// since then must not end the others.
-		if _, err := checkSession(state, s.now); err != nil {
-			return ErrUnauthenticated
-		}
-		return nil
-	})
-	// The current session was ended since Current checked it.
+	deleted, err := s.storage.DeleteUserOtherSessions(ctx, current.Identity.User.ID, current.Session.hash)
+	// The current session was ended since Current checked it: an ended
+	// session ends nothing.
 	if errors.Is(err, ErrNotFound) {
 		return 0, ErrUnauthenticated
 	}
 	if err != nil {
 		return 0, err
 	}
+
+	// Count the live ones; expired rows were deleted too and go uncounted.
 	ended := 0
 	for _, state := range deleted {
 		if _, err := checkSession(state, s.now); err == nil {

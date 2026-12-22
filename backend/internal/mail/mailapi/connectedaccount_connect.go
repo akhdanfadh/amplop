@@ -143,8 +143,8 @@ type googleCallbackInput struct {
 	Code  string `query:"code" doc:"The authorization code, when the member agreed."`
 	Error string `query:"error" doc:"Google's error, e.g. access_denied when the member cancelled."`
 
-	// secret is the session cookie's value; empty when there is none.
-	secret string
+	// secret is the session cookie's value; zero when there is none.
+	secret sensitive.Text
 }
 
 // Resolve reads the session cookie: the operation checks the session itself,
@@ -222,7 +222,7 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 	var userID memberid.ID
 	var sessionID uuid.UUID
 	var sessionErr error
-	if in.secret != "" {
+	if !in.secret.IsZero() {
 		caller, found, err := h.lookup(ctx, in.secret)
 		switch {
 		case found:

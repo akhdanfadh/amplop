@@ -25,8 +25,8 @@ func (db *DB) ReserveTOTPAttempt(ctx context.Context, attempt totp.Attempt, cuto
 
 		// 1. Lock the user. The lock covers the count and the insert. A
 		// deactivated owner still reserves an attempt, so the code step
-		// reaches CompleteSignIn, which deletes their challenge and says the
-		// account is deactivated.
+		// reaches CompleteSignIn, which deletes their challenge, if it is still
+		// in time, and says the account is deactivated.
 		if _, err := queries.LockTOTPUser(ctx, attempt.UserID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return account.ErrUserNotFound

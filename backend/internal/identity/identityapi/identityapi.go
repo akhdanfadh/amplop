@@ -44,11 +44,10 @@ type Services struct {
 	PasswordResetCompletion passwordResetCompletionService
 	Disabler                disableService
 	Backups                 backupService
-	CodeSignIn              codeSignInService
 	Enrollment              enrollmentService
 	TOTP                    totpService
 	Setup                   *setup.Service
-	Session                 sessionService
+	Session                 *session.Service
 	// Now is the clock identity counts cookie lifetimes by; pass the one
 	// the services count by. Nil is [microtime.Now].
 	Now func() time.Time
@@ -74,7 +73,7 @@ func Register(api *httpapi.API, services Services) {
 	api.DescribeInputExample(inputExample())
 
 	registerSetup(api, services.Setup, now)
-	registerSession(api, services.Session, services.CodeSignIn, now)
+	registerSession(api, services.Session, now)
 	registerTOTP(api, services.TOTP, services.Enrollment, services.Backups, services.Disabler, now)
 	registerSystemEmail(api, services.SystemEmail)
 	registerEmailVerification(api, services.EmailVerification)

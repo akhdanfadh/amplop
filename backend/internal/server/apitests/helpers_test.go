@@ -17,6 +17,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/gmail/v1"
@@ -37,18 +38,24 @@ const (
 	syncSchedule          = "amplop.sync.minutely"
 	messageBodiesSchedule = "amplop.message-bodies.minutely"
 	resetAttemptsCleanup  = "amplop.cleanup.password-reset-attempts"
+	signInAttemptCleanup  = "amplop.cleanup.sign-in-attempts"
+	sessionCleanup        = "amplop.cleanup.sessions"
+	challengeCleanup      = "amplop.cleanup.sign-in-challenges"
 )
 
 // workerSchedules are the crons of every schedule a worker with Gmail
-// saves, by name: five cleanups hourly, the other four daily at 02:00.
+// saves, by name: six cleanups hourly, the other six daily at 02:00.
 var workerSchedules = map[string]string{
 	"amplop.cleanup.registration-links":       "0 0 * * * *",
 	"amplop.cleanup.registration-attempts":    "0 0 * * * *",
 	resetAttemptsCleanup:                      "0 0 * * * *",
+	signInAttemptCleanup:                      "0 0 * * * *",
 	"amplop.cleanup.succeeded-workflow-runs":  "0 0 * * * *",
 	"amplop.cleanup.failed-workflow-runs":     "0 0 * * * *",
 	"amplop.cleanup.email-verification-links": "0 0 2 * * *",
 	"amplop.cleanup.password-reset-links":     "0 0 2 * * *",
+	sessionCleanup:                            "0 0 2 * * *",
+	challengeCleanup:                          "0 0 2 * * *",
 	"amplop.cleanup.connect-states":           "0 0 2 * * *",
 	"amplop.cleanup.unused-message-content":   "0 0 2 * * *",
 	syncSchedule:                              "0 * * * * *",
@@ -583,4 +590,159 @@ func sentAt(t testing.TB, mailbox *gmail.Service) []sentMail {
 		sent = append(sent, sentMail{ID: message.Id, ThreadID: message.ThreadId, Header: parsed.Header, Body: string(body)})
 	}
 	return sent
+}
+
+// setCookieOf returns the one cookie with name that an answer with header
+// sets.
+func setCookieOf(t testing.TB, header http.Header, name string) *http.Cookie {
+	t.Helper()
+	var found []*http.Cookie
+	for _, cookie := range (answer{Header: header}).Cookies() {
+		if cookie.Name == name {
+			found = append(found, cookie)
+		}
+	}
+	require.Len(t, found, 1, "Set-Cookie headers for %s", name)
+	return found[0]
+}
+
+// assertSetsCookie checks that an answer with header gives the browser the
+// cookie with name for lifetime, and returns the cookie's secret.
+func assertSetsCookie(t testing.TB, header http.Header, name string, lifetime time.Duration) string {
+	t.Helper()
+	cookie := setCookieOf(t, header, name)
+	assert.NotEmpty(t, cookie.Value)
+	assert.Equal(t, int(lifetime/time.Second), cookie.MaxAge, "the cookie lives as long as what it opens")
+	assertHostCookie(t, cookie)
+	return cookie.Value
+}
+
+// assertClearsCookie checks that an answer with header makes the browser
+// drop its cookie with name.
+func assertClearsCookie(t testing.TB, header http.Header, name string) {
+	t.Helper()
+	cookie := setCookieOf(t, header, name)
+	assert.Empty(t, cookie.Value)
+	assert.Negative(t, cookie.MaxAge)
+	assertHostCookie(t, cookie)
+}
+
+// assertHostCookie checks the attributes a browser asks of a cookie whose
+// name starts with __Host-, without which it ignores the cookie, set or
+// cleared alike (RFC 6265bis, section 4.1.3.2), and amplop's own two:
+// scripts cannot read it, and another site's writes do not carry it.
+func assertHostCookie(t testing.TB, cookie *http.Cookie) {
+	t.Helper()
+	assert.True(t, cookie.Secure)
+	assert.Equal(t, "/", cookie.Path)
+	assert.Empty(t, cookie.Domain)
+	assert.True(t, cookie.HttpOnly)
+	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
+}
+
+// retryAfter returns the wait an answer with header names.
+func retryAfter(t testing.TB, header http.Header) time.Duration {
+	t.Helper()
+	seconds, err := strconv.Atoi(header.Get("Retry-After"))
+	require.NoError(t, err)
+	return time.Duration(seconds) * time.Second
+}
+
+// savedSession is what a test reads of a row of sessions.
+type savedSession struct {
+	CreatedAt, LastUsedAt, ExpiresAt time.Time
+	UserAgent, SignedInFrom          string
+}
+
+// newestSession returns the session user signed in to last, with an empty
+// browser or address where none was saved.
+func newestSession(t testing.TB, deployment *servertest.Deployment, user int64) savedSession {
+	t.Helper()
+	rows, err := deployment.DB.Query(t.Context(), `SELECT created_at, last_used_at, expires_at, coalesce(user_agent, ''), coalesce(host(signed_in_from), '')
+		FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`, user)
+	require.NoError(t, err)
+	saved, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[savedSession])
+	require.NoError(t, err)
+	saved.CreatedAt, saved.LastUsedAt, saved.ExpiresAt = saved.CreatedAt.UTC(), saved.LastUsedAt.UTC(), saved.ExpiresAt.UTC()
+	return saved
+}
+
+// rowsOf returns how many rows about user table holds, e.g. sessions,
+// expired ones included.
+func rowsOf(t testing.TB, deployment *servertest.Deployment, table string, user int64) int {
+	t.Helper()
+	var count int
+	require.NoError(t, deployment.DB.QueryRow(t.Context(),
+		"SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" WHERE user_id = $1", user).Scan(&count))
+	return count
+}
+
+// expiredSessions is how many sessions [saveExpiredSessions] saves.
+const expiredSessions = 2
+
+// saveExpiredSessions saves two sessions of user that have ended: one that
+// reached its own end just now, though used a moment ago, and one with time
+// left that nobody has used for 30 days, longer than session's idleTimeout.
+func saveExpiredSessions(t testing.TB, deployment *servertest.Deployment, user int64) {
+	t.Helper()
+	now := deployment.Clock.Now()
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES
+		(sha256(('ended' || $1::bigint)::bytea), $1, $2, $3, $4),
+		(sha256(('idle' || $1::bigint)::bytea), $1, $2, $2, $5)`,
+		user, now.AddDate(0, 0, -30), now.Add(-time.Second), now, now.Add(time.Hour))
+	require.NoError(t, err)
+}
+
+// startEnrollment starts to set up an authenticator for client's account
+// through api, whose password is password, and returns the authenticator's
+// secret.
+func startEnrollment(t testing.TB, api *servertest.Copy, client *http.Client, password string) string {
+	t.Helper()
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp").String(), `{"password":"`+password+`"}`)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	var started struct{ Data struct{ Secret string } }
+	require.NoError(t, json.Unmarshal(body, &started))
+	return started.Data.Secret
+}
+
+// enrollmentTime is each request's time on a copy that a test sets up an
+// authenticator on. Checking an enrollment's code hashes every backup code
+// in one request, which on a busy machine, under the race detector, can
+// take longer than the API's own limit (httpapi's requestTimeout). It stays
+// below the server's writeTimeout, so a request that runs out still
+// answers.
+const enrollmentTime = 25 * time.Second
+
+// checkEnrollmentCode proves the authenticator with secret for client's
+// started enrollment through api, whose requests get [enrollmentTime], and
+// returns the backup codes it shows, which wait to be saved, and the token
+// that finishes the enrollment.
+func checkEnrollmentCode(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client, secret string) (backupCodes []string, token string) {
+	t.Helper()
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/code").String(),
+		`{"code":"`+deployment.AuthenticatorCode(t, secret)+`"}`)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	var checked struct {
+		Data struct {
+			BackupCodes []string `json:"backupCodes"`
+			Token       string
+		}
+	}
+	require.NoError(t, json.Unmarshal(body, &checked))
+	return checked.Data.BackupCodes, checked.Data.Token
+}
+
+// enrollTOTP turns on two-factor authentication for client's account
+// through api, whose requests get [enrollmentTime], as the web app does,
+// and returns the authenticator's secret and the backup codes. client goes
+// on with the session the finish gives it. The enrollment used the
+// authenticator's code at the clock's time, so the next needs the clock
+// moved 30 seconds on.
+func enrollTOTP(t testing.TB, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client, password string) (secret string, backupCodes []string) {
+	t.Helper()
+	secret = startEnrollment(t, api, client, password)
+	backupCodes, token := checkEnrollmentCode(t, deployment, api, client, secret)
+	status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/totp/enrollment/finish").String(), `{"token":"`+token+`"}`)
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	return secret, backupCodes
 }

@@ -11,6 +11,12 @@ const maxUserAgentBytes = 512
 
 // Device is what the request that creates a session says about its browser.
 // Either part can be empty: an absent header or an unknown address.
+//
+// DESIGN: it is saved to help the session's owner recognise it, and no
+// access decision reads the saved copy, since the client chooses its
+// User-Agent. It is personal data, kept until the session's row is
+// deleted: when the session is ended, at its member's next sign-in once it
+// has expired, or by the daily cleanup.
 type Device struct {
 	UserAgent string
 	Addr      netip.Addr

@@ -13,28 +13,78 @@ import (
 	"uuid"
 )
 
-const deleteExpiredSignInChallenges = `-- name: DeleteExpiredSignInChallenges :exec
-DELETE FROM sign_in_challenges
-WHERE user_id = $1 AND expires_at <= $2
+const deleteExpiredSessionBatch = `-- name: DeleteExpiredSessionBatch :execrows
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT expired.token_hash FROM sessions expired
+    WHERE expired.expires_at <= $1 OR expired.last_used_at <= $2
+    LIMIT $3
+    FOR UPDATE SKIP LOCKED)
 `
 
-type DeleteExpiredSignInChallengesParams struct {
-	UserID int64
-	Cutoff time.Time
+type DeleteExpiredSessionBatchParams struct {
+	ExpiresBy  time.Time
+	LastUsedBy time.Time
+	BatchSize  int32
 }
 
-func (q *Queries) DeleteExpiredSignInChallenges(ctx context.Context, arg DeleteExpiredSignInChallengesParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredSignInChallenges, arg.UserID, arg.Cutoff)
-	return err
+// The cleanup job deletes every member's expired sessions, a batch at a
+// time. Go supplies both limits, so the expiry rule stays in one place.
+// Sessions a request holds are left for a later batch instead of waited
+// for; a deleted session's connect states go with it and are waited for.
+func (q *Queries) DeleteExpiredSessionBatch(ctx context.Context, arg DeleteExpiredSessionBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessionBatch, arg.ExpiresBy, arg.LastUsedBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const deleteOldSignInAttempts = `-- name: DeleteOldSignInAttempts :exec
-DELETE FROM sign_in_attempts WHERE created_at <= $1
+const deleteExpiredSignInChallengeBatch = `-- name: DeleteExpiredSignInChallengeBatch :execrows
+DELETE FROM sign_in_challenges WHERE token_hash IN (
+    SELECT expired.token_hash FROM sign_in_challenges expired
+    WHERE expired.expires_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) DeleteOldSignInAttempts(ctx context.Context, cutoff time.Time) error {
-	_, err := q.db.Exec(ctx, deleteOldSignInAttempts, cutoff)
-	return err
+type DeleteExpiredSignInChallengeBatchParams struct {
+	ExpiredBy time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes every member's expired challenges, a batch at a
+// time. Rows a sign-in holds are left for a later batch instead of waited
+// for.
+func (q *Queries) DeleteExpiredSignInChallengeBatch(ctx context.Context, arg DeleteExpiredSignInChallengeBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSignInChallengeBatch, arg.ExpiredBy, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldSignInAttemptBatch = `-- name: DeleteOldSignInAttemptBatch :execrows
+DELETE FROM sign_in_attempts WHERE id IN (
+    SELECT old.id FROM sign_in_attempts old
+    WHERE old.created_at <= $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED)
+`
+
+type DeleteOldSignInAttemptBatchParams struct {
+	Since     time.Time
+	BatchSize int32
+}
+
+// The cleanup job deletes attempts no limit counts, a batch at a time.
+// Rows another transaction holds are left for a later batch instead of
+// waited for.
+func (q *Queries) DeleteOldSignInAttemptBatch(ctx context.Context, arg DeleteOldSignInAttemptBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldSignInAttemptBatch, arg.Since, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteSession = `-- name: DeleteSession :exec
@@ -100,6 +150,23 @@ func (q *Queries) DeleteUserExpiredSessions(ctx context.Context, arg DeleteUserE
 	return err
 }
 
+const deleteUserExpiredSignInChallenges = `-- name: DeleteUserExpiredSignInChallenges :exec
+DELETE FROM sign_in_challenges
+WHERE user_id = $1 AND expires_at <= $2
+`
+
+type DeleteUserExpiredSignInChallengesParams struct {
+	UserID int64
+	Cutoff time.Time
+}
+
+// The password step prunes its own member's expired challenges, so the
+// table stays small however often someone signs in.
+func (q *Queries) DeleteUserExpiredSignInChallenges(ctx context.Context, arg DeleteUserExpiredSignInChallengesParams) error {
+	_, err := q.db.Exec(ctx, deleteUserExpiredSignInChallenges, arg.UserID, arg.Cutoff)
+	return err
+}
+
 const deleteUserOtherSessions = `-- name: DeleteUserOtherSessions :many
 DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
@@ -138,6 +205,34 @@ func (q *Queries) DeleteUserOtherSessions(ctx context.Context, arg DeleteUserOth
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteUserSessionByID = `-- name: DeleteUserSessionByID :one
+DELETE FROM sessions WHERE user_id = $1 AND id = $2
+RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
+`
+
+type DeleteUserSessionByIDParams struct {
+	UserID int64
+	ID     uuid.UUID
+}
+
+// The owner is part of the lookup, so another user's id finds nothing.
+// Returns the deleted row so Go can tell a live session from an expired one.
+func (q *Queries) DeleteUserSessionByID(ctx context.Context, arg DeleteUserSessionByIDParams) (Session, error) {
+	row := q.db.QueryRow(ctx, deleteUserSessionByID, arg.UserID, arg.ID)
+	var i Session
+	err := row.Scan(
+		&i.TokenHash,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+		&i.UserAgent,
+		&i.SignedInFrom,
+		&i.ID,
+	)
+	return i, err
 }
 
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
@@ -225,8 +320,14 @@ func (q *Queries) InsertSignInChallenge(ctx context.Context, arg InsertSignInCha
 }
 
 const listSignInAttempts = `-- name: ListSignInAttempts :many
-SELECT email, client_prefix, created_at FROM sign_in_attempts WHERE client_prefix = $1
+SELECT email, client_prefix, created_at FROM sign_in_attempts
+WHERE client_prefix = $1 AND created_at > $2
 `
+
+type ListSignInAttemptsParams struct {
+	ClientPrefix string
+	Since        time.Time
+}
 
 type ListSignInAttemptsRow struct {
 	Email        *string
@@ -234,8 +335,9 @@ type ListSignInAttemptsRow struct {
 	CreatedAt    time.Time
 }
 
-func (q *Queries) ListSignInAttempts(ctx context.Context, clientPrefix string) ([]ListSignInAttemptsRow, error) {
-	rows, err := q.db.Query(ctx, listSignInAttempts, clientPrefix)
+// The client's attempts within the window; the cleanup deletes older ones.
+func (q *Queries) ListSignInAttempts(ctx context.Context, arg ListSignInAttemptsParams) ([]ListSignInAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listSignInAttempts, arg.ClientPrefix, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -265,69 +367,8 @@ func (q *Queries) LockAttemptClient(ctx context.Context, clientPrefix string) er
 	return err
 }
 
-const lockSession = `-- name: LockSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE token_hash = $1 FOR UPDATE
-`
-
-// Decisions in Go use the latest state after any previous update commits.
-func (q *Queries) LockSession(ctx context.Context, tokenHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, lockSession, tokenHash)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
-}
-
-const lockSessionUser = `-- name: LockSessionUser :one
-SELECT id FROM users WHERE id = $1 FOR UPDATE
-`
-
-// The owner lock comes first, as in finishing two-factor enrollment
-// (FinishTOTP), so deleting several of the user's sessions cannot deadlock
-// with it.
-func (q *Queries) LockSessionUser(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, lockSessionUser, userID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const lockSignInChallenge = `-- name: LockSignInChallenge :one
-SELECT user_id, expires_at, failures FROM sign_in_challenges
-WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
-`
-
-type LockSignInChallengeParams struct {
-	UserID    int64
-	TokenHash []byte
-}
-
-type LockSignInChallengeRow struct {
-	UserID    int64
-	ExpiresAt time.Time
-	Failures  int32
-}
-
-// Lock the user first when the action also updates a factor or creates a session.
-func (q *Queries) LockSignInChallenge(ctx context.Context, arg LockSignInChallengeParams) (LockSignInChallengeRow, error) {
-	row := q.db.QueryRow(ctx, lockSignInChallenge, arg.UserID, arg.TokenHash)
-	var i LockSignInChallengeRow
-	err := row.Scan(&i.UserID, &i.ExpiresAt, &i.Failures)
-	return i, err
-}
-
 const lockUserSession = `-- name: LockUserSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
+SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
 `
 
 type LockUserSessionParams struct {
@@ -335,51 +376,19 @@ type LockUserSessionParams struct {
 	TokenHash []byte
 }
 
-func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams) (Session, error) {
+// An enrollment's finish locks the session it replaces, under the member's
+// lock, until it has replaced it.
+func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockUserSession, arg.UserID, arg.TokenHash)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
-}
-
-const lockUserSessionByID = `-- name: LockUserSessionByID :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = $1 AND id = $2 FOR UPDATE
-`
-
-type LockUserSessionByIDParams struct {
-	UserID int64
-	ID     uuid.UUID
-}
-
-// The owner is part of the lookup, so another user's id finds nothing.
-func (q *Queries) LockUserSessionByID(ctx context.Context, arg LockUserSessionByIDParams) (Session, error) {
-	row := q.db.QueryRow(ctx, lockUserSessionByID, arg.UserID, arg.ID)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const readSessionIdentity = `-- name: ReadSessionIdentity :one
-SELECT users.id, users.email, users.role,
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
+    sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
+    users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM sessions
@@ -389,20 +398,35 @@ WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL
 `
 
 type ReadSessionIdentityRow struct {
-	ID            int64
+	TokenHash     []byte
+	UserID        int64
+	CreatedAt     time.Time
+	LastUsedAt    time.Time
+	ExpiresAt     time.Time
+	UserAgent     *string
+	SignedInFrom  *netip.Addr
+	ID            uuid.UUID
 	Email         string
 	Role          string
 	TotpConfirmed bool
 	EmailVerified bool
 }
 
-// Recheck the session together with the account and factor used for access,
-// and read whether the account's email is verified. A deactivated account's
-// session identifies no one.
+// The session with its account, the factor used for access, and whether
+// the account's email is verified, read as one snapshot. An expired row is
+// returned too: the rules in Go decide what a row's times mean. A
+// deactivated account's session identifies no one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow
 	err := row.Scan(
+		&i.TokenHash,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+		&i.UserAgent,
+		&i.SignedInFrom,
 		&i.ID,
 		&i.Email,
 		&i.Role,
@@ -422,6 +446,22 @@ func (q *Queries) ReadSignInChallengeUser(ctx context.Context, tokenHash []byte)
 	var user_id int64
 	err := row.Scan(&user_id)
 	return user_id, err
+}
+
+const readUserSession = `-- name: ReadUserSession :one
+SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2
+`
+
+type ReadUserSessionParams struct {
+	UserID    int64
+	TokenHash []byte
+}
+
+func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, readUserSession, arg.UserID, arg.TokenHash)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const readUserSessions = `-- name: ReadUserSessions :many
@@ -459,6 +499,31 @@ func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]Session
 		return nil, err
 	}
 	return items, nil
+}
+
+const readUserSignInChallenge = `-- name: ReadUserSignInChallenge :one
+SELECT expires_at, failures FROM sign_in_challenges
+WHERE user_id = $1 AND token_hash = $2
+`
+
+type ReadUserSignInChallengeParams struct {
+	UserID    int64
+	TokenHash []byte
+}
+
+type ReadUserSignInChallengeRow struct {
+	ExpiresAt time.Time
+	Failures  int32
+}
+
+// Read under the member's lock, which every request that writes a
+// challenge takes first. The cleanup takes none, and deletes only ones
+// that no request uses any more.
+func (q *Queries) ReadUserSignInChallenge(ctx context.Context, arg ReadUserSignInChallengeParams) (ReadUserSignInChallengeRow, error) {
+	row := q.db.QueryRow(ctx, readUserSignInChallenge, arg.UserID, arg.TokenHash)
+	var i ReadUserSignInChallengeRow
+	err := row.Scan(&i.ExpiresAt, &i.Failures)
+	return i, err
 }
 
 const touchSession = `-- name: TouchSession :exec

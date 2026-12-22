@@ -23,15 +23,9 @@ type Listed struct {
 }
 
 // List returns the user's live sessions in storage's order, newest sign-in
-// first. checkSession drops expired rows, as [Service.Current] would, but List
-// deletes nothing.
+// first. checkSession drops expired rows, which [Service.Current] refuses.
 func (s *Service) List(ctx context.Context, current Authenticated) ([]Listed, error) {
-	userID := current.Identity.User.ID.Int64()
-	if current.Session == (Reference{}) || userID <= 0 {
-		return nil, ErrUnauthenticated
-	}
-
-	states, err := s.storage.ReadUserSessions(ctx, userID)
+	states, err := s.storage.ReadUserSessions(ctx, current.Identity.User.ID)
 	if err != nil {
 		return nil, err
 	}

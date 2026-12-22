@@ -161,7 +161,7 @@ type sealer interface {
 }
 
 type passwordVerifier interface {
-	VerifyPassword(ctx context.Context, user account.User, password string, addr netip.Addr) error
+	VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error
 }
 
 // Service manages authenticator enrollment and status.
@@ -210,7 +210,7 @@ type StatusRecord struct {
 func (s *Service) Start(ctx context.Context, user account.User, password string, addr netip.Addr) (Started, error) {
 	// 1. Check the password before any secret is made or shown: a session
 	// cookie alone must not reveal or add an authenticator.
-	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
+	if err := s.passwords.VerifyPassword(ctx, user, sensitive.NewText(password), addr); err != nil {
 		return Started{}, err
 	}
 
@@ -358,7 +358,7 @@ func (s *Service) VerifyCode(ctx context.Context, userID int64, code string) (Co
 // with a stolen session cookie and password take over the backup codes.
 func (s *Service) ShowWaiting(ctx context.Context, user account.User, password string, addr netip.Addr) (Codes, error) {
 	// 1. Check the password before showing codes, as for the enrollment secret.
-	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
+	if err := s.passwords.VerifyPassword(ctx, user, sensitive.NewText(password), addr); err != nil {
 		return Codes{}, err
 	}
 

@@ -37,7 +37,7 @@ type totpService interface {
 }
 
 type enrollmentService interface {
-	Finish(ctx context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error)
+	FinishEnrollment(ctx context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error)
 }
 
 type backupService interface {
@@ -381,14 +381,15 @@ func registerTOTPFinish(api *httpapi.API, handler totpHandler) {
 
 func (h totpHandler) handleFinishTOTPEnrollment(ctx context.Context, in *totpFinishInput) (*totpFinishOutput, error) {
 	current := currentFrom(ctx)
-	finished, err := h.enrollment.Finish(ctx, current, in.Body.Token, in.device)
+	finished, err := h.enrollment.FinishEnrollment(ctx, current, in.Body.Token, in.device)
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
 
-	// Finish returns only after the factor, backup codes, and session commit.
+	// FinishEnrollment returns only after the factor, backup codes, and
+	// session commit.
 	return &totpFinishOutput{
-		SetCookie: httpapi.SessionCookie(finished.Secret, int(finished.State.ExpiresAt.Sub(h.now())/time.Second)),
+		SetCookie: httpapi.SessionCookie(finished.Secret, int(finished.ExpiresAt.Sub(h.now())/time.Second)),
 		Body:      httpapi.Data(totpStatus{Status: totp.StateOn, BackupCodesLeft: finished.BackupCodesLeft}).Body,
 	}, nil
 }

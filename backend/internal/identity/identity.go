@@ -66,13 +66,12 @@ type Area struct {
 func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, publicURL *url.URL, setupToken sensitive.Text, sender *smtp.Sender, now func() time.Time, logger *slog.Logger) *Area {
 	db := newStore(pool, client)
 
-	// Shared by several features.
-	throttle := session.NewThrottle(db, now)
+	// One limit on codes, whichever feature checks one.
 	codeThrottle := totp.NewThrottle(db, now, logger)
-	sessions := session.NewService(db, account.New(db), throttle, now)
+	sessions := session.New(db, account.New(db), totp.NewVerifier(now), codeThrottle, keys, now, logger)
 	systemMail := systememail.New(db, keys, sender, now, logger)
 	jobSystemMail := systememail.New(db, keys, sender.WithTimeout(backgroundSendTimeout), now, logger)
-	setups := setup.New(db, sessions, throttle, setupToken, now)
+	setups := setup.New(db, sessions, setupToken, now)
 	// One service per feature serves both the API and the jobs: requests
 	// send with the request's mail timeout, and the cleanups, the only
 	// methods a job calls, send nothing.
@@ -89,8 +88,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 			PasswordResetCompletion: passwordreset.NewCompletion(db, now),
 			Disabler:                totp.NewDisabler(db, keys, totp.NewVerifier(now), codeThrottle),
 			Backups:                 totp.NewBackups(db, keys, totp.NewVerifier(now), codeThrottle, now),
-			CodeSignIn:              session.NewCodeSignIn(db, keys, totp.NewVerifier(now), codeThrottle, now),
-			Enrollment:              session.NewEnrollment(db, now),
+			Enrollment:              sessions,
 			TOTP:                    totp.NewService(db, keys, sessions, totp.NewVerifier(now), codeThrottle, now),
 			Setup:                   setups,
 			Session:                 sessions,
@@ -99,6 +97,7 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 		jobs: identityjobs.Services{
 			EmailVerification:           verification,
 			Registration:                registrations,
+			Session:                     sessions,
 			PasswordResetCleanup:        passwordreset.NewCleanup(db, now),
 			PasswordResetAttemptCleanup: passwordreset.NewAttemptCleanup(db, now),
 			RecoveryNotices:             recovery.New(db, jobSystemMail, publicURL),

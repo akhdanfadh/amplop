@@ -12,7 +12,6 @@ import (
 
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
-	"amplop/internal/util/sensitive"
 )
 
 type fakeClock struct{ now time.Time }
@@ -24,38 +23,37 @@ func (c *fakeClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 func TestNewSession(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	issued := newSession(7, Device{}, maxLifetime, clock.Now)
+	issued := newSession(Device{}, maxLifetime, clock.Now)
 
-	assert.Regexp(t, `^[A-Za-z0-9_-]{43}$`, issued.Secret)
-	secret, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
+	assert.Regexp(t, `^[A-Za-z0-9_-]{43}$`, issued.secret.Reveal())
+	secret, err := base64.RawURLEncoding.Strict().DecodeString(issued.secret.Reveal())
 	require.NoError(t, err)
 	assert.Len(t, secret, 32)
-	assert.Equal(t, int64(7), issued.State.UserID)
-	assert.Equal(t, uuid.Nil(), issued.State.ID, "storage assigns the public ID")
-	assert.Equal(t, clock.now, issued.State.CreatedAt)
-	assert.Equal(t, clock.now, issued.State.LastUsedAt)
-	assert.Equal(t, time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC), issued.State.ExpiresAt)
+	assert.Equal(t, uuid.Nil(), issued.state.ID, "storage assigns the public ID")
+	assert.Equal(t, clock.now, issued.state.CreatedAt)
+	assert.Equal(t, clock.now, issued.state.LastUsedAt)
+	assert.Equal(t, time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC), issued.state.ExpiresAt)
 }
 
 func TestNewSessionDevice(t *testing.T) {
 	device := Device{UserAgent: "agent\xff", Addr: netip.MustParseAddr("::ffff:192.0.2.1")}
 
-	issued := newSession(7, device, maxLifetime, microtime.Now)
+	issued := newSession(device, maxLifetime, microtime.Now)
 
-	assert.Equal(t, Device{UserAgent: "agent", Addr: netip.MustParseAddr("192.0.2.1")}, issued.State.Device)
+	assert.Equal(t, Device{UserAgent: "agent", Addr: netip.MustParseAddr("192.0.2.1")}, issued.state.Device)
 }
 
 func TestNewSessionSecrets(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	first := newSession(7, Device{}, maxLifetime, clock.Now)
-	second := newSession(7, Device{}, maxLifetime, clock.Now)
-	hash, err := randomsecret.Hash(sensitive.NewText(first.Secret))
+	first := newSession(Device{}, maxLifetime, clock.Now)
+	second := newSession(Device{}, maxLifetime, clock.Now)
+	hash, err := randomsecret.Hash(first.secret)
 	require.NoError(t, err)
 
-	assert.NotEqual(t, first.Secret, second.Secret)
-	assert.NotEqual(t, first.State.TokenHash, second.State.TokenHash)
-	assert.Equal(t, first.State.TokenHash, hash)
+	assert.NotEqual(t, first.secret.Reveal(), second.secret.Reveal())
+	assert.NotEqual(t, first.state.TokenHash, second.state.TokenHash)
+	assert.Equal(t, first.state.TokenHash, hash)
 }
 
 func TestCheckSessionIdle(t *testing.T) {
@@ -71,10 +69,10 @@ func TestCheckSessionIdle(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, maxLifetime, clock.Now)
 			clock.Advance(c.age)
 
-			state, err := checkSession(issued.State, clock.Now)
+			state, err := checkSession(issued.state, clock.Now)
 
 			if c.expired {
 				require.ErrorIs(t, err, errExpired)
@@ -82,8 +80,7 @@ func TestCheckSessionIdle(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, issued.State.UserID, state.UserID)
-			assert.Equal(t, issued.State.ExpiresAt, state.ExpiresAt)
+			assert.Equal(t, issued.state.ExpiresAt, state.ExpiresAt)
 		})
 	}
 }
@@ -101,12 +98,12 @@ func TestCheckSessionMax(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, maxLifetime, clock.Now)
 			// Recent activity must not extend the fixed lifetime.
-			issued.State.LastUsedAt = clock.now.Add(29 * 24 * time.Hour)
+			issued.state.LastUsedAt = clock.now.Add(29 * 24 * time.Hour)
 			clock.Advance(c.age)
 
-			state, err := checkSession(issued.State, clock.Now)
+			state, err := checkSession(issued.state, clock.Now)
 
 			if c.expired {
 				require.ErrorIs(t, err, errExpired)
@@ -114,8 +111,7 @@ func TestCheckSessionMax(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, issued.State.UserID, state.UserID)
-			assert.Equal(t, issued.State.ExpiresAt, state.ExpiresAt)
+			assert.Equal(t, issued.state.ExpiresAt, state.ExpiresAt)
 		})
 	}
 }
@@ -134,13 +130,13 @@ func TestCheckSessionTouch(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(Device{}, maxLifetime, clock.Now)
 			clock.Advance(c.age)
 
-			state, err := checkSession(issued.State, clock.Now)
+			state, err := checkSession(issued.state, clock.Now)
 			require.NoError(t, err)
 
-			want := issued.State
+			want := issued.state
 			want.LastUsedAt = want.LastUsedAt.Add(c.lastUsed)
 			assert.Equal(t, want, state)
 		})
@@ -149,8 +145,8 @@ func TestCheckSessionTouch(t *testing.T) {
 
 func TestCheckSessionActivity(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-	issued := newSession(7, Device{}, maxLifetime, clock.Now)
-	state := issued.State
+	issued := newSession(Device{}, maxLifetime, clock.Now)
+	state := issued.state
 
 	// Activity every six days keeps the idle deadline from being reached.
 	for range 4 {
@@ -159,7 +155,7 @@ func TestCheckSessionActivity(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, clock.now, updated.LastUsedAt)
-		assert.Equal(t, issued.State.ExpiresAt, updated.ExpiresAt)
+		assert.Equal(t, issued.state.ExpiresAt, updated.ExpiresAt)
 		state = updated
 	}
 

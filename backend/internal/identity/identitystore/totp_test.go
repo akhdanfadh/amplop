@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
@@ -33,6 +35,14 @@ func testKeyring(t *testing.T) *encryption.Keyring {
 	return ring
 }
 
+// newIdentityAPI returns the kit with identity's operations, which ask
+// services.
+func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi.API {
+	api := httpapi.New(logger, services.Checker(), httpapi.Options{})
+	identityapi.Register(api, services)
+	return api
+}
+
 // saveFactor saves factor for userID through [DB.UpdateTOTP].
 func saveFactor(ctx context.Context, db *DB, userID int64, factor totp.Factor) error {
 	return db.UpdateTOTP(ctx, userID, func(totp.Record) (totp.Change, error) {
@@ -43,7 +53,7 @@ func saveFactor(ctx context.Context, db *DB, userID int64, factor totp.Factor) e
 // acceptPasswords is a password check that accepts every password.
 type acceptPasswords struct{}
 
-func (acceptPasswords) VerifyPassword(context.Context, account.User, string, netip.Addr) error {
+func (acceptPasswords) VerifyPassword(context.Context, account.User, sensitive.Text, netip.Addr) error {
 	return nil
 }
 

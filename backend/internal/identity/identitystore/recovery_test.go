@@ -12,7 +12,6 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/infra/postgres/postgrestest"
-	"amplop/internal/util/memberid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -96,7 +95,7 @@ func recoverySnapshot(t *testing.T, conn *pgx.Conn, userID int64) string {
 func TestUpdateRecoveryNoticeNotSaved(t *testing.T) {
 	f := newRecovery(t)
 	db := recoveryStorage(t, f)
-	before := recoverySnapshot(t, f.conn, f.state.UserID)
+	before := recoverySnapshot(t, f.conn, f.user.Int64())
 	// DBOS keeps one row per workflow in this table.
 	_, err := f.conn.Exec(t.Context(), `
 		CREATE FUNCTION reject_notice() RETURNS trigger LANGUAGE plpgsql AS
@@ -104,10 +103,10 @@ func TestUpdateRecoveryNoticeNotSaved(t *testing.T) {
 		CREATE TRIGGER reject_notice BEFORE INSERT ON dbos.workflow_status FOR EACH ROW EXECUTE FUNCTION reject_notice();`)
 	require.NoError(t, err)
 
-	err = db.UpdateRecovery(t.Context(), memberid.From(f.state.UserID), f.recoveryChange)
+	err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 
 	require.ErrorContains(t, err, "notice rejected")
-	assert.Equal(t, before, recoverySnapshot(t, f.conn, f.state.UserID))
+	assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
 	assert.Zero(t, savedNotices(t, f.conn))
 }
 
@@ -121,16 +120,16 @@ func TestUpdateRecoveryRollsBack(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newRecovery(t)
 			db := recoveryStorage(t, f)
-			before := recoverySnapshot(t, f.conn, f.state.UserID)
+			before := recoverySnapshot(t, f.conn, f.user.Int64())
 			_, err := f.conn.Exec(t.Context(), `CREATE FUNCTION reject_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'recovery rejected'; END $$`)
 			require.NoError(t, err)
 			_, err = f.conn.Exec(t.Context(), c.trigger)
 			require.NoError(t, err)
 
-			err = db.UpdateRecovery(t.Context(), memberid.From(f.state.UserID), f.recoveryChange)
+			err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 
 			require.ErrorContains(t, err, "recovery rejected")
-			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.state.UserID))
+			assert.Equal(t, before, recoverySnapshot(t, f.conn, f.user.Int64()))
 			assert.Zero(t, savedNotices(t, f.conn), "the notice rolls back with the recovery")
 		})
 	}
@@ -146,7 +145,7 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		issued := f.state
 		issued.TokenHash = sha256.Sum256([]byte("issued"))
 		finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-			return db.StartSignIn(t.Context(), f.state.UserID, func(session.SignInState) (session.SignInChange, error) {
+			return db.StartSignIn(t.Context(), f.user, func(session.SignInState) (session.SignInChange, error) {
 				if err := pause(); err != nil {
 					return session.SignInChange{}, err
 				}
@@ -155,13 +154,13 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		})
 
 		recovered := postgrestest.Blocked(t, f.db.pool, func() error {
-			return db.UpdateRecovery(t.Context(), memberid.From(f.state.UserID), f.recoveryChange)
+			return db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 		}, "the recovery did not wait for the sign-in")
 		require.NoError(t, finish())
 		require.NoError(t, postgrestest.Receive(t, recovered))
 
 		var sessions int
-		require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions WHERE user_id=$1", f.state.UserID).Scan(&sessions))
+		require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions WHERE user_id=$1", f.user.Int64()).Scan(&sessions))
 		assert.Zero(t, sessions, "the recovery ended the session the sign-in saved")
 	})
 
@@ -169,7 +168,7 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		f := newRecovery(t)
 		db := recoveryStorage(t, f)
 		finish := postgrestest.HoldInCallback(t, f.db.pool, func(pause func() error) error {
-			return db.UpdateRecovery(t.Context(), memberid.From(f.state.UserID), func(account.User) (recovery.Change, error) {
+			return db.UpdateRecovery(t.Context(), f.user, func(account.User) (recovery.Change, error) {
 				if err := pause(); err != nil {
 					return recovery.Change{}, err
 				}
@@ -179,8 +178,8 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 		stop := errors.New("sign-in stopped by the test")
 		var seen string
 		signedIn := postgrestest.Blocked(t, f.db.pool, func() error {
-			return db.StartSignIn(t.Context(), f.state.UserID, func(state session.SignInState) (session.SignInChange, error) {
-				seen = state.PasswordHash
+			return db.StartSignIn(t.Context(), f.user, func(state session.SignInState) (session.SignInChange, error) {
+				seen = state.PasswordHash.Reveal()
 				return session.SignInChange{}, stop
 			})
 		}, "the sign-in did not wait for the recovery")
@@ -198,7 +197,7 @@ func TestUpdateRecoveryWaitsForSignIn(t *testing.T) {
 func TestUpdateRecoveryClears(t *testing.T) {
 	f := newRecovery(t)
 	db := recoveryStorage(t, f)
-	_, err := f.conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, now())", f.state.UserID)
+	_, err := f.conn.Exec(t.Context(), "INSERT INTO totp_attempts (user_id, created_at) VALUES ($1, now())", f.user.Int64())
 	require.NoError(t, err)
 	cleared := []string{
 		"SELECT count(*) FROM sessions WHERE user_id=$1",
@@ -210,20 +209,20 @@ func TestUpdateRecoveryClears(t *testing.T) {
 		"SELECT count(*) FROM password_reset_links WHERE user_id=$1",
 	}
 	for _, query := range cleared {
-		require.Positive(t, rowCount(t, f.conn, query, f.state.UserID), "the fixture holds rows: %s", query)
+		require.Positive(t, rowCount(t, f.conn, query, f.user.Int64()), "the fixture holds rows: %s", query)
 	}
-	foreign := recoverySnapshot(t, f.conn, f.foreign.UserID)
+	foreign := recoverySnapshot(t, f.conn, f.otherUser.Int64())
 	const countSetupAttempts = "SELECT count(*) FROM sign_in_attempts WHERE email IS NULL"
 	setupAttempts := rowCount(t, f.conn, countSetupAttempts)
 	require.Positive(t, setupAttempts)
 
-	err = db.UpdateRecovery(t.Context(), memberid.From(f.state.UserID), f.recoveryChange)
+	err = db.UpdateRecovery(t.Context(), f.user, f.recoveryChange)
 
 	require.NoError(t, err)
 	for _, query := range cleared {
-		assert.Zero(t, rowCount(t, f.conn, query, f.state.UserID), query)
+		assert.Zero(t, rowCount(t, f.conn, query, f.user.Int64()), query)
 	}
-	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.foreign.UserID))
+	assert.Equal(t, foreign, recoverySnapshot(t, f.conn, f.otherUser.Int64()))
 	assert.Equal(t, setupAttempts, rowCount(t, f.conn, countSetupAttempts))
 	assert.Equal(t, 1, savedNotices(t, f.conn), "the notice is saved with the recovery")
 }

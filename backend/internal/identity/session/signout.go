@@ -22,8 +22,5 @@ func (r Reference) ID() uuid.UUID {
 
 // SignOut deletes the checked session. Deleting an absent row succeeds.
 func (s *Service) SignOut(ctx context.Context, ref Reference) error {
-	if ref == (Reference{}) {
-		return ErrUnauthenticated
-	}
 	return s.storage.DeleteSession(ctx, ref.hash)
 }

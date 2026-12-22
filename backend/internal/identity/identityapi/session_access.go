@@ -5,16 +5,16 @@ import (
 	"errors"
 	"net/http"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/sensitive"
 )
 
 // sessionChecker is identity's [httpapi.Checker]: whether a session cookie's
 // secret names a live session, and whether it may call an operation.
 type sessionChecker struct {
-	service sessionService
+	service *session.Service
 }
 
 // currentKey identifies the checked session and identity in the request
@@ -32,7 +32,7 @@ func currentFrom(ctx context.Context) session.Authenticated {
 // the session for [currentFrom], when it may call an operation of level.
 // It refuses with the unauthenticated problem when no session is left,
 // and with [totpRequiredProblem] or [forbiddenProblem] when it may not.
-func (c sessionChecker) Check(ctx context.Context, secret string, level access.Level) (httpapi.Caller, context.Context, error) {
+func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level access.Level) (httpapi.Caller, context.Context, error) {
 	current, err := c.service.Current(ctx, secret)
 	if errors.Is(err, session.ErrUnauthenticated) {
 		return httpapi.Caller{}, ctx, httpapi.Unauthenticated()
@@ -42,12 +42,11 @@ func (c sessionChecker) Check(ctx context.Context, secret string, level access.L
 	}
 
 	identity := current.Identity
-	known := identity.Access >= access.Enrollment && identity.Access <= access.Admin && knownRole(identity)
 	// An administrator without two-factor authentication may only set it up.
-	if known && level > access.Enrollment && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
+	if identity.TOTPRequired && level > access.Enrollment {
 		return httpapi.Caller{}, ctx, totpRequiredProblem()
 	}
-	if !known || identity.Access < level || (level == access.Admin && identity.User.Role != account.RoleAdmin) {
+	if identity.Access < level {
 		return httpapi.Caller{}, ctx, forbiddenProblem()
 	}
 	caller := httpapi.Caller{
@@ -57,19 +56,13 @@ func (c sessionChecker) Check(ctx context.Context, secret string, level access.L
 	return caller, context.WithValue(ctx, currentKey{}, current), nil
 }
 
-// knownRole reports whether identity's role is one access checks know.
-func knownRole(identity session.Identity) bool {
-	return identity.User.Role == account.RoleMember || identity.User.Role == account.RoleAdmin
-}
-
 // addAccessRefusals documents the refusals of [sessionChecker] on the
 // operations whose level can meet them.
 //
 // DESIGN: only an administrator operation can answer forbidden, because no
 // session the check gets reaches its other forbidden refusals: an
 // administrator without two-factor authentication has enrollment access and
-// is refused with totp-required first, and a session of an unknown role
-// fails the session check before access is compared.
+// is refused with totp-required first.
 func addAccessRefusals(api *httpapi.API) {
 	api.AddRefusal(forbiddenProblem(), []access.Level{access.Admin},
 		"The account is not an administrator.", "Administrator operations")

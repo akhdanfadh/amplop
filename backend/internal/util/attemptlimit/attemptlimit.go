@@ -3,7 +3,9 @@
 //
 // DESIGN: each throttle keeps its own key, storage, and lock in its feature
 // and passes the times it counted here, so every throttle counts a window's
-// edge the same way and can say how long to wait.
+// edge the same way and can say how long to wait. It counts under its lock
+// and saves only an attempt that fits, so attempts made at once cannot pass
+// a limit together.
 package attemptlimit
 
 import (

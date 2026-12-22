@@ -16,6 +16,7 @@ import (
 	"amplop/internal/identity/emailverification"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/dbosutil"
 )
 
@@ -30,6 +31,7 @@ const emailQueue = "amplop.email"
 type Services struct {
 	EmailVerification           *emailverification.Service
 	Registration                *registration.Service
+	Session                     *session.Service
 	PasswordResetCleanup        expired
 	PasswordResetAttemptCleanup expired
 	RecoveryNotices             *recovery.Service
@@ -58,6 +60,9 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	}
 
 	if err := addRegistrationCleanup(w, services.Registration); err != nil {
+		return fmt.Errorf("schedule cleanup: %w", err)
+	}
+	if err := addSessionCleanup(w, services.Session); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)
 	}
 	if err := addEmailVerificationCleanup(w, services.EmailVerification); err != nil {

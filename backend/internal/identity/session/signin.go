@@ -8,7 +8,9 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -22,17 +24,18 @@ const (
 	SignInStepTOTP     SignInStep = "totp"
 )
 
-// SignedIn contains only the cookie to issue after its storage write commits.
+// SignedIn is what a finished sign-in step gives the browser: the step
+// that comes next, and the secret of its cookie with when that expires.
 type SignedIn struct {
 	Step      SignInStep
-	Secret    string
+	Secret    sensitive.Text
 	ExpiresAt time.Time
 }
 
 // SignInState is the current password hash, role, factor, and status, read
 // with the user locked.
 type SignInState struct {
-	PasswordHash string
+	PasswordHash passwordhash.Hash
 	Role         account.Role
 	Factor       *totp.Factor
 	Deactivated  bool
@@ -47,62 +50,31 @@ type SignInChange struct {
 	Cutoff    time.Time
 }
 
-// accountService verifies password credentials.
-type accountService interface {
-	Authenticate(ctx context.Context, email string, password sensitive.Text) (account.Credentials, error)
-}
-
-// Service manages browser sessions and resolves their current identity.
-type Service struct {
-	storage  Storage
-	accounts accountService
-	throttle *Throttle
-	now      func() time.Time
-}
-
-// NewService creates a session service using storage, accounts, and a limiter.
-// The clock determines when new sessions start and expire.
-func NewService(storage Storage, accounts accountService, throttle *Throttle, now func() time.Time) *Service {
-	return &Service{storage: storage, accounts: accounts, throttle: throttle, now: now}
-}
-
 // StartSignIn checks the password and chooses a session or second-factor challenge.
 // The device's address also identifies the sign-in for throttling.
 // The returned secret is for the browser; storage receives only its hash.
 // It returns [emailaddress.ErrInvalid] for an invalid email without
 // reserving a throttle attempt, and [account.ErrDeactivated] for the right
 // password of a deactivated account.
-func (s *Service) StartSignIn(ctx context.Context, email, password string, device Device) (SignedIn, error) {
+func (s *Service) StartSignIn(ctx context.Context, email string, password sensitive.Text, device Device) (SignedIn, error) {
 	// 1. Refuse an invalid email before reserving an attempt.
 	email, err := emailaddress.Parse(email)
 	if err != nil {
 		return SignedIn{}, err
 	}
 
-	// 2. Reserve an attempt before the password hash, so a refused guess
-	// costs no hash.
-	id, err := s.throttle.Begin(ctx, email, device.Addr)
+	// 2. Check the password under the sign-in limits.
+	credentials, err := s.authenticate(ctx, email, password, device.Addr)
 	if err != nil {
 		return SignedIn{}, err
 	}
 
-	// 3. Verify the password. A failure keeps the attempt, so it counts.
-	credentials, err := s.accounts.Authenticate(ctx, email, sensitive.NewText(password))
-	if err != nil {
-		return SignedIn{}, err
-	}
-
-	// 4. Remove the attempt: only failures count.
-	if err := s.throttle.Succeed(ctx, id); err != nil {
-		return SignedIn{}, err
-	}
-
-	// 5. Under the user's lock, check the proof again and issue a session
+	// 3. Under the user's lock, check the proof again and issue a session
 	// or a code challenge.
-	var result issuedSignIn
-	err = s.storage.StartSignIn(ctx, credentials.User.ID.Int64(), func(state SignInState) (SignInChange, error) {
+	var result SignedIn
+	err = s.storage.StartSignIn(ctx, credentials.User.ID, func(state SignInState) (SignInChange, error) {
 		// A recovery invalidates password proof even when the plaintext is unchanged.
-		if state.PasswordHash != credentials.PasswordHash.Reveal() {
+		if state.PasswordHash.Reveal() != credentials.PasswordHash.Reveal() {
 			return SignInChange{}, account.ErrInvalidCredentials
 		}
 		// Checked after the password, so only someone who knows it learns
@@ -113,44 +85,47 @@ func (s *Service) StartSignIn(ctx context.Context, email, password string, devic
 
 		// The current factor determines whether a second sign-in step is required.
 		if factorConfirmed(state.Factor) {
-			secret, challenge := newChallenge(credentials.User.ID.Int64(), s.now)
-			result = issuedSignIn{SignedIn: SignedIn{Step: SignInStepTOTP, Secret: secret, ExpiresAt: challenge.ExpiresAt}}
+			secret, challenge := newChallenge(s.now)
+			result = SignedIn{Step: SignInStepTOTP, Secret: secret, ExpiresAt: challenge.ExpiresAt}
 			return SignInChange{Step: result.Step, Challenge: challenge, Cutoff: s.now().UTC()}, nil
 		}
 
-		result = s.signedIn(credentials.User.ID.Int64(), state, device)
-		return s.sessionChange(result), nil
+		var saved State
+		result, saved = s.signedIn(state, device)
+		return s.sessionChange(saved), nil
 	})
-	if errors.Is(err, ErrNotFound) {
-		return SignedIn{}, account.ErrInvalidCredentials
-	}
 	if err != nil {
 		return SignedIn{}, err
 	}
-	return result.SignedIn, nil
+	return result, nil
 }
 
-// SignInFirstAdmin signs in the administrator that first-admin setup just
-// created, with enrollment access only, so they go straight to setting up
-// two-factor authentication. It returns [ErrNotFound] unless userID is an
-// active administrator without a confirmed factor.
+// SignInFirstAdmin signs in the account userID names from device, without
+// checking a password or the account's role, for first-admin setup, whose
+// new administrator gets enrollment access only and so goes straight to
+// setting up two-factor authentication. It returns [ErrNotFound] when
+// userID has a confirmed factor. Only setup may call it, for the account it
+// has just saved (#171 tracks setup saving that session itself).
 //
 // DESIGN: setup already proved the setup token and the new password, so a
 // second password entry would prove nothing. If this fails after setup
 // commits, the administrator still exists and signs in as usual.
-func (s *Service) SignInFirstAdmin(ctx context.Context, userID int64, device Device) (SignedIn, error) {
-	var result issuedSignIn
+func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, device Device) (SignedIn, error) {
+	var result SignedIn
 	err := s.storage.StartSignIn(ctx, userID, func(state SignInState) (SignInChange, error) {
-		if state.Deactivated || state.Role != account.RoleAdmin || factorConfirmed(state.Factor) {
+		// Two-factor authentication turned on since setup saved the account: a
+		// session without a code would skip it.
+		if factorConfirmed(state.Factor) {
 			return SignInChange{}, ErrNotFound
 		}
-		result = s.signedIn(userID, state, device)
-		return s.sessionChange(result), nil
+		var saved State
+		result, saved = s.signedIn(state, device)
+		return s.sessionChange(saved), nil
 	})
 	if err != nil {
 		return SignedIn{}, err
 	}
-	return result.SignedIn, nil
+	return result, nil
 }
 
 // VerifyPassword confirms password is user's current password, counting the
@@ -158,53 +133,65 @@ func (s *Service) SignInFirstAdmin(ctx context.Context, userID int64, device Dev
 // session cookie alone cannot be used to guess it. It returns
 // [account.ErrInvalidCredentials] for a wrong password and an
 // [*attemptlimit.Error] wrapping [ErrThrottled] when a limit is reached.
-func (s *Service) VerifyPassword(ctx context.Context, user account.User, password string, addr netip.Addr) error {
-	// 1. Reserve an attempt before the password hash.
-	id, err := s.throttle.Begin(ctx, user.Email, addr)
-	if err != nil {
-		return err
-	}
-
-	// 2. Verify the password. A failure keeps the attempt, so it counts.
-	credentials, err := s.accounts.Authenticate(ctx, user.Email, sensitive.NewText(password))
-	if err != nil {
-		return err
-	}
-	if credentials.User.ID != user.ID {
-		return account.ErrInvalidCredentials
-	}
-
-	// 3. Remove the attempt: only failures count.
-	return s.throttle.Succeed(ctx, id)
+func (s *Service) VerifyPassword(ctx context.Context, user account.User, password sensitive.Text, addr netip.Addr) error {
+	_, err := s.authenticate(ctx, user.Email, password, addr)
+	return err
 }
 
-// issuedSignIn is a complete sign-in's cookie and the session to save.
-type issuedSignIn struct {
-	SignedIn
-	state State
+// authenticate checks password for the account with email, as
+// [emailaddress.Parse] returns it, from addr, under the sign-in limits. It
+// returns the account's credentials, [account.ErrInvalidCredentials] for a
+// wrong password or an unknown email, and an [*attemptlimit.Error]
+// wrapping [ErrThrottled] when a limit is reached.
+func (s *Service) authenticate(ctx context.Context, email string, password sensitive.Text, addr netip.Addr) (account.Credentials, error) {
+	// 1. Reserve an attempt before the password hash, so a refused guess
+	// costs no hash and guesses sent at once cannot pass the limit together.
+	// One whose request ends while the reservation commits stays counted:
+	// storage then returns no ID to give back (#24 tracks giving it back).
+	id, err := s.reserveAttempt(ctx, &email, addr)
+	if err != nil {
+		return account.Credentials{}, err
+	}
+
+	// 2. Check the password. A wrong one keeps the attempt, so it counts.
+	credentials, err := s.accounts.Authenticate(ctx, email, password)
+	if err != nil {
+		// Anything but a wrong password checked none, so it was no guess.
+		if !errors.Is(err, account.ErrInvalidCredentials) {
+			s.releaseAttempt(ctx, id)
+		}
+		return account.Credentials{}, err
+	}
+
+	// 3. Remove the attempt, even if the request ended during the hash,
+	// which nothing interrupts: only failures count.
+	release, cancel := releaseContext(ctx)
+	defer cancel()
+	if err := s.storage.DeleteAttempt(release, id); err != nil {
+		return account.Credentials{}, err
+	}
+	return credentials, nil
 }
 
-// signedIn issues a complete sign-in's session for userID with state's
-// role and factor. An administrator without a confirmed factor gets
-// enrollment access, so the session lives only [EnrollmentSessionLifetime];
-// finishing enrollment replaces it with a full session.
-func (s *Service) signedIn(userID int64, state SignInState, device Device) issuedSignIn {
+// signedIn issues a complete sign-in's session for the user state
+// describes, and returns what the browser gets and the session to save. An
+// administrator without a confirmed factor gets enrollment access, so the
+// session lives only [EnrollmentSessionLifetime]; finishing enrollment
+// replaces it with a full session.
+func (s *Service) signedIn(state SignInState, device Device) (SignedIn, State) {
 	lifetime := maxLifetime
 	if state.Role == account.RoleAdmin && !factorConfirmed(state.Factor) {
 		lifetime = EnrollmentSessionLifetime
 	}
-	issued := newSession(userID, device, lifetime, s.now)
-	return issuedSignIn{
-		SignedIn: SignedIn{Step: SignInStepComplete, Secret: issued.Secret, ExpiresAt: issued.State.ExpiresAt},
-		state:    issued.State,
-	}
+	issued := newSession(device, lifetime, s.now)
+	return SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}, issued.state
 }
 
-// sessionChange returns the change that saves issued's session and prunes
-// the user's expired sessions.
-func (s *Service) sessionChange(issued issuedSignIn) SignInChange {
+// sessionChange returns the change that saves the given session and deletes
+// the user's expired sessions and sign-in challenges.
+func (s *Service) sessionChange(saved State) SignInChange {
 	now := s.now()
-	return SignInChange{Step: SignInStepComplete, Session: issued.state, Expiry: expiryAt(now), Cutoff: now.UTC()}
+	return SignInChange{Step: SignInStepComplete, Session: saved, Expiry: expiryAt(now), Cutoff: now.UTC()}
 }
 
 // factorConfirmed reports whether factor exists and is confirmed.

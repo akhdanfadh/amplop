@@ -112,12 +112,12 @@ type fakePasswords struct {
 	calls int
 }
 
-func (f *fakePasswords) VerifyPassword(_ context.Context, _ account.User, password string, _ netip.Addr) error {
+func (f *fakePasswords) VerifyPassword(_ context.Context, _ account.User, password sensitive.Text, _ netip.Addr) error {
 	f.calls++
 	if f.err != nil {
 		return f.err
 	}
-	if password != "right" {
+	if password.Reveal() != "right" {
 		return account.ErrInvalidCredentials
 	}
 	return nil

@@ -1,154 +1,112 @@
 package apitests
 
 import (
-	"bytes"
-	"encoding/json"
-	"net/http"
 	"testing"
+	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/server/servertest"
 )
 
-// An email typed in another case, with spaces around it, signs in to its
-// account.
-func TestSessionSignInEmail(t *testing.T) {
+// The worker's cleanup deletes sign-in and setup attempts no limit has
+// counted for an hour or more, through more than one batch, and keeps the
+// rest.
+func TestSessionAttemptCleanup(t *testing.T) {
 	t.Parallel()
+	// Given more old attempts than one batch deletes (session's
+	// cleanupBatch), some of them setup's, and one a minute newer. An
+	// attempt counts for 15 minutes (session's attemptWindow).
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	client := servertest.NewClient(t)
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	old := deployment.Clock.Now().Add(-15*time.Minute - time.Hour)
+	saveSignInFailures(t, deployment, "old@example.org", otherClient, 1000, old)
+	saveSignInFailures(t, deployment, "", otherClient, 1, old)
+	saveSignInFailures(t, deployment, "kept@example.org", otherClient, 1, old.Add(time.Minute))
 
-	status, body := postSignIn(t, api, client, " \tMEMBER@Example.COM\t", servertest.MemberPassword)
+	// When the cleanup's schedule fires.
+	_, err := dbos.TriggerSchedule[any](deployment.Jobs(t), signInAttemptCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
 
-	require.Equal(t, http.StatusCreated, status, "body: %s", body)
-	var current struct{ Data struct{ Email string } }
-	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
-	assert.Equal(t, servertest.MemberEmail, current.Data.Email)
+	// Then only the newer one is left.
+	rows, err := deployment.DB.Query(t.Context(), "SELECT coalesce(email, '') FROM sign_in_attempts")
+	require.NoError(t, err)
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"kept@example.org"}, kept)
 }
 
-// A wrong password and an unknown email get the same answer, so it does not
-// tell whether an account exists. A password counts as typed.
-func TestSessionSignInRefused(t *testing.T) {
+// The worker's cleanup deletes sessions that ended an hour or more ago, by
+// either limit, through more than one batch, and keeps the rest.
+func TestSessionCleanup(t *testing.T) {
 	t.Parallel()
+	// Given more sessions past their expiry than one batch deletes
+	// (session's cleanupBatch), one nobody has used for too long, and three
+	// to keep: one of each kind that ended within the hour, and a live one.
+	// A session ends after seven days without use (session's idleTimeout).
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	client := servertest.NewClient(t)
-	wantStatus, want := postSignIn(t, api, client, servertest.MemberEmail, "a wrong password")
-	require.Equal(t, http.StatusUnauthorized, wantStatus, "body: %s", want)
-	var problem struct{ Type string }
-	require.NoError(t, json.Unmarshal(want, &problem))
-	require.Equal(t, "/api/v0/problems/invalid-credentials", problem.Type)
-	cases := map[string]struct{ email, password string }{
-		"a password with a space added": {servertest.MemberEmail, servertest.MemberPassword + " "},
-		"an unknown email":              {"nobody@example.com", servertest.MemberPassword},
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
+	_, err := deployment.DB.Exec(t.Context(), "DELETE FROM sessions")
+	require.NoError(t, err)
+	save := func(name string, n int, lastUsedAt, expiresAt time.Time) {
+		_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_used_at, expires_at)
+			SELECT sha256(($2::text || n)::bytea), $1, $2, $3, $3, $4 FROM generate_series(1, $5) AS n`, member, name, lastUsedAt, expiresAt, n)
+		require.NoError(t, err)
 	}
+	idleSince := now.AddDate(0, 0, -7)
+	save("expired", 1000, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	save("idle", 1, idleSince.Add(-time.Hour), now.Add(time.Hour))
+	save("just expired", 1, now.Add(-2*time.Hour), now.Add(-59*time.Minute))
+	save("just idle", 1, idleSince.Add(-59*time.Minute), now.Add(time.Hour))
+	save("live", 1, now, now.Add(time.Hour))
 
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			status, body := postSignIn(t, api, client, c.email, c.password)
+	// When the cleanup's schedule fires.
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), sessionCleanup)
+	require.NoError(t, err)
+	deployment.WaitForJobs(t)
 
-			assert.Equal(t, wantStatus, status)
-			assert.JSONEq(t, string(want), string(body))
-		})
-	}
+	// Then those three are left.
+	rows, err := deployment.DB.Query(t.Context(), "SELECT user_agent FROM sessions")
+	require.NoError(t, err)
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"just expired", "just idle", "live"}, kept)
 }
 
-// The password of account's dummy hash, which an unknown email is checked
-// against, is refused like any other and counts toward the sign-in limit,
-// so it cannot be tried without end.
-func TestSessionSignInDummyPassword(t *testing.T) {
+// The worker's cleanup deletes sign-in challenges that expired an hour or
+// more ago, through more than one batch, and keeps the rest.
+func TestSessionChallengeCleanup(t *testing.T) {
 	t.Parallel()
+	// Given more expired challenges than one batch deletes, one that
+	// expired within the hour, and a live one.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	client := servertest.NewClient(t)
-
-	// The failures one email may have from one client (session's
-	// pairLimit), which the test's clock never refills.
-	const pairFailures = 5
-	for range pairFailures {
-		status, body := postSignIn(t, api, client, "nobody@example.com", "amplop dummy password")
-		require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
-	}
-
-	status, body := postSignIn(t, api, client, "nobody@example.com", "amplop dummy password")
-
-	// A wider limit refuses later too, so the 429 must come right here.
-	require.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
-}
-
-// An email the contract's format lets through but amplop's own check
-// refuses, e.g. one with a zero-width space, is refused at its field.
-func TestSessionSignInInvalidEmail(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-
-	status, body := postSignIn(t, api, deployment.Client, "member\u200b@example.com", servertest.MemberPassword)
-
-	require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
-	var problem struct {
-		Type   string
-		Errors []struct{ Location, Message string }
-	}
-	require.NoError(t, json.Unmarshal(body, &problem))
-	assert.Equal(t, "/api/v0/problems/validation-error", problem.Type)
-	assert.Equal(t, []struct{ Location, Message string }{
-		{"body.email", "Enter an email address, like name@example.com."},
-	}, problem.Errors)
-}
-
-// A stored password hash that cannot be read fails the sign-in as a server
-// error, not as a wrong password.
-func TestSessionSignInDamagedHash(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = 'damaged' WHERE email = $1", servertest.MemberEmail)
+	deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All})
+	member, now := memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now()
+	kept := []time.Time{now.Add(-59 * time.Minute), now.Add(time.Minute)}
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+		SELECT sha256(n::text::bytea), $1, $2 FROM generate_series(1, 1001) AS n`, member, now.Add(-time.Hour))
+	require.NoError(t, err)
+	_, err = deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+		VALUES (decode('01', 'hex'), $1, $2), (decode('02', 'hex'), $1, $3)`, member, kept[0], kept[1])
 	require.NoError(t, err)
 
-	request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
-
-	status, body := sendRequest(t, deployment.Client, request)
-
-	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
-	var problem struct{ Type string }
-	require.NoError(t, json.Unmarshal(body, &problem))
-	assert.Equal(t, "/api/v0/problems/internal-error", problem.Type)
-}
-
-// A database that fails the account's read fails the sign-in as a server
-// error, not as a wrong password.
-func TestSessionSignInDatabaseError(t *testing.T) {
-	t.Parallel()
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	api := deployment.StartCopy(t, servertest.CopyOptions{})
-	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME COLUMN password_hash TO password_hash_gone")
+	// When the cleanup's schedule fires.
+	_, err = dbos.TriggerSchedule[any](deployment.Jobs(t), challengeCleanup)
 	require.NoError(t, err)
+	deployment.WaitForJobs(t)
 
-	request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
-
-	status, body := sendRequest(t, deployment.Client, request)
-
-	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
-}
-
-// postSignIn sends email and password to api's sign-in with client, as the
-// web app does, and returns the answer's status and body.
-func postSignIn(t *testing.T, api *servertest.Copy, client *http.Client, email, password string) (int, []byte) {
-	t.Helper()
-	return sendRequest(t, client, signInRequest(t, api, email, password))
-}
-
-// signInRequest returns a request to api's sign-in with email and
-// password.
-func signInRequest(t *testing.T, api *servertest.Copy, email, password string) *http.Request {
-	t.Helper()
-	body, err := json.Marshal(map[string]string{"email": email, "password": password})
+	// Then those two are left.
+	rows, err := deployment.DB.Query(t.Context(), "SELECT expires_at FROM sign_in_challenges ORDER BY expires_at")
 	require.NoError(t, err)
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api.URL.JoinPath("/api/v0/sessions").String(), bytes.NewReader(body))
+	left, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
 	require.NoError(t, err)
-	request.Header.Set("Content-Type", "application/json")
-	return request
+	for i := range left {
+		left[i] = left[i].UTC()
+	}
+	assert.Equal(t, kept, left)
 }
