@@ -16,21 +16,18 @@ import (
 // FinishTOTP activates userID's factor, makes its waiting codes the active
 // backup codes, and replaces their sessions, in one transaction, with the
 // change update returns for the session with hash. It returns
-// [session.ErrNotFound] when the session is gone or the owner is deactivated.
-// An error rolls back every write.
+// [session.ErrNotFound] when the session is gone, and
+// [account.ErrUserNotFound] when the user is missing or deactivated. An
+// error rolls back every write.
 func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.EnrollmentState) (session.EnrollmentChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner, in the lock order enrollment restart and attempt
-		// reservation use.
-		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
-		// A deactivation ended the session this request was checked with.
-		if errors.Is(err, pgx.ErrNoRows) || deactivated {
-			return session.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock finishing owner: %w", err)
+		// 1. Lock the member, the lock every two-factor write and every
+		// sign-in takes first. A deactivation ended the session this request
+		// was checked with.
+		if _, err := lockActiveUser(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Lock the session and read the factor and waiting set.
@@ -72,8 +69,9 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 			return fmt.Errorf("delete finished waiting codes: %w", err)
 		}
 
-		// 5. Remove every old session, including password-only ones, before
-		// inserting the replacement.
+		// 5. Remove every old session, each proven by the password alone,
+		// before inserting the replacement. An unfinished sign-in stays: it
+		// completes only with a code of the factor saved above.
 		if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("end finishing sessions: %w", err)
 		}

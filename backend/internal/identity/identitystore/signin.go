@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/util/passwordhash"
@@ -15,28 +14,31 @@ import (
 )
 
 // StartSignIn saves the session or the TOTP challenge update returns for
-// userID, in one transaction. It returns [session.ErrNotFound] when the user
-// does not exist.
+// userID, in one transaction. It returns [account.ErrUserNotFound] when the
+// user does not exist.
 func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(session.SignInState) (session.SignInChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the user, so sign-in waits for recovery and enrollment.
-		user, err := queries.LockSignInUser(ctx, userID.Int64())
+		// 1. Lock the member, so the sign-in waits for a recovery, a password
+		// reset, a deactivation and an enrollment's finish.
+		user, err := lockUser(ctx, queries, userID)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return session.ErrNotFound
-			}
-			return fmt.Errorf("lock sign-in owner: %w", err)
+			return err
 		}
 
-		// 2. Read the factor and let update decide.
+		// 2. Read the password hash and the factor as the lock holds them, and
+		// let update decide.
+		hash, err := queries.ReadUserPasswordHash(ctx, userID.Int64())
+		if err != nil {
+			return fmt.Errorf("read password hash: %w", err)
+		}
 		factor, err := readTOTP(ctx, queries, userID.Int64())
 		if err != nil {
 			return err
 		}
 		next, err := update(session.SignInState{
-			PasswordHash: passwordhash.From(user.PasswordHash), Role: account.Role(user.Role), Factor: factor, Deactivated: user.Deactivated,
+			PasswordHash: passwordhash.From(hash), Role: user.Role, Factor: factor, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {
 			return err

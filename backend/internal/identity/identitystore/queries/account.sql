@@ -29,11 +29,10 @@ SELECT id, email, role, deactivated_at FROM users WHERE id = @user_id FOR UPDATE
 -- own statement, so it reads the row as the lock holds it.
 SELECT (email_verified_at IS NOT NULL)::boolean AS verified FROM users WHERE id = @user_id;
 
--- name: LockSignInUser :one
--- Compare password proof with the current hash while recovery shares this lock,
--- and see a deactivation that committed while the password was checked.
-SELECT password_hash, role, (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = @user_id FOR UPDATE;
+-- name: ReadUserPasswordHash :one
+-- The account's password hash. Run after LockUser, as its own statement,
+-- so it reads the row as the lock holds it.
+SELECT password_hash FROM users WHERE id = @user_id;
 
 -- name: HasUserEmail :one
 SELECT EXISTS (SELECT 1 FROM users WHERE email = @email);

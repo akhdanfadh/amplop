@@ -140,19 +140,18 @@ func (db *DB) ReadUserSessions(ctx context.Context, userID memberid.ID) ([]sessi
 
 // DeleteUserOtherSessions deletes userID's sessions other than keep, in one
 // transaction, if check accepts the kept session, and returns the deleted
-// ones. It returns [session.ErrNotFound] when userID or keep is missing.
+// ones. It returns [session.ErrNotFound] when keep is missing, and
+// [account.ErrUserNotFound] when the user is.
 func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(session.State) error) ([]session.State, error) {
 	var deleted []session.State
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner. Taking it before the kept session's lock, as
-		// [DB.FinishTOTP] does, keeps the two from deadlocking.
-		if _, err := queries.LockSessionUser(ctx, userID.Int64()); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return session.ErrNotFound
-			}
-			return fmt.Errorf("lock session owner: %w", err)
+		// 1. Lock the member. Two requests that each end the other's
+		// sessions, or one beside a finished enrollment, delete rows the
+		// other holds: this lock makes the second wait for the first.
+		if _, err := lockUser(ctx, queries, userID); err != nil {
+			return err
 		}
 
 		// 2. Lock the kept session.

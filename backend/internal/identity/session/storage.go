@@ -12,8 +12,7 @@ import (
 
 // ErrNotFound means no session, or no sign-in challenge, matches. Ending a
 // session by ID also returns it for an expired row or another user's row,
-// and reading an identity or confirming TOTP returns it for a deactivated
-// user.
+// and reading an identity returns it for a deactivated user.
 var ErrNotFound = errors.New("session not found")
 
 // Action is what a session check decides for the session's row.
@@ -47,6 +46,7 @@ type Storage interface {
 	// and whether the owner is deactivated.
 	// It saves the chosen session or challenge and deletes expired challenges
 	// atomically; saving a session also deletes the user's expired sessions.
+	// A missing user returns [account.ErrUserNotFound].
 	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) error
 
 	// UpdateSession applies a Go decision to a session in one transaction.
@@ -70,7 +70,8 @@ type Storage interface {
 	// DeleteUserOtherSessions locks the user, then the session keep, and calls
 	// check with keep's state. If check accepts it, one statement deletes the
 	// user's other sessions, and they are returned, expired ones included.
-	// A missing user or keep returns [ErrNotFound]. An error deletes nothing.
+	// A missing keep returns [ErrNotFound], and a missing user
+	// [account.ErrUserNotFound]. An error deletes nothing.
 	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error)
 
 	// ReserveAttempt saves an attempt and returns its ID if check accepts it.
@@ -91,14 +92,15 @@ type Storage interface {
 	// Completion consumes the challenge and optional backup code, saves the step
 	// and session, deletes the user's expired sessions, and removes only the
 	// successful attempt in one transaction. It reads whether the owner is
-	// deactivated. A missing challenge returns [ErrNotFound].
+	// deactivated. A missing challenge returns [ErrNotFound], and a missing
+	// user [account.ErrUserNotFound].
 	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
 
 	// FinishTOTP locks the user, then the session, and loads the factor and
-	// waiting set. A missing user or session, or a deactivated user, returns
-	// [ErrNotFound]. On callback success it saves the factor, makes the
-	// hashes the active backup codes, deletes the waiting set, and replaces
-	// all user sessions with the new session, in the same transaction.
-	// Any error rolls back every write.
+	// waiting set. A missing session returns [ErrNotFound], and a missing or
+	// deactivated user [account.ErrUserNotFound]. On callback success it saves
+	// the factor, makes the hashes the active backup codes, deletes the
+	// waiting set, and replaces all user sessions with the new session, in
+	// the same transaction. Any error rolls back every write.
 	FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error
 }

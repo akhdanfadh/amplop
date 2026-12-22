@@ -287,20 +287,6 @@ func (q *Queries) LockSession(ctx context.Context, tokenHash []byte) (Session, e
 	return i, err
 }
 
-const lockSessionUser = `-- name: LockSessionUser :one
-SELECT id FROM users WHERE id = $1 FOR UPDATE
-`
-
-// The owner lock comes first, as in finishing two-factor enrollment
-// (FinishTOTP), so deleting several of the user's sessions cannot deadlock
-// with it.
-func (q *Queries) LockSessionUser(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, lockSessionUser, userID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const lockSignInChallenge = `-- name: LockSignInChallenge :one
 SELECT user_id, expires_at, failures FROM sign_in_challenges
 WHERE user_id = $1 AND token_hash = $2 FOR UPDATE

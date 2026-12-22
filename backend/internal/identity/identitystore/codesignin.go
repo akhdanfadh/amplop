@@ -28,18 +28,18 @@ func (db *DB) ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (member
 // CompleteSignIn saves the outcome update returns for userID's challenge with
 // hash, in one transaction: a counted failure, a deleted challenge, or a new
 // session that consumes the challenge and the code used. It returns
-// [session.ErrNotFound] when the user or the challenge is missing.
+// [session.ErrNotFound] when the challenge is missing, and
+// [account.ErrUserNotFound] when the user is.
 func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.CodeSignInState) (session.CodeSignInChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
-		// 1. Lock the owner, the lock every TOTP write takes first.
-		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
-		if errors.Is(err, pgx.ErrNoRows) {
-			return session.ErrNotFound
-		}
+		// 1. Lock the member, the lock every two-factor write takes first, so
+		// two requests cannot both use one code. A deactivated one is locked
+		// too: update answers them.
+		user, err := lockUser(ctx, queries, userID)
 		if err != nil {
-			return fmt.Errorf("lock code sign-in owner: %w", err)
+			return err
 		}
 
 		// 2. Lock the challenge.
@@ -68,7 +68,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 		// 4. Let update decide.
 		next, err := update(session.CodeSignInState{
 			Challenge: session.Challenge{TokenHash: hash, UserID: memberid.From(row.UserID), ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
-			Factor:    factor, BackupCodes: codes, Deactivated: deactivated,
+			Factor:    factor, BackupCodes: codes, Deactivated: user.DeactivatedAt != nil,
 		})
 		if err != nil {
 			return err

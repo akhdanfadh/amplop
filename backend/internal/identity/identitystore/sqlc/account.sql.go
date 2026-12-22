@@ -88,26 +88,6 @@ func (q *Queries) InsertMemberUser(ctx context.Context, arg InsertMemberUserPara
 	return i, err
 }
 
-const lockSignInUser = `-- name: LockSignInUser :one
-SELECT password_hash, role, (deactivated_at IS NOT NULL)::boolean AS deactivated
-FROM users WHERE id = $1 FOR UPDATE
-`
-
-type LockSignInUserRow struct {
-	PasswordHash string
-	Role         string
-	Deactivated  bool
-}
-
-// Compare password proof with the current hash while recovery shares this lock,
-// and see a deactivation that committed while the password was checked.
-func (q *Queries) LockSignInUser(ctx context.Context, userID int64) (LockSignInUserRow, error) {
-	row := q.db.QueryRow(ctx, lockSignInUser, userID)
-	var i LockSignInUserRow
-	err := row.Scan(&i.PasswordHash, &i.Role, &i.Deactivated)
-	return i, err
-}
-
 const lockUser = `-- name: LockUser :one
 SELECT id, email, role, deactivated_at FROM users WHERE id = $1 FOR UPDATE
 `
@@ -178,6 +158,19 @@ func (q *Queries) ReadUserEmailVerified(ctx context.Context, userID int64) (bool
 	var verified bool
 	err := row.Scan(&verified)
 	return verified, err
+}
+
+const readUserPasswordHash = `-- name: ReadUserPasswordHash :one
+SELECT password_hash FROM users WHERE id = $1
+`
+
+// The account's password hash. Run after LockUser, as its own statement,
+// so it reads the row as the lock holds it.
+func (q *Queries) ReadUserPasswordHash(ctx context.Context, userID int64) (string, error) {
+	row := q.db.QueryRow(ctx, readUserPasswordHash, userID)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const updateUserDeactivatedAt = `-- name: UpdateUserDeactivatedAt :exec
