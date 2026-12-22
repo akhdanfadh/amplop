@@ -82,6 +82,9 @@ func TestMessageBodies(t *testing.T) {
 	// One run takes the account's bodies: a second minute starts none
 	// beside it, a message deleted between its listing and its save is
 	// passed over, one Gmail no longer has is marked, and the rest is saved.
+	// It and the schedule's run record their steps in the order an older
+	// release's runs resume by
+	// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 	t.Run("one run", func(t *testing.T) {
 		deleted := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
 		refused := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m2")
@@ -103,6 +106,12 @@ func TestMessageBodies(t *testing.T) {
 		assert.Zero(t, partRows(t, deployment, ids["m1"]))
 		assert.Zero(t, partRows(t, deployment, ids["m2"]))
 		assert.Equal(t, 1, partRows(t, deployment, ids["m3"]))
+		assert.Equal(t, map[int]string{0: "fetch bodies"}, lastSteps(t, deployment, messageBodiesWorkflow))
+		// The schedule's run picked the account first, then recorded DBOS's
+		// own step for queueing its fetch, whose name DBOS does not document.
+		picked := lastSteps(t, deployment, "amplop.message-bodies-schedule")
+		assert.Len(t, picked, 2)
+		assert.Equal(t, "pick due bodies", picked[0])
 	})
 
 	// A message whose fetch failed for good is asked for again a day later,

@@ -76,6 +76,24 @@ func syncRuns(t testing.TB, deployment *servertest.Deployment) int {
 	return len(runs)
 }
 
+// lastSteps returns the name of each step the deployment's last run of
+// workflow recorded, by the step's place in the run, counted from 0.
+func lastSteps(t testing.TB, deployment *servertest.Deployment, workflow string) map[int]string {
+	t.Helper()
+	runs, err := dbos.ListWorkflows(deployment.Jobs(t), dbos.WithFilterName(workflow), dbos.WithFilterSortDesc(), dbos.WithFilterLimit(1),
+		dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	recorded, err := dbos.GetWorkflowSteps(deployment.Jobs(t), runs[0].ID)
+	require.NoError(t, err)
+
+	steps := make(map[int]string, len(recorded))
+	for _, step := range recorded {
+		steps[step.StepID] = step.StepName
+	}
+	return steps
+}
+
 // syncGeneration returns account's stored full sync generation.
 func syncGeneration(t testing.TB, deployment *servertest.Deployment, account int64) int {
 	t.Helper()
@@ -254,7 +272,9 @@ func TestSyncNotStoppedAfterRun(t *testing.T) {
 
 // A connect's full sync copies the window's mail, Spam and Trash
 // included, with Gmail's labels as the account's labels, and leaves out
-// mail older than the window.
+// mail older than the window. Its run records its steps in the order an
+// older release's run resumes by
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 func TestSyncFull(t *testing.T) {
 	t.Parallel()
 
@@ -289,6 +309,8 @@ func TestSyncFull(t *testing.T) {
 	assert.Equal(t, []string{"Trash"}, conversationSubjects(t, api, member, "trash"))
 	assert.Equal(t, []string{"Work"}, conversationSubjects(t, api, member, labelPlace(t, api, member, "Work")))
 	assert.ElementsMatch(t, []string{"Inbox", "Work"}, conversationSubjects(t, api, member, "all"))
+	// And the run recorded these steps, each in its place, and no other.
+	assert.Equal(t, map[int]string{0: "plan", 1: "start", 2: "copy page", 3: "delete earlier", 4: "finish"}, lastSteps(t, deployment, syncWorkflow))
 }
 
 // A full sync of a copy holding mail older than the window reaches back to
@@ -413,7 +435,9 @@ func TestSyncFullNewLabel(t *testing.T) {
 // minute's run: a message archived there leaves the inbox here and stays
 // in All Mail, one trashed moves to the trash, and a renamed label takes
 // its new name. An archived message older than the window stays out of
-// the copy.
+// the copy. The poll's run, and the schedule's that queued it, record their
+// steps in the order an older release's runs resume by
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 func TestSyncPoll(t *testing.T) {
 	t.Parallel()
 
@@ -461,6 +485,13 @@ func TestSyncPoll(t *testing.T) {
 	assert.Equal(t, []string{"Report"}, conversationSubjects(t, api, member, labelPlace(t, api, member, "Projects")))
 	// The lists show only the window, so the store is asked.
 	assert.NotContains(t, messageIDs(t, deployment, account), "m4")
+	// And the run recorded these steps, each in its place, and no other.
+	assert.Equal(t, map[int]string{0: "plan", 1: "read changes", 2: "apply changes", 3: "recheck"}, lastSteps(t, deployment, syncWorkflow))
+	// The schedule's run picked the account first, then recorded DBOS's own
+	// step for queueing its sync, whose name DBOS does not document.
+	picked := lastSteps(t, deployment, "amplop.sync-schedule")
+	assert.Len(t, picked, 2)
+	assert.Equal(t, "pick due syncs", picked[0])
 }
 
 // A poll applies every page of the changes Gmail lists, not only the
