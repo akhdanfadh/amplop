@@ -293,6 +293,34 @@ func TestLabels(t *testing.T) {
 		assert.Less(t, took, requestTime)
 	})
 
+	// A member who reconnects the account while Google answers a refresh
+	// has given amplop a new credential: the label is made with it, rather
+	// than refused for the one it replaced.
+	t.Run("reconnected during a refresh", func(t *testing.T) {
+		// Given a new label asked of a copy that has kept no access token,
+		// and Google's answer to its refresh held.
+		fresh := deployment.StartCopy(t, servertest.CopyOptions{})
+		held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+		answered := sendAway(member, jsonRequest(t, http.MethodPost, fresh.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Reconnected","parent":null}`))
+		held.Accepted(t)
+
+		// When the member reconnects the account, and Google answers after
+		// that.
+		require.Equal(t, "connected", connectAs(t, deployment, api, member, reconnectPath(alexAccount), "alex@example.com"))
+		held.Release(t)
+		got := <-answered
+
+		// Then the label is made.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusCreated, got.status, string(got.body))
+		labelPlace(t, api, member, "Reconnected")
+
+		// The reconnect's own sync ends before the next subtest holds a
+		// call that it could make.
+		deployment.WaitForJobs(t)
+	})
+
 	// An access token Gmail refuses once, with the account as it was, is
 	// answered as a provider that is busy.
 	t.Run("access token refused once", func(t *testing.T) {
