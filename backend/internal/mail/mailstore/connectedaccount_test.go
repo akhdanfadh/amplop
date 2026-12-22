@@ -862,6 +862,9 @@ func countConnectStates(t *testing.T, conn *pgx.Conn) int64 {
 	return count
 }
 
+// missingAccountID is the ID of no connected account: IDs start at 1.
+const missingAccountID int64 = -1
+
 // newConnectState returns a state for userID's session, reconnecting
 // accountID unless it is 0.
 func newConnectState(userID int64, session uuid.UUID, accountID int64) connectedaccount.ConnectState {
@@ -877,12 +880,23 @@ func newConnectState(userID int64, session uuid.UUID, accountID int64) connected
 	}
 }
 
+// newStateOf returns what a start decides of state: all but its member,
+// session, and account, which the start names to storage itself.
+func newStateOf(state connectedaccount.ConnectState) connectedaccount.NewConnectState {
+	return connectedaccount.NewConnectState{
+		StateHash:    state.StateHash,
+		CodeVerifier: state.CodeVerifier,
+		CreatedAt:    state.CreatedAt,
+		ExpiresAt:    state.ExpiresAt,
+	}
+}
+
 // saveConnectState saves state as a start of its user that the throttle
 // lets through.
 func saveConnectState(t *testing.T, db *DB, state connectedaccount.ConnectState) error {
 	t.Helper()
-	return db.InsertConnectState(t.Context(), state.UserID, func([]time.Time) (connectedaccount.ConnectState, error) {
-		return state, nil
+	return db.InsertConnectState(t.Context(), state.UserID, state.SessionID, state.AccountID, func([]time.Time) (connectedaccount.NewConnectState, error) {
+		return newStateOf(state), nil
 	})
 }
 
@@ -971,9 +985,9 @@ func TestConnectStateTimes(t *testing.T) {
 	require.NoError(t, saveConnectState(t, db, newConnectState(other, insertConnectingSession(t, conn, other), 0)))
 
 	var seen []time.Time
-	err := db.InsertConnectState(t.Context(), memberid.From(member), func(started []time.Time) (connectedaccount.ConnectState, error) {
+	err := db.InsertConnectState(t.Context(), memberid.From(member), session, 0, func(started []time.Time) (connectedaccount.NewConnectState, error) {
 		seen = started
-		return newConnectState(member, session, 0), nil
+		return newStateOf(newConnectState(member, session, 0)), nil
 	})
 	require.NoError(t, err)
 
@@ -988,18 +1002,18 @@ func TestConnectStateStartsCounted(t *testing.T) {
 	member := insertConnectingMember(t, conn, "member@example.com")
 	session := insertConnectingSession(t, conn, member)
 	finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
-		return db.InsertConnectState(t.Context(), memberid.From(member), func([]time.Time) (connectedaccount.ConnectState, error) {
-			return newConnectState(member, session, 0), pause()
+		return db.InsertConnectState(t.Context(), memberid.From(member), session, 0, func([]time.Time) (connectedaccount.NewConnectState, error) {
+			return newStateOf(newConnectState(member, session, 0)), pause()
 		})
 	})
 
 	refused := errors.New("no room")
 	second := postgrestest.Blocked(t, conn, func() error {
-		return db.InsertConnectState(t.Context(), memberid.From(member), func(started []time.Time) (connectedaccount.ConnectState, error) {
+		return db.InsertConnectState(t.Context(), memberid.From(member), session, 0, func(started []time.Time) (connectedaccount.NewConnectState, error) {
 			if len(started) > 0 {
-				return connectedaccount.ConnectState{}, refused
+				return connectedaccount.NewConnectState{}, refused
 			}
-			return newConnectState(member, session, 0), nil
+			return newStateOf(newConnectState(member, session, 0)), nil
 		})
 	}, "the second start waits for the first")
 	require.NoError(t, finish())
@@ -1008,22 +1022,34 @@ func TestConnectStateStartsCounted(t *testing.T) {
 	assert.Equal(t, int64(1), countConnectStates(t, conn))
 }
 
-// A deactivated or missing member starts nothing.
+// A deactivated or missing member starts nothing, and is refused as such
+// before the start's session and account are looked up: here it has
+// neither.
 func TestConnectStateDeactivated(t *testing.T) {
 	db, conn := setupStorage(t)
 	member := insertConnectingMember(t, conn, "member@example.com")
-	session := insertConnectingSession(t, conn, member)
 	_, err := conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", member)
 	require.NoError(t, err)
 
 	for _, userID := range []int64{member, missingUserID} {
-		err := db.InsertConnectState(t.Context(), memberid.From(userID), func([]time.Time) (connectedaccount.ConnectState, error) {
-			return newConnectState(member, session, 0), nil
-		})
+		err := saveConnectState(t, db, newConnectState(userID, uuid.New(), missingAccountID))
 
 		require.ErrorIs(t, err, connectedaccount.ErrDeactivated)
 	}
-	assert.Equal(t, int64(0), countConnectStates(t, conn))
+}
+
+// A start is refused for its ended session before its account is looked up:
+// here it has neither.
+func TestConnectStateSessionEndedFirst(t *testing.T) {
+	// Given a member with no session and no account.
+	db, conn := setupStorage(t)
+	member := insertConnectingMember(t, conn, "member@example.com")
+
+	// When a start names one of each.
+	err := saveConnectState(t, db, newConnectState(member, uuid.New(), missingAccountID))
+
+	// Then it is refused as the end of the session.
+	require.ErrorIs(t, err, connectedaccount.ErrSessionEnded)
 }
 
 // The cleanup deletes states that expired by its cutoff, up to its limit.
@@ -1078,4 +1104,145 @@ func TestConnectStateCleanupSkipsHeld(t *testing.T) {
 	// Then it deletes only the other state.
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
+}
+
+// A start that holds its session makes a sign-out wait, which then deletes
+// the state saved meanwhile with the session; a start during a sign-out
+// waits for it and is refused as the end of the session.
+func TestConnectStateWaitsForSession(t *testing.T) {
+	t.Run("start first", func(t *testing.T) {
+		// Given a start paused before it saves its state.
+		db, conn := setupStorage(t)
+		member := insertConnectingMember(t, conn, "member@example.com")
+		session := insertConnectingSession(t, conn, member)
+		state := newConnectState(member, session, 0)
+		finish := postgrestest.HoldInCallback(t, conn, func(pause func() error) error {
+			return db.InsertConnectState(t.Context(), state.UserID, state.SessionID, state.AccountID, func([]time.Time) (connectedaccount.NewConnectState, error) {
+				return newStateOf(state), pause()
+			})
+		})
+
+		// When the session is signed out meanwhile, and the start ends.
+		signedOut := postgrestest.Blocked(t, conn, func() error {
+			_, err := db.pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+			return err
+		}, "the sign-out waits for the start")
+		require.NoError(t, finish())
+		require.NoError(t, postgrestest.Receive(t, signedOut))
+
+		// Then the state went with its session.
+		assert.Equal(t, int64(0), countConnectStates(t, conn))
+	})
+
+	t.Run("sign-out first", func(t *testing.T) {
+		// Given a sign-out that has deleted the session and not committed.
+		db, conn := setupStorage(t)
+		member := insertConnectingMember(t, conn, "member@example.com")
+		session := insertConnectingSession(t, conn, member)
+		signOut, err := db.pool.Begin(t.Context())
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = signOut.Rollback(context.Background()) })
+		_, err = signOut.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", session)
+		require.NoError(t, err)
+
+		// When the session starts a connect meanwhile, and the sign-out
+		// commits.
+		started := postgrestest.Blocked(t, conn, func() error {
+			return saveConnectState(t, db, newConnectState(member, session, 0))
+		}, "the start waits for the sign-out")
+		require.NoError(t, signOut.Commit(t.Context()))
+
+		// Then the start is refused.
+		require.ErrorIs(t, postgrestest.Receive(t, started), connectedaccount.ErrSessionEnded)
+	})
+}
+
+// A reconnect's start that holds its account makes a disconnect wait,
+// which then deletes the state saved meanwhile with the account; a start
+// during a disconnect waits for it and finds no account.
+func TestConnectStateWaitsForAccount(t *testing.T) {
+	t.Run("start first", func(t *testing.T) {
+		// Given a reconnect's start paused before it saves its state.
+		c := newConnectedAccountsTest(t)
+		account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+		require.NoError(t, err)
+		session := insertConnectingSession(t, c.conn, c.member)
+		state := newConnectState(c.member, session, account.ID)
+		finish := postgrestest.HoldInCallback(t, c.conn, func(pause func() error) error {
+			return c.db.InsertConnectState(t.Context(), state.UserID, state.SessionID, state.AccountID, func([]time.Time) (connectedaccount.NewConnectState, error) {
+				return newStateOf(state), pause()
+			})
+		})
+
+		// When the account is disconnected meanwhile, and the start ends.
+		disconnected := postgrestest.Blocked(t, c.conn, func() error {
+			_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+			return err
+		}, "the disconnect waits for the start")
+		require.NoError(t, finish())
+		require.NoError(t, postgrestest.Receive(t, disconnected))
+
+		// Then the state went with its account.
+		assert.Equal(t, int64(0), countConnectStates(t, c.conn))
+	})
+
+	t.Run("disconnect first", func(t *testing.T) {
+		// Given a disconnect that has deleted the account and not
+		// committed, imitating DeleteConnectedAccount's delete.
+		c := newConnectedAccountsTest(t)
+		account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+		require.NoError(t, err)
+		session := insertConnectingSession(t, c.conn, c.member)
+		disconnect, err := c.db.pool.Begin(t.Context())
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = disconnect.Rollback(context.Background()) })
+		_, err = disconnect.Exec(t.Context(), "DELETE FROM connected_accounts WHERE id = $1", account.ID)
+		require.NoError(t, err)
+
+		// When the member starts a reconnect meanwhile, and the disconnect
+		// commits.
+		started := postgrestest.Blocked(t, c.conn, func() error {
+			return saveConnectState(t, c.db, newConnectState(c.member, session, account.ID))
+		}, "the start waits for the disconnect")
+		require.NoError(t, disconnect.Commit(t.Context()))
+
+		// Then the start finds no account.
+		require.ErrorIs(t, postgrestest.Receive(t, started), connectedaccount.ErrNotFound)
+	})
+}
+
+// A start cancelled while it waits for its session or its account returns
+// the cancellation, not that the row is gone, and saves nothing.
+func TestConnectStateCancelledWhileWaiting(t *testing.T) {
+	for name, hold := range map[string]string{
+		"session held": "SELECT id FROM sessions WHERE user_id = $1 FOR UPDATE",
+		"account held": "SELECT id FROM connected_accounts WHERE user_id = $1 FOR UPDATE",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a reconnect's start that waits for the held row.
+			c := newConnectedAccountsTest(t)
+			account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+			require.NoError(t, err)
+			state := newConnectState(c.member, insertConnectingSession(t, c.conn, c.member), account.ID)
+			holder, err := c.db.pool.Begin(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = holder.Rollback(context.Background()) })
+			_, err = holder.Exec(t.Context(), hold, c.member)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			started := postgrestest.Blocked(t, c.conn, func() error {
+				return c.db.InsertConnectState(ctx, state.UserID, state.SessionID, state.AccountID, func([]time.Time) (connectedaccount.NewConnectState, error) {
+					return newStateOf(state), nil
+				})
+			}, "the start waits for the held row")
+
+			// When it is cancelled.
+			cancel()
+
+			// Then it returns the cancellation, and saves nothing.
+			require.ErrorIs(t, postgrestest.Receive(t, started), context.Canceled)
+			assert.Equal(t, int64(0), countConnectStates(t, c.conn))
+		})
+	}
 }

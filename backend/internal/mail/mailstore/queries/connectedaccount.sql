@@ -108,6 +108,22 @@ UPDATE connected_accounts SET
     needs_reconnect_since = coalesce(needs_reconnect_since, sqlc.arg(at)::timestamptz)
 WHERE id = @id AND refresh_token_ciphertext = @current_ciphertext;
 
+-- name: LockConnectStateSession :one
+-- The key share lock keeps the session from being deleted until the
+-- transaction ends, so a sign-out waits and then deletes the state saved
+-- meanwhile with it. Without the lock the state's foreign key would refuse
+-- a session ended meanwhile with SQLSTATE 23503, an error no caller can
+-- name, where this read finds no session.
+SELECT id FROM member_sessions WHERE id = @id FOR KEY SHARE;
+
+-- name: LockConnectStateAccount :one
+-- The key share lock keeps the account from being deleted until the
+-- transaction ends, so a disconnect waits and then deletes the state saved
+-- meanwhile with it. Without the lock the state's foreign key would refuse
+-- an account deleted meanwhile with SQLSTATE 23503, an error no caller can
+-- name, where this read finds no account.
+SELECT id FROM connected_accounts WHERE id = @id AND user_id = @user_id FOR KEY SHARE;
+
 -- name: InsertConnectState :exec
 INSERT INTO connect_states (state_hash, user_id, session_id, account_id,
     code_verifier, created_at, expires_at)

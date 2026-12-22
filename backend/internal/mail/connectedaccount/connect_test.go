@@ -1,13 +1,16 @@
 package connectedaccount
 
 import (
+	"context"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
 
@@ -86,4 +89,44 @@ func TestCheckState(t *testing.T) {
 			assert.Equal(t, tc.want, checkState(state, tc.userID, tc.session, tc.now))
 		})
 	}
+}
+
+// unreachedStorage is a [Storage] a start must not reach: a saved state
+// fails t.
+type unreachedStorage struct {
+	Storage
+	t *testing.T
+}
+
+func (s unreachedStorage) InsertConnectState(context.Context, memberid.ID, uuid.UUID, int64, func([]time.Time) (NewConnectState, error)) error {
+	s.t.Error("the start reached storage")
+	return nil
+}
+
+// unreachedProvider is a configured [Provider] a start must not reach: a
+// consent page asked of it fails t.
+type unreachedProvider struct {
+	Provider
+	t *testing.T
+}
+
+func (unreachedProvider) Configured() bool { return true }
+
+func (p unreachedProvider) AuthCodeURL(_, _ sensitive.Text) string {
+	p.t.Error("the start reached the provider")
+	return ""
+}
+
+// A start without a session is its caller's mistake, and is refused as one
+// before anything is saved. Storage would find no such session and call it
+// ended, which signs the member out of the one they have.
+func TestStartWithoutSession(t *testing.T) {
+	// Given a service with a configured provider.
+	service := New(unreachedStorage{t: t}, nil, unreachedProvider{t: t}, microtime.Now)
+
+	// When a start names no session.
+	_, err := service.Start(t.Context(), memberid.From(7), uuid.UUID{}, 0)
+
+	// Then it is refused.
+	require.ErrorIs(t, err, errNoSession)
 }

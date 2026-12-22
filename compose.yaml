@@ -97,8 +97,10 @@ services:
     image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     # One process runs every SeaweedFS part. A command replaces the image's
     # whole default, so -dir=/data, which keeps the data in the volume, is
-    # repeated. The usage report SeaweedFS sends by default is off.
-    command: mini -dir=/data -master.telemetry=false
+    # repeated. The usage report SeaweedFS sends by default is off, and so is
+    # the vector search engine it starts by default, which amplop does not
+    # use.
+    command: mini -dir=/data -master.telemetry=false -vector=false
     # SeaweedFS makes these its admin identity when it has no S3
     # configuration file.
     environment:
