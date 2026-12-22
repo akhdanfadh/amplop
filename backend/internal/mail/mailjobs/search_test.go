@@ -24,6 +24,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/search"
 	"amplop/internal/util/memberid"
 )
@@ -384,6 +385,100 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 
 	// Then one removal is saved in the member's partition.
 	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
+}
+
+// A write to one message of a thread asks the index for every message of
+// that thread, whose documents hold their conversation's places, and for no
+// other thread's.
+func TestSearchIndexingThread(t *testing.T) {
+	// Given an account that holds a thread of two messages and another of
+	// one, all indexed.
+	db, conn, url := clientStack(t)
+	account, err := connectAdmin(t, db, conn)
+	require.NoError(t, err)
+	write := func(change mailsync.Change) {
+		t.Helper()
+		change.State = mailsync.SyncState{Status: mailsync.StatusRunning, Position: "1", Generation: 1}
+		_, err := db.UpdateSyncedMail(t.Context(), account.ID, func(mailsync.SyncState) (mailsync.Change, error) { return change, nil })
+		require.NoError(t, err)
+	}
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	write(mailsync.Change{Mailboxes: []mailsync.Mailbox{}, Saved: []mailsync.Message{
+		{ProviderID: "m1", ThreadID: "t1", InternalDate: at, Version: 1},
+		{ProviderID: "m2", ThreadID: "t1", InternalDate: at, Version: 1},
+		{ProviderID: "m3", ThreadID: "t2", InternalDate: at, Version: 1},
+	}})
+	rows, err := conn.Query(t.Context(), "SELECT id FROM messages WHERE provider_thread_id = 't1'")
+	require.NoError(t, err)
+	thread, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	require.NoError(t, err)
+	require.Len(t, thread, 2)
+	index := &scriptedIndex{}
+	launchSearch(t, url, index, DefaultWaits())
+	require.Eventually(t, func() bool { return index.written() == 1 }, wait, 20*time.Millisecond)
+
+	// When a sync write changes one message of the first thread.
+	write(mailsync.Change{Updated: []mailsync.MessageUpdate{{ProviderID: "m1", Seen: true, Version: 2}}})
+	require.Eventually(t, func() bool { return index.written() == 2 }, wait, 20*time.Millisecond)
+
+	// Then the index is asked for that thread's two messages alone.
+	upserts := index.calls("Upsert")
+	require.Len(t, upserts, 2)
+	assert.ElementsMatch(t, thread, upserts[1].IDs)
+}
+
+// Content stored again for a message whose parts are saved, e.g. after the
+// store lost it, and a body the provider sent apart, each ask the index for
+// their own message alone.
+func TestSearchIndexingContent(t *testing.T) {
+	html := messagecontent.Part{MediaType: "text/html", Kind: messagecontent.KindText}
+	tests := map[string]func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error{
+		"content stored again": func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error {
+			_, err := db.SaveMessageParts(ctx, account, message, html)
+			return err
+		},
+		"a body that arrives apart": func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error {
+			_, err := db.SavePartBlob(ctx, account, message, []int{}, uuid.New())
+			return err
+		},
+	}
+	for name, save := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Given two messages whose parts are saved, neither with a stored
+			// body, and the search runs those saves queued deleted.
+			db, conn, url := clientStack(t)
+			saveMessages(t, db, conn, 2)
+			var account int64
+			require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM connected_accounts").Scan(&account))
+			rows, err := conn.Query(t.Context(), "SELECT id FROM messages")
+			require.NoError(t, err)
+			messages, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			require.NoError(t, err)
+			require.Len(t, messages, 2)
+			for _, message := range messages {
+				_, err := db.SaveMessageParts(t.Context(), account, message, html)
+				require.NoError(t, err)
+			}
+			_, err = conn.Exec(t.Context(), "DELETE FROM dbos.workflow_status WHERE name = $1", searchIndexingWorkflow)
+			require.NoError(t, err)
+
+			// When the first one's content is saved, and a worker runs the job
+			// this write saved.
+			require.NoError(t, save(t.Context(), db, account, messages[0]))
+			// This stack has no content store, so no part may name a body to
+			// read.
+			_, err = conn.Exec(t.Context(), "DELETE FROM message_parts")
+			require.NoError(t, err)
+			index := &scriptedIndex{}
+			launchSearch(t, url, index, DefaultWaits())
+			require.Eventually(t, func() bool { return index.written() == 1 }, wait, 20*time.Millisecond)
+
+			// Then the index is asked for that message alone.
+			upserts := index.calls("Upsert")
+			require.Len(t, upserts, 1)
+			assert.Equal(t, []uuid.UUID{messages[0]}, upserts[0].IDs)
+		})
+	}
 }
 
 // runs counts the saved runs of the workflow name.
