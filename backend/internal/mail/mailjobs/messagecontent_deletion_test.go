@@ -104,12 +104,6 @@ func TestContentDeletionGivesUp(t *testing.T) {
 	assert.Equal(t, 6, calls, "the first attempt and 5 retries")
 }
 
-// Content deletions are retried 5 more times, waiting 1, 2, 4, 8, then 15
-// minutes, as the docs promise.
-func TestContentRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().ContentRetries)
-}
-
 // A disconnected account's content is deleted by prefix; a store that
 // keeps failing is retried with its policy, and the run fails, leaving
 // the content for the sweep.

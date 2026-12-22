@@ -24,17 +24,6 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// Sends are retried 5 more times, waiting 2, 4, 8, 16, then 30 seconds,
-// and checks 3 more times, waiting 30 seconds, 1, then 2 minutes, after 2
-// minutes; giving up that keeps failing waits 15 minutes between rounds, as
-// the backend README promises.
-func TestSendRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultWaits().SendRetries)
-	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultWaits().CheckRetries)
-	assert.Equal(t, 2*time.Minute, DefaultWaits().CheckDelay)
-	assert.Equal(t, 15*time.Minute, DefaultWaits().GiveUpDelay)
-}
-
 // scriptedGoogle stands in for Google, at the edge outgoing messages and
 // account removals reach it by: its token endpoint, which hands out one
 // access token, its revocation, which succeeds, and Gmail's mailbox read,

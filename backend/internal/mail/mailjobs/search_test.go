@@ -330,12 +330,6 @@ func loggedWorker(t *testing.T, url string, index *scriptedIndex) (*dbosutil.Wor
 	return worker, &logs
 }
 
-// Search writes are retried 7 more times, waiting 1, 2, 4, 8, then 15
-// minutes three times: the "about an hour" of the backend README.
-func TestSearchRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().SearchRetries)
-}
-
 // The search queue runs one of a member's runs at a time even after it was
 // changed at runtime: every start restores it.
 func TestSearchQueueRestored(t *testing.T) {

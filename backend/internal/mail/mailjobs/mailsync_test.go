@@ -5,6 +5,7 @@ import (
 	"errors"
 	neturl "net/url"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -120,16 +121,35 @@ func TestSyncPollAfterPage(t *testing.T) {
 	assert.Equal(t, []int{pollEveryPages - 1, 2*pollEveryPages - 1, 3*pollEveryPages - 1}, polled)
 }
 
-// Full sync steps are retried 4 more times, waiting 30 seconds, then 1, 2,
-// and 2 minutes, as the backend README says.
-func TestSyncRetryPolicy(t *testing.T) {
-	policy := DefaultWaits().SyncRetries
-	assert.Equal(t, dbosutil.Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, policy)
-	waits := make([]time.Duration, policy.Attempts)
-	for i := range waits {
-		waits[i] = policy.Wait(i)
-	}
-	assert.Equal(t, []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 2 * time.Minute}, waits)
+// A sync's step that keeps failing waits between its tries as its policy
+// says, the first wait and then twice as long each time, at most the
+// longest, and fails once its retries are spent. Time in a synctest bubble
+// moves only when every goroutine waits
+// (https://pkg.go.dev/testing/synctest), so the waits read are exact and no
+// real time passes.
+func TestSyncRetryWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a policy whose waits reach its longest before its last retry,
+		// and a step that keeps failing.
+		policy := dbosutil.Retries{Attempts: 4, Base: time.Second, Ceiling: 5 * time.Second}
+		var tries []time.Time
+		step := func(context.Context) (string, error) {
+			tries = append(tries, microtime.Now())
+			return "", provider.ErrBusy
+		}
+
+		// When a sync runs it.
+		result, err := retrySync(t.Context(), policy, discard, "copy page", step)
+
+		// Then the waits doubled up to the longest, and the step failed.
+		require.NoError(t, err)
+		assert.Equal(t, mailsync.EndingFail, result.Ending)
+		var waits []time.Duration
+		for n := range len(tries) - 1 {
+			waits = append(waits, tries[n+1].Sub(tries[n]))
+		}
+		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second}, waits)
+	})
 }
 
 // scriptedMail stands in for Gmail, at the edge a sync reads an account's

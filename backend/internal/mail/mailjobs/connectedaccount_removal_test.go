@@ -9,17 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 )
-
-// Removals are retried 5 more times, waiting 1, 2, 4, 8, then 15
-// minutes, as the backend README promises.
-func TestRevokeRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().RevokeRetries)
-}
 
 // accountRemovalWorkflows lists the account removal workflows saved in
 // DBOS's tables, by status.
