@@ -335,9 +335,9 @@ func TestWorkerJobs(t *testing.T) {
 	assert.Contains(t, deployment.Logs(), fmt.Sprintf(`step_name="send link" retry=%d`, last))
 }
 
-// A worker saves each schedule, by its name and cron, and every one stays
-// paused, so none fires during a test on its own, also once a second
-// worker starts on the saved schedules.
+// A worker saves each schedule, by its name and cron, read in UTC, and
+// every one stays paused, so none fires during a test on its own, also
+// once a second worker starts on the saved schedules.
 func TestSchedulesPaused(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &googleSeed})
@@ -352,6 +352,7 @@ func TestSchedulesPaused(t *testing.T) {
 	for _, schedule := range schedules {
 		crons[schedule.ScheduleName] = schedule.Schedule
 		assert.Equal(t, dbos.ScheduleStatusPaused, schedule.Status, schedule.ScheduleName)
+		assert.Equal(t, "UTC", schedule.CronTimezone, schedule.ScheduleName)
 	}
 	assert.Equal(t, workerSchedules, crons)
 }

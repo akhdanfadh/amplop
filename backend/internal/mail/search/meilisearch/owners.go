@@ -10,20 +10,22 @@ import (
 	meili "github.com/meilisearch/meilisearch-go"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // Owners returns the owner of each member's index, page by page of
 // Meilisearch's list of indexes. It returns an error for an index named
 // like a member's but not exactly as [Index] names one, rather than skip
 // it.
-func (i *Index) Owners(ctx context.Context) ([]int64, error) {
+func (i *Index) Owners(ctx context.Context) ([]memberid.ID, error) {
 	uids, err := i.members(ctx)
 	if err != nil {
 		return nil, err
 	}
-	owners := make([]int64, 0, len(uids))
+	owners := make([]memberid.ID, 0, len(uids))
 	for _, uid := range uids {
-		owner, err := strconv.ParseInt(strings.TrimPrefix(uid, i.prefix), 10, 64)
+		number, err := strconv.ParseInt(strings.TrimPrefix(uid, i.prefix), 10, 64)
+		owner := memberid.From(number)
 		// Only the name amplop gives the owner's index, e.g. not
 		// messages_042, which a rebuild of owner 42 would never delete.
 		if err != nil || search.ValidateOwner(owner) != nil || uid != i.uid(owner) {
@@ -42,7 +44,7 @@ func (i *Index) Owners(ctx context.Context) ([]int64, error) {
 // DESIGN: it pages by offset, which skips or repeats documents written or
 // deleted between two pages; its caller reads while no one writes owner's
 // index, as the search queue runs one of owner's runs at a time.
-func (i *Index) DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, error) {
+func (i *Index) DocumentIDs(ctx context.Context, owner memberid.ID) ([]uuid.UUID, error) {
 	if err := search.ValidateOwner(owner); err != nil {
 		return nil, err
 	}
@@ -75,7 +77,7 @@ func (i *Index) DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, erro
 
 // DeleteOwner deletes owner's index and waits until Meilisearch has
 // applied it. It returns [search.ErrNoOwner] before deleting.
-func (i *Index) DeleteOwner(ctx context.Context, owner int64) error {
+func (i *Index) DeleteOwner(ctx context.Context, owner memberid.ID) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}

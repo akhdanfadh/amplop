@@ -14,6 +14,7 @@ import (
 	meili "github.com/meilisearch/meilisearch-go"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // excerptWords is how many words of body text a hit's excerpt holds,
@@ -48,7 +49,7 @@ type formatted struct {
 // first, one per conversation, and no matches for a member with no index
 // yet. It returns [search.ErrNoOwner], [search.ErrBadPage], or
 // [search.ErrBadRange] before searching.
-func (i *Index) Search(ctx context.Context, owner int64, query search.Query) (search.Result, error) {
+func (i *Index) Search(ctx context.Context, owner memberid.ID, query search.Query) (search.Result, error) {
 	if err := search.ValidateQuery(owner, query); err != nil {
 		return search.Result{}, err
 	}
@@ -215,10 +216,10 @@ func pageWithin(query search.Query) (page, size int64) {
 // dates, and attachment query names. Each value is quoted whole inside its
 // own expression, and the scopes, the only expressions joined with OR,
 // each sit in parentheses, so no value or scope widens another.
-func filter(owner int64, query search.Query) []string {
+func filter(owner memberid.ID, query search.Query) []string {
 	// The owner too, although the index is already the member's own: a
 	// second guard, should a document ever reach the wrong index.
-	expressions := []string{fieldOwner + " = " + quote(decimal(owner))}
+	expressions := []string{fieldOwner + " = " + quote(decimal(owner.Int64()))}
 	if len(query.Accounts) > 0 {
 		ids := make([]string, len(query.Accounts))
 		for n, id := range query.Accounts {

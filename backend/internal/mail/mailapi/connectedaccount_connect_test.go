@@ -28,7 +28,7 @@ func TestCallbackOutcome(t *testing.T) {
 
 // The contract lists every outcome the landing route reads.
 func TestConnectOutcomeSchema(t *testing.T) {
-	doc, err := newAPI(discard, nil, Services{}).OpenAPI()
+	doc, err := newAPI().OpenAPI()
 	require.NoError(t, err)
 
 	assert.Contains(t, string(doc), `"ConnectOutcome"`)

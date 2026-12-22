@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/sensitive"
 )
 
 // Meilisearch's own matching works on the fields the index searches: typos,
@@ -28,7 +29,7 @@ func TestSearchText(t *testing.T) {
 	budget.From = "Asha K <asha.k@example.net>"
 	weekly := message("Weekly report")
 	weekly.BodyText = "team lunch"
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{newsletter, budget, weekly}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{newsletter, budget, weekly}))
 
 	cases := map[string]uuid.UUID{
 		"newsleter":        newsletter.ID, // one typo
@@ -54,7 +55,7 @@ func TestSearchAltText(t *testing.T) {
 	hidden.AltText = "running shoes"
 	shown := message("Sale")
 	shown.BodyText = "running shoes"
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{hidden, shown}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{hidden, shown}))
 
 	result, err := index.Search(t.Context(), owner, search.Query{Text: "shoes", Page: 1, PageSize: 10})
 
@@ -68,7 +69,7 @@ func TestOwnerFilter(t *testing.T) {
 	// Given, in this owner's index, a document of another owner's in the
 	// same account.
 	index := newIndex(t)
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{message("Invoice")}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{message("Invoice")}))
 	stray := map[string]any{"id": uuid.New().String(), "owner_user_id": "2", "connected_account_id": "11", "subject": "Invoice"}
 	seed(t, index, owner, stray)
 
@@ -109,7 +110,7 @@ func TestScopesFilterStray(t *testing.T) {
 	otherDay := starred
 	otherDay.ID, otherDay.ThreadID, otherDay.InternalDate = uuid.New(), "thread-d", starred.InternalDate.AddDate(0, 0, -2)
 	labelled.ThreadID, starred.ThreadID = "thread-l", "thread-f"
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{labelled, starred, otherAccount, otherSender, otherDay}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{labelled, starred, otherAccount, otherSender, otherDay}))
 	stray := map[string]any{
 		"id": uuid.New().String(), "owner_user_id": "2", "connected_account_id": decimal(account), "subject": "Invoice",
 		"conversation": "stray", "conversation_mailbox_ids": []string{label.String()}, "conversation_flagged": true,
@@ -148,7 +149,7 @@ func TestSenderFilterStray(t *testing.T) {
 	index := newIndex(t)
 	mine := message("Invoice")
 	mine.FromAddresses = []string{"fajar@example.com"}
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{mine}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{mine}))
 	stray := map[string]any{
 		"id": uuid.New().String(), "owner_user_id": "2", "connected_account_id": "11", "subject": "Invoice",
 		"from_addresses": []string{"x", "fajar@example.com"}, "has_attachment": true, "internal_date": 1,
@@ -186,7 +187,7 @@ func fromQuery(from []string) search.Query {
 // excerpts would be wasted time.
 func TestSearchNoWordsAsksIDsOnly(t *testing.T) {
 	index := newIndex(t)
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{message("Invoice")}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{message("Invoice")}))
 	var body map[string]any
 	index.client = proxied(t, func(r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/search") {
@@ -254,7 +255,7 @@ func TestSearchRelevance(t *testing.T) {
 	nearOrder := message("Order 4471828")
 	older, newer := message("Receipt"), message("Receipt")
 	older.InternalDate = newer.InternalDate.Add(-24 * time.Hour)
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{budi, shop, order, nearOrder, older, newer}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{budi, shop, order, nearOrder, older, newer}))
 
 	cases := map[string][]uuid.UUID{
 		"invoice budi": {budi.ID},
@@ -280,7 +281,7 @@ func TestSearchExcerpt(t *testing.T) {
 	hidden := message("Sale")
 	hidden.BodyText = "Our shoes are on sale."
 	hidden.AltText = "Our pasport offers are here."
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{long, hidden}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{long, hidden}))
 
 	result, err := index.Search(t.Context(), owner, search.Query{Text: "passport", Page: 1, PageSize: 10})
 	require.NoError(t, err)
@@ -315,9 +316,9 @@ func TestSearchUnavailable(t *testing.T) {
 	refused.Close()
 	q := search.Query{Text: "invoice", Page: 1, PageSize: 10}
 
-	_, failed := New(failing.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
-	_, unanswered := New(refused.URL, masterKey, newPrefix()).Search(t.Context(), owner, q)
-	_, forbidden := New(address, "not-the-key", newPrefix()).Search(t.Context(), owner, q)
+	_, failed := New(Settings{URL: failing.URL, Key: masterKey, IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
+	_, unanswered := New(Settings{URL: refused.URL, Key: masterKey, IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
+	_, forbidden := New(Settings{URL: address, Key: sensitive.NewText("not-the-key"), IndexPrefix: newPrefix()}).Search(t.Context(), owner, q)
 
 	require.ErrorIs(t, failed, search.ErrUnavailable)
 	require.ErrorIs(t, unanswered, search.ErrUnavailable)
@@ -381,7 +382,7 @@ func TestSearchTypoMarks(t *testing.T) {
 	index := newIndex(t)
 	m := message("Anggaran rapat")
 	m.BodyText = "Berikut draf anggaran untuk rapat Desember."
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{m}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{m}))
 	cases := map[string]struct{ subject, excerpt []string }{
 		"anggran":       {[]string{"Anggaran"}, []string{"anggaran"}},
 		"anggran rapat": {[]string{"Anggaran", "rapat"}, []string{"anggaran", "rapat"}},
@@ -415,7 +416,7 @@ func allMarked(text string, spans []search.Span) []string {
 // 500 MB.
 func TestSearchAsksNoPositions(t *testing.T) {
 	index := newIndex(t)
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{message("Invoice")}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{message("Invoice")}))
 	var body map[string]any
 	index.client = proxied(t, func(r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/search") {

@@ -208,7 +208,7 @@ func newStores(ctx context.Context) (prefix, bucket string, deleteIndexes func()
 		return "", "", nil, fmt.Errorf("create the test's bucket: %w", err)
 	}
 	deleteIndexes = func() error {
-		index := meilisearch.New(systems.searchURL, systems.searchKey, prefix)
+		index := meilisearch.New(meilisearch.Settings{URL: systems.searchURL, Key: sensitive.NewText(systems.searchKey), IndexPrefix: prefix})
 		// Each deletion waits for Meilisearch's task; a stuck one would
 		// hold the test's end without a word.
 		ctx, cancel := context.WithTimeout(context.Background(), deleteIndexesWait)

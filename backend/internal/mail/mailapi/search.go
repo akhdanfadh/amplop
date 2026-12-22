@@ -3,6 +3,7 @@ package mailapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -16,36 +17,24 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/duration"
+	"amplop/internal/util/memberid"
 )
 
-// searchService searches members' mail, e.g. [search.Searcher].
-type searchService interface {
-	Search(ctx context.Context, owner int64, request search.Request) (search.Page, error)
-}
-
 type searchHandler struct {
-	searches searchService
+	searches *search.Service
 	running  *runningSearches
-	logger   *slog.Logger
-	// runTimeout bounds a search, which runs on after its request ends.
-	runTimeout time.Duration
 }
 
-// registerSearch adds searching, for requests that each get timeout to
-// finish.
-func registerSearch(api *httpapi.API, logger *slog.Logger, searches searchService) {
-	registerConversationSearch(api, searchHandler{
-		searches:   searches,
-		running:    newRunningSearches(maxRunningSearches),
-		logger:     logger,
-		runTimeout: api.RequestTimeout() + searchRunMargin,
+// registerSearch adds searching, which logs a search that panics to logger.
+func registerSearch(api *httpapi.API, logger *slog.Logger, searches *search.Service) {
+	registerSearchConversations(api, searchHandler{
+		searches: searches,
+		running:  newRunningSearches(maxRunningSearches, api.RequestTimeout()+searchRunMargin, logger),
 	})
 }
-
-// ========================
-// Conversation search
-// ========================
 
 const (
 	searchUnavailableType = httpapi.ProblemPrefix + "search-unavailable"
@@ -58,8 +47,9 @@ const searchUnavailableRetry = 15 * time.Second
 
 // maxRunningSearches is how many searches one member may have running at
 // once, amplop's choice: the web runs one per search box, but a search the
-// member typed past still runs while the next starts, until it ends. A member past it, e.g. a
-// script, takes no more of the index's time from other members.
+// member typed past still runs while the next starts, until it ends. A
+// member past it, e.g. a script, takes no more of the index's time from
+// other members; [conversationSearchInput.Limit] says what a search costs.
 const maxRunningSearches = 2
 
 // runningSearchRetry is the Retry-After of a search refused for
@@ -67,7 +57,7 @@ const maxRunningSearches = 2
 const runningSearchRetry = time.Second
 
 // searchRunMargin is how long a search may run past its request's time,
-// so a search always ends and gives its place back, while a slow one
+// so a search always ends and gives its slot back, while a slow one
 // outlasts its request and still answers that the server is busy.
 const searchRunMargin = 5 * time.Second
 
@@ -82,23 +72,31 @@ type conversationSearchInput struct {
 	// 20 places is amplop's choice: every view and more labels than a
 	// member ticks, while each place adds a clause the index checks for
 	// every message.
-	Place []string `query:"place,explode" nullable:"false" maxItems:"20" doc:"Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each, up to 20. Left out, all: every conversation but those only in Spam or Trash."`
+	Place []string `query:"place,explode" nullable:"false" maxItems:"20" doc:"Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each. Left out, all: every conversation but those only in Spam or Trash."`
 	// places are Place parsed, by Resolve.
 	places []conversation.Place
 	// 10 senders is amplop's choice: a person's or a company's few
 	// addresses. 254 characters is amplop's choice too, after the 254
 	// octets RFC 5321 leaves a mailbox in an SMTP path.
-	From []string `query:"from,explode" nullable:"false" maxItems:"10" format:"idn-email" maxLength:"254" doc:"Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each, up to 10."`
+	From []string `query:"from,explode" nullable:"false" maxItems:"10" format:"idn-email" maxLength:"254" doc:"Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each."`
 	// Instants with their offset, not dates: a day starts at another
 	// moment in each time zone, which the client knows.
 	Since  time.Time `query:"since" doc:"Only messages the provider received at or after this instant, e.g. the member's local midnight, as 2026-11-01T00:00:00+07:00."`
 	Before time.Time `query:"before" doc:"Only messages the provider received before this instant, which must be later than since."`
-	Has    string    `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text. Only messages whose content amplop has fetched can match: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened."`
-	// A page past 1000 holds nothing: a search counts at most
-	// [search.MaxTotal] matches, which TestSearchConversationsBounds ties to it.
+	// Also not found, beside what the operation's description leaves out: a
+	// message whose fetch failed for good, and one older than the fetch's
+	// window when it reached amplop, e.g. imported, or before its turn came.
+	// Mail of an account connected moments ago is found once the body fetch
+	// catches up.
+	Has string `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text."`
+	// A page past the maximum holds nothing: a search counts at most
+	// [search.MaxTotal] matches, which TestSearchConversationsBounds ties to
+	// it.
 	Page int `query:"page" minimum:"1" maximum:"1000" default:"1" doc:"Which page of results, from 1."`
 	// 50 is amplop's choice: the web's results page, and an index's time
-	// per search grows with each result's body text it cuts.
+	// per search grows with each result's body text it cuts. On 100 crafted
+	// messages of 64 KiB, a page of 100 took 0.76 s, against 4 ms for their
+	// IDs alone (Meilisearch v1.56.1, 15 November 2026).
 	Limit int `query:"limit" minimum:"1" maximum:"50" default:"50" doc:"How many results a page holds, at most."`
 }
 
@@ -169,10 +167,16 @@ type foundConversation struct {
 
 type conversationSearchPage struct {
 	Results []foundConversation `json:"results" nullable:"false" doc:"Most relevant first, each conversation once. A page can hold fewer than limit and still not be the last: keep paging while page times limit is below total."`
-	Total   int                 `json:"total" minimum:"0" maximum:"1000" doc:"How many conversations match, over every page; 1000 means 1000 or more."`
+	Total   int                 `json:"total" minimum:"0" maximum:"1000"`
 }
 
-func registerConversationSearch(api *httpapi.API, handler searchHandler) {
+// TransformSchema describes total with [search.MaxTotal], where it stops.
+func (conversationSearchPage) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["total"].Description = fmt.Sprintf("How many conversations match, over every page; %[1]d means %[1]d or more.", search.MaxTotal)
+	return s
+}
+
+func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 	responses := placeResponses(api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
 	tooMany := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	tooMany.Description = "The signed-in account already has as many searches running as it may; Retry-After says when to try again."
@@ -192,37 +196,24 @@ func registerConversationSearch(api *httpapi.API, handler searchHandler) {
 			"Each conversation appears once, through its best-matching message, or without q its newest. " +
 			"A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; " +
 			"spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. " +
+			"has=attachment finds only messages whose content amplop has fetched: most mail of the last " + duration.Words(mailsync.Window) +
+			" outside Spam and Trash, a while after it arrives, and any message opened. " +
 			"The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. " +
-			"The signed-in account may have two searches running at once.",
+			fmt.Sprintf("The signed-in account may have %d searches running at once.", maxRunningSearches),
 		Responses: responses,
 	}, handler.handleSearchConversations)
 }
 
-// searchOutcome is what a search running apart from its request returns.
-type searchOutcome struct {
-	page search.Page
-	err  error
-}
-
 func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*httpapi.Output[conversationSearchPage], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 
-	// 1. Refuse a range nothing is in before taking a place, so the answer
+	// 1. Refuse a range nothing is in before taking a slot, so the answer
 	// says what to correct rather than to wait.
-	if !in.Since.IsZero() && !in.Before.IsZero() && !in.Since.Before(in.Before) {
-		return nil, badRangeProblem()
+	if err := search.ValidateRange(in.Since, in.Before); err != nil {
+		return nil, searchProblem(err)
 	}
 
-	// 2. Take one of the member's places, or refuse before asking the
-	// index anything.
-	if !h.running.take(memberID) {
-		return nil, huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
-	}
-
-	// 3. Search apart from the request, giving the place back only when the
-	// search ends: a client that gives up would otherwise free its place
-	// while the index still works on its search, and could send the next.
-	done := make(chan searchOutcome, 1)
+	// 2. Search, in one of the member's slots.
 	request := search.Request{
 		Text:           in.Q,
 		Account:        in.Account,
@@ -234,37 +225,14 @@ func (h searchHandler) handleSearchConversations(ctx context.Context, in *conver
 		Page:           in.Page,
 		Limit:          in.Limit,
 	}
-	go func() {
-		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.runTimeout)
-		defer cancel()
-		var outcome searchOutcome
-		defer func() {
-			// withRecovery covers only the request's own goroutine: a panic
-			// here would end the process. Logged here, as the request may
-			// have ended.
-			if v := recover(); v != nil {
-				h.logger.ErrorContext(runCtx, "search panicked", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
-				outcome = searchOutcome{err: errSearchPanicked}
-			}
-			// Free the place before answering, so the client's next search
-			// finds it free.
-			h.running.release(memberID)
-			done <- outcome
-		}()
-		outcome.page, outcome.err = h.searches.Search(runCtx, memberID, request)
-	}()
-
-	var outcome searchOutcome
-	select {
-	case outcome = <-done:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	page, err := h.running.run(ctx, memberID, func(runCtx context.Context) (search.Page, error) {
+		return h.searches.Search(runCtx, memberID, request)
+	})
+	if err != nil {
+		return nil, searchProblem(err)
 	}
-	if outcome.err != nil {
-		return nil, searchProblem(outcome.err)
-	}
-	out := conversationSearchPage{Results: make([]foundConversation, 0, len(outcome.page.Found)), Total: outcome.page.Total}
-	for _, f := range outcome.page.Found {
+	out := conversationSearchPage{Results: make([]foundConversation, 0, len(page.Found)), Total: page.Total}
+	for _, f := range page.Found {
 		out.Results = append(out.Results, foundConversation{
 			Conversation: conversationRowOf(f.Conversation),
 			Match: searchMatch{
@@ -309,12 +277,12 @@ func utf16Length(text string) int {
 // searchProblem maps the errors of a search.
 func searchProblem(err error) error {
 	switch {
-	case errors.Is(err, search.ErrAccountNotFound):
-		return placeProblem(conversation.ErrAccountNotFound)
-	case errors.Is(err, conversation.ErrLabelNotFound):
+	case errors.Is(err, conversation.ErrAccountNotFound), errors.Is(err, conversation.ErrLabelNotFound):
 		return placeProblem(err)
 	case errors.Is(err, search.ErrBadRange):
 		return badRangeProblem()
+	case errors.Is(err, errSearchesRunning):
+		return huma.ErrorWithHeaders(searchesRunningProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(runningSearchRetry)}})
 	case errors.Is(err, search.ErrUnavailable):
 		return huma.ErrorWithHeaders(searchUnavailableProblem(), http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(searchUnavailableRetry)}})
 	default:
@@ -328,11 +296,8 @@ func badRangeProblem() *httpapi.Problem {
 	return httpapi.InvalidInput(httpapi.InputError{Location: "query.before", Message: "Choose an end after the start."})
 }
 
-// errSearchPanicked is a search that panicked, logged where it did.
-var errSearchPanicked = errors.New("search panicked")
-
 // searchesRunningProblem returns the 429 for a search past
-// [maxRunningSearches]; the handler adds its Retry-After.
+// [maxRunningSearches]; [searchProblem] adds its Retry-After.
 func searchesRunningProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusTooManyRequests, searchesRunningType, "Too many searches", "Too many searches are running for this account. Try again in a moment.")
 }
@@ -343,23 +308,82 @@ func searchUnavailableProblem() *httpapi.Problem {
 	return httpapi.NewProblem(http.StatusServiceUnavailable, searchUnavailableType, "Search unavailable", "Search is not available right now. Try again shortly.")
 }
 
-// runningSearches counts each member's running searches, in this process.
-// It is safe for concurrent use.
+// Errors of [runningSearches.run].
+var (
+	errSearchesRunning = errors.New("the member already runs as many searches as they may")
+	errSearchPanicked  = errors.New("search panicked") // logged where it did
+)
+
+// runningSearches runs members' searches, each for at most a timeout and in
+// one of its member's slots, which it counts in this process. It logs a
+// search that panics. It is safe for concurrent use.
 type runningSearches struct {
+	limit   int // each member's slots
+	timeout time.Duration
+	logger  *slog.Logger
+
 	mu      sync.Mutex
-	limit   int
-	members map[int64]int // members with a search running, never 0
+	members map[memberid.ID]int // the slots taken of each member with a search running, never 0
 }
 
-// newRunningSearches returns counts that let each member run at most
-// limit searches at once.
-func newRunningSearches(limit int) *runningSearches {
-	return &runningSearches{limit: limit, members: map[int64]int{}}
+// newRunningSearches returns counts that let each member run at most limit
+// searches at once, each for at most timeout, logging a search that panics
+// to logger.
+func newRunningSearches(limit int, timeout time.Duration, logger *slog.Logger) *runningSearches {
+	return &runningSearches{limit: limit, timeout: timeout, logger: logger, members: map[memberid.ID]int{}}
 }
 
-// take counts one more running search of member's and returns true, or
-// returns false when member already runs the limit.
-func (r *runningSearches) take(member int64) bool {
+// searchOutcome is what a search running apart from its request returns.
+type searchOutcome struct {
+	page search.Page
+	err  error
+}
+
+// run runs find for member apart from ctx and returns what it returned. It
+// returns errSearchesRunning without calling find when member already runs
+// the limit, and ctx's error when ctx ends first; find then runs on, for at
+// most the timeout, and member's slot is given back only when it ends. A
+// find that panics is logged and returns errSearchPanicked.
+//
+// DESIGN: a client that gives up would otherwise free its slot while the
+// index still works on its search, and could send the next.
+func (r *runningSearches) run(ctx context.Context, member memberid.ID, find func(context.Context) (search.Page, error)) (search.Page, error) {
+	if !r.take(member) {
+		return search.Page{}, errSearchesRunning
+	}
+
+	done := make(chan searchOutcome, 1)
+	go func() {
+		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.timeout)
+		defer cancel()
+		var outcome searchOutcome
+		defer func() {
+			// withRecovery covers only the request's own goroutine: a panic
+			// here would end the process. Logged here, as the request may
+			// have ended.
+			if v := recover(); v != nil {
+				r.logger.ErrorContext(runCtx, "search panicked", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+				outcome = searchOutcome{err: errSearchPanicked}
+			}
+			// Free the slot before answering, so the client's next search
+			// finds it free.
+			r.release(member)
+			done <- outcome
+		}()
+		outcome.page, outcome.err = find(runCtx)
+	}()
+
+	select {
+	case outcome := <-done:
+		return outcome.page, outcome.err
+	case <-ctx.Done():
+		return search.Page{}, ctx.Err()
+	}
+}
+
+// take takes one of member's slots and returns true, or returns false when
+// none is free.
+func (r *runningSearches) take(member memberid.ID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.members[member] >= r.limit {
@@ -369,8 +393,8 @@ func (r *runningSearches) take(member int64) bool {
 	return true
 }
 
-// release counts one of member's searches as ended.
-func (r *runningSearches) release(member int64) {
+// release gives one of member's slots back.
+func (r *runningSearches) release(member memberid.ID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.members[member]--; r.members[member] <= 0 {

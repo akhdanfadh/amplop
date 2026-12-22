@@ -1,6 +1,7 @@
 package dbosutil
 
 import (
+	"context"
 	"log/slog"
 	"net/url"
 	"testing"
@@ -75,4 +76,22 @@ func TestClientUsesPool(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Greater(t, client.pool.Stat().AcquireCount(), before, "DBOS read through another pool")
+}
+
+// A DBOS client that is no context, which [dbos.NewClient]'s signature
+// allows, is refused, shut down, and its pool closed.
+func TestClientNotScoped(t *testing.T) {
+	// Given a DBOS client whose context methods are hidden.
+	opened, err := NewClient(t.Context(), databaseSettings(postgrestest.Migrated(t)), "amplop test", discard)
+	require.NoError(t, err)
+	plain := struct{ dbos.Client }{opened.client}
+
+	// When the kit's client is built on it.
+	_, err = newClient(plain, opened.pool)
+
+	// Then it is refused, DBOS's shutdown has cancelled its context, and the
+	// pool no longer answers.
+	require.ErrorIs(t, err, errNotScoped)
+	require.ErrorIs(t, opened.client.Err(), context.Canceled, "DBOS's client still runs")
+	assert.Error(t, opened.pool.Ping(t.Context()), "the pool still answers")
 }

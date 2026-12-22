@@ -532,10 +532,7 @@ func (c *Client) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (b
 func (c *Client) SyncScheduleSucceeded(ctx context.Context, within time.Duration) (bool, error) {
 	// The read takes a copy of DBOS's context that ctx's end cancels: a
 	// stalled read must not outlive the request.
-	scoped, release, err := c.client.Scoped(ctx, scheduleReadTimeout)
-	if err != nil {
-		return false, err
-	}
+	scoped, release := c.client.Scoped(ctx, scheduleReadTimeout)
 	defer release()
 
 	// DBOS dates its runs by PostgreSQL's clock, a real one, so the window

@@ -64,7 +64,7 @@ func syncScheduleWorker(t *testing.T, url string, services Services) *dbosutil.W
 	return worker
 }
 
-// The worker schedules syncs every minute, in UTC.
+// The worker schedules syncs every minute.
 func TestSyncSchedule(t *testing.T) {
 	url := postgrestest.Migrated(t)
 	services, _ := syncServices(t, url)
@@ -74,7 +74,6 @@ func TestSyncSchedule(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "0 * * * * *", schedule.Schedule)
-	assert.Equal(t, "UTC", schedule.CronTimezone)
 	assert.Equal(t, syncScheduleWorkflow, schedule.WorkflowName)
 }
 

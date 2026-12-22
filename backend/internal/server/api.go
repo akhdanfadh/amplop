@@ -37,6 +37,6 @@ func Contract(logger *slog.Logger) ([]byte, error) {
 	identityArea := identity.New(nil, nil, nil, nil, sensitive.Text{}, smtp.NewSender("", microtime.Now), microtime.Now, logger)
 	// s3.New reads its endpoint, so it gets an empty one in place of nil.
 	mailArea := mail.New(nil, nil, nil, google.New(google.Settings{}, microtime.Now),
-		s3.New(s3.Settings{Endpoint: &url.URL{}}), meilisearch.New("", "", ""), microtime.Now, logger)
+		s3.New(s3.Settings{Endpoint: &url.URL{}}), meilisearch.New(meilisearch.Settings{}), microtime.Now, logger)
 	return newAPI(logger, identityArea, mailArea, httpapi.Options{}).OpenAPI()
 }

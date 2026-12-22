@@ -16,7 +16,7 @@ func TestDocumentIDsPages(t *testing.T) {
 	index := newIndex(t)
 	index.documentPage = 2
 	documents := []search.Document{message("1"), message("2"), message("3"), message("4"), message("5")}
-	require.NoError(t, index.Upsert(t.Context(), documents))
+	require.NoError(t, index.Upsert(t.Context(), owner, documents))
 
 	ids, err := index.DocumentIDs(t.Context(), owner)
 

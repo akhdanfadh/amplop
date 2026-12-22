@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // fakeContentJobs saves each content deletion job as rows of
@@ -297,7 +298,7 @@ type pausingJobs struct {
 	pause func() error
 }
 
-func (w pausingJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
+func (w pausingJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
 	if err := w.pause(); err != nil {
 		return err
 	}

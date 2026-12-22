@@ -5,222 +5,350 @@ package search
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"slices"
 	"time"
-
+	"unicode"
+	"unicode/utf8"
 	"uuid"
+
+	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
-// Document is one message as the index holds it: the text a search matches
-// and the facts it filters on.
-type Document struct {
-	ID                 uuid.UUID // the message
-	OwnerUserID        int64     // the member whose mail it is
-	ConnectedAccountID int64     // the account it synchronized from
-	ThreadID           string    // the provider's thread; with the account, the message's conversation
-	InternalDate       time.Time // when the provider received it
-	Subject            string
-	From               string   // name and address, e.g. "Asha K <asha.k@example.net>"
-	To                 []string // each name and address
-	CC                 []string // each name and address
-	BodyText           string   // the text of the bodies a view shows; empty until the body is stored
-	// FromAddresses are the addresses alone of the message's From, in its
-	// order, as storage holds them, without empty ones.
-	FromAddresses []string
-	// HasAttachment is whether a view offers any of the message's parts as
-	// a download, as [messagecontent.MessageTexts.HasAttachment] says;
-	// false until the body is stored.
-	HasAttachment bool
-	// The text of the message's other text parts, e.g. the plain-text
-	// alternative of HTML a view shows: found, but ranked below
-	// [Document.BodyText].
-	AltText string
-	// The mailboxes the message is in, by amplop's IDs, Spam and Trash
-	// included: the index holds every message, and a query decides which
-	// mailboxes it leaves out.
-	MailboxIDs []uuid.UUID
-	// ConversationMailboxIDs are the mailboxes the message's conversation
-	// is in, as lists place it, [conversation.Summary.Mailboxes]: a reply
-	// in the inbox puts every message of its conversation there. Empty for
-	// a message with no conversation, e.g. a thread's only draft.
-	ConversationMailboxIDs []uuid.UUID
-	// ConversationFlagged is whether the message's conversation is
-	// starred, which any of its messages makes it.
-	ConversationFlagged bool
+// leadWords is how many words an excerpt keeps before its first match,
+// amplop's choice: a result's preview is one line cut off at its end, so
+// a match far into the excerpt would fall off a narrow screen.
+const leadWords = 3
+
+// Message is a message a search found, as storage holds it now.
+type Message struct {
+	ID        uuid.UUID
+	AccountID int64
+	Date      time.Time // when the provider received it
+	From      []mailsync.Address
+	Subject   string
+	Preview   string // the provider's plain-text excerpt of its body, e.g. Gmail's snippet
 }
 
-// Scope is one place a search looks in, as the index tells places apart.
-// A message is in it when its conversation is in any of InConversation, or
-// any conversation when that is empty; is starred, when Flagged; and is
-// itself in none of Exclude.
-type Scope struct {
-	InConversation []uuid.UUID
-	Flagged        bool
-	Exclude        []uuid.UUID
-}
-
-// Query is what a member searches for. The owner is not part of it: every
-// [Index.Search] takes the owner as its own argument.
-type Query struct {
-	Text     string  // the member's words; empty matches every message
-	Accounts []int64 // connected accounts to search; empty: all of the owner's
-	// Scopes keeps messages in any of them; empty: every message.
-	Scopes []Scope
-	// From keeps messages whose From holds any of these addresses,
-	// ignoring case as the index compares text; empty: any sender.
-	From []string
-	// Since and Before keep messages the provider received at or after
-	// Since and before Before; a zero time leaves its end open.
-	Since  time.Time
-	Before time.Time
-	// WithAttachment keeps only messages with an attachment, as
-	// [Document.HasAttachment] says.
+// Request is what a member searches their mail for.
+type Request struct {
+	Text    string // the member's words; empty finds every message the filters keep
+	Account int64  // a connected account to search alone; 0 searches every one
+	// Places are where to search: a conversation in any of them matches.
+	// Empty searches All mail. All mail, Spam, and Trash together search
+	// everywhere.
+	Places []conversation.Place
+	// From, Since, Before, and WithAttachment filter as [Query]'s fields
+	// of those names do.
+	From           []string
+	Since          time.Time
+	Before         time.Time
 	WithAttachment bool
 	Page           int // from 1
-	PageSize       int // at least 1
+	Limit          int // results per page, at least 1
 }
 
-// Result is one page of a search.
-type Result struct {
-	Hits  []Hit // the page's messages, most relevant first
-	Total int   // matching conversations over every page, at most [MaxTotal]
-}
-
-// Hit is a message a search found: its conversation's best match, and
-// where in its text the query matched. A match covers the word matched,
-// or the typed start of a longer word, as a search-as-you-type prefix. An
-// index may return matches that overlap or leave their text; the
-// [Searcher] drops those that leave it and merges those that overlap.
-type Hit struct {
-	ID uuid.UUID
-	// Subject is the message's subject as the index holds it, which
-	// SubjectMatches count in.
-	Subject        string
+// Found is one result of a search: a conversation, its best-matching
+// message, and where the query matched what a result shows of it.
+type Found struct {
+	Conversation conversation.Conversation
+	// Message is the conversation's best match, or with no words its
+	// newest, which passes every filter itself.
+	Message Message
+	// SubjectMatches count in [Message.Subject]. Like PreviewMatches, they
+	// lie inside their text, start and end on a character, and are sorted
+	// without overlapping.
 	SubjectMatches []Span
-	// Excerpt is the part of the message's body text around its best
-	// match, perhaps cut short at either end, which ExcerptMatches count
-	// in; empty when the query matched no body text.
-	Excerpt        string
-	ExcerptMatches []Span
+	// Preview is the message's body text around its best match, or when
+	// the query matched no body text, [Message.Preview].
+	Preview        string
+	PreviewMatches []Span
 }
 
-// ExcerptCut marks where a [Hit.Excerpt] was cut short.
-const ExcerptCut = "\u2026" // the ellipsis
-
-// Span is where a query matched a text: Length bytes from byte Start, of
-// the text in UTF-8.
-type Span struct {
-	Start  int
-	Length int
+// Page is one page of a search's results.
+type Page struct {
+	Found []Found // most relevant first
+	// Total counts the matching conversations over every page, at most
+	// [MaxTotal]: a page can hold fewer than its limit, as a message the
+	// index still holds may have left storage, or its places, since.
+	Total int
 }
 
-// MaxTotal is the most matches a search counts or pages through. Meilisearch's
-// default; its docs warn that a higher limit slows every search.
-const MaxTotal = 1000
-
-// Errors for a search the index refuses before running it.
-var (
-	ErrNoOwner  = errors.New("search: no owner")
-	ErrBadPage  = errors.New("search: page and page size must be at least 1")
-	ErrBadRange = errors.New("search: the range's start is not before its end")
-)
-
-// ErrUnavailable is an index that did not answer, or answered that it
-// failed, e.g. while it restarts: asking again later may succeed.
-var ErrUnavailable = errors.New("search: index unavailable")
-
-// Index is the derived search index. It keeps each member's documents
-// apart: every method that names an owner reads or changes only that
-// member's documents, whatever IDs it is given. Every method may be called
-// again with the same input, e.g. by a job that retries, and leaves the
-// index as one call would. Calls are not ordered against each other,
-// though: an upsert repeated after a delete of the same message brings it
-// back, so a caller that may repeat an older write must order its writes
-// itself. A method returns once the index has applied the change, so a
-// later search sees it, or returns ctx's error, wrapped, when the caller
-// gives up first.
-type Index interface {
-	// Prepare applies the index's settings to the documents it already
-	// holds, e.g. after a release changes them. Call it at startup, before
-	// the first write.
-	Prepare(ctx context.Context) error
-
-	// Upsert adds documents, each under its own owner, replacing whole any
-	// of that owner's with the same ID. It returns [ErrNoOwner], from
-	// [ValidateDocuments], before writing any of them.
-	Upsert(ctx context.Context, documents []Document) error
-
-	// Delete removes owner's documents with these message IDs; an ID owner
-	// has no document for is not an error. It returns [ErrNoOwner], from
-	// [ValidateOwner], before deleting.
-	Delete(ctx context.Context, owner int64, ids []uuid.UUID) error
-
-	// DeleteAccount removes every document of owner's connected account. It
-	// returns [ErrNoOwner], from [ValidateOwner], before deleting.
-	DeleteAccount(ctx context.Context, owner, accountID int64) error
-
-	// Search returns one page of owner's messages that match every word of
-	// query and all of its filters, and never another member's, even for
-	// another member's account ID: at most one message per conversation,
-	// its best match among those, or with no words its newest. Without
-	// words, results come newest first, and hits carry no matches. It
-	// returns [ErrNoOwner], [ErrBadPage], or [ErrBadRange], from
-	// [ValidateQuery], before searching, and an error wrapping
-	// [ErrUnavailable] when the index does not answer.
-	Search(ctx context.Context, owner int64, query Query) (Result, error)
-
-	// Owners returns, in no set order, every owner the index keeps
-	// documents for: each owner written to since [Index.DeleteOwner] last
-	// removed them, even one whose documents were all deleted since.
-	Owners(ctx context.Context) ([]int64, error)
-
-	// DocumentIDs returns the message IDs of all of owner's documents, in
-	// no set order, and none for an owner the index keeps nothing for. It
-	// returns [ErrNoOwner], from [ValidateOwner], before reading.
-	DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, error)
-
-	// DeleteOwner removes owner and all of their documents, so
-	// [Index.Owners] no longer returns them; an owner the index keeps
-	// nothing for is not an error. It returns [ErrNoOwner], from
-	// [ValidateOwner], before deleting.
-	DeleteOwner(ctx context.Context, owner int64) error
+// Service finds members' mail through the index, and keeps the index in
+// step with what storage holds.
+type Service struct {
+	storage Storage
+	content *messagecontent.Service
+	index   Index
 }
 
-// ValidateOwner holds an owner to the rule every [Index] checks before it
-// uses one. It returns [ErrNoOwner] when owner is not a user ID.
-func ValidateOwner(owner int64) error {
-	// User IDs start at 1 (an identity column), so 0 is an owner left unset.
-	if owner < 1 {
-		return ErrNoOwner
+// New returns the search service: it reads mail from storage and stored
+// text from content, and finds and writes through index.
+func New(storage Storage, content *messagecontent.Service, index Index) *Service {
+	return &Service{storage: storage, content: content, index: index}
+}
+
+// Search returns one page of owner's conversations in any of request's places
+// whose messages match request, each by its best match, or with no words its
+// newest. A place shows a conversation as its list does, through a message in
+// neither Spam, Trash, nor drafts, or for Spam and Trash any message but a
+// draft. It returns [conversation.ErrAccountNotFound] for an account owner
+// does not have, [conversation.ErrLabelNotFound] for a label owner does not
+// have, and an error wrapping [ErrUnavailable] when the index does not
+// answer. The index, once it is asked, refuses an owner, a page, or a range
+// with [ErrNoOwner], [ErrBadPage], or [ErrBadRange].
+//
+// DESIGN: the index may lag behind storage, so storage decides what is shown:
+// the index finds messages in the places it last saw, and storage drops those
+// no longer there.
+func (s *Service) Search(ctx context.Context, owner memberid.ID, request Request) (Page, error) {
+	query := Query{
+		Text:           request.Text,
+		From:           request.From,
+		Since:          request.Since,
+		Before:         request.Before,
+		WithAttachment: request.WithAttachment,
+		Page:           request.Page,
+		PageSize:       request.Limit,
 	}
-	return nil
+	places := request.Places
+	if len(places) == 0 {
+		places = []conversation.Place{{View: conversation.ViewAll}}
+	}
+
+	// 1. Check the account and labels are the owner's, so a search of one
+	// they no longer have says so rather than finding nothing.
+	if request.Account != 0 {
+		owns, err := s.storage.OwnsAccount(ctx, owner, request.Account)
+		if err != nil {
+			return Page{}, fmt.Errorf("check account: %w", err)
+		}
+		if !owns {
+			return Page{}, conversation.ErrAccountNotFound
+		}
+		query.Accounts = []int64{request.Account}
+	}
+	if err := s.checkLabels(ctx, owner, places); err != nil {
+		return Page{}, err
+	}
+
+	// 2. Search the places as the index tells them apart. Places with no
+	// mailbox to be in, e.g. Spam before any account is connected, hold
+	// nothing.
+	roles, err := s.storage.RoleMailboxes(ctx, owner)
+	if err != nil {
+		return Page{}, fmt.Errorf("list role mailboxes: %w", err)
+	}
+	query.Scopes = scopes(places, roles)
+	if len(query.Scopes) == 0 {
+		return Page{Found: []Found{}}, nil
+	}
+	result, err := s.index.Search(ctx, owner, query)
+	if err != nil {
+		return Page{}, err
+	}
+
+	// 3. Read the messages found as storage holds them now, and keep those
+	// still in the places.
+	ids := make([]uuid.UUID, len(result.Hits))
+	for n, hit := range result.Hits {
+		ids[n] = hit.ID
+	}
+	stored, err := s.storage.FoundMessages(ctx, owner, ids)
+	if err != nil {
+		return Page{}, fmt.Errorf("read found messages: %w", err)
+	}
+	return pageOf(result, stored, places), nil
 }
 
-// ValidateDocuments holds documents to the rule every [Index] checks
-// before it writes them. It returns [ErrNoOwner] when any document's
-// owner is not a user ID.
-func ValidateDocuments(documents []Document) error {
-	for _, document := range documents {
-		if err := ValidateOwner(document.OwnerUserID); err != nil {
-			return err
+// pageOf returns result's page as storage holds it: each hit's conversation
+// from stored, in the index's order, without those storage no longer has or
+// places no longer show. The total stays the index's.
+func pageOf(result Result, stored []Stored, places []conversation.Place) Page {
+	byID := make(map[uuid.UUID]Stored, len(stored))
+	for _, m := range stored {
+		byID[m.Message.ID] = m
+	}
+
+	page := Page{Found: make([]Found, 0, len(stored)), Total: result.Total}
+	for _, hit := range result.Hits {
+		if m, ok := byID[hit.ID]; ok && shown(m, places) {
+			page.Found = append(page.Found, found(m, hit))
+		}
+	}
+	return page
+}
+
+// checkLabels returns [conversation.ErrLabelNotFound] when a place among
+// places is a label owner does not have.
+func (s *Service) checkLabels(ctx context.Context, owner memberid.ID, places []conversation.Place) error {
+	var wanted []uuid.UUID
+	for _, place := range places {
+		if place.View == "" {
+			wanted = append(wanted, place.Mailbox)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	labels, err := s.storage.LabelIDs(ctx, owner, wanted)
+	if err != nil {
+		return fmt.Errorf("check labels: %w", err)
+	}
+	for _, id := range wanted {
+		if !slices.Contains(labels, id) {
+			return conversation.ErrLabelNotFound
 		}
 	}
 	return nil
 }
 
-// ValidateQuery holds a search to the rules every [Index] checks before it
-// runs one. It returns [ErrNoOwner] from [ValidateOwner], [ErrBadPage]
-// when the page or the page size is below 1, and [ErrBadRange] when
-// [Query.Since] is not before [Query.Before], a range nothing is in.
-func ValidateQuery(owner int64, query Query) error {
-	if err := ValidateOwner(owner); err != nil {
-		return err
+// scopes returns places as the index tells them apart, given the owner's
+// mailboxes by role, leaving out each view whose role no mailbox has.
+func scopes(places []conversation.Place, roles map[mailsync.Role][]uuid.UUID) []Scope {
+	drafts := roles[mailsync.RoleDrafts]
+	hidden := slices.Concat(roles[mailsync.RoleJunk], roles[mailsync.RoleTrash], drafts)
+	// The role whose mailboxes hold each view's conversations.
+	viewRoles := map[conversation.View]mailsync.Role{
+		conversation.ViewInbox: mailsync.RoleInbox,
+		conversation.ViewSent:  mailsync.RoleSent,
+		conversation.ViewSpam:  mailsync.RoleJunk,
+		conversation.ViewTrash: mailsync.RoleTrash,
 	}
-	if query.Page < 1 || query.PageSize < 1 {
-		return ErrBadPage
+	var out []Scope
+	for _, place := range places {
+		scope := Scope{Exclude: hidden}
+		switch place.View {
+		case conversation.ViewAll:
+		case conversation.ViewStarred:
+			scope.Flagged = true
+		case "":
+			scope.InConversation = []uuid.UUID{place.Mailbox}
+		default:
+			scope.InConversation = roles[viewRoles[place.View]]
+			if len(scope.InConversation) == 0 {
+				continue
+			}
+		}
+		// Spam and Trash show their messages, which every other place
+		// leaves out; drafts show nowhere.
+		if place.View == conversation.ViewSpam || place.View == conversation.ViewTrash {
+			scope.Exclude = drafts
+		}
+		out = append(out, scope)
 	}
-	if !query.Since.IsZero() && !query.Before.IsZero() && !query.Since.Before(query.Before) {
-		return ErrBadRange
+	return out
+}
+
+// shown reports whether any of places shows message m, as [scopes] tells
+// the index to find it.
+func shown(m Stored, places []conversation.Place) bool {
+	if slices.Contains(m.Roles, mailsync.RoleDrafts) {
+		return false
 	}
-	return nil
+	hidden := slices.Contains(m.Roles, mailsync.RoleJunk) || slices.Contains(m.Roles, mailsync.RoleTrash)
+	for _, place := range places {
+		showsHidden := place.View == conversation.ViewSpam || place.View == conversation.ViewTrash
+		if (showsHidden || !hidden) && m.Conversation.In(place) {
+			return true
+		}
+	}
+	return false
+}
+
+// found returns stored's conversation as a result, through its message,
+// with hit's matches on the text it shows.
+func found(stored Stored, hit Hit) Found {
+	m := stored.Message
+	result := Found{Conversation: stored.Conversation, Message: m, Preview: m.Preview}
+	// The index's subject is storage's unless the message changed since,
+	// and matches in another text would mark the wrong words.
+	if hit.Subject == m.Subject {
+		result.SubjectMatches = within(m.Subject, hit.SubjectMatches)
+	}
+	if matches := within(hit.Excerpt, hit.ExcerptMatches); len(matches) > 0 {
+		result.Preview, result.PreviewMatches = lead(hit.Excerpt, matches)
+	}
+	return result
+}
+
+// within returns the spans that lie inside text and start and end on a
+// character's first byte, so none marks part of a character or past the
+// end, sorted, with overlapping ones merged.
+func within(text string, spans []Span) []Span {
+	var kept []Span
+	for _, s := range spans {
+		end := s.Start + s.Length
+		if s.Start < 0 || s.Length < 1 || end > len(text) {
+			continue
+		}
+		if !utf8.RuneStart(text[s.Start]) || (end < len(text) && !utf8.RuneStart(text[end])) {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	slices.SortFunc(kept, func(a, b Span) int { return a.Start - b.Start })
+	// Marks completed to their word's end can overlap, e.g. in a script
+	// written without spaces.
+	var out []Span
+	for _, s := range kept {
+		if n := len(out); n > 0 && s.Start < out[n-1].Start+out[n-1].Length {
+			out[n-1].Length = max(out[n-1].Length, s.Start+s.Length-out[n-1].Start)
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// lead returns excerpt cut to start at most [leadWords] words before its
+// first match, marked with [ExcerptCut] where cut, and matches moved to
+// count in the cut text. matches is not empty, and sorted.
+func lead(excerpt string, matches []Span) (string, []Span) {
+	cut := matches[0].Start
+	for range leadWords {
+		start := wordBefore(excerpt, cut)
+		if start == cut {
+			break
+		}
+		cut = start
+	}
+	if cut == 0 {
+		return excerpt, matches
+	}
+	shift := len(ExcerptCut) - cut
+	moved := make([]Span, len(matches))
+	for n, m := range matches {
+		moved[n] = Span{Start: m.Start + shift, Length: m.Length}
+	}
+	return ExcerptCut + excerpt[cut:], moved
+}
+
+// wordBefore returns where the word before byte at of text starts, past
+// any space between, or at itself when no word comes before it.
+func wordBefore(text string, at int) int {
+	i := at
+	// 1. Step back over the space before at, so step 2 reads a word.
+	for i > 0 {
+		r, size := utf8.DecodeLastRuneInString(text[:i])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i -= size
+	}
+	if i == 0 {
+		return at
+	}
+	// 2. Step back to the word's first character.
+	for i > 0 {
+		r, size := utf8.DecodeLastRuneInString(text[:i])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i -= size
+	}
+	return i
 }

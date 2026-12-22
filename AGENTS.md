@@ -61,10 +61,11 @@ folder's parts fit together. No tool loads a README by itself.
   carries its `request_id`.
 - Hold a new secret (a password, a token, a key) as `sensitive.Text`
   (`internal/util/sensitive`), and call `Reveal` only where code takes
-  the text itself. The settings' secrets are held so: `server`,
-  `postgres` (the database password), `s3` (the store's secret key),
-  `google` (the OAuth client secret) and `setup` (the setup token, at its
-  one comparison) reveal each where they hand it to the code that uses it.
+  the text itself. The settings' secrets are held so: `postgres` (the
+  database password), `s3` (the store's secret key), `google` (the OAuth
+  client secret), `meilisearch` (the search index's key) and `setup` (the
+  setup token, at its one comparison) reveal each where they hand it to
+  the code that uses it.
 - An area's `New` (`internal/identity`, `internal/mail`) takes each
   dependency as an argument of a type of its own, so a swap does not
   compile; a dependency that would repeat a type gets a named type of

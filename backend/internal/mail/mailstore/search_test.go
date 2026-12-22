@@ -26,19 +26,19 @@ type fakeSearchJobs struct {
 	err error
 }
 
-func (w fakeSearchJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
+func (w fakeSearchJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
 	if w.err != nil {
 		return w.err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_search_jobs (owner, message_id) SELECT $1, unnest($2::uuid[])", owner, ids)
+	_, err := tx.Exec(ctx, "INSERT INTO test_search_jobs (owner, message_id) SELECT $1, unnest($2::uuid[])", owner.Int64(), ids)
 	return err
 }
 
-func (w fakeSearchJobs) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error {
+func (w fakeSearchJobs) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner memberid.ID, accountID int64) error {
 	if w.err != nil {
 		return w.err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_search_account_jobs (owner, account_id) VALUES ($1, $2)", owner, accountID)
+	_, err := tx.Exec(ctx, "INSERT INTO test_search_account_jobs (owner, account_id) VALUES ($1, $2)", owner.Int64(), accountID)
 	return err
 }
 
@@ -252,7 +252,7 @@ func TestIndexSources(t *testing.T) {
 	s.update(t, theirAccount, mailsync.Change{State: running(1), Mailboxes: gmailMailboxes, Saved: []mailsync.Message{syncedMessage("theirs")}})
 	theirs := s.messages(t, theirAccount)["theirs"].ID
 
-	sources, err := s.db.IndexSources(t.Context(), s.member, []uuid.UUID{ids[0], ids[1], saved["archived"].ID, saved["draft"].ID, theirs, uuid.New()})
+	sources, err := s.db.IndexSources(t.Context(), memberid.From(s.member), []uuid.UUID{ids[0], ids[1], saved["archived"].ID, saved["draft"].ID, theirs, uuid.New()})
 	require.NoError(t, err)
 
 	inboxAndReceipts := []uuid.UUID{s.mailboxID(t, s.account, "INBOX"), s.mailboxID(t, s.account, "Label_1")}
@@ -303,18 +303,18 @@ func TestRebuildReads(t *testing.T) {
 
 	users, err := s.db.UserIDs(t.Context())
 	require.NoError(t, err)
-	exists, err := s.db.UserExists(t.Context(), lonely)
+	exists, err := s.db.UserExists(t.Context(), memberid.From(lonely))
 	require.NoError(t, err)
-	missing, err := s.db.UserExists(t.Context(), lonely+1)
+	missing, err := s.db.UserExists(t.Context(), memberid.From(lonely+1))
 	require.NoError(t, err)
-	mine, err := s.db.MessageIDs(t.Context(), s.member)
+	mine, err := s.db.MessageIDs(t.Context(), memberid.From(s.member))
 	require.NoError(t, err)
-	theirIDs, err := s.db.MessageIDs(t.Context(), stranger)
+	theirIDs, err := s.db.MessageIDs(t.Context(), memberid.From(stranger))
 	require.NoError(t, err)
-	none, err := s.db.MessageIDs(t.Context(), lonely)
+	none, err := s.db.MessageIDs(t.Context(), memberid.From(lonely))
 	require.NoError(t, err)
 
-	assert.Subset(t, users, []int64{s.member, stranger, lonely})
+	assert.Subset(t, users, []memberid.ID{memberid.From(s.member), memberid.From(stranger), memberid.From(lonely)})
 	assert.True(t, exists)
 	assert.False(t, missing)
 	assert.ElementsMatch(t, ids, mine)
@@ -343,20 +343,20 @@ func TestSearchReads(t *testing.T) {
 	theirs := s.messages(t, theirAccount)["theirs"].ID
 	receipts := s.mailboxID(t, s.account, "Label_1")
 
-	owns, err := s.db.OwnsAccount(t.Context(), s.member, s.account)
+	owns, err := s.db.OwnsAccount(t.Context(), memberid.From(s.member), s.account)
 	require.NoError(t, err)
-	foreign, err := s.db.OwnsAccount(t.Context(), s.member, theirAccount)
+	foreign, err := s.db.OwnsAccount(t.Context(), memberid.From(s.member), theirAccount)
 	require.NoError(t, err)
-	missing, err := s.db.OwnsAccount(t.Context(), s.member, theirAccount+1000)
+	missing, err := s.db.OwnsAccount(t.Context(), memberid.From(s.member), theirAccount+1000)
 	require.NoError(t, err)
-	roles, err := s.db.RoleMailboxes(t.Context(), s.member)
+	roles, err := s.db.RoleMailboxes(t.Context(), memberid.From(s.member))
 	require.NoError(t, err)
-	labels, err := s.db.LabelIDs(t.Context(), s.member, []uuid.UUID{
+	labels, err := s.db.LabelIDs(t.Context(), memberid.From(s.member), []uuid.UUID{
 		receipts, s.mailboxID(t, s.account, "CATEGORY_SOCIAL"), s.mailboxID(t, s.account, "INBOX"),
 		s.mailboxID(t, theirAccount, "Label_1"), uuid.New(),
 	})
 	require.NoError(t, err)
-	found, err := s.db.FoundMessages(t.Context(), s.member, []uuid.UUID{
+	found, err := s.db.FoundMessages(t.Context(), memberid.From(s.member), []uuid.UUID{
 		saved["shown"].ID, saved["spam"].ID, saved["draft"].ID, theirs, uuid.New(),
 	})
 	require.NoError(t, err)
@@ -399,4 +399,51 @@ func TestSearchReads(t *testing.T) {
 	assert.True(t, spamFound.Conversation.InSpam)
 	assert.False(t, spamFound.Conversation.InInbox)
 	assert.False(t, spamFound.Conversation.InAllMail)
+}
+
+// A stored address list that is none fails the read, rather than give a
+// message without its senders or recipients.
+func TestSearchReadsBadAddresses(t *testing.T) {
+	for _, column := range []string{"from_addresses", "to_addresses", "cc_addresses"} {
+		t.Run(column, func(t *testing.T) {
+			// Given a message whose list holds a number.
+			s := newMessagePartsTest(t)
+			ids := s.save(t, "m1")
+			_, err := s.conn.Exec(t.Context(), "UPDATE messages SET "+column+" = '[1]' WHERE id = $1", ids[0])
+			require.NoError(t, err)
+
+			// When it is read to index, and as a search's result, which shows
+			// its senders.
+			_, sourceErr := s.db.IndexSources(t.Context(), memberid.From(s.member), ids)
+			_, foundErr := s.db.FoundMessages(t.Context(), memberid.From(s.member), ids)
+
+			// Then each read that needs the list fails.
+			require.ErrorContains(t, sourceErr, "decode addresses")
+			if column == "from_addresses" {
+				require.ErrorContains(t, foundErr, "decode addresses")
+				return
+			}
+			require.NoError(t, foundErr)
+		})
+	}
+}
+
+// A sync write whose search job cannot name the account's member saves
+// nothing.
+func TestSyncedMailSearchNoOwner(t *testing.T) {
+	// Given storage that cannot read whose account it is.
+	s := newMessagePartsTest(t)
+	_, err := s.conn.Exec(t.Context(), "ALTER TABLE connected_accounts RENAME COLUMN user_id TO gone")
+	require.NoError(t, err)
+
+	// When a sync saves a message.
+	_, err = s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
+		return mailsync.Change{State: running(1), Mailboxes: gmailMailboxes, Saved: []mailsync.Message{syncedMessage("m1")}}, nil
+	})
+
+	// Then the write fails there, and the message is not saved.
+	require.ErrorContains(t, err, "read account owner")
+	var saved int
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM messages WHERE provider_message_id = 'm1'").Scan(&saved))
+	assert.Zero(t, saved)
 }

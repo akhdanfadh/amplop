@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/mail/search"
 	"amplop/internal/server/servertest"
 )
 
@@ -495,4 +496,22 @@ func TestRetryAfterDocumented(t *testing.T) {
 	}
 	assert.Positive(t, counts[http.StatusServiceUnavailable], "no operation documents a 503")
 	assert.Equal(t, 21, counts[http.StatusTooManyRequests], "setup, sign-in, code sign-in, two-factor start, its code check, showing waiting codes, backup codes, turn-off, verification links, redeem, both registration writes, both password reset writes, both Gmail connection starts, the three sends, an account's sync, and search")
+}
+
+// The page and total limits of Search Conversations are the most matches a
+// search counts ([search.MaxTotal]): a page past them would hold nothing.
+func TestSearchConversationsBounds(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	page := spec.Paths.Value("/conversations/search").Get.Parameters.GetByInAndName("query", "page")
+	require.NotNil(t, page)
+	results := spec.Components.Schemas["ConversationSearchPage"]
+	require.NotNil(t, results)
+	total := results.Value.Properties["total"]
+	require.NotNil(t, total)
+
+	require.NotNil(t, page.Schema.Value.Max)
+	assert.InDelta(t, float64(search.MaxTotal), *page.Schema.Value.Max, 0)
+	require.NotNil(t, total.Value.Max)
+	assert.InDelta(t, float64(search.MaxTotal), *total.Value.Max, 0)
 }

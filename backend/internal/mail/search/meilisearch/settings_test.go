@@ -5,10 +5,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/memberid"
 )
 
 // [Index.Prepare] applies the index's settings to a member's index that lacks
-// them, and applying them again changes nothing.
+// them, and applying them again changes nothing. It keeps the documents.
 func TestPrepare(t *testing.T) {
 	// Given a member's index that Meilisearch created bare.
 	index := newIndex(t)
@@ -18,8 +20,10 @@ func TestPrepare(t *testing.T) {
 	require.NoError(t, index.Prepare(t.Context()))
 	require.NoError(t, index.Prepare(t.Context()))
 
-	// Then the index has them.
+	// Then the index has them, and still the document.
 	assertSettings(t, index, owner)
+	var kept map[string]any
+	require.NoError(t, member(index, owner).GetDocument(t.Context(), "m1", nil, &kept))
 }
 
 // [Index.Prepare] reaches every member's index, past the first page of
@@ -27,7 +31,7 @@ func TestPrepare(t *testing.T) {
 func TestPrepareEveryMember(t *testing.T) {
 	index := newIndex(t)
 	index.listLimit = 2
-	owners := []int64{1, 2, 3}
+	owners := []memberid.ID{memberid.From(1), memberid.From(2), memberid.From(3)}
 	for _, o := range owners {
 		seed(t, index, o, map[string]any{"id": "m1"})
 	}
@@ -60,7 +64,7 @@ func TestPrepareFailedTask(t *testing.T) {
 // they list the server's indexes: every index would count as a member's,
 // another application's too.
 func TestNoPrefix(t *testing.T) {
-	index := New(address, masterKey, "")
+	index := New(Settings{URL: address, Key: masterKey})
 
 	prepareErr := index.Prepare(t.Context())
 	_, ownersErr := index.Owners(t.Context())

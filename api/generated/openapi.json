@@ -5054,7 +5054,7 @@
     },
     "/conversations/search": {
       "get": {
-        "description": "Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.",
+        "description": "Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. has=attachment finds only messages whose content amplop has fetched: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have 2 searches running at once.",
         "operationId": "searchConversations",
         "parameters": [
           {
@@ -5082,12 +5082,12 @@
             }
           },
           {
-            "description": "Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each, up to 20. Left out, all: every conversation but those only in Spam or Trash.",
+            "description": "Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each. Left out, all: every conversation but those only in Spam or Trash.",
             "explode": true,
             "in": "query",
             "name": "place",
             "schema": {
-              "description": "Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each, up to 20. Left out, all: every conversation but those only in Spam or Trash.",
+              "description": "Where to search: a view, inbox, starred, sent, all, spam, or trash, or the id of one of the account's labels from List Places, each as List Conversations reads it. A conversation in any of them matches. Repeat it for each. Left out, all: every conversation but those only in Spam or Trash.",
               "items": {
                 "type": "string"
               },
@@ -5096,12 +5096,12 @@
             }
           },
           {
-            "description": "Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each, up to 10.",
+            "description": "Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each.",
             "explode": true,
             "in": "query",
             "name": "from",
             "schema": {
-              "description": "Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each, up to 10.",
+              "description": "Senders, by email address, as a message's from lists them: a message from any of them matches, ignoring case. Repeat it for each.",
               "items": {
                 "format": "idn-email",
                 "maxLength": 254,
@@ -5134,12 +5134,12 @@
             }
           },
           {
-            "description": "attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text. Only messages whose content amplop has fetched can match: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened.",
+            "description": "attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text.",
             "explode": false,
             "in": "query",
             "name": "has",
             "schema": {
-              "description": "attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text. Only messages whose content amplop has fetched can match: most mail of the last 90 days outside Spam and Trash, a while after it arrives, and any message opened.",
+              "description": "attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text.",
               "enum": [
                 "attachment"
               ],

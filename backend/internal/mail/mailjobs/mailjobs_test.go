@@ -50,8 +50,5 @@ func TestListenedQueues(t *testing.T) {
 	withoutGmail := listened(Services{Accounts: noGmail, OutgoingMessages: outgoingmessage.New(nil, noGmail, noClient, microtime.Now)})
 	assert.NotContains(t, withoutGmail, googleQueue)
 	assert.NotContains(t, withoutGmail, googleSendQueue)
-	assert.Equal(t, []string{searchQueue}, listened(Services{SearchIndex: &fakeSearch{}}))
-	assert.Equal(t, []string{searchRebuildQueue}, listened(Services{SearchRebuild: &fakeRebuild{}}))
-	assert.Equal(t, []string{searchQueue, searchRebuildQueue},
-		listened(Services{SearchIndex: &fakeSearch{}, SearchRebuild: &fakeRebuild{}}))
+	assert.ElementsMatch(t, []string{searchQueue, searchRebuildQueue}, listened(searchServices(t, url, &scriptedIndex{})))
 }

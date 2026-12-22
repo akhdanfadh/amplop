@@ -8,7 +8,7 @@ import (
 
 // The contract allows a null failure, which every healthy account sends.
 func TestAccountSyncSchema(t *testing.T) {
-	doc := document(t, newAPI(discard, nil, Services{}))
+	doc := document(t, newAPI())
 
 	failure := doc.Components.Schemas.Map()["AccountSync"].Properties["failure"]
 
@@ -17,7 +17,7 @@ func TestAccountSyncSchema(t *testing.T) {
 
 // The contract lists every action a listed account can allow.
 func TestListedAccountSchema(t *testing.T) {
-	doc := document(t, newAPI(discard, nil, Services{}))
+	doc := document(t, newAPI())
 
 	actions := doc.Components.Schemas.Map()["ListedAccount"].Properties["allowedActions"]
 

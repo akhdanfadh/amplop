@@ -15,10 +15,14 @@ import (
 	"amplop/internal/util/microtime"
 )
 
-// jobsWait bounds [Deployment.WaitForJobs]. With [testJobs]' waits a job
-// ends in well under a second; the bound decides how long a stuck one
-// takes to fail its test.
+// jobsWait is how long [Deployment.WaitForJobs] waits without a job run
+// ending. With [testJobs]' waits a run ends in well under a second, more
+// under a full test run; the limit decides how long a stuck one takes to
+// fail its test.
 const jobsWait = 10 * time.Second
+
+// jobsLook is how long [waitForJobs] sleeps between two looks at the runs.
+const jobsLook = 20 * time.Millisecond
 
 // Job states in DBOS's tables.
 var (
@@ -27,8 +31,8 @@ var (
 )
 
 // WaitForJobs waits until no job run on the test's database is unfinished,
-// including the runs that other runs start, and fails the test if one is
-// still unfinished after jobsWait, naming it. A copy that runs jobs must
+// including the runs that other runs start, and fails the test if none
+// ends for jobsWait, naming the unfinished ones. A copy that runs jobs must
 // be running ([Worker] or [All]). It also fails the test if a run ended in
 // error, unless its workflow is one of expectedFailures, e.g.
 // "amplop.password-reset-link"; a failed run is reported once, here or
@@ -108,40 +112,44 @@ func dbosShutdown(client *dbosutil.Client) {
 	_ = client.Close()
 }
 
-// waitForJobs waits through client until no job run is unfinished, and
-// returns an error naming those still unfinished after wait, or DBOS's
-// error.
+// waitForJobs waits through client until no job run is unfinished. When no
+// run has ended for wait, it returns an error naming the unfinished ones. It
+// returns DBOS's error if it cannot read the runs.
+//
+// DESIGN: the limit starts again with each run that ends, since a member's
+// runs, e.g. of search, go one after another: a long queue on a slow machine
+// takes more than any one limit, and still moves. A run that starts or is
+// queued does not restart it, or runs that only start others would hold the
+// test for good.
 func waitForJobs(client dbos.Client, wait time.Duration) error {
-	deadline := microtime.Now().Add(wait)
+	ended, deadline := 0, microtime.Now().Add(wait)
 	for {
-		runs, err := dbos.ListWorkflows(client, dbos.WithFilterStatus(unfinished...), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
+		// All runs, not the unfinished alone: one that was queued and ended
+		// since the last look counts too.
+		runs, err := dbos.ListWorkflows(client, dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
 		if err != nil {
 			return err
 		}
-		if len(runs) == 0 {
+		var left []dbos.WorkflowStatus
+		for _, run := range runs {
+			if slices.Contains(unfinished, run.Status) {
+				left = append(left, run)
+			}
+		}
+		if len(left) == 0 {
 			return nil
 		}
-		left := time.Until(deadline)
-		if left <= 0 {
-			stuck := make([]string, 0, len(runs))
-			for _, run := range runs {
+		if n := len(runs) - len(left); n > ended {
+			ended, deadline = n, microtime.Now().Add(wait)
+		}
+
+		if time.Until(deadline) <= 0 {
+			stuck := make([]string, 0, len(left))
+			for _, run := range left {
 				stuck = append(stuck, fmt.Sprintf("%s of %s (%s)", run.ID, run.Name, run.Status))
 			}
-			return fmt.Errorf("job runs still unfinished after %s: %s", wait, strings.Join(stuck, ", "))
+			return fmt.Errorf("no job run ended for %s, with these unfinished: %s", wait, strings.Join(stuck, ", "))
 		}
-		// A run's result comes at its end, error or not; the list above,
-		// read again, says whether it started others.
-		for _, run := range runs {
-			// GetResult reads a timeout of 0 or less as no timeout at all.
-			remaining := time.Until(deadline)
-			if remaining <= 0 {
-				break
-			}
-			handle, err := dbos.RetrieveWorkflow[any](client, run.ID)
-			if err != nil {
-				return err
-			}
-			_, _ = handle.GetResult(dbos.WithHandleTimeout(remaining), dbos.WithHandlePollingInterval(10*time.Millisecond))
-		}
+		time.Sleep(jobsLook)
 	}
 }

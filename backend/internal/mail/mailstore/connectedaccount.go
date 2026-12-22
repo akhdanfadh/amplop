@@ -185,7 +185,7 @@ func (db *DB) DeleteConnectedAccount(ctx context.Context, userID memberid.ID, ac
 		if err := db.jobs.EnqueueAccountContentDeletion(ctx, tx, row.ID); err != nil {
 			return fmt.Errorf("save account content deletion: %w", err)
 		}
-		if err := db.jobs.EnqueueSearchAccountRemoval(ctx, tx, row.UserID, row.ID); err != nil {
+		if err := db.jobs.EnqueueSearchAccountRemoval(ctx, tx, memberid.From(row.UserID), row.ID); err != nil {
 			return fmt.Errorf("save search account removal: %w", err)
 		}
 		deleted = storedAccountFromRow(sqlc.ListConnectedAccountsRow(row))

@@ -2,6 +2,7 @@ package mailjobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // The search index's workflows' names in DBOS's tables, where enqueued
@@ -20,6 +22,16 @@ import (
 const (
 	searchIndexingWorkflow       = "amplop.search-indexing"
 	searchAccountRemovalWorkflow = "amplop.search-account-removal"
+)
+
+// The search index's jobs' step names, which DBOS records for each run. A
+// run an older release left unfinished resumes on this one only while they
+// stay the same (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	indexMessagesStep = "index messages"
+	removeAccountStep = "remove account"
+	listOwnersStep    = "list owners"
+	rebuildMemberStep = "rebuild member"
 )
 
 // SearchIndexingInput is the search indexing workflow's input: the
@@ -37,42 +49,18 @@ type SearchAccountRemovalInput struct {
 	AccountID   int64
 }
 
-// searchIndex keeps members' search indexes in step with their mail,
-// e.g. [search.Indexer].
-type searchIndex interface {
-	Index(ctx context.Context, owner int64, ids []uuid.UUID) error
-	RemoveAccount(ctx context.Context, owner, accountID int64) error
-}
-
 // searchPartition returns the partition of [searchQueue] that owner's runs
 // share, so they run one at a time.
-func searchPartition(owner int64) string {
-	return strconv.FormatInt(owner, 10)
-}
-
-// registerSearch registers the workflows that write to index, or nothing
-// when index is nil.
-func registerSearch(w *dbosutil.Worker, index searchIndex, retries dbosutil.Retries, logger *slog.Logger) error {
-	if index == nil {
-		return nil
-	}
-	indexing := func(ctx dbos.Context, input SearchIndexingInput) (int, error) {
-		return runSearchIndexing(ctx, index, input, retries, logger)
-	}
-	dbos.RegisterWorkflow(w.Context(), indexing, dbos.WithWorkflowName(searchIndexingWorkflow))
-	removal := func(ctx dbos.Context, input SearchAccountRemovalInput) (struct{}, error) {
-		return struct{}{}, runSearchAccountRemoval(ctx, index, input, retries, logger)
-	}
-	dbos.RegisterWorkflow(w.Context(), removal, dbos.WithWorkflowName(searchAccountRemovalWorkflow))
-	return w.Listen(searchQueue)
+func searchPartition(owner memberid.ID) string {
+	return strconv.FormatInt(owner.Int64(), 10)
 }
 
 // runSearchIndexing brings input's messages up to date in the index, one step
 // per batch of [search.BatchSize] retried as retries says, and returns how
-// many it took. When the index keeps failing past the retries, it logs to
-// logger and returns the index's error; the messages are then out of date in
+// many it took. When a step keeps failing past the retries, it logs to
+// logger and returns the step's error; the messages are then out of date in
 // the index until they change again or the index is rebuilt.
-func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexingInput, retries dbosutil.Retries, logger *slog.Logger) (int, error) {
+func runSearchIndexing(ctx dbos.Context, searches *search.Service, input SearchIndexingInput, retries dbosutil.Retries, logger *slog.Logger) (int, error) {
 	ids := input.MessageIDs
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), search.BatchSize)]
@@ -80,8 +68,8 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 		// Indexing is repeat-safe: it writes what PostgreSQL holds when it
 		// runs, so a repeat writes the same or newer.
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-			return struct{}{}, index.Index(stepCtx, input.OwnerUserID, batch)
-		}, append(retries.Options(), dbos.WithStepName("index messages"))...)
+			return struct{}{}, searches.IndexMessages(stepCtx, memberid.From(input.OwnerUserID), batch)
+		}, append(retries.Options(), dbos.WithStepName(indexMessagesStep))...)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.WarnContext(ctx, "search indexing failed", "user_id", input.OwnerUserID, "err", err)
@@ -94,14 +82,14 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 
 // runSearchAccountRemoval removes input's account from the index, retrying as
 // retries says. When the index keeps failing past the retries, it logs to
-// logger and returns the index's error; the account's messages then stay
-// found until the index is rebuilt, though they no longer open.
-func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAccountRemovalInput, retries dbosutil.Retries, logger *slog.Logger) error {
+// logger and returns the index's error; a search's total then still counts
+// the account's messages, though it shows none, until the index is rebuilt.
+func runSearchAccountRemoval(ctx dbos.Context, searches *search.Service, input SearchAccountRemovalInput, retries dbosutil.Retries, logger *slog.Logger) error {
 	// Removing is repeat-safe: an account with no documents left removes
 	// nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-		return struct{}{}, index.RemoveAccount(stepCtx, input.OwnerUserID, input.AccountID)
-	}, append(retries.Options(), dbos.WithStepName("remove account"))...)
+		return struct{}{}, searches.RemoveAccount(stepCtx, memberid.From(input.OwnerUserID), input.AccountID)
+	}, append(retries.Options(), dbos.WithStepName(removeAccountStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search account removal failed", "user_id", input.OwnerUserID, "account_id", input.AccountID, "err", err)
 	}
@@ -149,17 +137,11 @@ type SearchRebuildOutput struct {
 	Removed   int
 }
 
-// searchRebuild rebuilds members' search indexes from what storage holds,
-// e.g. [search.Rebuild].
-type searchRebuild interface {
-	Owners(ctx context.Context) ([]int64, error)
-	Owner(ctx context.Context, owner int64) (search.Rebuilt, error)
-}
-
-// registerSearchRebuild registers the workflows that rebuild members'
-// search indexes, and schedules the rebuild of every member nightly; with
-// rebuild nil it deletes the schedule instead, which an earlier start may
-// have saved. It returns DBOS's error saving or deleting the schedule.
+// registerSearch registers the workflows that write to the search index and
+// rebuild it, takes runs from both search queues, and schedules the rebuild
+// of every member nightly; with searches nil it does nothing. It returns,
+// joined, the kit's errors listening to the queues and the error saving the
+// schedule.
 //
 // DESIGN: The nightly run tries to repair what live indexing cannot see went
 // wrong, e.g. its runs that gave up while Meilisearch was down. DBOS does not
@@ -167,45 +149,71 @@ type searchRebuild interface {
 // the repair to a later one. It rewrites every message each night, which a
 // small install's mail makes cheap; at a larger scale, compare first, e.g.
 // counts, and rebuild only the members that differ.
-func registerSearchRebuild(w *dbosutil.Worker, rebuild searchRebuild, retries dbosutil.Retries, logger *slog.Logger) error {
-	if rebuild == nil {
-		return w.RemoveSchedule(searchRebuildSchedule)
+func registerSearch(w *dbosutil.Worker, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) error {
+	if searches == nil {
+		return nil
 	}
+	indexing := func(ctx dbos.Context, input SearchIndexingInput) (int, error) {
+		return runSearchIndexing(ctx, searches, input, retries, logger)
+	}
+	dbos.RegisterWorkflow(w.Context(), indexing, dbos.WithWorkflowName(searchIndexingWorkflow))
+	removal := func(ctx dbos.Context, input SearchAccountRemovalInput) (struct{}, error) {
+		return struct{}{}, runSearchAccountRemoval(ctx, searches, input, retries, logger)
+	}
+	dbos.RegisterWorkflow(w.Context(), removal, dbos.WithWorkflowName(searchAccountRemovalWorkflow))
 	member := func(ctx dbos.Context, input searchMemberRebuildInput) (search.Rebuilt, error) {
-		return runSearchMemberRebuild(ctx, rebuild, input, retries, logger)
+		return runSearchMemberRebuild(ctx, searches, input, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), member, dbos.WithWorkflowName(searchMemberRebuildWorkflow))
 	all := func(ctx dbos.Context, _ struct{}) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, rebuild, retries, logger)
+		return runSearchRebuild(ctx, searches, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), all, dbos.WithWorkflowName(searchRebuildWorkflow))
-	if err := w.Listen(searchRebuildQueue); err != nil {
-		return err
-	}
 	scheduled := func(ctx dbos.Context, _ dbos.ScheduledWorkflowInput) (SearchRebuildOutput, error) {
-		return runSearchRebuild(ctx, rebuild, retries, logger)
+		return runSearchRebuild(ctx, searches, retries, logger)
 	}
 	dbos.RegisterWorkflow(w.Context(), scheduled, dbos.WithWorkflowName(searchRebuildScheduleWorkflow))
 
-	return w.AddSchedule(searchRebuildScheduleSpec)
+	// All three, whatever one returns: a worker with an error here does not
+	// start, so a schedule saved beside it changes nothing.
+	return errors.Join(w.Listen(searchQueue), w.Listen(searchRebuildQueue), w.AddSchedule(searchRebuildScheduleSpec))
 }
 
-// runSearchRebuild rebuilds every member's index: it lists the owners rebuild
-// covers, retrying as retries says, enqueues each one's rebuild in their
+// runSearchRebuild rebuilds every member's index: it lists the owners a
+// rebuild covers, retrying as retries says, enqueues each one's rebuild in their
 // partition of [searchQueue], and waits for all of them. It returns what they
-// did, and an error naming the members whose rebuild failed, once every one
-// ended.
+// did. When it cannot list the owners or enqueue a member's rebuild, it
+// returns that error at once; when members' rebuilds failed, it returns an
+// error naming them, once every one ended. It logs either to logger, unless
+// the worker is stopping.
 //
 // DESIGN: It runs outside every member's partition, so it can wait for
 // the members' runs, which wait their turn behind the members' live
 // indexing.
-func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
+func runSearchRebuild(ctx dbos.Context, searches *search.Service, retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
+	// giveUp logs err, unless the worker is stopping and the run resumes later.
+	giveUp := func(err error) (SearchRebuildOutput, error) {
+		if ctx.Err() == nil {
+			logger.WarnContext(ctx, "search rebuild failed", "err", err)
+		}
+		return SearchRebuildOutput{}, err
+	}
+
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
-		return rebuild.Owners(stepCtx)
-	}, append(retries.Options(), dbos.WithStepName("list owners"))...)
+		ids, err := searches.OwnersToRebuild(stepCtx)
+		if err != nil {
+			return nil, err
+		}
+		// Numbers, as DBOS saves them: an ID refuses JSON.
+		saved := make([]int64, len(ids))
+		for n, id := range ids {
+			saved[n] = id.Int64()
+		}
+		return saved, nil
+	}, append(retries.Options(), dbos.WithStepName(listOwnersStep))...)
 	if err != nil {
-		return SearchRebuildOutput{}, err
+		return giveUp(err)
 	}
 
 	// 2. Enqueue each, which DBOS records as a step of this run, so a
@@ -213,10 +221,10 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 	handles := make([]dbos.WorkflowHandle[search.Rebuilt], len(owners))
 	for n, owner := range owners {
 		handles[n], err = dbos.Enqueue[search.Rebuilt](ctx, searchQueue, searchMemberRebuildWorkflow, searchMemberRebuildInput{OwnerUserID: owner},
-			dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)),
+			dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))),
 		)
 		if err != nil {
-			return SearchRebuildOutput{}, err
+			return giveUp(err)
 		}
 	}
 
@@ -227,7 +235,9 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 	for n, handle := range handles {
 		rebuilt, err := handle.GetResult()
 		if ctx.Err() != nil {
-			// Stopping: the run stays pending and resumes its wait.
+			// Stopping: DBOS keeps the run pending whatever it returns, and it
+			// resumes its wait later. Going on would log the members it still
+			// waits for as failed.
 			return SearchRebuildOutput{}, ctx.Err()
 		}
 		if err != nil {
@@ -252,7 +262,7 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 // says, and returns what it did. When the rebuild keeps failing past the
 // retries, it logs to logger and returns the error; the member's index then
 // stays as it was, partly rebuilt, until another rebuild.
-func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searchMemberRebuildInput, retries dbosutil.Retries, logger *slog.Logger) (search.Rebuilt, error) {
+func runSearchMemberRebuild(ctx dbos.Context, searches *search.Service, input searchMemberRebuildInput, retries dbosutil.Retries, logger *slog.Logger) (search.Rebuilt, error) {
 	// One step for the whole member, not one per batch: a step DBOS
 	// recorded is skipped when the run resumes, though the index it wrote
 	// to may since have been replaced, e.g. by a new, empty Meilisearch.
@@ -261,8 +271,8 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 	// so: an index replaced after it needs a new rebuild, which upgrade.sh
 	// and the restore steps run.
 	rebuilt, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (search.Rebuilt, error) {
-		return rebuild.Owner(stepCtx, input.OwnerUserID)
-	}, append(retries.Options(), dbos.WithStepName("rebuild member"))...)
+		return searches.RebuildOwner(stepCtx, memberid.From(input.OwnerUserID))
+	}, append(retries.Options(), dbos.WithStepName(rebuildMemberStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search member rebuild failed", "user_id", input.OwnerUserID, "err", err)
 	}
@@ -274,8 +284,8 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 // partition, so it commits or rolls back with tx. Cancelling ctx stops its
 // statements. It returns DBOS's error, after which tx is aborted and must
 // roll back.
-func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
-	input := SearchIndexingInput{OwnerUserID: owner, MessageIDs: ids}
+func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
+	input := SearchIndexingInput{OwnerUserID: owner.Int64(), MessageIDs: ids}
 	_, err := dbos.Enqueue[int](c.client.DBOS(), searchQueue, searchIndexingWorkflow, input,
 		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err
@@ -286,8 +296,8 @@ func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int
 // owner's partition, so it commits or rolls back with tx. Cancelling ctx
 // stops its statements. It returns DBOS's error, after which tx is aborted
 // and must roll back.
-func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error {
-	input := SearchAccountRemovalInput{OwnerUserID: owner, AccountID: accountID}
+func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner memberid.ID, accountID int64) error {
+	input := SearchAccountRemovalInput{OwnerUserID: owner.Int64(), AccountID: accountID}
 	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), searchQueue, searchAccountRemovalWorkflow, input,
 		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err
@@ -303,10 +313,7 @@ func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, own
 func (c *Client) RebuildSearch(ctx context.Context, timeout time.Duration) (SearchRebuildOutput, error) {
 	// Every step runs with a copy of DBOS's context that timeout and ctx's
 	// end cancel, as in SyncScheduleSucceeded.
-	scoped, release, err := c.client.Scoped(ctx, timeout)
-	if err != nil {
-		return SearchRebuildOutput{}, err
-	}
+	scoped, release := c.client.Scoped(ctx, timeout)
 	defer release()
 
 	// 1. Queue the rebuild in a transaction of the client's own, which

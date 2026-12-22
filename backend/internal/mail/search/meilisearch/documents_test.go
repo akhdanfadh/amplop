@@ -21,7 +21,6 @@ func TestUpsertFields(t *testing.T) {
 	inbox, label := uuid.New(), uuid.New()
 	d := search.Document{
 		ID:                 uuid.New(),
-		OwnerUserID:        owner,
 		ConnectedAccountID: account,
 		ThreadID:           "19a0c3f2e1d4b5a6",
 		InternalDate:       time.Date(2026, 11, 7, 9, 0, 0, 250_000_000, time.UTC),
@@ -39,7 +38,7 @@ func TestUpsertFields(t *testing.T) {
 		ConversationFlagged:    true,
 	}
 
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{d}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{d}))
 	var stored map[string]any
 	require.NoError(t, member(index, owner).GetDocument(t.Context(), d.ID.String(), nil, &stored))
 
@@ -73,7 +72,7 @@ func TestUpsertReplaces(t *testing.T) {
 	seed(t, index, owner, map[string]any{"id": d.ID.String(), "owner_user_id": "1", "stale": "left over"})
 
 	// When the message is upserted.
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{d}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{d}))
 	var stored map[string]any
 	require.NoError(t, member(index, owner).GetDocument(t.Context(), d.ID.String(), nil, &stored))
 
@@ -85,7 +84,7 @@ func TestUpsertReplaces(t *testing.T) {
 func TestUpsertCreates(t *testing.T) {
 	index := newIndex(t)
 
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{message("Invoice")}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{message("Invoice")}))
 
 	assertSettings(t, index, owner)
 }
@@ -103,7 +102,7 @@ func TestUpsertSettingsFirst(t *testing.T) {
 		}
 	})
 
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{message("Invoice")}))
+	require.NoError(t, index.Upsert(t.Context(), owner, []search.Document{message("Invoice")}))
 
 	assert.Equal(t, []string{"PATCH /settings", "POST /documents"}, asked)
 }

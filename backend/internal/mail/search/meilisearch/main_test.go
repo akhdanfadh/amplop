@@ -23,10 +23,15 @@ import (
 
 	"amplop/internal/mail/search"
 	"amplop/internal/testkit/deployimage"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // Where the package's Meilisearch answers, and its master key.
-var address, masterKey string
+var (
+	address   string
+	masterKey sensitive.Text
+)
 
 // TestMain starts one Meilisearch container for the package, in the image
 // deploy/compose.yaml runs. Docker must be running; without it the tests
@@ -38,8 +43,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	masterKey = rand.Text()
-	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(masterKey))
+	key := rand.Text()
+	masterKey = sensitive.NewText(key)
+	container, err := tcmeilisearch.Run(ctx, image, tcmeilisearch.WithMasterKey(key))
 	if err != nil {
 		log.Fatalf("start Meilisearch (is Docker running?): %v", err)
 	}
@@ -62,7 +68,7 @@ func TestMain(m *testing.M) {
 func newIndex(t *testing.T) *Index {
 	t.Helper()
 
-	index := New(address, masterKey, newPrefix())
+	index := New(Settings{URL: address, Key: masterKey, IndexPrefix: newPrefix()})
 	require.NoError(t, index.Prepare(t.Context()))
 	return index
 }
@@ -74,13 +80,13 @@ func newPrefix() string {
 
 // member returns the client for owner's Meilisearch index, to read or
 // write it around [Index].
-func member(index *Index, owner int64) meili.IndexManager {
+func member(index *Index, owner memberid.ID) meili.IndexManager {
 	return index.client.Index(index.uid(owner))
 }
 
 // seed adds documents to owner's Meilisearch index around [Index], which
 // creates the index bare if it is missing, failing the test on an error.
-func seed(t *testing.T, index *Index, owner int64, documents ...map[string]any) {
+func seed(t *testing.T, index *Index, owner memberid.ID, documents ...map[string]any) {
 	t.Helper()
 	key := fieldID
 	task, err := member(index, owner).AddDocuments(t.Context(), documents, &meili.DocumentOptions{PrimaryKey: &key})
@@ -140,13 +146,13 @@ func scripted(answers *script) *Index {
 	// A name in .invalid, which RFC 2606 keeps from ever resolving: no
 	// request leaves the script.
 	const placeholder = "http://meilisearch.invalid"
-	index := New(placeholder, masterKey, newPrefix())
+	index := New(Settings{URL: placeholder, Key: masterKey, IndexPrefix: newPrefix()})
 	index.client = meili.New(placeholder, append(clientOptions(masterKey), meili.WithCustomClient(&http.Client{Transport: answers}))...)
 	return index
 }
 
 // assertSettings checks that owner's index has the expected settings.
-func assertSettings(t *testing.T, index *Index, owner int64) {
+func assertSettings(t *testing.T, index *Index, owner memberid.ID) {
 	t.Helper()
 	settings, err := member(index, owner).GetSettings(t.Context())
 	require.NoError(t, err)
@@ -164,14 +170,13 @@ func assertSettings(t *testing.T, index *Index, owner int64) {
 	assert.Equal(t, meili.MinWordSizeForTypos{OneTypo: 5, TwoTypos: 9}, settings.TypoTolerance.MinWordSizeForTypos)
 }
 
-// message returns a document of owner's in account with subject, a new
-// ID, and a thread of its own.
+// message returns a document in account with subject, a new ID, and a thread
+// of its own.
 func message(subject string) search.Document {
 	id := uuid.New()
 	return search.Document{
 		ID:                 id,
 		ThreadID:           "thread-" + id.String(),
-		OwnerUserID:        owner,
 		ConnectedAccountID: account,
 		InternalDate:       time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC),
 		Subject:            subject,

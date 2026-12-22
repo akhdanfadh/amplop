@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search"
-	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -28,13 +28,13 @@ func TestOwnIndexesAndBucket(t *testing.T) {
 		for _, err := range store.ListOlder(t.Context(), microtime.Now()) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
-		index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)
-		require.NoError(t, index.Upsert(t.Context(), []search.Document{{OwnerUserID: 1}}))
+		index := searchIndex(api)
+		require.NoError(t, index.Upsert(t.Context(), memberid.From(1), []search.Document{{}}))
 		owners, err := index.Owners(t.Context())
 		require.NoError(t, err)
-		require.Equal(t, []int64{1}, owners)
+		require.Equal(t, []memberid.ID{memberid.From(1)}, owners)
 	})
-	index := meilisearch.New(api.Config.Search.URL, api.Config.Search.Key.Reveal(), api.Config.Search.IndexPrefix)
+	index := searchIndex(api)
 	owners, err := index.Owners(t.Context())
 	require.NoError(t, err)
 
