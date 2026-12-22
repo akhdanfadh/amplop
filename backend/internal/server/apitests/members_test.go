@@ -131,9 +131,8 @@ func TestMembersDeactivate(t *testing.T) {
 
 	// Given a member with an authenticator, unfinished sign-ins and emailed
 	// links for every account, and as many wrong passwords as one email may
-	// have from one client (session's pairLimit).
+	// have from one client.
 	saveSignInRows(t, deployment)
-	const pairFailures = 5
 	for range pairFailures {
 		status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, "a wrong password")
 		require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)

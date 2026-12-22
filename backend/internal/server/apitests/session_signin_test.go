@@ -1,0 +1,1160 @@
+package apitests
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"amplop/internal/identity/session"
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/server/servertest"
+)
+
+// The answers a sign-in step refuses with.
+const (
+	invalidCredentialsType = "/api/v0/problems/invalid-credentials"
+	accountDeactivatedType = "/api/v0/problems/account-deactivated"
+	signInThrottledType    = "/api/v0/problems/sign-in-throttled"
+	challengeInvalidType   = "/api/v0/problems/sign-in-challenge-invalid"
+	invalidSignInCodeType  = "/api/v0/problems/invalid-sign-in-code"
+	codeThrottledType      = "/api/v0/problems/totp-throttled"
+)
+
+// pairFailures is how many failed sign-ins one email may have from one
+// client: session's pairLimit.
+const pairFailures = 5
+
+// The bodies of a sign-in that is done, and of one that asks for a code.
+const (
+	signInCompleteBody = `{"data":{"step":"complete"}}`
+	signInCodeBody     = `{"data":{"step":"totp"}}`
+)
+
+// A sign-in without two-factor authentication is complete: it gives the
+// browser a session cookie that lives as long as the saved session, keeps
+// where the session was started from, and deletes the member's expired
+// sessions and challenges. Only its own attempt is given back.
+func TestSessionSignIn(t *testing.T) {
+	t.Parallel()
+	// Given a member with a live session, two expired ones, an expired
+	// challenge and a failed sign-in, and an administrator with expired
+	// sessions.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+	// The clock moves away from the template's sign-ins, so the new session
+	// is the only one signed in at its time.
+	deployment.Clock.Advance(time.Hour)
+	now := deployment.Clock.Now()
+	member, admin := memberID(t, deployment, servertest.MemberEmail), adminID(t, deployment)
+	saveExpiredSessions(t, deployment, member)
+	saveExpiredSessions(t, deployment, admin)
+	live := rowsOf(t, deployment, "sessions", member) - expiredSessions
+	_, err := deployment.DB.Exec(t.Context(), "INSERT INTO sign_in_challenges (token_hash, user_id, expires_at) VALUES (sha256('expired'), $1, $2)", member, now)
+	require.NoError(t, err)
+	status, body := postSignIn(t, api, client, servertest.MemberEmail, "a wrong password")
+	require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
+	request := signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)
+	request.Header.Set("User-Agent", "the member's browser")
+
+	// When the member signs in.
+	got := answerOf(t, client, request)
+
+	// Then the browser has a session and no unfinished sign-in.
+	require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+	assert.JSONEq(t, signInCompleteBody, string(got.body))
+	saved := newestSession(t, deployment, member)
+	assert.Equal(t, now, saved.CreatedAt)
+	secret := assertSetsCookie(t, got.header, sessionCookieName, saved.ExpiresAt.Sub(now))
+	assert.NotContains(t, string(got.body), secret)
+	assertClearsCookie(t, got.header, challengeCookieName)
+
+	// And the session keeps this request's browser and address.
+	assert.Equal(t, "the member's browser", saved.UserAgent)
+	assert.Equal(t, "127.0.0.1", saved.SignedInFrom)
+
+	// And the member's expired sessions and challenge are gone, and no one
+	// else's session.
+	assert.Equal(t, live+1, rowsOf(t, deployment, "sessions", member))
+	assert.Zero(t, rowsOf(t, deployment, "sign_in_challenges", member))
+	assert.Equal(t, 1+expiredSessions, rowsOf(t, deployment, "sessions", admin))
+
+	// And the failed sign-in still counts, and this one does not.
+	assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+}
+
+// An administrator without a confirmed authenticator is signed in only to
+// set one up, on a session that ends soon.
+func TestSessionSignInAdminWithoutTOTP(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		given func(t *testing.T, api *servertest.Copy, admin *http.Client)
+	}{
+		{"no authenticator", func(*testing.T, *servertest.Copy, *http.Client) {}},
+		{"an unfinished one", func(t *testing.T, api *servertest.Copy, admin *http.Client) {
+			startEnrollment(t, api, admin, firstAdminPassword)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an administrator with c.name.
+			deployment, api, admin := adminWithoutTOTP(t)
+			c.given(t, api, admin)
+			client := servertest.NewClient(t)
+			deployment.Clock.Advance(time.Minute)
+
+			// When they sign in.
+			got := answerOf(t, client, signInRequest(t, api, firstAdminEmail, firstAdminPassword))
+
+			// Then the session is for setting up two-factor alone.
+			require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+			assert.JSONEq(t, signInCompleteBody, string(got.body))
+			assertSetsCookie(t, got.header, sessionCookieName, session.EnrollmentSessionLifetime)
+			saved := newestSession(t, deployment, memberID(t, deployment, firstAdminEmail))
+			assert.Equal(t, session.EnrollmentSessionLifetime, saved.ExpiresAt.Sub(saved.CreatedAt))
+			var current struct{ Data struct{ TOTPRequired bool } }
+			getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
+			assert.True(t, current.Data.TOTPRequired)
+		})
+	}
+}
+
+// The right password of an account with two-factor authentication gives no
+// session: it gives a challenge, a short-lived cookie that a code then
+// completes, and deletes the account's expired challenges.
+func TestSessionSignInAsksCode(t *testing.T) {
+	t.Parallel()
+	for name, email := range map[string]string{"member": servertest.MemberEmail, "administrator": servertest.AdminEmail} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given an account with two-factor authentication, and an expired
+			// challenge of every account.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			saveFactor(t, deployment, memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now())
+			account := memberID(t, deployment, email)
+			client := servertest.NewClient(t)
+			_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_challenges (token_hash, user_id, expires_at)
+				SELECT decode(md5(email), 'hex'), id, $1 FROM users`, deployment.Clock.Now())
+			require.NoError(t, err)
+			sessions := countRows(t, deployment, "sessions")
+
+			// When the account's password is sent.
+			got := answerOf(t, client, signInRequest(t, api, email, passwordOf(email)))
+
+			// Then the browser has a challenge and no session.
+			require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+			assert.JSONEq(t, signInCodeBody, string(got.body))
+			var expiresAt time.Time
+			var expired int
+			require.NoError(t, deployment.DB.QueryRow(t.Context(),
+				"SELECT max(expires_at), count(*) FILTER (WHERE expires_at <= $2) FROM sign_in_challenges WHERE user_id = $1",
+				account, deployment.Clock.Now()).Scan(&expiresAt, &expired))
+			secret := assertSetsCookie(t, got.header, challengeCookieName, expiresAt.Sub(deployment.Clock.Now()))
+			assert.NotContains(t, string(got.body), secret)
+			assertClearsCookie(t, got.header, sessionCookieName)
+			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+
+			// And the challenge is no session.
+			asSession := jsonRequest(t, http.MethodGet, api.URL.JoinPath("/api/v0/sessions/current").String(), "")
+			asSession.AddCookie(&http.Cookie{Name: sessionCookieName, Value: secret})
+			status, body := sendRequest(t, servertest.NewClient(t), asSession)
+			assert.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
+
+			// And the account's expired challenge is gone, and no one else's.
+			assert.Zero(t, expired)
+			assert.Equal(t, 2, countRows(t, deployment, "sign_in_challenges"), "the new one and the other account's")
+		})
+	}
+
+	t.Run("not for an unfinished authenticator", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who started to set up an authenticator.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		startEnrollment(t, api, deployment.Member(t), servertest.MemberPassword)
+
+		// When they sign in.
+		status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+
+		// Then the password is enough.
+		require.Equal(t, http.StatusCreated, status, "body: %s", body)
+		assert.JSONEq(t, signInCompleteBody, string(body))
+	})
+}
+
+// An authenticator code or an unused backup code completes the sign-in: the
+// browser gets a session, which keeps the code request's browser, and the
+// member's expired sessions are deleted. Either code works once, and a
+// backup code leaves the authenticator's own codes as they are.
+func TestSessionSignInWithCode(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name        string
+		code        func(authenticator string, backupCodes []string) string
+		backupsLeft func(shown int) int
+	}{
+		{"authenticator code", func(authenticator string, _ []string) string { return authenticator }, func(shown int) int { return shown }},
+		{"backup code", func(_ string, backupCodes []string) string {
+			// Neither the first nor the last, so using up another one shows.
+			return backupCodes[4]
+		}, func(shown int) int { return shown - 1 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a member with two-factor authentication and expired
+			// sessions, who proved the password and mistyped one code.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+			member := memberID(t, deployment, servertest.MemberEmail)
+			secret, backupCodes := enrollTOTP(t, deployment, api, deployment.Member(t), servertest.MemberPassword)
+			deployment.Clock.Advance(time.Hour)
+			now := deployment.Clock.Now()
+			saveExpiredSessions(t, deployment, member)
+			live := rowsOf(t, deployment, "sessions", member) - expiredSessions
+			client := servertest.NewClient(t)
+			startCodeSignIn(t, api, client, servertest.MemberEmail)
+			status, body := sendRequest(t, client, codeRequest(t, api, "not a code"))
+			require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+			authenticator := deployment.AuthenticatorCode(t, secret)
+			code := c.code(authenticator, backupCodes)
+			request := codeRequest(t, api, code)
+			request.Header.Set("User-Agent", "the browser of the code")
+
+			// When they send the code.
+			got := answerOf(t, client, request)
+
+			// Then the browser has a session and no unfinished sign-in.
+			require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+			assert.JSONEq(t, signInCompleteBody, string(got.body))
+			saved := newestSession(t, deployment, member)
+			assert.Equal(t, now, saved.CreatedAt)
+			cookie := assertSetsCookie(t, got.header, sessionCookieName, saved.ExpiresAt.Sub(now))
+			assert.Greater(t, saved.ExpiresAt.Sub(now), session.EnrollmentSessionLifetime, "a full session")
+			assert.NotContains(t, string(got.body), cookie)
+			assertClearsCookie(t, got.header, challengeCookieName)
+			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, "the browser of the code", saved.UserAgent)
+			assert.Equal(t, "127.0.0.1", saved.SignedInFrom)
+			assert.Equal(t, live+1, rowsOf(t, deployment, "sessions", member), "the expired sessions are gone")
+
+			// And the mistyped code still counts, and this one does not.
+			assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+
+			// And the code is used up, and no other.
+			assert.Equal(t, c.backupsLeft(len(backupCodes)), rowsOf(t, deployment, "totp_backup_codes", member))
+			again := servertest.NewClient(t)
+			startCodeSignIn(t, api, again, servertest.MemberEmail)
+			status, body = sendRequest(t, again, codeRequest(t, api, code))
+			assert.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+			if code != authenticator {
+				status, body = sendRequest(t, again, codeRequest(t, api, authenticator))
+				assert.Equal(t, http.StatusCreated, status, "the authenticator's code still signs in; body: %s", body)
+			}
+		})
+	}
+}
+
+// A code step that is refused signs no one in. A wrong code can be tried
+// again on the same challenge, up to a limit; a challenge that can never
+// complete is cleared from the browser, which starts again with the
+// password. Only a code that was checked counts as a guess.
+func TestSessionSignInWithCodeRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name string
+		// code returns the code to send, after making it one that is not good
+		// now.
+		code func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string
+	}{
+		{"an old code", func(t *testing.T, deployment *servertest.Deployment, _ *servertest.Copy) string {
+			code := deployment.AdminCode(t)
+			deployment.Clock.Advance(time.Hour)
+			return code
+		}},
+		{"a code used for a sign-in", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
+			code, client := deployment.AdminCode(t), servertest.NewClient(t)
+			startCodeSignIn(t, api, client, servertest.AdminEmail)
+			status, body := sendRequest(t, client, codeRequest(t, api, code))
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			return code
+		}},
+		{"text that is no code", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "no code at all" }},
+	} {
+		t.Run(c.name+" keeps the challenge", func(t *testing.T) {
+			t.Parallel()
+			// Given a proved password and a code that is not good now.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			code := c.code(t, deployment, api)
+			client := servertest.NewClient(t)
+			startCodeSignIn(t, api, client, servertest.AdminEmail)
+			sessions := countRows(t, deployment, "sessions")
+
+			// When it is sent.
+			got := answerOf(t, client, codeRequest(t, api, code))
+
+			// Then the field is refused, the challenge kept and the guess
+			// counted.
+			require.Equal(t, http.StatusUnprocessableEntity, got.status, "body: %s", got.body)
+			typ, location := problemOf(t, got.body)
+			assert.Equal(t, invalidSignInCodeType, typ)
+			assert.Equal(t, "body.code", location)
+			assert.NotContains(t, string(got.body), code)
+			assert.Empty(t, got.header.Values("Set-Cookie"))
+			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+		})
+	}
+
+	for _, c := range []struct {
+		name string
+		// challenge returns the challenge cookie's value to send, empty for
+		// none.
+		challenge func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string
+	}{
+		{"used", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
+			client := servertest.NewClient(t)
+			challenge := startCodeSignIn(t, api, client, servertest.AdminEmail)
+			status, body := sendRequest(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			// The authenticator's next code, so only the challenge is wrong.
+			deployment.Clock.Advance(time.Minute)
+			return challenge
+		}},
+		// 32 bytes, as a real one is.
+		{"unknown", func(*testing.T, *servertest.Deployment, *servertest.Copy) string {
+			return base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+		}},
+		{"malformed", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "malformed" }},
+		{"missing", func(*testing.T, *servertest.Deployment, *servertest.Copy) string { return "" }},
+		{"expired", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy) string {
+			challenge := startCodeSignIn(t, api, servertest.NewClient(t), servertest.AdminEmail)
+			var expiresAt time.Time
+			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT expires_at FROM sign_in_challenges").Scan(&expiresAt))
+			deployment.Clock.Advance(expiresAt.Sub(deployment.Clock.Now()))
+			return challenge
+		}},
+	} {
+		t.Run("a challenge that is "+c.name+" is cleared", func(t *testing.T) {
+			t.Parallel()
+			// Given a challenge that is c.name, and a code that is right.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			challenge := c.challenge(t, deployment, api)
+			request := codeRequest(t, api, deployment.AdminCode(t))
+			if challenge != "" {
+				request.AddCookie(&http.Cookie{Name: challengeCookieName, Value: challenge})
+			}
+			sessions := countRows(t, deployment, "sessions")
+
+			// When the code is sent.
+			got := answerOf(t, servertest.NewClient(t), request)
+
+			// Then the sign-in starts again, and no code was checked.
+			assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
+			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+		})
+	}
+
+	// The last wrong code one challenge allows (session's
+	// challengeFailureLimit).
+	const challengeFailures = 5
+
+	t.Run("the fifth wrong code deletes the challenge", func(t *testing.T) {
+		t.Parallel()
+		// Given a challenge with one wrong code left.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		startCodeSignIn(t, api, client, servertest.AdminEmail)
+		sendWrongCodes(t, api, client, challengeFailures-1)
+
+		// When that one is sent.
+		got := answerOf(t, client, codeRequest(t, api, "a wrong code"))
+
+		// Then the sign-in starts again.
+		assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
+		assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+	})
+
+	t.Run("a new challenge does not reset the limit on codes", func(t *testing.T) {
+		t.Parallel()
+		// Given an administrator whose wrong codes used up both a challenge
+		// and the account's own limit (two-factor's shortLimit), and who
+		// proved the password again.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		startCodeSignIn(t, api, client, servertest.AdminEmail)
+		sendWrongCodes(t, api, client, challengeFailures-1)
+		last := answerOf(t, client, codeRequest(t, api, "a wrong code"))
+		require.Equal(t, http.StatusUnauthorized, last.status, "body: %s", last.body)
+		startCodeSignIn(t, api, client, servertest.AdminEmail)
+
+		// When they send the right code.
+		got := answerOf(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+
+		// Then it is refused until the wait the answer names is over.
+		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+		typ, _ := problemOf(t, got.body)
+		assert.Equal(t, codeThrottledType, typ)
+		assert.Empty(t, got.header.Values("Set-Cookie"), "the challenge can still complete")
+		deployment.Clock.Advance(retryAfter(t, got.header))
+		startCodeSignIn(t, api, client, servertest.AdminEmail)
+		status, body := sendRequest(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	})
+
+	t.Run("the code that proved the authenticator", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who has just finished an enrollment, and proved the
+		// password while the authenticator still shows the same code.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+		secret, _ := enrollTOTP(t, deployment, api, deployment.Member(t), servertest.MemberPassword)
+		client := servertest.NewClient(t)
+		startCodeSignIn(t, api, client, servertest.MemberEmail)
+
+		// When they send that code.
+		status, body := sendRequest(t, client, codeRequest(t, api, deployment.AuthenticatorCode(t, secret)))
+
+		// Then it was used already.
+		require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+		typ, _ := problemOf(t, body)
+		assert.Equal(t, invalidSignInCodeType, typ)
+	})
+
+	t.Run("two-factor turned off since the password", func(t *testing.T) {
+		t.Parallel()
+		// Given a challenge of an account whose authenticator is gone.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		startCodeSignIn(t, api, client, servertest.AdminEmail)
+		_, err := deployment.DB.Exec(t.Context(), "DELETE FROM user_totp WHERE user_id = $1", adminID(t, deployment))
+		require.NoError(t, err)
+
+		// When its code is sent.
+		got := answerOf(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+
+		// Then the sign-in starts again, and no code was checked.
+		assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
+		assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+		assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+	})
+
+	t.Run("an authenticator secret that cannot be read", func(t *testing.T) {
+		t.Parallel()
+		// Given a member who proved the password, and whose saved secret was
+		// damaged.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+		secret, backupCodes := enrollTOTP(t, deployment, api, deployment.Member(t), servertest.MemberPassword)
+		deployment.Clock.Advance(time.Minute)
+		_, err := deployment.DB.Exec(t.Context(), "UPDATE user_totp SET secret_ciphertext = 'damaged' WHERE user_id = $1", memberID(t, deployment, servertest.MemberEmail))
+		require.NoError(t, err)
+		client := servertest.NewClient(t)
+		startCodeSignIn(t, api, client, servertest.MemberEmail)
+
+		// When they send the authenticator's code.
+		request := codeRequest(t, api, deployment.AuthenticatorCode(t, secret))
+		got := answerOf(t, client, servertest.ExpectStatus(request, http.StatusInternalServerError))
+
+		// Then it is amplop's fault, not a guess, and a backup code, which
+		// needs no secret, still signs in.
+		require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
+		assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+		status, body := sendRequest(t, client, codeRequest(t, api, backupCodes[0]))
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	})
+
+	for name, input := range map[string]string{"no code": `{}`, "a code of the wrong type": `{"code":123456}`} {
+		t.Run(name+" is refused as input", func(t *testing.T) {
+			t.Parallel()
+			// Given a proved password.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			client := servertest.NewClient(t)
+			startCodeSignIn(t, api, client, servertest.AdminEmail)
+
+			// When the body is no code step's.
+			status, body := sendJSON(t, client, http.MethodPost, api.URL.JoinPath("/api/v0/sessions/totp").String(), input)
+
+			// Then it is refused without its value, and checks nothing.
+			require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+			typ, _ := problemOf(t, body)
+			assert.Equal(t, validationType, typ)
+			assert.NotContains(t, string(body), "123456")
+			assert.Equal(t, 1, countRows(t, deployment, "sign_in_challenges"))
+			assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+		})
+	}
+}
+
+// A code step waits for a change that holds the member's row. When that one
+// ended the sign-in, the code was never checked, so it counts no guess.
+func TestSessionSignInWithCodeWaitsForMember(t *testing.T) {
+	t.Parallel()
+	// Given an administrator who proved the password, and whose row another
+	// transaction holds.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+	startCodeSignIn(t, api, client, servertest.AdminEmail)
+	admin := adminID(t, deployment)
+	sessions := countRows(t, deployment, "sessions")
+	holder := takeLocks(t, deployment, lockAccount, admin)
+
+	// When they send the code, and the holder ends the sign-in meanwhile.
+	var got awayAnswer
+	sent := postgrestest.Blocked(t, deployment.DB, sendInto(&got, client, codeRequest(t, api, deployment.AdminCode(t))),
+		"the code step did not wait for the member's row")
+	_, err := holder.Exec(t.Context(), "DELETE FROM sign_in_challenges WHERE user_id = $1", admin)
+	require.NoError(t, err)
+	require.NoError(t, holder.Commit(t.Context()))
+	require.NoError(t, postgrestest.Receive(t, sent, "the code step did not end"))
+
+	// Then the sign-in starts again.
+	assertChallengeRefused(t, got, http.StatusUnauthorized, challengeInvalidType)
+	assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+}
+
+// A code step that fails at its last write, or only at its commit, uses
+// nothing up: the same code on the same challenge then signs in. The code
+// was checked, so it counts as a guess.
+func TestSessionSignInWithCodeRollsBack(t *testing.T) {
+	t.Parallel()
+	const refuse = `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'write refused'; END $$;`
+	// The last write gives back the code's attempt. The commit is refused on
+	// another table, which giving back the attempt afterwards does not write.
+	triggers := map[string]struct{ table, sql string }{
+		"last write refused": {"totp_attempts", "CREATE TRIGGER refuse_write BEFORE DELETE ON totp_attempts FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+		"commit refused":     {"sessions", "CREATE CONSTRAINT TRIGGER refuse_write AFTER INSERT ON sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_write()"},
+	}
+	codes := map[string]func(t *testing.T, deployment *servertest.Deployment, secret string, backupCodes []string) string{
+		"authenticator code": func(t *testing.T, deployment *servertest.Deployment, secret string, _ []string) string {
+			return deployment.AuthenticatorCode(t, secret)
+		},
+		"backup code": func(_ *testing.T, _ *servertest.Deployment, _ string, backupCodes []string) string {
+			return backupCodes[0]
+		},
+	}
+
+	for failure, trigger := range triggers {
+		for kind, code := range codes {
+			t.Run(failure+", "+kind, func(t *testing.T) {
+				t.Parallel()
+				// Given a member who proved the password, and a database that
+				// refuses the code step's end.
+				deployment := servertest.NewDeployment(t, servertest.Options{})
+				api := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: enrollmentTime})
+				member := memberID(t, deployment, servertest.MemberEmail)
+				secret, backupCodes := enrollTOTP(t, deployment, api, deployment.Member(t), servertest.MemberPassword)
+				deployment.Clock.Advance(time.Minute)
+				client := servertest.NewClient(t)
+				startCodeSignIn(t, api, client, servertest.MemberEmail)
+				right := code(t, deployment, secret, backupCodes)
+				sessions := countRows(t, deployment, "sessions")
+				_, err := deployment.DB.Exec(t.Context(), refuse+trigger.sql)
+				require.NoError(t, err)
+
+				// When they send the right code.
+				got := answerOf(t, client, servertest.ExpectStatus(codeRequest(t, api, right), http.StatusInternalServerError))
+
+				// Then no one is signed in, and the guess counts.
+				require.Equal(t, http.StatusInternalServerError, got.status, "body: %s", got.body)
+				assert.NotContains(t, string(got.body), "write refused")
+				assert.Empty(t, got.header.Values("Set-Cookie"))
+				assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+				// The other trigger refuses to give the attempt back at all, so
+				// there the count shows nothing.
+				if trigger.table == "sessions" {
+					assert.Equal(t, 1, countRows(t, deployment, "totp_attempts"))
+				}
+				assert.Equal(t, len(backupCodes), rowsOf(t, deployment, "totp_backup_codes", member))
+
+				// And the same code signs in once the database lets it.
+				_, err = deployment.DB.Exec(t.Context(), "DROP TRIGGER refuse_write ON "+trigger.table)
+				require.NoError(t, err)
+				status, body := sendRequest(t, client, codeRequest(t, api, right))
+				assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+			})
+		}
+	}
+}
+
+// Failed sign-ins are limited for one email from one client, and for one
+// client whatever the email, setup's attempts included. A sign-in over a
+// limit is refused before its password is checked, for as long as the
+// answer says.
+func TestSessionSignInThrottled(t *testing.T) {
+	t.Parallel()
+	// The failures one client may have in all: session's clientLimit.
+	const clientFailures = 50
+
+	t.Run("one email from one client", func(t *testing.T) {
+		t.Parallel()
+		// Given as many failures as a member may have from this client.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, pairFailures, deployment.Clock.Now())
+
+		// When they sign in with the right password, their email in another
+		// case.
+		got := answerOf(t, client, signInRequest(t, api, strings.ToUpper(servertest.MemberEmail), servertest.MemberPassword))
+
+		// Then it is refused, and counts as no further failure, and another
+		// email from the client still signs in.
+		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+		typ, _ := problemOf(t, got.body)
+		assert.Equal(t, signInThrottledType, typ)
+		assert.Empty(t, got.header.Values("Set-Cookie"))
+		assert.Equal(t, pairFailures, countRows(t, deployment, "sign_in_attempts"))
+		status, body := postSignIn(t, api, client, servertest.AdminEmail, servertest.AdminPassword)
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	})
+
+	t.Run("one email from another client", func(t *testing.T) {
+		t.Parallel()
+		// Given the same failures from another client.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		saveSignInFailures(t, deployment, servertest.MemberEmail, otherClient, pairFailures, deployment.Clock.Now())
+
+		// When the member signs in from this one.
+		status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+
+		// Then a stranger's failures do not lock them out.
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	})
+
+	t.Run("one client, any email and setup", func(t *testing.T) {
+		t.Parallel()
+		// Given the client's failures for many emails and at setup, one
+		// short of its limit, and none for the member.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		for i := range clientFailures - 2 {
+			saveSignInFailures(t, deployment, "visitor"+strconv.Itoa(i)+"@example.org", visitorClient, 1, deployment.Clock.Now())
+		}
+		saveSignInFailures(t, deployment, "", visitorClient, 1, deployment.Clock.Now())
+		status, body := postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
+		require.Equal(t, http.StatusCreated, status, "one short of the limit; body: %s", body)
+		saveSignInFailures(t, deployment, "", visitorClient, 1, deployment.Clock.Now())
+
+		// When the member signs in at the limit.
+		status, body = postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
+
+		// Then the client is refused.
+		require.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
+		typ, _ := problemOf(t, body)
+		assert.Equal(t, signInThrottledType, typ)
+	})
+
+	t.Run("no password is checked", func(t *testing.T) {
+		t.Parallel()
+		// Given a member at the limit whose saved hash is damaged, which a
+		// check of the password would answer as a server error.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = 'damaged' WHERE email = $1", servertest.MemberEmail)
+		require.NoError(t, err)
+		saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, pairFailures, deployment.Clock.Now())
+
+		// When they sign in.
+		status, body := postSignIn(t, api, servertest.NewClient(t), servertest.MemberEmail, servertest.MemberPassword)
+
+		// Then the limit answers.
+		assert.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
+	})
+
+	t.Run("until the wait is over", func(t *testing.T) {
+		t.Parallel()
+		// Given failures a minute apart, up to the limit.
+		deployment := servertest.NewDeployment(t, servertest.Options{})
+		api := deployment.StartCopy(t, servertest.CopyOptions{})
+		client := servertest.NewClient(t)
+		for range pairFailures {
+			saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, 1, deployment.Clock.Now())
+			deployment.Clock.Advance(time.Minute)
+		}
+
+		// When the member signs in.
+		got := answerOf(t, client, signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword))
+
+		// Then the wait it names is exact: a second before its end they are
+		// still refused, and at its end they sign in.
+		require.Equal(t, http.StatusTooManyRequests, got.status, "body: %s", got.body)
+		deployment.Clock.Advance(retryAfter(t, got.header) - time.Second)
+		status, body := postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
+		assert.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
+		deployment.Clock.Advance(time.Second)
+		status, body = postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
+		assert.Equal(t, http.StatusCreated, status, "body: %s", body)
+	})
+}
+
+// Only someone who knows a deactivated member's password learns that the
+// account is deactivated, and it signs no one in. Once reactivated, the
+// member signs in as before.
+func TestSessionSignInDeactivated(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		given func(t *testing.T, deployment *servertest.Deployment)
+		after string
+	}{
+		{"without two-factor", func(*testing.T, *servertest.Deployment) {}, signInCompleteBody},
+		{"with two-factor", func(t *testing.T, deployment *servertest.Deployment) {
+			saveFactor(t, deployment, memberID(t, deployment, servertest.MemberEmail), deployment.Clock.Now())
+		}, signInCodeBody},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a deactivated member.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			admin, member := deployment.Admin(t), memberID(t, deployment, servertest.MemberEmail)
+			c.given(t, deployment)
+			status, body := changeMember(t, api, admin, member, "deactivate")
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			client := servertest.NewClient(t)
+
+			// When they sign in with a wrong password, then the right one.
+			wrong := answerOf(t, client, signInRequest(t, api, servertest.MemberEmail, "a wrong password"))
+			right := answerOf(t, client, signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword))
+
+			// Then only the right one learns the status.
+			require.Equal(t, http.StatusUnauthorized, wrong.status, "body: %s", wrong.body)
+			typ, _ := problemOf(t, wrong.body)
+			assert.Equal(t, invalidCredentialsType, typ)
+			require.Equal(t, http.StatusForbidden, right.status, "body: %s", right.body)
+			typ, _ = problemOf(t, right.body)
+			assert.Equal(t, accountDeactivatedType, typ)
+
+			// And neither signs in, and only the wrong one counts.
+			assert.Empty(t, right.header.Values("Set-Cookie"))
+			assert.Zero(t, rowsOf(t, deployment, "sessions", member))
+			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+			assert.Equal(t, 1, countRows(t, deployment, "sign_in_attempts"))
+
+			// And a reactivated member signs in as before.
+			status, body = changeMember(t, api, admin, member, "reactivate")
+			require.Equal(t, http.StatusOK, status, "body: %s", body)
+			status, body = postSignIn(t, api, client, servertest.MemberEmail, servertest.MemberPassword)
+			require.Equal(t, http.StatusCreated, status, "body: %s", body)
+			assert.JSONEq(t, c.after, string(body))
+		})
+	}
+}
+
+// The password is checked before the member's row is locked, so a change
+// may come between: the sign-in waits for it, then decides from what it
+// left. A password replaced meanwhile proves nothing, not even that the
+// account is deactivated. No such sign-in is a failure to count: its
+// password was right when it was checked.
+func TestSessionSignInWaitsForMember(t *testing.T) {
+	t.Parallel()
+	const (
+		// Any other account's hash is one this password does not match.
+		replaceHash = "UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE role = 'admin') WHERE id = $1"
+		deactivate  = "UPDATE users SET deactivated_at = created_at WHERE id = $1"
+	)
+	for _, c := range []struct {
+		name string
+		// started is whether the member started to set up an authenticator,
+		// and confirmed whether they finished.
+		started, confirmed bool
+		meanwhile          []string
+		status             int
+		problem            string
+	}{
+		{name: "password replaced", meanwhile: []string{replaceHash}, status: http.StatusUnauthorized, problem: invalidCredentialsType},
+		{name: "password replaced, with two-factor", started: true, confirmed: true, meanwhile: []string{replaceHash}, status: http.StatusUnauthorized, problem: invalidCredentialsType},
+		{name: "deactivated", meanwhile: []string{deactivate}, status: http.StatusForbidden, problem: accountDeactivatedType},
+		{name: "deactivated and password replaced", meanwhile: []string{deactivate, replaceHash}, status: http.StatusUnauthorized, problem: invalidCredentialsType},
+		{name: "two-factor turned on", started: true, meanwhile: []string{"UPDATE user_totp SET confirmed_at = started_at WHERE user_id = $1"}, status: http.StatusCreated},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a member whose row another transaction holds.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			api := deployment.StartCopy(t, servertest.CopyOptions{})
+			member := memberID(t, deployment, servertest.MemberEmail)
+			if c.started {
+				saveFactor(t, deployment, member, deployment.Clock.Now())
+			}
+			if c.started && !c.confirmed {
+				_, err := deployment.DB.Exec(t.Context(), "UPDATE user_totp SET confirmed_at = NULL WHERE user_id = $1", member)
+				require.NoError(t, err)
+			}
+			sessions := countRows(t, deployment, "sessions")
+			holder := takeLocks(t, deployment, lockAccount, member)
+
+			// When the member signs in, and the holder changes the account
+			// meanwhile.
+			var got awayAnswer
+			signedIn := postgrestest.Blocked(t, deployment.DB,
+				sendInto(&got, servertest.NewClient(t), signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword)),
+				"the sign-in did not wait for the member's row")
+			for _, change := range c.meanwhile {
+				_, err := holder.Exec(t.Context(), change, member)
+				require.NoError(t, err)
+			}
+			require.NoError(t, holder.Commit(t.Context()))
+			require.NoError(t, postgrestest.Receive(t, signedIn, "the sign-in did not end"))
+
+			// Then the change decides, and there is no session.
+			require.Equal(t, c.status, got.status, "body: %s", got.body)
+			assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+			assert.Zero(t, countRows(t, deployment, "sign_in_attempts"))
+			if c.problem == "" {
+				assert.JSONEq(t, signInCodeBody, string(got.body))
+				return
+			}
+			typ, _ := problemOf(t, got.body)
+			assert.Equal(t, c.problem, typ)
+			assert.Empty(t, got.header.Values("Set-Cookie"))
+			assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+		})
+	}
+}
+
+// A challenge outlives a deactivation only when that was written straight
+// to the database. Its password was proved, so the code step may say that
+// the account is deactivated; the challenge can never complete and goes.
+func TestSessionSignInWithCodeDeactivated(t *testing.T) {
+	t.Parallel()
+	// Given an administrator who proved the password and was then
+	// deactivated in the database.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+	startCodeSignIn(t, api, client, servertest.AdminEmail)
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET deactivated_at = $1 WHERE id = $2", deployment.Clock.Now(), adminID(t, deployment))
+	require.NoError(t, err)
+	sessions := countRows(t, deployment, "sessions")
+
+	// When they send the code.
+	got := answerOf(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+
+	// Then it says so, and no code was checked.
+	assertChallengeRefused(t, got, http.StatusForbidden, accountDeactivatedType)
+	assert.Zero(t, countRows(t, deployment, "sign_in_challenges"))
+	assert.Zero(t, countRows(t, deployment, "totp_attempts"))
+	assert.Equal(t, sessions, countRows(t, deployment, "sessions"))
+}
+
+// The rules for a new password do not apply to a sign-in: any text up to
+// the contract's length is checked as a password. No refused input is
+// repeated.
+func TestSessionSignInInput(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	// The most characters the contract takes (createSession's password
+	// maxLength).
+	const longest = 128
+
+	for _, c := range []struct {
+		name, email, password string
+		status                int
+		problem               string
+	}{
+		// The length counts characters, not the four bytes each of these has.
+		{"the longest password is checked", servertest.MemberEmail, strings.Repeat("\U0001f512", longest), http.StatusUnauthorized, invalidCredentialsType},
+		{"a longer one is refused as input", servertest.MemberEmail, strings.Repeat("p", longest+1), http.StatusUnprocessableEntity, validationType},
+		{"an empty password is checked", servertest.MemberEmail, "", http.StatusUnauthorized, invalidCredentialsType},
+		{"a short password is checked", servertest.MemberEmail, "short", http.StatusUnauthorized, invalidCredentialsType},
+		{"text that is no email is refused as input", "someone-without-a-domain", servertest.MemberPassword, http.StatusUnprocessableEntity, validationType},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Given c's email and password.
+
+			// When they are sent as a sign-in.
+			status, body := postSignIn(t, api, servertest.NewClient(t), c.email, c.password)
+
+			// Then the answer is c's and repeats neither.
+			require.Equal(t, c.status, status, "body: %s", body)
+			typ, _ := problemOf(t, body)
+			assert.Equal(t, c.problem, typ)
+			assert.NotContains(t, string(body), c.email)
+			if c.password != "" {
+				assert.NotContains(t, string(body), c.password)
+			}
+		})
+	}
+
+	t.Run("a missing password is refused as input", func(t *testing.T) {
+		// Given an email alone.
+		input := `{"email":"` + servertest.MemberEmail + `"}`
+
+		// When it is sent as a sign-in.
+		status, body := sendJSON(t, servertest.NewClient(t), http.MethodPost, api.URL.JoinPath("/api/v0/sessions").String(), input)
+
+		// Then it is refused.
+		require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+		typ, _ := problemOf(t, body)
+		assert.Equal(t, validationType, typ)
+	})
+}
+
+// Neither the log nor an answer's body holds an email, a password, a
+// sign-in code or a cookie's secret, whether the sign-in is refused or
+// accepted. A refused one sets no cookie.
+func TestSessionSignInSecretsNotLogged(t *testing.T) {
+	t.Parallel()
+	// Given an administrator with two-factor authentication.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+
+	// When they sign in, mistyping the password and the code once.
+	refusedPassword := answerOf(t, client, signInRequest(t, api, servertest.AdminEmail, "a mistyped password"))
+	password := answerOf(t, client, signInRequest(t, api, servertest.AdminEmail, servertest.AdminPassword))
+	refusedCode := answerOf(t, client, codeRequest(t, api, "a mistyped code"))
+	code := answerOf(t, client, codeRequest(t, api, deployment.AdminCode(t)))
+
+	// Then nothing private of the four requests is anywhere but in a cookie.
+	require.Equal(t, []int{http.StatusUnauthorized, http.StatusCreated, http.StatusUnprocessableEntity, http.StatusCreated},
+		[]int{refusedPassword.status, password.status, refusedCode.status, code.status})
+	assert.Empty(t, refusedPassword.header.Values("Set-Cookie"))
+	bodies := string(refusedPassword.body) + string(password.body) + string(refusedCode.body) + string(code.body)
+	for name, secret := range map[string]string{
+		"the email":             servertest.AdminEmail,
+		"the mistyped password": "a mistyped password",
+		"the password":          servertest.AdminPassword,
+		"the mistyped code":     "a mistyped code",
+		"the challenge":         setCookieOf(t, password.header, challengeCookieName).Value,
+		"the session":           setCookieOf(t, code.header, sessionCookieName).Value,
+	} {
+		assert.NotContains(t, deployment.Logs(), secret, name)
+		assert.NotContains(t, bodies, secret, name)
+	}
+}
+
+// An email typed in another case, with spaces around it, signs in to its
+// account.
+func TestSessionSignInEmail(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+
+	status, body := postSignIn(t, api, client, " \tMEMBER@Example.COM\t", servertest.MemberPassword)
+
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	var current struct{ Data struct{ Email string } }
+	getJSON(t, client, api.URL.JoinPath("/api/v0/sessions/current").String(), http.StatusOK, &current)
+	assert.Equal(t, servertest.MemberEmail, current.Data.Email)
+}
+
+// A wrong password and an unknown email get the same answer, so it does not
+// tell whether an account exists. A password counts as typed.
+func TestSessionSignInRefused(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+	wantStatus, want := postSignIn(t, api, client, servertest.MemberEmail, "a wrong password")
+	require.Equal(t, http.StatusUnauthorized, wantStatus, "body: %s", want)
+	var problem struct{ Type string }
+	require.NoError(t, json.Unmarshal(want, &problem))
+	require.Equal(t, invalidCredentialsType, problem.Type)
+	cases := map[string]struct{ email, password string }{
+		"a password with a space added": {servertest.MemberEmail, servertest.MemberPassword + " "},
+		"an unknown email":              {"nobody@example.com", servertest.MemberPassword},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			status, body := postSignIn(t, api, client, c.email, c.password)
+
+			assert.Equal(t, wantStatus, status)
+			assert.JSONEq(t, string(want), string(body))
+		})
+	}
+}
+
+// The password of account's dummy hash, which an unknown email is checked
+// against, is refused like any other and counts toward the sign-in limit,
+// so it cannot be tried without end.
+func TestSessionSignInDummyPassword(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	client := servertest.NewClient(t)
+
+	// The test's clock stands still, so no failure leaves the window.
+	for range pairFailures {
+		status, body := postSignIn(t, api, client, "nobody@example.com", "amplop dummy password")
+		require.Equal(t, http.StatusUnauthorized, status, "body: %s", body)
+	}
+
+	status, body := postSignIn(t, api, client, "nobody@example.com", "amplop dummy password")
+
+	// A wider limit refuses later too, so the 429 must come right here.
+	require.Equal(t, http.StatusTooManyRequests, status, "body: %s", body)
+}
+
+// An email the contract's format lets through but amplop's own check
+// refuses, e.g. one with a zero-width space, is refused at its field.
+func TestSessionSignInInvalidEmail(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+
+	status, body := postSignIn(t, api, deployment.Client, "member\u200b@example.com", servertest.MemberPassword)
+
+	require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+	var problem struct {
+		Type   string
+		Errors []struct{ Location, Message string }
+	}
+	require.NoError(t, json.Unmarshal(body, &problem))
+	assert.Equal(t, "/api/v0/problems/validation-error", problem.Type)
+	assert.Equal(t, []struct{ Location, Message string }{
+		{"body.email", "Enter an email address, like name@example.com."},
+	}, problem.Errors)
+	assert.Zero(t, countRows(t, deployment, "sign_in_attempts"), "a refused email reserves no attempt")
+}
+
+// A stored password hash that cannot be read fails the sign-in as a server
+// error, not as a wrong password.
+func TestSessionSignInDamagedHash(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	_, err := deployment.DB.Exec(t.Context(), "UPDATE users SET password_hash = 'damaged' WHERE email = $1", servertest.MemberEmail)
+	require.NoError(t, err)
+
+	request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
+
+	status, body := sendRequest(t, deployment.Client, request)
+
+	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+	var problem struct{ Type string }
+	require.NoError(t, json.Unmarshal(body, &problem))
+	assert.Equal(t, "/api/v0/problems/internal-error", problem.Type)
+}
+
+// A database that fails the account's read fails the sign-in as a server
+// error, not as a wrong password.
+func TestSessionSignInDatabaseError(t *testing.T) {
+	t.Parallel()
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	_, err := deployment.DB.Exec(t.Context(), "ALTER TABLE users RENAME COLUMN password_hash TO password_hash_gone")
+	require.NoError(t, err)
+
+	request := servertest.ExpectStatus(signInRequest(t, api, servertest.MemberEmail, servertest.MemberPassword), http.StatusInternalServerError)
+
+	status, body := sendRequest(t, deployment.Client, request)
+
+	require.Equal(t, http.StatusInternalServerError, status, "body: %s", body)
+}
+
+// postSignIn sends email and password to api's sign-in with client, as the
+// web app does, and returns the answer's status and body.
+func postSignIn(t *testing.T, api *servertest.Copy, client *http.Client, email, password string) (int, []byte) {
+	t.Helper()
+	return sendRequest(t, client, signInRequest(t, api, email, password))
+}
+
+// signInRequest returns a request to api's sign-in with email and
+// password.
+func signInRequest(t *testing.T, api *servertest.Copy, email, password string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"email": email, "password": password})
+	require.NoError(t, err)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api.URL.JoinPath("/api/v0/sessions").String(), bytes.NewReader(body))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	return request
+}
+
+// passwordOf returns the password of the template's account with email.
+func passwordOf(email string) string {
+	if email == servertest.AdminEmail {
+		return servertest.AdminPassword
+	}
+	return servertest.MemberPassword
+}
+
+// codeRequest returns a request to api's sign-in with code, the second
+// step of a sign-in. The client's challenge cookie says whose.
+func codeRequest(t *testing.T, api *servertest.Copy, code string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"code": code})
+	require.NoError(t, err)
+	return jsonRequest(t, http.MethodPost, api.URL.JoinPath("/api/v0/sessions/totp").String(), string(body))
+}
+
+// startCodeSignIn proves the password of the template's account with email
+// through api, which has two-factor authentication, so client keeps a
+// challenge, and returns the challenge's secret.
+func startCodeSignIn(t *testing.T, api *servertest.Copy, client *http.Client, email string) string {
+	t.Helper()
+	got := answerOf(t, client, signInRequest(t, api, email, passwordOf(email)))
+	require.Equal(t, http.StatusCreated, got.status, "body: %s", got.body)
+	require.JSONEq(t, signInCodeBody, string(got.body))
+	return setCookieOf(t, got.header, challengeCookieName).Value
+}
+
+// sendWrongCodes sends n wrong codes for client's challenge to api, each of
+// which must leave the challenge for another try.
+func sendWrongCodes(t *testing.T, api *servertest.Copy, client *http.Client, n int) {
+	t.Helper()
+	for range n {
+		status, body := sendRequest(t, client, codeRequest(t, api, "a wrong code"))
+		require.Equal(t, http.StatusUnprocessableEntity, status, "body: %s", body)
+	}
+}
+
+// assertChallengeRefused checks that got refuses a code step with status
+// and the problem type problem, and clears the browser's challenge.
+func assertChallengeRefused(t *testing.T, got awayAnswer, status int, problem string) {
+	t.Helper()
+	require.Equal(t, status, got.status, "body: %s", got.body)
+	typ, _ := problemOf(t, got.body)
+	assert.Equal(t, problem, typ)
+	assertClearsCookie(t, got.header, challengeCookieName)
+	assert.Len(t, got.header.Values("Set-Cookie"), 1)
+}
+
+// saveFactor saves a confirmed authenticator for user at at, whose made-up
+// secret no code matches.
+func saveFactor(t *testing.T, deployment *servertest.Deployment, user int64, at time.Time) {
+	t.Helper()
+	_, err := deployment.DB.Exec(t.Context(),
+		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', $2, $2)", user, at)
+	require.NoError(t, err)
+}
+
+// saveSignInFailures saves n failed sign-ins for email from the client with
+// prefix client at at, or n failed setups for an empty email. Real requests
+// would meet the kit's limit on requests first.
+func saveSignInFailures(t *testing.T, deployment *servertest.Deployment, email, client string, n int, at time.Time) {
+	t.Helper()
+	_, err := deployment.DB.Exec(t.Context(), `INSERT INTO sign_in_attempts (email, client_prefix, created_at)
+		SELECT nullif($1, ''), $2, $3 FROM generate_series(1, $4)`, email, client, at, n)
+	require.NoError(t, err)
+}

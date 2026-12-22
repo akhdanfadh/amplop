@@ -121,17 +121,27 @@ func emptyRequest(t *testing.T, api *servertest.Copy, method, path string) *http
 	return request
 }
 
+// The credentials of the administrator [adminWithoutTOTP] sets up.
+const (
+	firstAdminEmail    = "root@example.com"
+	firstAdminPassword = "correct horse battery staple"
+)
+
 // adminWithoutTOTP returns a client signed in as the first administrator,
 // just set up and so without two-factor authentication, and the
-// deployment and copy it was set up on, which are the test's own.
+// deployment and copy it was set up on, which are the test's own. The
+// copy's requests get [enrollmentTime], so two-factor can be set up on it.
 func adminWithoutTOTP(t *testing.T) (*servertest.Deployment, *servertest.Copy, *http.Client) {
 	t.Helper()
 	token := "a-setup-token-of-at-least-32-characters"
 	deployment := servertest.NewDeployment(t, servertest.Options{Empty: true})
-	api := deployment.StartCopy(t, servertest.CopyOptions{Settings: map[string]string{"AMPLOP_SETUP_TOKEN": token}})
+	api := deployment.StartCopy(t, servertest.CopyOptions{
+		Settings:       map[string]string{"AMPLOP_SETUP_TOKEN": token},
+		RequestTimeout: enrollmentTime,
+	})
 	client := servertest.NewClient(t)
 	resp := post(t, client, api.URL.JoinPath("/api/v0/setup").String(),
-		`{"token":"`+token+`","email":"root@example.com","password":"correct horse battery staple"}`)
+		`{"token":"`+token+`","email":"`+firstAdminEmail+`","password":"`+firstAdminPassword+`"}`)
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	return deployment, api, client
 }
