@@ -404,6 +404,22 @@ func takeLocks(t *testing.T, deployment *servertest.Deployment, statement string
 	return holder
 }
 
+// releaseGivenUp rolls holder back once no client session on the
+// deployment's database waits for a lock; waitingSessions in postgrestest
+// says why only clients count. A request answered because its time for a
+// write ran out has only asked PostgreSQL to cancel the write: releasing
+// the lock before the cancel arrives lets the write happen after all.
+func releaseGivenUp(t *testing.T, deployment *servertest.Deployment, holder pgx.Tx) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var none bool
+		err := deployment.DB.QueryRow(t.Context(),
+			"SELECT count(*) = 0 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND backend_type = 'client backend'").Scan(&none)
+		return err == nil && none
+	}, 10*time.Second, 10*time.Millisecond, "the write still waits for the lock")
+	require.NoError(t, holder.Rollback(t.Context()))
+}
+
 // Waits of [crashWhileHeld]: a copy logs its shutdown in milliseconds;
 // the bound only decides how long a failing test takes to say so.
 const (

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/gmail/v1"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -200,6 +201,31 @@ func TestLabels(t *testing.T) {
 		assert.Equal(t, before, placeNames(t, api, member))
 
 		inBlair := `{"accountId":` + strconv.FormatInt(blairAccount, 10) + `,"name":"New","parent":null}`
+
+		// When recording that Google refused the account outlasts the budget,
+		// the wait was amplop's own, and a member is still told the provider
+		// is busy (#40 tracks naming who was slow).
+		t.Run("access removal not recorded in time", func(t *testing.T) {
+			// Given blair's access removed at Google, a copy with the times
+			// of "busy", which has kept no access token, and blair's account
+			// locked, so amplop can't record the refusal.
+			short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+			deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
+			holder := takeLocks(t, deployment, "SELECT 1 FROM connected_accounts WHERE id = $1 FOR UPDATE", blairAccount)
+
+			// When the member makes a label, and the record waits past the
+			// budget.
+			answered := sendAway(member, jsonRequest(t, http.MethodPost, short.URL.JoinPath(labelsAPIPath).String(), inBlair))
+			postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the refusal did not wait for the account")
+			got := <-answered
+			releaseGivenUp(t, deployment, holder)
+
+			// Then the provider is busy.
+			require.NoError(t, got.err)
+			require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+			problem, _ := problemOf(t, got.body)
+			assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		})
 
 		// Access the member removed at Google shows as Gmail refusing the
 		// access token amplop still holds, and the request that meets it

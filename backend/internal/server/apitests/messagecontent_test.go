@@ -710,6 +710,32 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Equal(t, http.StatusOK, got.status, string(got.body))
 	})
 
+	// When recording that Google refused the account outlasts the budget,
+	// the wait was amplop's own, and a member is still told the provider
+	// is busy (#40 tracks naming who was slow).
+	t.Run("access removal not recorded in time", func(t *testing.T) {
+		// Given the access removed at Google, a copy with the times of
+		// "busy", which has kept no access token, and the account locked,
+		// so amplop can't record the refusal.
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, account))
+		holder := takeLocks(t, deployment, "SELECT 1 FROM connected_accounts WHERE id = $1 FOR UPDATE", account)
+
+		// When the member opens a message not stored, and the record waits
+		// past the budget.
+		answered := sendAway(member, jsonRequest(t, http.MethodGet, short.URL.JoinPath(messagePath(id, "content")).String(), ""))
+		postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the refusal did not wait for the account")
+		got := <-answered
+		releaseGivenUp(t, deployment, holder)
+
+		// Then the provider is busy.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		assert.Zero(t, partRows(t, deployment, id))
+	})
+
 	// Access the member removed at Google shows as Gmail refusing the access
 	// token amplop still holds, and the request that meets it says the
 	// account needs reconnecting.
