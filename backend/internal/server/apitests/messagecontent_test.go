@@ -642,6 +642,23 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 
+	// Taking the access token stays within the budget too, which only the
+	// time tells, as in "account state slow after a refused token".
+	t.Run("access token slow", func(t *testing.T) {
+		const requestTime = 4 * time.Second
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: requestTime})
+		held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+
+		start := microtime.Now()
+		problem := refused(t, short, http.StatusServiceUnavailable)
+		took := time.Since(start)
+		held.Release(t)
+
+		assert.Equal(t, "mail-provider-busy", problem)
+		assert.Zero(t, partRows(t, deployment, id))
+		assert.Less(t, took, requestTime)
+	})
+
 	// Asking for the account's state after a refused access token stays
 	// within the budget too. Google's token endpoint not answering reads as
 	// a busy provider either way, so only the time tells: the answer comes

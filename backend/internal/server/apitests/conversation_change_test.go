@@ -426,6 +426,29 @@ func TestConversationChange(t *testing.T) {
 		assert.False(t, conversationsIn(t, api, member, "inbox")["Quick"].Unread)
 	})
 
+	// An action's first calls stay within the budget too: one that does not
+	// answer refuses the conversation as failed, with time left to answer
+	// the places, which an action out of time leaves out.
+	t.Run("first calls slow", func(t *testing.T) {
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		for _, c := range []struct{ name, method, path string }{
+			{"the access token", http.MethodPost, tokenPath},
+			{"the version read", http.MethodGet, profilePath},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				held := deployment.Gmail.Hold(t, c.method, c.path)
+
+				applied := applyAction(t, short, member, "star", inbox["Plans"].ID)
+				held.Release(t)
+
+				assert.Empty(t, applied.Conversations)
+				require.Len(t, applied.Refused, 1)
+				assert.Equal(t, "failed", applied.Refused[0].Reason)
+				assert.NotNil(t, applied.Places)
+			})
+		}
+	})
+
 	// Asking for the account's state after a refused access token stays
 	// within the budget too: Google's token endpoint not answering refuses
 	// as failed, with time left to answer what Gmail changed and the places,
