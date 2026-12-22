@@ -19,7 +19,7 @@ type BackupCode struct {
 	Hash string
 }
 
-// CodeSignInState is loaded with the user and challenge locked.
+// CodeSignInState is what the code step reads while the member is locked.
 type CodeSignInState struct {
 	Challenge   Challenge
 	Factor      *totp.Factor
@@ -61,7 +61,7 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	}
 
 	// 2. Find the challenge's user. This lookup only locates the limiter's
-	// owner; storage checks the challenge again under its lock.
+	// owner; storage reads the challenge again under the owner's lock.
 	userID, err := s.storage.ChallengeUser(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
 		return SignedIn{}, ErrInvalidChallenge
@@ -83,8 +83,8 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	outcome := ErrInvalidChallenge
 	verified := false
 	err = s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
-		// 4. Under the locks, refuse a challenge that cannot complete before
-		// verifying anything.
+		// 4. Under the member's lock, refuse a challenge that cannot complete
+		// before verifying anything.
 		if state.Challenge.UserID != userID || state.Challenge.TokenHash != hash {
 			return CodeSignInChange{}, ErrInvalidChallenge
 		}

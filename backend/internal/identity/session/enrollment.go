@@ -9,7 +9,7 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// EnrollmentState is loaded while the user and current session are locked.
+// EnrollmentState is what a finish reads while the member is locked.
 type EnrollmentState struct {
 	Session State
 	Factor  *totp.Factor

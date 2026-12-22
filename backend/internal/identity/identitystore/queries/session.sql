@@ -13,7 +13,13 @@ UPDATE sessions SET last_used_at = @last_used_at WHERE token_hash = @token_hash;
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = @token_hash;
 
+-- name: ReadUserSession :one
+SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
+FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash;
+
 -- name: LockUserSession :one
+-- An enrollment's finish locks the session it replaces, under the member's
+-- lock, until it has replaced it.
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
 
@@ -84,10 +90,11 @@ VALUES (@token_hash, @user_id, @expires_at);
 -- Locate the owner before locking the user, then recheck the owned challenge.
 SELECT user_id FROM sign_in_challenges WHERE token_hash = @token_hash;
 
--- name: LockSignInChallenge :one
--- Lock the user first when the action also updates a factor or creates a session.
+-- name: ReadUserSignInChallenge :one
+-- Read under the member's lock, which every write to a challenge takes
+-- first.
 SELECT user_id, expires_at, failures FROM sign_in_challenges
-WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
+WHERE user_id = @user_id AND token_hash = @token_hash;
 
 -- name: UpdateSignInChallengeFailures :exec
 UPDATE sign_in_challenges SET failures = @failures

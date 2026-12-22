@@ -154,13 +154,15 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, k
 			return err
 		}
 
-		// 2. Lock the kept session.
-		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID.Int64(), TokenHash: keep[:]})
+		// 2. Read the kept session. Unlike [DB.FinishTOTP], which replaces its
+		// session, this takes no lock on it: the kept session stays, so ending
+		// it by its ID beside this gives the same as ending it right after.
+		row, err := queries.ReadUserSession(ctx, sqlc.ReadUserSessionParams{UserID: userID.Int64(), TokenHash: keep[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("lock kept session: %w", err)
+			return fmt.Errorf("read kept session: %w", err)
 		}
 		state, err := sessionState(row)
 		if err != nil {

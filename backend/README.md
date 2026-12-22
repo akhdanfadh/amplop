@@ -2178,7 +2178,7 @@ package, `backend/internal/identity/identitystore/queries` and
 `backend/internal/mail/mailstore/queries`, and of the database kit,
 `backend/internal/infra/postgres/queries`. [SQLC](https://sqlc.dev) reads
 them together with the migrations and generates typed Go methods, e.g.
-`LockSignInChallenge`, into the `sqlc` package beside each folder; there,
+`LockUser`, into the `sqlc` package beside each folder; there,
 `models.go` lists the tables a query returns whole. An area's features
 share one package, so a query's name repeats its table's name, e.g.
 `InsertSignInChallenge` for `sign_in_challenges`. A query file is named

@@ -32,10 +32,11 @@ step atomically with its action.
   check `totp` asks for, and finishing enrollment. Finishing belongs here because
   it replaces the current session and ends the other sessions.
   Session-secret generation stays private to this package.
-- `session.Storage` has an update-function method for finishing: storage locks and loads the user, the current session, the
-  factor, and its waiting codes, calls the feature's decision, then
-  confirms the factor, makes the waiting codes active, ends other sessions,
-  and replaces the current session in one transaction.
+- `session.Storage` has an update-function method for finishing: storage
+  locks the user, then the current session, loads the factor and its
+  waiting codes, calls the feature's decision, then confirms the factor,
+  makes the waiting codes active, ends other sessions, and replaces the
+  current session in one transaction.
 - `totp.Storage` uses the same update-function pattern for factor-only
   writes: one `UpdateTOTP` loads the factor and its waiting codes and saves
   the `Change` the feature returns. Turn-off checks the role from the locked user row. Every code
@@ -248,12 +249,13 @@ cookie and password take over the backup codes, and with them sign-in.
 
 ### Finishing
 
-`session.Service.FinishEnrollment` takes the token. Under the owner's lock, then
-the session's, it rechecks the session, refuses anything but a live enrollment
-whose codes wait for this token, and saves: the factor confirmed, the
-waiting hashes as the active codes, the waiting set deleted, every session
-of the user ended, and a new full-length session, in one transaction. The
-token is 256 random bits, so finishing needs no attempt limit.
+`session.Service.FinishEnrollment` takes the token. Under the owner's lock,
+then the session's, it rechecks the session, refuses anything but a live
+enrollment whose codes wait for this token, and saves: the factor
+confirmed, the waiting hashes as the active codes, the waiting set deleted,
+every session of the user ended, and a new full-length session, in one
+transaction. The token is 256 random bits, so finishing needs no attempt
+limit.
 
 The token proves this browser received the codes, which needed the
 enrollment's secret, which needed the password; a stolen session cookie
@@ -299,11 +301,11 @@ The data, check rules, and PostgreSQL storage queries are implemented.
 it has no row in `sessions`. Deleting an account removes its challenges.
 A user-and-expiry index supports pruning that user's expired challenges.
 
-The owner lookup does not authorize a request. Code verification must lock
-the user first, then reload the owned challenge with `FOR UPDATE`. Counter
-changes and challenge deletion belong in that transaction. Deletion uses
-`RETURNING`, so concurrent consumers can succeed only once; rollback keeps
-the challenge usable. The expiry cleanup query uses `expires_at <= cutoff`
+The owner lookup does not authorize a request. Code verification locks the
+user first, then reads the owned challenge. Counter changes and challenge
+deletion belong in that transaction. Deletion uses `RETURNING`, so
+concurrent consumers can succeed only once; rollback keeps the challenge
+usable. The expiry cleanup query uses `expires_at <= cutoff`
 and never removes another user's challenges.
 
 `session.Service.StartSignIn` calls `StartSignIn`, whose transaction locks the

@@ -67,9 +67,9 @@ type Storage interface {
 	// one.
 	UpdateUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID, update func(State) (Change, error)) error
 
-	// DeleteUserOtherSessions locks the user, then the session keep, and calls
-	// check with keep's state. If check accepts it, one statement deletes the
-	// user's other sessions, and they are returned, expired ones included.
+	// DeleteUserOtherSessions locks the user, reads the session keep, and
+	// calls check with its state. If check accepts it, one statement deletes
+	// the user's other sessions, and they are returned, expired ones included.
 	// A missing keep returns [ErrNotFound], and a missing user
 	// [account.ErrUserNotFound]. An error deletes nothing.
 	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error)
@@ -88,7 +88,7 @@ type Storage interface {
 	// to, without granting them anything, or [ErrNotFound].
 	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)
 
-	// CompleteSignIn locks the user before the owned challenge, then calls update.
+	// CompleteSignIn locks the user, reads the owned challenge and calls update.
 	// Completion consumes the challenge and optional backup code, saves the step
 	// and session, deletes the user's expired sessions, and removes only the
 	// successful attempt in one transaction. It reads whether the owner is
@@ -97,9 +97,9 @@ type Storage interface {
 	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
 
 	// FinishTOTP locks the user, then the session, and loads the factor and
-	// waiting set. A missing session returns [ErrNotFound], and a missing or
-	// deactivated user [account.ErrUserNotFound]. On callback success it saves
-	// the factor, makes the hashes the active backup codes, deletes the
+	// the waiting set. A missing session returns [ErrNotFound], and a missing
+	// or deactivated user [account.ErrUserNotFound]. On callback success it
+	// saves the factor, makes the hashes the active backup codes, deletes the
 	// waiting set, and replaces all user sessions with the new session, in
 	// the same transaction. Any error rolls back every write.
 	FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error

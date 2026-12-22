@@ -42,13 +42,13 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			return err
 		}
 
-		// 2. Lock the challenge.
-		row, err := queries.LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]})
+		// 2. Read the challenge.
+		row, err := queries.ReadUserSignInChallenge(ctx, sqlc.ReadUserSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("lock sign-in challenge: %w", err)
+			return fmt.Errorf("read sign-in challenge: %w", err)
 		}
 
 		// 3. Read the factor and the backup codes.

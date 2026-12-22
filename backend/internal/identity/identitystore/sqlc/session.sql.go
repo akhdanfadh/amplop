@@ -287,30 +287,6 @@ func (q *Queries) LockSession(ctx context.Context, tokenHash []byte) (Session, e
 	return i, err
 }
 
-const lockSignInChallenge = `-- name: LockSignInChallenge :one
-SELECT user_id, expires_at, failures FROM sign_in_challenges
-WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
-`
-
-type LockSignInChallengeParams struct {
-	UserID    int64
-	TokenHash []byte
-}
-
-type LockSignInChallengeRow struct {
-	UserID    int64
-	ExpiresAt time.Time
-	Failures  int32
-}
-
-// Lock the user first when the action also updates a factor or creates a session.
-func (q *Queries) LockSignInChallenge(ctx context.Context, arg LockSignInChallengeParams) (LockSignInChallengeRow, error) {
-	row := q.db.QueryRow(ctx, lockSignInChallenge, arg.UserID, arg.TokenHash)
-	var i LockSignInChallengeRow
-	err := row.Scan(&i.UserID, &i.ExpiresAt, &i.Failures)
-	return i, err
-}
-
 const lockUserSession = `-- name: LockUserSession :one
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
@@ -321,6 +297,8 @@ type LockUserSessionParams struct {
 	TokenHash []byte
 }
 
+// An enrollment's finish locks the session it replaces, under the member's
+// lock, until it has replaced it.
 func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams) (Session, error) {
 	row := q.db.QueryRow(ctx, lockUserSession, arg.UserID, arg.TokenHash)
 	var i Session
@@ -410,6 +388,32 @@ func (q *Queries) ReadSignInChallengeUser(ctx context.Context, tokenHash []byte)
 	return user_id, err
 }
 
+const readUserSession = `-- name: ReadUserSession :one
+SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
+FROM sessions WHERE user_id = $1 AND token_hash = $2
+`
+
+type ReadUserSessionParams struct {
+	UserID    int64
+	TokenHash []byte
+}
+
+func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, readUserSession, arg.UserID, arg.TokenHash)
+	var i Session
+	err := row.Scan(
+		&i.TokenHash,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+		&i.UserAgent,
+		&i.SignedInFrom,
+		&i.ID,
+	)
+	return i, err
+}
+
 const readUserSessions = `-- name: ReadUserSessions :many
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 FROM sessions WHERE user_id = $1
@@ -445,6 +449,31 @@ func (q *Queries) ReadUserSessions(ctx context.Context, userID int64) ([]Session
 		return nil, err
 	}
 	return items, nil
+}
+
+const readUserSignInChallenge = `-- name: ReadUserSignInChallenge :one
+SELECT user_id, expires_at, failures FROM sign_in_challenges
+WHERE user_id = $1 AND token_hash = $2
+`
+
+type ReadUserSignInChallengeParams struct {
+	UserID    int64
+	TokenHash []byte
+}
+
+type ReadUserSignInChallengeRow struct {
+	UserID    int64
+	ExpiresAt time.Time
+	Failures  int32
+}
+
+// Read under the member's lock, which every write to a challenge takes
+// first.
+func (q *Queries) ReadUserSignInChallenge(ctx context.Context, arg ReadUserSignInChallengeParams) (ReadUserSignInChallengeRow, error) {
+	row := q.db.QueryRow(ctx, readUserSignInChallenge, arg.UserID, arg.TokenHash)
+	var i ReadUserSignInChallengeRow
+	err := row.Scan(&i.UserID, &i.ExpiresAt, &i.Failures)
+	return i, err
 }
 
 const touchSession = `-- name: TouchSession :exec

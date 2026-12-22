@@ -30,7 +30,10 @@ func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.S
 			return err
 		}
 
-		// 2. Lock the session and read the factor and waiting set.
+		// 2. Lock the session, and read the factor and the waiting set. Ending
+		// a session by its ID takes no member lock: it waits for this one and
+		// then finds the session gone. Without this lock, it could answer that
+		// it ended a session that step 5 then replaces with a new one.
 		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID.Int64(), TokenHash: hash[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
