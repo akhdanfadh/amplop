@@ -110,7 +110,9 @@ func (i *Index) upsert(ctx context.Context, uid string, rows []document) error {
 	// search ever meets its documents in an index without them, which
 	// refuses the filters every search uses. No delete of the whole index
 	// falls between the steps: a rebuild's, the only one, runs in the
-	// member's partition of the search queue, as their writes do.
+	// member's partition of the search queue, as their writes do. As every
+	// write sends its own worker's settings, an old release's worker still
+	// running would undo a new one's.
 	task, err := i.apply(ctx, uid)
 	if err := i.wait(ctx, "apply search settings", task, err); err != nil {
 		return err

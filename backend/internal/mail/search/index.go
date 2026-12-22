@@ -29,9 +29,12 @@ type Document struct {
 	// a download, as [messagecontent.MessageTexts.HasAttachment] says;
 	// false until the body is stored.
 	HasAttachment bool
-	// The text of the message's other text parts, e.g. the plain-text
-	// alternative of HTML a view shows: found, but ranked below
-	// [Document.BodyText].
+	// AltText is the text of the message's other text parts, e.g. the
+	// plain-text alternative of HTML a view shows: found, but ranked below
+	// [Document.BodyText]. It is a field of its own so that a stub such as
+	// "View in browser" never stands in for HTML a reader sees, while the
+	// words of an HTML message that is only images are still found in its
+	// alternative.
 	AltText string
 	// The mailboxes the message is in, by amplop's IDs, Spam and Trash
 	// included: the index holds every message, and a query decides which
@@ -58,7 +61,10 @@ type Scope struct {
 }
 
 // Query is what a member searches for. The owner is not part of it: every
-// [Index.Search] takes the owner as its own argument.
+// [Index.Search] takes the owner as its own argument. Callers never write
+// the index's own filters. Each filter holds for the message a search
+// returns, so a conversation whose words are in one message and whose file
+// is in another is not found, as in Gmail.
 type Query struct {
 	Text     string  // the member's words; empty matches every message
 	Accounts []int64 // connected accounts to search; empty: all of the owner's

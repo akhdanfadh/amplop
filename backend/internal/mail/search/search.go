@@ -38,7 +38,8 @@ type Request struct {
 	Text    string // the member's words; empty finds every message the filters keep
 	Account int64  // a connected account to search alone; 0 searches every one
 	// Places are where to search: a conversation in any of them matches.
-	// Empty searches All mail.
+	// Empty searches All mail. All mail, Spam, and Trash together search
+	// everywhere.
 	Places []conversation.Place
 	// From, Since, Before, and WithAttachment filter as [Query]'s fields
 	// of those names do.

@@ -57,8 +57,8 @@ func searchPartition(owner memberid.ID) string {
 
 // runSearchIndexing brings input's messages up to date in the index, one step
 // per batch of [search.BatchSize] retried as retries says, and returns how
-// many it took. When the index keeps failing past the retries, it logs to
-// logger and returns the index's error; the messages are then out of date in
+// many it took. When a step keeps failing past the retries, it logs to
+// logger and returns the step's error; the messages are then out of date in
 // the index until they change again or the index is rebuilt.
 func runSearchIndexing(ctx dbos.Context, searches *search.Service, input SearchIndexingInput, retries dbosutil.Retries, logger *slog.Logger) (int, error) {
 	ids := input.MessageIDs
@@ -82,8 +82,8 @@ func runSearchIndexing(ctx dbos.Context, searches *search.Service, input SearchI
 
 // runSearchAccountRemoval removes input's account from the index, retrying as
 // retries says. When the index keeps failing past the retries, it logs to
-// logger and returns the index's error; the account's messages then stay
-// found until the index is rebuilt, though they no longer open.
+// logger and returns the index's error; a search's total then still counts
+// the account's messages, though it shows none, until the index is rebuilt.
 func runSearchAccountRemoval(ctx dbos.Context, searches *search.Service, input SearchAccountRemovalInput, retries dbosutil.Retries, logger *slog.Logger) error {
 	// Removing is repeat-safe: an account with no documents left removes
 	// nothing.

@@ -49,7 +49,7 @@ const searchUnavailableRetry = 15 * time.Second
 // once, amplop's choice: the web runs one per search box, but a search the
 // member typed past still runs while the next starts, until it ends. A
 // member past it, e.g. a script, takes no more of the index's time from
-// other members.
+// other members; [conversationSearchInput.Limit] says what a search costs.
 const maxRunningSearches = 2
 
 // runningSearchRetry is the Retry-After of a search refused for
@@ -83,13 +83,20 @@ type conversationSearchInput struct {
 	// moment in each time zone, which the client knows.
 	Since  time.Time `query:"since" doc:"Only messages the provider received at or after this instant, e.g. the member's local midnight, as 2026-11-01T00:00:00+07:00."`
 	Before time.Time `query:"before" doc:"Only messages the provider received before this instant, which must be later than since."`
-	Has    string    `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text."`
+	// Also not found, beside what the operation's description leaves out: a
+	// message whose fetch failed for good, and one older than the fetch's
+	// window when it reached amplop, e.g. imported, or before its turn came.
+	// Mail of an account connected moments ago is found once the body fetch
+	// catches up.
+	Has string `query:"has" enum:"attachment" doc:"attachment: only messages with a file to download, e.g. a PDF or a photo, but not a logo shown in the text."`
 	// A page past the maximum holds nothing: a search counts at most
 	// [search.MaxTotal] matches, which TestSearchConversationsBounds ties to
 	// it.
 	Page int `query:"page" minimum:"1" maximum:"1000" default:"1" doc:"Which page of results, from 1."`
 	// 50 is amplop's choice: the web's results page, and an index's time
-	// per search grows with each result's body text it cuts.
+	// per search grows with each result's body text it cuts. On 100 crafted
+	// messages of 64 KiB, a page of 100 took 0.76 s, against 4 ms for their
+	// IDs alone (Meilisearch v1.56.1, 15 November 2026).
 	Limit int `query:"limit" minimum:"1" maximum:"50" default:"50" doc:"How many results a page holds, at most."`
 }
 

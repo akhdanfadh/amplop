@@ -547,6 +547,52 @@ The worker registers both workflows and the schedule only with the Google
 settings, as for the [account removal](#account-removal); without them it
 deletes the schedule an earlier start saved.
 
+### Search index
+
+Meilisearch holds a copy of members' mail for search, and three kinds of
+job on the queue `amplop.search` keep it in step with PostgreSQL;
+[`search`'s README](internal/mail/search/README.md) says how.
+`amplop.search-indexing` brings the messages a write changed up to date,
+`amplop.search-account-removal` removes a disconnected account's, and
+`amplop.search-member-rebuild` makes one member's whole index what
+PostgreSQL and the stored text hold. The queue runs one of a member's runs
+at a time; a limit changed at runtime lasts only until a worker's next
+start, unlike the other queues' limits.
+
+A step that fails, e.g. while Meilisearch or the content store is down, is
+retried for about an hour while the member's later runs wait behind it. A
+run that gives up logs `search indexing failed`, `search account removal
+failed`, or `search member rebuild failed`, each with the `user_id`, and
+is not run again: what it did not write stays out of date in the index
+until those messages change again or the index is rebuilt. A removed
+account's messages change no more, so only a rebuild removes them.
+
+Every member's index is rebuilt nightly, at 03:00 UTC, by the schedule
+`amplop.search-rebuild.nightly`, when a worker is running then: DBOS does
+not make up a missed night. An operator asks for a rebuild at once with
+the command below, which needs only the database settings and a running
+worker, waits for the rebuild, and prints what it did. Search keeps
+working meanwhile. The nightly run is the workflow
+`amplop.search-rebuild-schedule`, and the command's
+`amplop.search-rebuild`, on a queue of the same name. Each waits for
+every member's `amplop.search-member-rebuild`. A rebuild of every member
+that fails logs `search rebuild failed` with the `user_ids` of the members
+whose rebuild failed, or with `err`, the reason why it gave up before it
+queued every member.
+
+```sh
+set -a; . ./.env; set +a
+go -C backend run ./cmd/amplop rebuild-search
+```
+
+The index needs a rebuild after it was lost or replaced, e.g. by a new,
+empty Meilisearch, after a database is restored from a backup, when a
+release changed what it holds, and once on a database that held mail
+before search was indexed. `deploy/upgrade.sh` runs one after every
+upgrade. It also replaces the one container, so no old copy is left
+writing its own settings to the index beside a new one; with several
+copies, stopping the old ones first is the operator's to do.
+
 ### Inspecting workflows
 
 DBOS keeps each run in `dbos.workflow_status` and each finished step's
@@ -894,7 +940,7 @@ neither; other email is sent inside its request.
 | `AMPLOP_S3_ENDPOINT` | none, required | The S3 service that holds message content, e.g. `http://127.0.0.1:8333`; see Message content store below. |
 | `AMPLOP_S3_ACCESS_KEY_ID` | none, required | The key ID amplop signs in to it with. |
 | `AMPLOP_S3_SECRET_ACCESS_KEY` | none, required | The secret for that key ID. |
-| `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. The API [searches](#searching) it, and a search answers 503 while it is down; a copy that runs jobs applies the [search index](#search-index)'s settings and keeps the index in step. A copy starts without asking it. |
+| `AMPLOP_MEILISEARCH_URL` | none, required | Where Meilisearch answers: `http` or `https`, a host, and an optional port, e.g. `http://127.0.0.1:7700`. The API [searches](internal/mail/search/README.md#a-search) it, and a search answers 503 while it is down; a copy that runs jobs applies the [search index](#search-index)'s settings and keeps the index in step. A copy starts without asking it. |
 | `AMPLOP_MEILISEARCH_KEY` | none, required | Meilisearch's master key, which signs every request. |
 | `GIN_MODE` | `debug`; the image sets `release` | Read by Gin itself. Use `release` for a deployed server; `debug` prints routes at startup. |
 
@@ -1801,316 +1847,6 @@ five attempts, or for a `Retry-After` over 32 seconds, it returns
 status, never its text, and an answer that does not decode fails
 without quoting it. The Google client's own logging is off, since at
 `GOOGLE_SDK_GO_LOGGING_LEVEL=debug` it would log whole answers.
-
-## Search index
-
-Search finds a member's messages through Meilisearch, a derived index: a
-searchable copy of message data that returns message IDs, with where the
-query matched and an excerpt of the body around it, while the messages
-themselves load from PostgreSQL with the usual ownership check.
-Jobs keep the index in step with synchronized mail, and Search Conversations
-[searches](#searching) it.
-
-The index holds every message amplop keeps, Spam and Trash included, and
-a query decides which mailboxes it leaves out. Each write to a member's
-mail saves, in its own transaction, a job naming the messages it
-changed, so the job commits with the change and a rollback drops it:
-
-| Write | Job |
-|-|-|
-| `UpdateSyncedMail`: messages saved, updated (labels and flags), or deleted, by a sync or a member's action | `amplop.search-indexing` for those messages and every message of their threads |
-| `SaveMessageParts`: a body stored | `amplop.search-indexing` for the message |
-| `SavePartBlob`: a text body the provider sends apart, e.g. Gmail's long HTML | `amplop.search-indexing` for the message |
-| `DeleteConnectedAccount`: an account disconnected | `amplop.search-account-removal` for the account |
-
-A job's input is the member and the message IDs, never mail. When it
-runs, `search.Service.IndexMessages` reads those messages as PostgreSQL holds them
-then, upserts the ones it finds, and deletes the ones it does not, e.g.
-deleted since. Both jobs run on the queue `amplop.search`, partitioned by
-member with one run at a time in each partition
-(`dbos.WithPartitionConcurrency(1)`), so a member's runs never overlap
-while different members' run side by side. Together these keep the
-index right whatever order runs take: Meilisearch applies writes in the
-order they reach it, but a retried job could send an older state after a
-newer delete; instead the run that comes last reads, and writes, the
-latest state, so an older job retried after a newer delete deletes again
-rather than bringing the message back, and a rebuild, below, runs in the
-member's partition too. That limit is what keeps the index correct, not a load setting, so every worker start
-restores it, unlike the other queues' limits.
-
-A run works through its messages 100 at a time (`search.BatchSize`),
-one DBOS step each, and each step retries for about an hour (1, 2, 4,
-8, then 15 minutes three times; a worker restarted meanwhile starts the
-count again) while the member's later runs wait behind it. A run that still fails is logged and dropped: its messages
-stay as they were in the index until they change again or the index is
-[rebuilt](#rebuilding-the-index), e.g. by the next nightly rebuild. A message's document holds its subject, sender, recipients,
-date, account, the amplop IDs of its mailboxes, its conversation's
-places, and, once its body is stored, its text in two fields: `body_text`, the text of the bodies a
-view of it shows, and `alt_text`, the text of its other text parts,
-e.g. the plain-text alternative of HTML a view shows. A word in either
-finds the message, and one in `body_text` ranks it higher. Until its
-body is stored, a message is found by its headers. The document's
-`conversation` field, the account's ID and the provider's thread ID,
-names the conversation a search keeps one message of. Its conversation's
-places are `conversation_mailbox_ids`, the mailboxes the conversation is
-in as lists place it (`conversation_mailboxes`), and
-`conversation_flagged`, whether it is starred: a reply in the inbox puts
-its whole conversation in the inbox, so the derive step of
-`UpdateSyncedMail` returns every message of each thread it derives, and
-the write's job indexes them all. A long thread's new reply so indexes
-its older messages again, which amplop accepts. Three more fields serve
-filters: `from_addresses`, every address of its From as PostgreSQL holds
-it, without empty ones, e.g. a group's name; `internal_date`, when the
-provider received it, in Unix milliseconds, Gmail's own precision; and,
-once its body is stored, `has_attachment`, whether a view offers any of
-its parts as a download, as `messagecontent.Choose` picks them from the
-stored part tree. Every message changed is read again, so marking one
-read re-reads its stored body text too.
-
-- `search` declares the `Index` interface: `Upsert`, `Delete`,
-  `DeleteAccount`, `Search`, and, for a rebuild, `Owners`,
-  `DocumentIDs`, and `DeleteOwner`, with its `Document`, `Query`, and
-  `Result` types; a result's `Hit`s carry where the query matched, in
-  bytes. Each method may be called again with the same input,
-  e.g. by a job that retries, and returns once Meilisearch has applied
-  the change, so the next search sees it.
-- `Search`, `Delete`, and `DeleteAccount` take the owner as an argument
-  of their own and refuse an owner of 0, and each touches only that
-  member's documents, whatever IDs it is given: no search returns
-  another member's message, even for another member's account ID. The
-  caller passes the signed-in member, since no index can tell a wrong
-  member from the right one. A query is structured: words, accounts,
-  scopes, senders, a received-date range, whether it has an attachment,
-  and a page; callers never write Meilisearch's filters. A scope is one
-  place as the index tells places apart: the mailboxes the conversation
-  must be in, whether it must be starred, and the mailboxes the message
-  itself must be outside of; a message in any scope matches. The adapter
-  quotes each value whole inside its own expression, and puts each scope,
-  the only expressions joined with OR, in parentheses.
-- `meilisearch` implements `Index` with the official Go client,
-  `meilisearch-go`, with one Meilisearch index per member, named after
-  the member's user ID, e.g. `messages_42`. Every upsert applies the
-  settings before its documents, so a member's index has them however it
-  came to exist, and their first documents never sit in an index without
-  them, which would refuse every search's owner filter; until a member's
-  first upsert, their searches find nothing and their deletes do nothing.
-  Searches and account deletes also filter on the owner inside the
-  member's index. Its errors carry Meilisearch's error code, never the
-  text of its reply, which can quote a message. An error from a call cut
-  short by its context wraps the context's error, so a request's
-  deadline still becomes a 503.
-- `Prepare` applies the settings to every member's index, and every
-  upsert to its member's: which fields a search matches, in order of
-  weight, and which it filters on, only those today's searches use: a
-  filter added later adds its field, and Meilisearch reindexes from the
-  documents it holds. The ranking rules are Meilisearch's defaults and
-  then the date, newest first, so equal matches keep one order however
-  the index was written; typo tolerance is the default but for numbers,
-  so order 4471829 never finds 4471828. An update leaves the settings it
-  omits as the index has them, which on a new index are Meilisearch's
-  defaults. Applying the same settings again, or from two processes at
-  once, changes nothing. A copy that runs jobs calls `Prepare` when it
-  starts, without waiting for it (`applySearchSettings` in
-  `internal/server/jobs.go`). Since every write applies its worker's
-  settings too, an old worker still running would undo a new release's.
-  `deploy/upgrade.sh` replaces the one container, so no old copy is left
-  writing beside a new one; with several copies, the order is the
-  operator's.
-- `messagecontent.Service.Texts` reads a message's stored text parts from
-  content storage, apart by whether a view shows them: the bodies
-  `messagecontent.Choose` picks, in that order, and every other text
-  part in the message's order, e.g. the alternatives a view does not
-  pick. It reads at most 64 parts and 1 MiB over both, the shown ones
-  first. It also says whether a view offers any part as a download
-  (`messagecontent.Display.HasAttachment`), from the whole part tree,
-  whatever those limits leave.
-- `search.BodyText` turns each group into a field's text: plain text as
-  it is, and the text of HTML that a reader sees, as the HTML Standard's
-  default rendering decides it, read token by token, in order, cut
-  at a word to at most 64 KiB. The shown text becomes `BodyText`, the
-  rest `AltText`, so a stub such as "View in browser" never stands in for
-  HTML a reader sees, and the words of an HTML message that is only images
-  are still found in its plain-text alternative.
-- `search.Service` is what the jobs and the handler call, on `Storage`,
-  which `mailstore` implements: `IndexMessages` brings a member's messages
-  up to date, `RemoveAccount` removes a disconnected account, and for a
-  rebuild, below, `OwnersToRebuild` lists whom it covers and
-  `RebuildOwner` rebuilds one member.
-- `meilisearch`'s tests run
-  against the image the deployment runs, through Testcontainers, like
-  the PostgreSQL tests ([Checks](#checks)).
-
-### Searching
-
-Search Conversations (`GET /api/v0/conversations/search`) calls
-`search.Service.Search`. It searches the places `place` names,
-repeated for up to 20, each a view or a label as List Conversations reads
-it; a conversation in any of them matches, and none searches All mail. A
-place holds the conversations its list shows, found through their
-messages in neither Spam, Trash, nor drafts, as Gmail leaves those out;
-Spam and Trash through any message but a draft, which no view shows. So
-All mail, Spam, and Trash together search everywhere.
-
-1. A search of one account checks it is the member's, and one of a
-   label checks it is the member's, so a search of either they no longer
-   have answers 404, `connected-account-not-found` or `label-not-found`
-   as for a list, rather than finding nothing.
-2. It looks up the member's mailboxes by role and makes each place a
-   scope: Inbox and Sent by their role's mailboxes, a label by its own,
-   Starred by the star, All mail by neither, Spam and Trash by theirs,
-   each leaving out the messages in junk, trash, and drafts, or for Spam
-   and Trash in drafts only. A view whose role no mailbox has, e.g. Spam
-   before any account is connected, holds nothing, and a search of only
-   such views asks the index nothing.
-3. It reads the messages found from PostgreSQL by their IDs, with the
-   roles of their mailboxes and their conversations as lists show them,
-   in one snapshot, keeping the index's order and dropping those no place
-   shows now (`conversation.Conversation.In`), deleted, without a
-   conversation, or another member's. The index may lag behind, so
-   PostgreSQL decides what is shown: at worst a page holds fewer results
-   than its limit, and the total is off, until the index catches up.
-
-Each result is the conversation as List Conversations shows it, and its
-best-matching message: its ID, date, sender, subject, and preview, with
-where the query matched them.
-
-The index returns one message per conversation, its best match
-(Meilisearch's search-time `distinct` on `conversation`), so the total
-and the pages count conversations. Every word of the query must match
-(`matchingStrategy: all`), as in Gmail, so adding a word narrows a
-search; Meilisearch reads only a query's first 10 words. Each hit
-carries its subject and an excerpt of its body text around the best
-match, which Meilisearch crops to about 20 words, both with every match
-marked by STX and ETX, two control characters `search.BodyText` drops
-from body text, so they never stand for its text (a subject holding one
-loses its marks); the adapter takes the
-marks out and keeps where they were, in UTF-8 bytes. It never asks for
-Meilisearch's `_matchesPosition`, which lists every match in both body
-texts: a crafted mailbox made one page of 100 results decode to about
-500 MB. Meilisearch matches a query's last word as a prefix too and
-marks as many of its characters as the query word has, so the adapter
-completes a mark to its word's end when at most two letters are left,
-Meilisearch's most typos per word: a typo, `anggran`, marks the whole
-of "Anggaran", while a prefix, `inv`, stays as typed in "Invoice". The
-searcher keeps a subject's matches only when the index's subject is
-PostgreSQL's, drops any match that leaves its text or splits a
-character, and starts an excerpt at most three words before its first
-match, so the match shows on a phone's one line. A message whose body
-text did not match shows the provider's preview, with nothing marked.
-The handler turns byte positions into UTF-16 code units, which is what
-a JavaScript string counts. A Meilisearch that does not answer, or
-answers that it failed, is a 503 `search-unavailable` with
-`Retry-After: 15`. One that answers a status its client sends again
-(`clientOptions`) is asked a few times first, so a 503 comes seconds
-later, and the search holds its running place meanwhile.
-
-Filters narrow a search, each a structured parameter the web builds,
-never syntax parsed out of `q`: `from`, repeated for up to 10 email
-addresses (`idn-email`, as every address field is), keeps a message whose
-From holds any of them, compared as Meilisearch's filters compare text,
-ignoring case (so `BUDI@x.com` finds `budi@x.com`);
-`since` and `before` keep what the provider received at or after one
-instant and before another, each rounded up to the index's millisecond,
-which is exact, and a `since` not before `before` is a 422 on
-`query.before`, checked before the search takes a running place;
-`has=attachment` keeps a message with `has_attachment`. A `from` that is
-no address anywhere in the list, and an instant given that equals Go's
-zero time,
-are 422s too: Huma decides whether a parameter is there from its first
-value alone, so the input's `Resolve` refuses a list whose first sender
-is empty, which Huma would skip with all its checks.
-Meilisearch applies filters before it keeps one message per
-conversation, so each filter holds for the message a row shows: a
-conversation whose words are in one message and whose file is in another
-is not found, as in Gmail. Without `q`, every message the filters keep
-matches, newest first by the date ranking rule, each conversation
-through its newest such message, and the adapter asks for IDs alone,
-since there is nothing to mark. `has=attachment` only finds messages
-whose content amplop has fetched: not those of an account connected
-moments ago, while the body fetch catches up; unopened ones in Spam or
-Trash, which it skips; one whose fetch failed for good; nor one that
-reaches amplop older than 90 days, e.g. imported, or ages past 90 days
-before its turn, which the body fetch never takes unless it is opened.
-
-Cutting excerpts is most of a search's cost in Meilisearch, and it grows
-with each result's body text: on 100 crafted 64 KiB messages, a page of
-100 took 0.76 s against 4 ms for IDs alone. So a page holds at most 50
-results, and a member may have two searches running at once
-(`runningSearches`, counted in the copy's memory); a third answers 429
-`searches-running` with `Retry-After: 1` before it reaches
-Meilisearch. A search runs apart from its request and gives its place
-back only when it ends, within 15 seconds, so a client that gives up and
-asks again cannot run more; Meilisearch may go on past that, but the copy
-stops waiting. Each copy counts on its own.
-
-### Rebuilding the index
-
-Jobs change only the messages that change, so a copy that was lost or
-went wrong stays so without a rebuild: a new, empty Meilisearch after
-an upgrade, documents an earlier release wrote, e.g. before a field or
-the body-text cap changed, a database restored from a backup, or the
-runs of a job that gave up. A rebuild
-makes each member's index what PostgreSQL and stored text hold, in
-place:
-
-1. `OwnersToRebuild` lists every member in PostgreSQL, with mail or not,
-   and every owner Meilisearch keeps an index for.
-2. For each, in the member's partition of `amplop.search`, so live jobs
-   wait while it runs, `RebuildOwner` deletes the whole index of a
-   member PostgreSQL no longer has. Otherwise it lists the IDs the
-   index holds, writes each of the member's messages 100 at a time with
-   `IndexMessages`, then passes the listed IDs it did not write to
-   `IndexMessages` too, which deletes them, or writes one that came back.
-
-It never empties an index first, so searches keep finding what the index
-held while it runs. A member's rebuild is one DBOS step, not one per
-batch: DBOS skips a recorded step when a run resumes, though the index
-it wrote to may have been replaced since, e.g. by a new, empty
-Meilisearch. An interrupted step is not recorded, so a resumed run
-repeats the member whole; an index replaced after a member's step
-finished needs a new rebuild, which `upgrade.sh` and the restore steps
-run. A rebuild of every member, `amplop.search-rebuild`, enqueues
-the members' runs, `amplop.search-member-rebuild`, and waits for them;
-it runs outside every member's partition, since it waits on them. It
-runs nightly at 03:00 UTC, when the worker is running then (DBOS does
-not make up a missed night), as `amplop.search-rebuild-schedule`
-from the schedule `amplop.search-rebuild.nightly`, and when the command
-asks for it, from the queue `amplop.search-rebuild`:
-
-```sh
-set -a; . ./.env; set +a
-go -C backend run ./cmd/amplop rebuild-search
-```
-
-The command needs only the database settings and a running worker, which
-does the work; it waits up to two hours and prints what the rebuild did.
-`deploy/upgrade.sh` runs it after every upgrade, and the deploy README's
-restore steps run it before the site opens again. A database that held
-mail before search was indexed needs one run.
-
-Remove a field from documents in two releases, as with a column: first
-stop searching, filtering, and sorting on it, then stop writing it. An
-upgrade that fails and goes back to the previous image then never runs
-code that needs a field the new worker's documents lack; until the
-nightly rebuild, those documents are only found less well.
-
-A field added to documents, or a rule that changes one, e.g. which parts
-count as attachments, reaches documents written before it only at the
-next successful rebuild: `upgrade.sh` runs one, but keeps the new
-release when it fails, and the nightly rebuild then tries again. Until
-then a filter on a new field misses the documents that lack it, minutes
-for a rebuild that succeeds. When that gap matters, ship the field and
-its filterable setting one release before the filter that uses it.
-Changing what a field holds is worse: when `internal_date` went from
-seconds to milliseconds, old documents fell inside every `before` and
-outside every `since` until the rebuild. Until the first release, such a
-change, or a removal such as `from_address`'s, goes in one release with
-a rebuild or wiped data; after it, add a field under a new name
-instead.
-
-To see what the index holds during development, open Meilisearch's
-dashboard at `http://localhost:7700`, give it `AMPLOP_MEILISEARCH_KEY`,
-and pick a member's index.
 
 ## Logs and request IDs
 

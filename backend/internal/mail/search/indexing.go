@@ -26,6 +26,8 @@ const BatchSize = 100
 // documents from the change that queued it, so whichever call runs last
 // writes the latest state. That holds only while one call at a time runs for
 // an owner, as the search queue runs them: the index orders no writes itself.
+// The cost is that every change reads its messages whole, stored text
+// included, e.g. marking one read.
 func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	sources, err := s.storage.IndexSources(ctx, owner, ids)
 	if err != nil {
@@ -89,7 +91,8 @@ func documentOf(source Source, texts messagecontent.MessageTexts) Document {
 		HasAttachment:      texts.HasAttachment,
 		// A message's document holds its conversation's places, which
 		// storage derives again with every write to the thread and so
-		// queues every message of the thread to index.
+		// queues every message of the thread to index. amplop accepts that a
+		// long thread's new reply indexes its older messages again.
 		ConversationMailboxIDs: source.ConversationMailboxIDs,
 		ConversationFlagged:    source.ConversationFlagged,
 	}
