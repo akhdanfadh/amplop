@@ -161,9 +161,9 @@ linters:
       - path: (internal/(identity|mail)/[^/]+\.go$|_test\.go)
         linters: [forbidigo]
         text: "because \"Mount an area through its own package"
-      # These folders still hold banners. Each leaves the list when its
-      # area's rework removes its last one.
-      - path: internal/(identity/identityapi|mail/mailapi)/
+      # This folder still holds banners. The entry goes when identity's rework
+      # removes the last one.
+      - path: internal/identity/identityapi/
         linters: [godox]
 
 issues:

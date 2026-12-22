@@ -33,10 +33,6 @@ func registerSearch(api *httpapi.API, logger *slog.Logger, searches *search.Serv
 	})
 }
 
-// ========================
-// Conversation search
-// ========================
-
 const (
 	searchUnavailableType = httpapi.ProblemPrefix + "search-unavailable"
 	searchesRunningType   = httpapi.ProblemPrefix + "searches-running"
