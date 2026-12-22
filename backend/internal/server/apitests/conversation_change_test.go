@@ -468,6 +468,38 @@ func TestConversationChange(t *testing.T) {
 		applyAction(t, api, member, "unstar", plans)
 	})
 
+	// A client that leaves does not stop the action it asked for: amplop
+	// shows what Gmail had changed by then, and what it changes after.
+	t.Run("client left", func(t *testing.T) {
+		// Given an action on two conversations, one changed at Gmail, and
+		// the other's change held there.
+		plans, slow := inbox["Plans"].ID, inbox["Slow"].ID
+		held := deployment.Gmail.Hold(t, http.MethodPost, messagesPath+"/m6/modify")
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationActionsPath).String(),
+			actionBody(t, "star", []uuid.UUID{plans, slow})).WithContext(ctx))
+		held.Accepted(t)
+		require.Eventually(t, func() bool { return slices.Contains(gmailLabels(t, alexMail, "m2"), "STARRED") },
+			10*time.Second, 10*time.Millisecond, "Gmail did not change the first conversation")
+		closed := strings.Count(api.Logs(), "status=499")
+
+		// When the client leaves, and Gmail answers after that.
+		leave()
+		require.ErrorIs(t, (<-answered).err, context.Canceled)
+		held.Release(t)
+
+		// Then the request ends as one whose client left, with nothing
+		// failed, and both conversations are changed.
+		require.Eventually(t, func() bool { return strings.Count(api.Logs(), "status=499") > closed },
+			10*time.Second, 10*time.Millisecond, "the request did not end")
+		assert.NotContains(t, api.Logs(), "place counts after a conversation change failed")
+		listed := conversationsIn(t, api, member, "inbox")
+		assert.True(t, listed["Plans"].Starred)
+		assert.True(t, listed["Slow"].Starred)
+		applyAction(t, api, member, "unstar", plans, slow)
+	})
+
 	// An account whose version cannot be read changes nothing: its
 	// conversations are refused as failed before any call.
 	t.Run("version unread", func(t *testing.T) {

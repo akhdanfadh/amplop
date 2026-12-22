@@ -1,6 +1,7 @@
 package apitests
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -292,6 +293,33 @@ func TestLabels(t *testing.T) {
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
 		labelPlace(t, api, member, "Elsewhere")
+	})
+
+	// A client that leaves does not stop the change it asked for: amplop
+	// shows the label Gmail made.
+	t.Run("client left", func(t *testing.T) {
+		// Given a new label Gmail made, its answer held there.
+		held := deployment.Gmail.Hold(t, http.MethodPost, labelsPath)
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Trip","parent":null}`).WithContext(ctx))
+		held.Accepted(t)
+
+		// When the client leaves, and Gmail answers after that.
+		leave()
+		require.ErrorIs(t, (<-answered).err, context.Canceled)
+		held.Release(t)
+
+		// Then amplop comes to show the label.
+		require.Eventually(t, func() bool {
+			for _, saved := range placeNames(t, api, member) {
+				if saved.Name == "Trip" {
+					return true
+				}
+			}
+			return false
+		}, 10*time.Second, 20*time.Millisecond, "amplop does not show the label")
 	})
 
 	// A label made whose list after fails is no label amplop saved, so the

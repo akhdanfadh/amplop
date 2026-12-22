@@ -269,6 +269,10 @@ func (s *Service) readLabel(ctx context.Context, userID memberid.ID, id uuid.UUI
 // this change and saves after it shows the old ones until the next sync,
 // which is accepted.
 func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64, change func(context.Context, connectedaccount.AccessToken) error) ([]Label, error) {
+	// A client that leaves from here on stops nothing: what the provider
+	// changed is still to be listed and saved.
+	ctx, stop := providerbudget.Detached(ctx)
+	defer stop()
 	budget, cancel := providerbudget.Within(ctx)
 	defer cancel()
 
@@ -281,9 +285,6 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 
 	// 2. Change the mailboxes at the provider.
 	changeErr := busy(budget, s.accounts.AfterRefusal(budget, accountID, change(budget, token)))
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
 
 	// 3. List the mailboxes after and save them, with ctx: the change is
 	// at the provider now, whether or not the budget has run out.

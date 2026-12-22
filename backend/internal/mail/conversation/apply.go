@@ -104,7 +104,10 @@ func (s *Service) run(ctx context.Context, userID memberid.ID, ids []uuid.UUID, 
 	// 2. Act at each account's provider, all at once, within the budget. An
 	// account that fails cancels no other: another's provider may have made
 	// a change that is still to be written. The action then fails once
-	// every account has ended.
+	// every account has ended. For the same reason a client that leaves
+	// from here on stops nothing.
+	ctx, stop := providerbudget.Detached(ctx)
+	defer stop()
 	outcomes := make([]accountOutcome, 0, len(byAccount))
 	for accountID, accountThreads := range byAccount {
 		outcomes = append(outcomes, accountOutcome{accountID: accountID, threads: accountThreads})
@@ -171,7 +174,7 @@ type threadOutcome struct {
 // applyAccount applies call to outcome's threads at their provider,
 // calling it within budget, writes what it answered with ctx, and records
 // each thread's result in outcome. It returns an error only for a failure
-// of the whole action, e.g. storage's or ctx ending.
+// of the whole action, e.g. storage's or the request's time running out.
 //
 // DESIGN: an update the provider answers without a version, as Gmail's
 // label changes and Trash do, is written at the account's version read
@@ -191,9 +194,6 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// 1. Take a token; an account its provider cannot be reached for
 	// refuses every thread.
 	token, err := s.accounts.Token(budget, outcome.accountID)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	if reason, ok := tokenReason(err); ok {
 		s.logger.WarnContext(ctx, "conversation action stopped", "account_id", outcome.accountID, "err", err)
 		refuseAll(reason)
@@ -206,9 +206,6 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	// 2. Read the account's version before any change, which the changes'
 	// unversioned updates are written at.
 	version, err := s.provider.Version(budget, token)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	if err != nil {
 		s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", outcome.accountID, "err", err)
 		reason, err := s.failedReason(budget, outcome.accountID, err)
@@ -226,9 +223,6 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 	for i, thread := range outcome.threads {
 		group.Go(func() error {
 			changed, err := call(budget, token, thread)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 			result := resultOf(changed, err)
 			switch result {
 			case resultPartly:
@@ -244,9 +238,8 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 			return nil
 		})
 	}
-	if err := group.Wait(); err != nil {
-		return err
-	}
+	// No call returns an error: threads holds each one's.
+	_ = group.Wait()
 
 	// 4. Write every changed thread's messages at once, with ctx: the
 	// provider has them now, whether or not the budget has run out.

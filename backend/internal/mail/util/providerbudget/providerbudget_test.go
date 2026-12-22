@@ -50,6 +50,34 @@ func TestWithin(t *testing.T) {
 	}
 }
 
+// Detached work outlives its caller's cancellation, and ends with the
+// caller's deadline when there is one.
+func TestDetached(t *testing.T) {
+	t.Run("a deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			start := microtime.Now()
+			ctx, leave := context.WithTimeout(t.Context(), 10*time.Second)
+
+			detached, stop := Detached(ctx)
+			defer stop()
+			leave()
+			<-detached.Done()
+
+			assert.Equal(t, 10*time.Second, microtime.Now().Sub(start))
+			assert.ErrorIs(t, detached.Err(), context.DeadlineExceeded)
+		})
+	})
+	t.Run("no deadline", func(t *testing.T) {
+		ctx, leave := context.WithCancel(t.Context())
+
+		detached, stop := Detached(ctx)
+		defer stop()
+		leave()
+
+		assert.NoError(t, detached.Err())
+	})
+}
+
 // Only a call the budget itself ended exceeds it: not one whose caller
 // left, whose caller's time ran out before the call, or that failed by
 // itself.
