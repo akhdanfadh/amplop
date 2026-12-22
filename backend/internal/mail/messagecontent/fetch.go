@@ -38,7 +38,7 @@ func (s *Service) receiveWithin(ctx context.Context, message Message) (Part, []T
 		return Part{}, nil, busy(budget, err)
 	}
 	root, texts, err := s.receive(budget, token, message)
-	return root, texts, busy(budget, err)
+	return root, texts, busy(budget, s.accounts.AfterRefusal(budget, message.AccountID, err))
 }
 
 // busy returns err, from a call made within budget, as wrapping
@@ -128,7 +128,7 @@ func (s *Service) fetchPart(ctx context.Context, message Message, path []int, pa
 	}
 	content, contentCharset, err := s.provider.PartContent(ctx, token, message.AccountID, message.ProviderID, part.ID)
 	if err != nil {
-		return Part{}, fmt.Errorf("fetch part: %w", err)
+		return Part{}, fmt.Errorf("fetch part: %w", s.accounts.AfterRefusal(ctx, message.AccountID, err))
 	}
 	// A file is kept as received; a provider may have converted a text
 	// part's bytes, e.g. Gmail's inline data, which then stays converted.

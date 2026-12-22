@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/gmail/v1"
 
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
@@ -95,8 +96,8 @@ func labelSeed() googleemulator.Seed {
 
 // A member makes, renames, moves, and deletes labels at Gmail, and amplop
 // shows the labels as Gmail lists them after. The subtests run in order on
-// one deployment, with two accounts; each works on labels of its own, and
-// refused stops blair's account.
+// one deployment, with two accounts; each works on labels of its own,
+// refused stops blair's account, and the last stops alex's.
 func TestLabels(t *testing.T) {
 	t.Parallel()
 	seed := labelSeed()
@@ -196,13 +197,35 @@ func TestLabels(t *testing.T) {
 		}
 		assert.Equal(t, before, placeNames(t, api, member))
 
-		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
-		syncNow(t, deployment)
-		status, raw := changeLabel(t, api, member, http.MethodPost, labelsAPIPath,
-			`{"accountId":`+strconv.FormatInt(blairAccount, 10)+`,"name":"New","parent":null}`)
-		require.Equal(t, http.StatusConflict, status, string(raw))
-		problem, _ := problemOf(t, raw)
-		assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
+		inBlair := `{"accountId":` + strconv.FormatInt(blairAccount, 10) + `,"name":"New","parent":null}`
+
+		// Access the member removed at Google shows as Gmail refusing the
+		// access token amplop still holds, and the request that meets it
+		// says the account needs reconnecting.
+		t.Run("access removed", func(t *testing.T) {
+			deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, blairAccount))
+			asked := deployment.Gmail.Requests(http.MethodGet, labelsPath)
+
+			status, raw := changeLabel(t, api, member, http.MethodPost, labelsAPIPath, inBlair)
+
+			require.Equal(t, http.StatusConflict, status, string(raw))
+			problem, _ := problemOf(t, raw)
+			assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
+			assert.Greater(t, deployment.Gmail.Requests(http.MethodGet, labelsPath), asked, "Gmail refused the token")
+		})
+
+		// An account known to need reconnecting is refused without asking
+		// Gmail.
+		t.Run("needs reconnect", func(t *testing.T) {
+			asked := deployment.Gmail.Requests(http.MethodGet, labelsPath)
+
+			status, raw := changeLabel(t, api, member, http.MethodPost, labelsAPIPath, inBlair)
+
+			require.Equal(t, http.StatusConflict, status, string(raw))
+			problem, _ := problemOf(t, raw)
+			assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
+			assert.Equal(t, asked, deployment.Gmail.Requests(http.MethodGet, labelsPath))
+		})
 	})
 
 	// Gmail slower than the budget is answered 503, and the labels are still
@@ -238,6 +261,37 @@ func TestLabels(t *testing.T) {
 		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
 		problem, _ := problemOf(t, got.body)
 		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+	})
+
+	// Asking for the account's state after a refused access token stays
+	// within the budget too, which keeps the time for the list after: with
+	// Google's token endpoint not answering, amplop still shows what Gmail
+	// has.
+	t.Run("account state slow after a refused token", func(t *testing.T) {
+		// Given a new label whose first call is held at Gmail, asked of a
+		// copy with the times of "busy", and another label made at Gmail
+		// itself meanwhile.
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: 4 * time.Second})
+		held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		answered := sendAway(member, jsonRequest(t, http.MethodPost, short.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Unasked","parent":null}`))
+		held.Accepted(t)
+		_, err := alexMail.Users.Labels.Create("me", &gmail.Label{Name: "Elsewhere"}).Do()
+		require.NoError(t, err)
+
+		// When Gmail refuses its access token, and Google's token endpoint
+		// does not answer.
+		token := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+		held.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+		token.Release(t)
+
+		// Then the provider is busy, and amplop shows the label made there.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		labelPlace(t, api, member, "Elsewhere")
 	})
 
 	// A label made whose list after fails is no label amplop saved, so the
@@ -301,5 +355,32 @@ func TestLabels(t *testing.T) {
 		require.Equal(t, http.StatusOK, status, string(raw))
 		assert.Equal(t, []uuid.UUID{old.ID}, deleted.Data.Deleted)
 		assert.NotContains(t, placeNames(t, api, member), old.ID)
+	})
+
+	// Access removed after Gmail made the label shows in the list after,
+	// and the answer names the account's state as it does for the change.
+	t.Run("access removed before the list after", func(t *testing.T) {
+		// Given a label Gmail made, the list after it held.
+		before := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		after := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
+		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
+			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Made","parent":null}`)
+		answered := sendAway(member, request)
+		before.Release(t)
+		after.Accepted(t)
+
+		// When the member removes amplop's access, and Gmail refuses the
+		// list's access token.
+		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, alexAccount))
+		after.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+
+		// Then the request says the account needs reconnecting, and so do
+		// the member's accounts.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusConflict, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/account-needs-reconnect", problem)
+		assert.Equal(t, "needs-reconnect", listAccounts(t, api, member)[0].Status)
 	})
 }

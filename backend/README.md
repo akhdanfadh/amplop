@@ -2821,8 +2821,8 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   keeping a new token drops the expired ones. When any Gmail call
   answers 401, the `google` client's transport calls the token's
   `Refused`, which drops it from `connectedaccount.Service` unless a
-  newer one replaced it, so the job's next try, a send's or a sync's,
-  trades the refresh token again. No feature handles the 401 itself.
+  newer one replaced it. What a call that met the 401 does next is in
+  [Mail providers](internal/mail/provider/README.md).
 
 - It saves a replacement refresh token Google sends before handing out
   the access token, and never revokes the one replaced.
