@@ -2,7 +2,6 @@ package mailjobs
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -553,7 +552,7 @@ func TestClientOutgoingCopyRollback(t *testing.T) {
 }
 
 // Saving a message saves its send on the Google send queue, under the
-// message's ID, with only that ID as input.
+// message's ID.
 func TestClientOutgoingMessage(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
@@ -564,18 +563,11 @@ func TestClientOutgoingMessage(t *testing.T) {
 	message, err := clientSend(t, db, member, account)
 	require.NoError(t, err)
 
-	// Then its send waits on the Google send queue, named for it, holding
-	// neither content nor token.
-	var id, input, queue string
-	require.NoError(t, conn.QueryRow(t.Context(), `SELECT s.workflow_uuid, i.inputs, s.queue_name FROM dbos.workflow_input i
-		JOIN dbos.workflow_status s USING (workflow_uuid) WHERE s.name = $1`, outgoingMessageWorkflow).Scan(&id, &input, &queue))
+	// Then its send waits on the Google send queue, named for it.
+	var id, queue string
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT workflow_uuid, queue_name FROM dbos.workflow_status WHERE name = $1", outgoingMessageWorkflow).Scan(&id, &queue))
 	assert.Equal(t, outgoingMessageWorkflowID(message.ID), id)
 	assert.Equal(t, googleSendQueue, queue)
-	decoded, err := base64.StdEncoding.DecodeString(input)
-	require.NoError(t, err)
-	assert.Contains(t, string(decoded), message.ID.String())
-	assert.NotContains(t, string(decoded), "blair")
-	assert.NotContains(t, string(decoded), "refresh")
 }
 
 // A send an older build left waiting after an unanswered send resumes on

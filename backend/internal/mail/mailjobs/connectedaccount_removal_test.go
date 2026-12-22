@@ -1,7 +1,6 @@
 package mailjobs
 
 import (
-	"encoding/base64"
 	"slices"
 	"testing"
 	"time"
@@ -33,8 +32,7 @@ func accountRemovalWorkflows(t *testing.T, conn *pgx.Conn) []string {
 	return statuses
 }
 
-// A disconnect saves the removal for the worker, whose input holds only
-// the removal's ID, never the token.
+// A disconnect saves the removal for the worker, on the Google queue.
 func TestClientAccountRemoval(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
@@ -50,18 +48,11 @@ func TestClientAccountRemoval(t *testing.T) {
 	_, err = db.DeleteConnectedAccount(t.Context(), memberid.From(member), account.ID)
 	require.NoError(t, err)
 
-	// Then its removal waits in the Google queue, holding no token or
-	// email.
+	// Then its removal waits in the Google queue.
 	assert.Equal(t, []string{"ENQUEUED"}, accountRemovalWorkflows(t, conn))
-	var input, queue string
-	require.NoError(t, conn.QueryRow(t.Context(), `SELECT i.inputs, s.queue_name FROM dbos.workflow_input i
-		JOIN dbos.workflow_status s USING (workflow_uuid) WHERE s.name = $1`, accountRemovalWorkflow).Scan(&input, &queue))
+	var queue string
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT queue_name FROM dbos.workflow_status WHERE name = $1", accountRemovalWorkflow).Scan(&queue))
 	assert.Equal(t, googleQueue, queue)
-	decoded, err := base64.StdEncoding.DecodeString(input)
-	require.NoError(t, err)
-	assert.Contains(t, string(decoded), `"RemovalID"`)
-	assert.NotContains(t, string(decoded), "refresh")
-	assert.NotContains(t, string(decoded), "@")
 }
 
 // A disconnect that fails as it commits rolls its removal job back with

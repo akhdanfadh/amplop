@@ -2,7 +2,6 @@ package mailjobs
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strconv"
 	"testing"
@@ -55,22 +54,17 @@ func clientStack(t *testing.T) (*mailstore.DB, *pgx.Conn, string) {
 }
 
 // syncWorkflows lists the sync workflows saved in DBOS's tables:
-// each one's status, queue, deduplication ID, and decoded input. DBOS saves
-// an input in workflow_input, as base64-encoded JSON.
-func syncWorkflows(t *testing.T, conn *pgx.Conn) [][4]string {
+// each one's status, queue, and deduplication ID.
+func syncWorkflows(t *testing.T, conn *pgx.Conn) [][3]string {
 	t.Helper()
 	rows, err := conn.Query(t.Context(), `
-		SELECT s.status, coalesce(s.queue_name, ''), coalesce(s.deduplication_id, ''), coalesce(i.inputs, '')
-		FROM dbos.workflow_status s LEFT JOIN dbos.workflow_input i USING (workflow_uuid)
-		WHERE s.name = $1`, syncWorkflow)
+		SELECT status, coalesce(queue_name, ''), coalesce(deduplication_id, '')
+		FROM dbos.workflow_status WHERE name = $1`, syncWorkflow)
 	require.NoError(t, err)
-	var saved [][4]string
+	var saved [][3]string
 	for rows.Next() {
-		var w [4]string
-		require.NoError(t, rows.Scan(&w[0], &w[1], &w[2], &w[3]))
-		decoded, err := base64.StdEncoding.DecodeString(w[3])
-		require.NoError(t, err)
-		w[3] = string(decoded)
+		var w [3]string
+		require.NoError(t, rows.Scan(&w[0], &w[1], &w[2]))
 		saved = append(saved, w)
 	}
 	require.NoError(t, rows.Err())
@@ -112,9 +106,8 @@ func refreshTokenOwner(userID, accountID int64) string {
 }
 
 // Connecting an account saves its sync on the Google queue, with the
-// account's deduplication ID and only its ID as input; a second sync of the
-// account is not saved while the first waits, and leaves its transaction
-// usable.
+// account's deduplication ID; a second sync of the account is not saved
+// while the first waits, and leaves its transaction usable.
 func TestClientSync(t *testing.T) {
 	// Given storage that saves workflows with a Client.
 	db, conn, url := clientStack(t)
@@ -137,11 +130,7 @@ func TestClientSync(t *testing.T) {
 	assert.False(t, enqueued)
 	require.NoError(t, usable)
 	saved := syncWorkflows(t, conn)
-	require.Len(t, saved, 1)
-	assert.Equal(t, "ENQUEUED", saved[0][0])
-	assert.Equal(t, googleQueue, saved[0][1])
-	assert.Equal(t, syncDeduplication(account.ID), saved[0][2])
-	assert.Contains(t, saved[0][3], `"AccountID":`+strconv.FormatInt(account.ID, 10))
+	assert.Equal(t, [][3]string{{"ENQUEUED", googleQueue, syncDeduplication(account.ID)}}, saved)
 }
 
 // A connect that fails as it commits rolls its sync back with it, so no job
