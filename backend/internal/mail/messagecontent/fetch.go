@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/util/providerbudget"
 )
 
@@ -16,7 +16,7 @@ import (
 // returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], an access error from
 // [connectedaccount.Service.Token], a [Provider]'s errors,
-// [mailsync.ErrProviderBusy] when the provider took too long,
+// [provider.ErrBusy] when the provider took too long,
 // [ErrTooManyParts], or a store's or storage's error.
 func (s *Service) fetchMessage(ctx context.Context, message Message) error {
 	root, texts, err := s.receiveWithin(ctx, message)
@@ -42,11 +42,11 @@ func (s *Service) receiveWithin(ctx context.Context, message Message) (Part, []T
 }
 
 // busy returns err, from a call made within budget, as wrapping
-// [mailsync.ErrProviderBusy] when the budget running out caused it: the
-// provider took too long.
+// [provider.ErrBusy] when the budget running out caused it: the provider
+// took too long.
 func busy(budget context.Context, err error) error {
 	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", mailsync.ErrProviderBusy, err)
+		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
 	}
 	return err
 }

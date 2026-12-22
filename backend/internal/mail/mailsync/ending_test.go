@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 )
 
 // How a step's error ends a sync, and the failure it records: one that
@@ -29,7 +30,7 @@ func TestEndingOf(t *testing.T) {
 		"unreadable token":      {err: fmt.Errorf("%w: no key", connectedaccount.ErrTokenUnreadable), ending: EndingFail, failure: FailureTokenUnreadable},
 		"position expired":      {err: providerFailed("read changes", ErrPositionExpired), ending: EndingResync, failure: FailureProvider},
 		"token endpoint failed": {err: fmt.Errorf("%w: %w", connectedaccount.ErrRefreshFailed, googleDown), ending: EndingRetry, failure: FailureProvider},
-		"provider busy":         {err: providerFailed("list messages", ErrProviderBusy), ending: EndingRetry, failure: FailureProvider},
+		"provider busy":         {err: providerFailed("list messages", provider.ErrBusy), ending: EndingRetry, failure: FailureProvider},
 		"provider refused":      {err: providerFailed("list messages", googleDown), ending: EndingRetry, failure: FailureProvider},
 		"storage failed":        {err: databaseDown, ending: EndingRetry, failure: FailureInternal},
 	} {

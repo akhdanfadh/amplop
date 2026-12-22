@@ -22,7 +22,7 @@ The one call before an account is saved, the connect flow's profile read, takes 
 A connector reports a token the provider refused by calling the token's `Refused`, so the next `Token` trades the refresh token again; no feature handles that refusal itself, and a token no `Token` handed out reports to no one.
 `google` does it in one place, the transport of its Gmail client.
 
-A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in `mailsync.ErrProviderBusy` when the tries run out.
+A call that goes through `google`'s `retry`, i.e. the sync and content calls, a label's edit and delete, and a conversation's change, waits and tries again when Gmail rate-limits it, and ends in [`provider.ErrBusy`](provider.go) when the tries run out.
 These return the provider's error at once: the call that creates a label (Gmail may have made it before failing; the label list read before it is retried), the send's calls (the send, the sending mailbox's address, and the check after an unanswered send), the connect flow's profile read, and the OAuth calls (the code exchange, a refresh, a revoke).
 
 An error from a connector carries the provider's status or error code, never a token or the body of the provider's answer, since errors are logged.

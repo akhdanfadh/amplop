@@ -17,7 +17,7 @@ import (
 	"google.golang.org/api/option"
 
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // reasonFailedPrecondition is the reason Gmail gives, with a 400, for a
@@ -129,12 +129,12 @@ var errGmailAnswer = errors.New("gmail api: unreadable answer")
 // keeps its operation and amplop's own request URL, and its cause only when
 // that cannot hold the answer: the context ending, a timeout, or a network
 // failure. The context's own error, which callers compare, is returned as
-// it is, and so is [retry]'s [mailsync.ErrProviderBusy], already redacted.
+// it is, and so is [retry]'s [provider.ErrBusy], already redacted.
 //
 // NOTE: net/http also reports an answer it cannot parse, e.g. a malformed
 // Content-Length or Location, as a [*url.Error] whose cause quotes it.
 func redactGmail(err error) error {
-	if err == nil || errors.Is(err, mailsync.ErrProviderBusy) {
+	if err == nil || errors.Is(err, provider.ErrBusy) {
 		return err
 	}
 	if refused, ok := errors.AsType[*googleapi.Error](err); ok {

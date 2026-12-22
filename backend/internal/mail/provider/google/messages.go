@@ -18,6 +18,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/microtime"
 )
 
@@ -239,7 +240,7 @@ func (p *paces) take(accountID int64) *rate.Limiter {
 }
 
 // waitPace waits on pace until n units are free. It returns ctx's error
-// once ctx ends, and an error wrapping [mailsync.ErrProviderBusy] when the
+// once ctx ends, and an error wrapping [provider.ErrBusy] when the
 // wait would outlast ctx's deadline: the account's share of Gmail's quota
 // is spent for now, and no request was sent.
 func waitPace(ctx context.Context, pace *rate.Limiter, n int) error {
@@ -252,7 +253,7 @@ func waitPace(ctx context.Context, pace *rate.Limiter, n int) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return fmt.Errorf("%w: the account's gmail quota share is spent for now", mailsync.ErrProviderBusy)
+	return fmt.Errorf("%w: the account's gmail quota share is spent for now", provider.ErrBusy)
 }
 
 // release ends one call's use of accountID's pace.

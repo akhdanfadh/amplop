@@ -14,6 +14,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/util/providerbudget"
 	"amplop/internal/util/memberid"
 )
@@ -303,11 +304,11 @@ func (s *Service) write(ctx context.Context, userID memberid.ID, accountID int64
 }
 
 // busy returns err, from a call made within budget, as wrapping
-// [mailsync.ErrProviderBusy] when the budget running out caused it: the
-// provider took too long.
+// [provider.ErrBusy] when the budget running out caused it: the provider
+// took too long.
 func busy(budget context.Context, err error) error {
 	if providerbudget.Exceeded(budget, err) {
-		return fmt.Errorf("%w: %w", mailsync.ErrProviderBusy, err)
+		return fmt.Errorf("%w: %w", provider.ErrBusy, err)
 	}
 	return err
 }

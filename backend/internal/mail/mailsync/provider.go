@@ -8,7 +8,7 @@ import (
 
 // Provider reads an account's mail at its provider, with an access token
 // for the account. Every method only reads, so a retried call changes
-// nothing. Each returns [ErrProviderBusy] when the provider kept refusing
+// nothing. Each returns [provider.ErrBusy] when the provider kept refusing
 // for its rate limits, and an error naming only the provider's status for
 // any other refusal.
 //

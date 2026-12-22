@@ -11,8 +11,8 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/provider"
 )
 
 // Each failure to read a message's content is its own problem, and a busy
@@ -35,7 +35,7 @@ func TestMessageContentProblem(t *testing.T) {
 		"too large":            {messagecontent.ErrTooLarge, http.StatusBadGateway, messageUnreadableType, ""},
 		"unreadable":           {messagecontent.ErrUnreadable, http.StatusBadGateway, messageUnreadableType, ""},
 		"too many parts":       {messagecontent.ErrTooManyParts, http.StatusBadGateway, messageUnreadableType, ""},
-		"provider busy":        {mailsync.ErrProviderBusy, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
+		"provider busy":        {provider.ErrBusy, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"token refresh failed": {connectedaccount.ErrRefreshFailed, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 		"credential changed":   {connectedaccount.ErrCredentialChanged, http.StatusServiceUnavailable, mailProviderBusyType, "30"},
 	} {

@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/connectedaccount"
-	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // stubToken is the access token stubbed Gmail calls send.
@@ -122,7 +122,7 @@ func TestRetryNotRetried(t *testing.T) {
 			_, err := client.Position(t.Context(), stubToken)
 
 			require.Error(t, err)
-			require.NotErrorIs(t, err, mailsync.ErrProviderBusy)
+			require.NotErrorIs(t, err, provider.ErrBusy)
 			assert.Contains(t, err.Error(), "403")
 			assert.NotContains(t, err.Error(), reason)
 			assert.Equal(t, int32(1), calls.Load())
@@ -141,7 +141,7 @@ func TestRetryBusy(t *testing.T) {
 
 	_, err := client.Position(t.Context(), stubToken)
 
-	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+	require.ErrorIs(t, err, provider.ErrBusy)
 	assert.Contains(t, err.Error(), "429")
 	assert.NotContains(t, err.Error(), "refused")
 	assert.Equal(t, int32(retryAttempts), calls.Load())
@@ -179,7 +179,7 @@ func TestRetryAfter(t *testing.T) {
 			_, err := client.Position(t.Context(), stubToken)
 
 			if tc.busy {
-				require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+				require.ErrorIs(t, err, provider.ErrBusy)
 				assert.Equal(t, int32(1), calls.Load())
 				assert.Empty(t, p.all())
 				return

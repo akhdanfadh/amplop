@@ -100,6 +100,10 @@ components:
   identity-util:       { in: internal/identity/util/* }
   mail-util:           { in: internal/mail/util/* }
 
+  # What holds for every mail provider, which imports no other package of
+  # mail.
+  mail-provider:       { in: internal/mail/provider }
+
   # Connectors: each talks to one outside system for its area, with that
   # system's library, which no rules package may import.
   google:              { in: internal/mail/provider/google }
@@ -220,22 +224,24 @@ deps:
     canUse: [idna]
 
   # An area's rules packages import each other, their area's helpers and
-  # the shared helpers. Nothing else: not the other area, no connector,
-  # no test kit, and no library for HTTP, the database or jobs.
+  # the shared helpers; mail's also import mail-provider. Nothing else:
+  # not the other area, no connector, no test kit, and no library for
+  # HTTP, the database or jobs.
   identity-rules:
     mayDependOn: [identity-rules, identity-util]
     canUse: [otp, useragent]
   mail-rules:
-    mayDependOn: [mail-rules, mail-util]
+    mayDependOn: [mail-provider, mail-rules, mail-util]
     canUse: [css-parse, errgroup, go-message, html]
 
   identity-util:
     canUse: [password-hash]
 
   # A connector imports its own area's rules packages, whose types it
-  # returns, and the library of the system it talks to.
+  # returns, and the library of the system it talks to; a mail provider's
+  # connector also imports mail-provider.
   google:
-    mayDependOn: [mail-rules, mail-util]
+    mayDependOn: [mail-provider, mail-rules, mail-util]
     canUse: [errgroup, gmail, go-message, oauth2, rate]
   meilisearch:
     mayDependOn: [mail-rules]
@@ -249,12 +255,13 @@ deps:
 
   # An area's HTTP package imports its own area's rules packages and the
   # HTTP kit, and of the HTTP libraries only Huma, whose operations it
-  # registers. Not Gin: the kit hands it what it needs of a request.
+  # registers; mail's also imports mail-provider. Not Gin: the kit hands
+  # it what it needs of a request.
   identityapi:
     mayDependOn: [httpapi, identity-rules]
     canUse: [huma]
   mailapi:
-    mayDependOn: [httpapi, mail-rules]
+    mayDependOn: [httpapi, mail-provider, mail-rules]
     canUse: [huma]
   # The command-line package imports its own area's rules packages alone.
   identitycli:

@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // The background fetch takes the last 90 days, skips a failure for a day,
@@ -32,7 +33,7 @@ func TestFailsForGood(t *testing.T) {
 		assert.True(t, failsForGood(fmt.Errorf("fetch message: %w", err)), err)
 	}
 	for _, err := range []error{
-		mailsync.ErrProviderBusy, connectedaccount.ErrNeedsReconnect, connectedaccount.ErrRefreshFailed,
+		provider.ErrBusy, connectedaccount.ErrNeedsReconnect, connectedaccount.ErrRefreshFailed,
 		ErrMessageNotFound, ErrNotStored, context.DeadlineExceeded, errors.New("store down"),
 	} {
 		assert.False(t, failsForGood(err), err)
