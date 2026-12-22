@@ -17,7 +17,7 @@ import (
 )
 
 // testArgs are the compose files' command.
-var testArgs = []string{"mini", "-dir=/data", "-master.telemetry=false"}
+var testArgs = []string{"mini", "-dir=/data", "-master.telemetry=false", "-vector=false"}
 
 // The container's admin identity. SeaweedFS takes it from these variables
 // when it has no S3 configuration file.

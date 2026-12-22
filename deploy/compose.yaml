@@ -100,8 +100,10 @@ services:
     restart: unless-stopped
     # One process runs every SeaweedFS part. A command replaces the image's
     # whole default, so -dir=/data, which keeps the data in the volume, is
-    # repeated. The usage report SeaweedFS sends by default is off.
-    command: mini -dir=/data -master.telemetry=false
+    # repeated. The usage report SeaweedFS sends by default is off, and so is
+    # the vector search engine it starts by default, which amplop does not
+    # use.
+    command: mini -dir=/data -master.telemetry=false -vector=false
     environment:
       AWS_ACCESS_KEY_ID: *s3-access-key-id
       AWS_SECRET_ACCESS_KEY: *s3-secret-access-key

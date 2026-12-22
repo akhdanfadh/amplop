@@ -52,7 +52,7 @@ const (
 )
 
 // seaweedfsArgs are the compose files' command for SeaweedFS.
-var seaweedfsArgs = []string{"mini", "-dir=/data", "-master.telemetry=false"}
+var seaweedfsArgs = []string{"mini", "-dir=/data", "-master.telemetry=false", "-vector=false"}
 
 // outsideSystems are the program's Meilisearch and SeaweedFS.
 type outsideSystems struct {
