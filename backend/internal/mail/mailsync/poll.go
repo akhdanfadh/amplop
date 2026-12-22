@@ -191,16 +191,17 @@ func (s *Service) ReadChanges(ctx context.Context, accountID int64, position, pa
 // [Service.ReadChanges] read with pageToken. A part deletes up to
 // applyWrites messages, writes where up to applyWrites updated messages
 // stand, or fetches up to applyFetches messages: those added are saved,
-// and those reread are applied as updates. An update to a message the copy
-// does not hold is skipped: only mail older than the account's first
-// window is not held. The first part of the first page also lists the
-// mailboxes, whose creation, renaming, and deletion the changes do not
-// name. The last part of the last page records the position after it,
-// and for [PollComplete] the sync as finished now without a failure. A
-// message saved takes the account's generation, so the sweep of a running
-// full sync keeps it. Only a part that calls the provider stops for a
-// stopped account. It reports whether more parts follow, and returns
-// [ErrSuperseded] when the account is no longer as from expects.
+// and those reread are applied as updates. One the provider no longer has
+// when it is fetched is deleted. An update to a message the copy does not
+// hold is skipped: only mail older than the account's first window is not
+// held. The first part of the first page also lists the mailboxes, whose
+// creation, renaming, and deletion the changes do not name. The last part
+// of the last page records the position after it, and for [PollComplete]
+// the sync as finished now without a failure. A message saved takes the
+// account's generation, so the sweep of a running full sync keeps it. Only
+// a part that calls the provider stops for a stopped account. It reports
+// whether more parts follow, and returns [ErrSuperseded] when the account
+// is no longer as from expects.
 func (s *Service) ApplyChanges(ctx context.Context, accountID int64, from PollFrom, pageToken string, page ChangePage, part int) (bool, error) {
 	parts := pageParts(page)
 	if part < 0 || part >= len(parts) {

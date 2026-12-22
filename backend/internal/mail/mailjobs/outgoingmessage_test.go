@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	neturl "net/url"
 	"sync"
 	"testing"
 	"time"
@@ -18,9 +17,6 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
-	"amplop/internal/mail/mailsync"
-	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
@@ -140,63 +136,15 @@ func (g *scriptedGoogle) FindSent(_ context.Context, _ connectedaccount.AccessTo
 	return g.sent, nil
 }
 
-// sendStack is a database with a member's connected account, saving
-// workflows with a [Client], and the services the send job calls on it,
-// which reach Google through gmail.
+// sendStack is an [accountStack] whose member sends messages, through its
+// gmail.
 type sendStack struct {
-	conn    *pgx.Conn
-	url     string
-	member  int64
-	account int64
-	gmail   *scriptedGoogle
-	// now is the clock the services count by.
-	now      time.Time
-	services Services
+	*accountStack
 }
 
 func newSendStack(t *testing.T) *sendStack {
 	t.Helper()
-	db, conn, url := clientStack(t)
-	var member int64
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
-	require.NoError(t, err)
-	account, err := connectAccount(t, db, ring, member,
-		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
-	require.NoError(t, err)
-
-	s := &sendStack{conn: conn, url: url, member: member, account: account.ID, gmail: newScriptedGoogle(), now: microtime.Now().UTC()}
-	clock := func() time.Time { return s.now }
-	accounts := connectedaccount.New(db, ring, s.gmail, clock)
-	// The other services a worker with Gmail registers jobs for, which no
-	// test here runs.
-	gmail := gmailClient()
-	syncs := mailsync.New(db, accounts, NewClient(nil), gmail, clock, discard)
-	content := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
-	s.services = Services{
-		Accounts:         accounts,
-		OutgoingMessages: outgoingmessage.New(db, accounts, s.gmail, clock),
-		Syncs:            syncs,
-		MessageContent:   messagecontent.New(db, accounts, syncs, content, gmail, clock, discard),
-	}
-	return s
-}
-
-// worker launches a worker that sends with the stack's services, its
-// schedules paused, waiting and retrying as waits says, and shuts it down
-// when the test ends.
-func (s *sendStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
-	t.Helper()
-	settings := dbosutil.DefaultSettings()
-	// A sync firing on the minute would ask the scripted Google for more
-	// than it answers.
-	settings.PauseSchedules = true
-	worker, err := dbosutil.NewWorker(databaseSettings(s.url), "amplop test", "worker", settings, discard)
-	require.NoError(t, err)
-	require.NoError(t, Register(worker, s.services, waits, discard))
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
+	return &sendStack{accountStack: newAccountStack(t, &scriptedMail{})}
 }
 
 // send saves a message from the member's account, which saves its send
