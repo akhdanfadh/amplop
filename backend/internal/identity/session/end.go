@@ -20,22 +20,19 @@ func (s *Service) End(ctx context.Context, current Authenticated, id uuid.UUID) 
 		return ErrUnauthenticated
 	}
 
-	// 2. Delete the session under its lock, unless it is the current one.
-	var expired bool
-	err := s.storage.UpdateUserSession(ctx, userID, id, func(state State) (Change, error) {
-		if state.TokenHash == current.Session.hash {
-			return Change{}, ErrCurrentSession
-		}
-		// An expired row is already ended; delete it but report it as missing.
-		if _, err := checkSession(state, s.now); err != nil {
-			expired = true
-		}
-		return Change{Action: Delete}, nil
-	})
+	// 2. Refuse the current session, which ends by signing out: that also
+	// clears its cookie.
+	if id == current.Session.ID() {
+		return ErrCurrentSession
+	}
+
+	// 3. Delete the session. An expired one had ended already: its row goes,
+	// and the caller is told it was not found, as for a missing one.
+	state, err := s.storage.DeleteUserSession(ctx, userID, id)
 	if err != nil {
 		return err
 	}
-	if expired {
+	if _, err := checkSession(state, s.now); err != nil {
 		return ErrNotFound
 	}
 	return nil

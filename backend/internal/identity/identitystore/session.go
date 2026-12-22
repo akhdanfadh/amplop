@@ -71,25 +71,16 @@ func (db *DB) UpdateSession(ctx context.Context, hash [sha256.Size]byte, update 
 	})
 }
 
-// UpdateUserSession applies the change update returns for userID's session
-// with public ID id, in one transaction, like [DB.UpdateSession]. It returns
-// [session.ErrNotFound] when userID has no such session.
-func (db *DB) UpdateUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID, update func(session.State) (session.Change, error)) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		queries := sqlc.New(tx)
-
-		// 1. Lock the session, held through the decision and its commit.
-		row, err := queries.LockUserSessionByID(ctx, sqlc.LockUserSessionByIDParams{UserID: userID.Int64(), ID: id})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return session.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock user session: %w", err)
-		}
-
-		// 2. Let update decide, and apply its change.
-		return applySessionChange(ctx, queries, row, update)
-	})
+// DeleteUserSession implements [session.Storage.DeleteUserSession].
+func (db *DB) DeleteUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID) (session.State, error) {
+	row, err := sqlc.New(db.pool).DeleteUserSessionByID(ctx, sqlc.DeleteUserSessionByIDParams{UserID: userID.Int64(), ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return session.State{}, session.ErrNotFound
+	}
+	if err != nil {
+		return session.State{}, fmt.Errorf("delete user session: %w", err)
+	}
+	return sessionState(row)
 }
 
 // applySessionChange runs inside the transaction holding the row's lock.

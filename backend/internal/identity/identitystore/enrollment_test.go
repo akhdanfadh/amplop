@@ -174,9 +174,8 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 
 	// When the finishing session is ended by its ID.
 	ended := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.UpdateUserSession(t.Context(), memberid.From(f.member), id, func(session.State) (session.Change, error) {
-			return session.Change{Action: session.Delete}, nil
-		})
+		_, err := f.db.DeleteUserSession(t.Context(), memberid.From(f.member), id)
+		return err
 	}, "ending the session did not wait for its finish")
 	require.NoError(t, finish())
 

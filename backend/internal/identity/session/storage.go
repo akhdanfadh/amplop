@@ -62,10 +62,10 @@ type Storage interface {
 	// sign-in first, including expired rows the Go rules have not deleted yet.
 	ReadUserSessions(ctx context.Context, userID memberid.ID) ([]State, error)
 
-	// UpdateUserSession is [Storage.UpdateSession] for the user's session with
-	// this public ID. Another user's session returns [ErrNotFound], like a missing
-	// one.
-	UpdateUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID, update func(State) (Change, error)) error
+	// DeleteUserSession deletes the user's session with this public ID and
+	// returns it, expired or not. Another user's session returns
+	// [ErrNotFound], like a missing one.
+	DeleteUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID) (State, error)
 
 	// DeleteUserOtherSessions locks the user, reads the session keep, and
 	// calls check with its state. If check accepts it, one statement deletes
