@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search"
-	"amplop/internal/mail/search/searchtest"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
@@ -23,10 +22,6 @@ import (
 var owner = memberid.From(1)
 
 const account int64 = 11
-
-func TestContract(t *testing.T) {
-	searchtest.RunContract(t, func(t *testing.T) search.Index { return newIndex(t) })
-}
 
 // A call past its deadline returns the deadline's error, so the API can
 // answer 503 rather than 500.

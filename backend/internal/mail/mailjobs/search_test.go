@@ -130,8 +130,6 @@ func (x *scriptedIndex) calls(method string) []indexCall {
 	return slices.DeleteFunc(slices.Clone(x.taken), func(c indexCall) bool { return c.Method != method })
 }
 
-func (x *scriptedIndex) Prepare(context.Context) error { return nil }
-
 func (x *scriptedIndex) Upsert(ctx context.Context, documents []search.Document) error {
 	if len(documents) == 0 {
 		return nil

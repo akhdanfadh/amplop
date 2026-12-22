@@ -10,7 +10,7 @@ import (
 )
 
 // [Index.Prepare] applies the index's settings to a member's index that lacks
-// them, and applying them again changes nothing.
+// them, and applying them again changes nothing. It keeps the documents.
 func TestPrepare(t *testing.T) {
 	// Given a member's index that Meilisearch created bare.
 	index := newIndex(t)
@@ -20,8 +20,10 @@ func TestPrepare(t *testing.T) {
 	require.NoError(t, index.Prepare(t.Context()))
 	require.NoError(t, index.Prepare(t.Context()))
 
-	// Then the index has them.
+	// Then the index has them, and still the document.
 	assertSettings(t, index, owner)
+	var kept map[string]any
+	require.NoError(t, member(index, owner).GetDocument(t.Context(), "m1", nil, &kept))
 }
 
 // [Index.Prepare] reaches every member's index, past the first page of

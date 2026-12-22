@@ -138,11 +138,6 @@ var ErrUnavailable = errors.New("search: index unavailable")
 // later search sees it, or returns ctx's error, wrapped, when the caller
 // gives up first.
 type Index interface {
-	// Prepare applies the index's settings to the documents it already
-	// holds, e.g. after a release changes them. Call it at startup, before
-	// the first write.
-	Prepare(ctx context.Context) error
-
 	// Upsert adds documents, each under its own owner, replacing whole any
 	// of that owner's with the same ID. It returns [ErrNoOwner], from
 	// [ValidateDocuments], before writing any of them.

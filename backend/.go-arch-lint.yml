@@ -158,7 +158,6 @@ components:
   # tests and know no feature.
   googleemulator:      { in: internal/mail/provider/google/googleemulator }
   postgrestest:        { in: internal/infra/postgres/postgrestest }
-  searchtest:          { in: internal/mail/search/searchtest }
   servertest:          { in: internal/server/servertest }
   smtptest:            { in: internal/identity/systememail/smtp/smtptest }
   testkit:             { in: internal/testkit/* }
@@ -314,9 +313,6 @@ deps:
   postgrestest:
     mayDependOn: [testkit]
     canUse: [pgx, testcontainers, testify]
-  searchtest:
-    mayDependOn: [mail-rules]
-    canUse: [testify]
   servertest:
     mayDependOn:
       - config

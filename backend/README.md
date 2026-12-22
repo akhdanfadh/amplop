@@ -1867,7 +1867,7 @@ its parts as a download, as `messagecontent.Choose` picks them from the
 stored part tree. Every message changed is read again, so marking one
 read re-reads its stored body text too.
 
-- `search` declares the `Index` interface: `Prepare`, `Upsert`, `Delete`,
+- `search` declares the `Index` interface: `Upsert`, `Delete`,
   `DeleteAccount`, `Search`, and, for a rebuild, `Owners`,
   `DocumentIDs`, and `DeleteOwner`, with its `Document`, `Query`, and
   `Result` types; a result's `Hit`s carry where the query matched, in
@@ -1936,13 +1936,7 @@ read re-reads its stored body text too.
   up to date, `RemoveAccount` removes a disconnected account, and for a
   rebuild, below, `OwnersToRebuild` lists whom it covers and
   `RebuildOwner` rebuilds one member.
-- `searchtest` holds `Fake`, an `Index` in memory for tests of code
-  that uses one, and `RunContract`, the tests both `Fake` and
-  `meilisearch` pass, so the fake behaves as Meilisearch does apart from
-  text matching. Other features' fakes live unexported in the feature's
-  own tests; this one is shared and held to the contract, because a fake
-  that kept members apart less strictly than Meilisearch could let a
-  test pass while mail leaked between members. `meilisearch`'s tests run
+- `meilisearch`'s tests run
   against the image the deployment runs, through Testcontainers, like
   the PostgreSQL tests ([Checks](#checks)).
 
@@ -2575,9 +2569,8 @@ every feature of the area, for `server` to mount.
 - `deployimage` and `tlstest` serve several packages' tests and know no
   feature, so they sit in `internal/testkit/`.
 - A test kit that plays the other side of one package sits under it:
-  `systememail/smtp/smtptest` plays the mail server `smtp` talks to,
-  `provider/google/googleemulator` Google, and `search/searchtest` a
-  `search.Index`.
+  `systememail/smtp/smtptest` plays the mail server `smtp` talks to, and
+  `provider/google/googleemulator` Google.
 - `webapp` embeds the built web app and serves it as a static site:
   files, the shell for browser routes, caching, and the CSP. It knows the
   build's layout, not the web app's code. `httpapi` takes its `Build` and

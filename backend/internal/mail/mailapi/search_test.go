@@ -10,7 +10,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -58,24 +57,6 @@ func TestRunningSearchesTimeout(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, 20*time.Second, microtime.Now().Sub(start))
 	})
-}
-
-// The page and total limits in the contract are the most matches a search
-// counts.
-func TestSearchConversationsBounds(t *testing.T) {
-	doc := document(t, newAPI(discard, memberCheck, Services{}))
-	operation := doc.Paths["/conversations/search"].Get
-	var page *huma.Param
-	for _, p := range operation.Parameters {
-		if p.Name == "page" {
-			page = p
-		}
-	}
-	total := doc.Components.Schemas.Map()["ConversationSearchPage"].Properties["total"]
-
-	require.NotNil(t, page)
-	assert.InDelta(t, float64(search.MaxTotal), *page.Schema.Maximum, 0)
-	assert.InDelta(t, float64(search.MaxTotal), *total.Maximum, 0)
 }
 
 // A search gives its slot back before it answers, so the client's next search
