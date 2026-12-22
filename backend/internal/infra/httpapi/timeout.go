@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,7 +17,8 @@ import (
 // write its answer.
 const requestTimeout = 10 * time.Second
 
-// serviceBusyType is the problem of a request that timed out.
+// serviceBusyType is the problem of a request that timed out, or that
+// [ServiceBusy] answers.
 const serviceBusyType = ProblemPrefix + "service-busy"
 
 // withTimeout cancels a request's context after d. The server's
@@ -34,9 +36,22 @@ func withTimeout(d time.Duration) gin.HandlerFunc {
 	}
 }
 
-// serviceBusyProblem returns the 503 for a request that timed out.
+// serviceBusyProblem returns the 503 for a request that timed out, or that
+// [ServiceBusy] answers.
 func serviceBusyProblem() *Problem {
 	return NewProblem(http.StatusServiceUnavailable, serviceBusyType, "Service busy", "The server is busy and could not finish the request in time.")
+}
+
+// ServiceBusy returns the 503 for a request whose handler gives up because
+// a step of amplop's own ran out of a time set inside the request, e.g. a
+// budget, while the request's own time has not: serviceBusyProblem,
+// answered and logged as for a request that timed out, with cause as the
+// logged cause.
+func ServiceBusy(cause error) *Problem {
+	busy := serviceBusyProblem()
+	busy.timedOut = true
+	busy.raw = &huma.ErrorModel{Detail: busy.Detail, Errors: errorDetails([]error{cause})}
+	return busy
 }
 
 // requestTimedOut reports whether the deadline of the request with ctx caused
