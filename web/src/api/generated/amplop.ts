@@ -253,9 +253,10 @@ export const listConnectedAccounts = async ( options?: Parameters<typeof transpo
 
 
 export const getListConnectedAccountsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/connected-accounts`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -274,7 +275,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> }
 }
 
 export type ListConnectedAccountsQueryResult = NonNullable<Awaited<ReturnType<typeof listConnectedAccounts>>>
@@ -294,7 +295,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> }
 /**
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
@@ -308,7 +309,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> }
 /**
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
@@ -316,7 +317,7 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> }
 /**
  * Lists the signed-in account's connected Gmail accounts, each with where its sync stands, and whether syncing has stopped on this amplop.
  * @summary List Connected Accounts
@@ -324,11 +325,11 @@ export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listC
 export function useListConnectedAccounts<TData = Awaited<ReturnType<typeof listConnectedAccounts>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectedAccounts>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> } {
 
   const queryOptions = getListConnectedAccountsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectedAccounts>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -445,9 +446,10 @@ export const listAccountProviders = async ( options?: Parameters<typeof transpor
 
 
 export const getListAccountProvidersQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/connected-accounts/providers`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAccountProviders>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -466,7 +468,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> }
 }
 
 export type ListAccountProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof listAccountProviders>>>
@@ -486,7 +488,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> }
 /**
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
@@ -500,7 +502,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> }
 /**
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
@@ -508,7 +510,7 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> }
 /**
  * Lists the providers the signed-in account can connect email accounts with, which depend on the instance's settings.
  * @summary List Account Providers
@@ -516,11 +518,11 @@ export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAc
 export function useListAccountProviders<TData = Awaited<ReturnType<typeof listAccountProviders>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountProviders>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> } {
 
   const queryOptions = getListAccountProvidersQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAccountProviders>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -876,9 +878,10 @@ export const listConversations = async (params: ListConversationsParams, options
 
 
 export const getListConversationsQueryKey = (params?: ListConversationsParams,) => {
-    return [
+    const queryKey = [
     `/api/v0/conversations`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -897,7 +900,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> }
 }
 
 export type ListConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof listConversations>>>
@@ -917,7 +920,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> }
 /**
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
@@ -931,7 +934,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> }
 /**
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
@@ -939,7 +942,7 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> }
 /**
  * Lists one page of the signed-in account's conversations in a place, across its connected accounts or one of them. A conversation is an account's messages in one provider thread; it is in a place when one of its messages is. Messages in Spam or Trash count only there, and drafts nowhere.
  * @summary List Conversations
@@ -947,11 +950,11 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
 export function useListConversations<TData = Awaited<ReturnType<typeof listConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  params: ListConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> } {
 
   const queryOptions = getListConversationsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConversations>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1152,9 +1155,10 @@ export const countNewConversations = async (params: CountNewConversationsParams,
 
 
 export const getCountNewConversationsQueryKey = (params?: CountNewConversationsParams,) => {
-    return [
+    const queryKey = [
     `/api/v0/conversations/new-count`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof countNewConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -1173,7 +1177,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> }
 }
 
 export type CountNewConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof countNewConversations>>>
@@ -1193,7 +1197,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> }
 /**
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
@@ -1207,7 +1211,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> }
 /**
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
@@ -1215,7 +1219,7 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> }
 /**
  * Counts a place's conversations dated after the newest one a list shows, for a list that keeps its place while new mail arrives.
  * @summary Count New Conversations
@@ -1223,11 +1227,11 @@ export function useCountNewConversations<TData = Awaited<ReturnType<typeof count
 export function useCountNewConversations<TData = Awaited<ReturnType<typeof countNewConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  params: CountNewConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof countNewConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> } {
 
   const queryOptions = getCountNewConversationsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof countNewConversations>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1282,9 +1286,10 @@ export const searchConversations = async (params?: SearchConversationsParams, op
 
 
 export const getSearchConversationsQueryKey = (params?: SearchConversationsParams,) => {
-    return [
+    const queryKey = [
     `/api/v0/conversations/search`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof searchConversations>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
@@ -1303,7 +1308,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 }
 
 export type SearchConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof searchConversations>>>
@@ -1323,7 +1328,7 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
  * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
  * @summary Search Conversations
@@ -1337,7 +1342,7 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
  * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
  * @summary Search Conversations
@@ -1345,7 +1350,7 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params?: SearchConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> }
 /**
  * Finds the signed-in account's conversations in any of the places given, across its connected accounts or one of them, with a message whose subject, sender, recipients, or body text match q, most relevant first, and that passes every filter given: from, since, before, and has. Without q, every message the filters keep matches, newest first. Each conversation appears once, through its best-matching message, or without q its newest. A place holds the conversations List Conversations lists there, found through their messages in neither Spam, Trash, nor drafts; spam and trash through any message but a draft. A message whose body is not stored yet is found by its headers. The search index catches up with new mail within moments, so a message synchronized a moment ago may not be found yet. The signed-in account may have two searches running at once.
  * @summary Search Conversations
@@ -1353,11 +1358,11 @@ export function useSearchConversations<TData = Awaited<ReturnType<typeof searchC
 export function useSearchConversations<TData = Awaited<ReturnType<typeof searchConversations>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  params?: SearchConversationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchConversations>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> } {
 
   const queryOptions = getSearchConversationsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchConversations>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1397,9 +1402,10 @@ export const getConversation = async (id: string, options?: Parameters<typeof tr
 
 
 export const getGetConversationQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/api/v0/conversations/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConversation>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -1418,7 +1424,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> }
 }
 
 export type GetConversationQueryResult = NonNullable<Awaited<ReturnType<typeof getConversation>>>
@@ -1438,7 +1444,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> }
 /**
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
@@ -1452,7 +1458,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> }
 /**
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
@@ -1460,7 +1466,7 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> }
 /**
  * Returns one of the signed-in account's conversations with its messages' headers, without their bodies.
  * @summary Get Conversation
@@ -1468,11 +1474,11 @@ export function useGetConversation<TData = Awaited<ReturnType<typeof getConversa
 export function useGetConversation<TData = Awaited<ReturnType<typeof getConversation>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversation>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> } {
 
   const queryOptions = getGetConversationQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConversation>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1589,9 +1595,10 @@ export const getHealth = async ( options?: Parameters<typeof transport>[1]): Pro
 
 
 export const getGetHealthQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/health`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getHealth>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -1610,7 +1617,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 }
 
 export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHealth>>>
@@ -1630,7 +1637,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
  * Answers while this process can serve requests. It does not check the database.
  * @summary Check Health
@@ -1644,7 +1651,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
  * Answers while this process can serve requests. It does not check the database.
  * @summary Check Health
@@ -1652,7 +1659,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 /**
  * Answers while this process can serve requests. It does not check the database.
  * @summary Check Health
@@ -1660,11 +1667,11 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> } {
 
   const queryOptions = getGetHealthQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1936,9 +1943,10 @@ export const listMembers = async ( options?: Parameters<typeof transport>[1]): P
 
 
 export const getListMembersQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/members`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listMembers>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -1957,7 +1965,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> }
 }
 
 export type ListMembersQueryResult = NonNullable<Awaited<ReturnType<typeof listMembers>>>
@@ -1977,7 +1985,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> }
 /**
  * Lists every account, administrators included, oldest first.
  * @summary List Members
@@ -1991,7 +1999,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> }
 /**
  * Lists every account, administrators included, oldest first.
  * @summary List Members
@@ -1999,7 +2007,7 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> }
 /**
  * Lists every account, administrators included, oldest first.
  * @summary List Members
@@ -2007,11 +2015,11 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> } {
 
   const queryOptions = getListMembersQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMembers>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2205,9 +2213,10 @@ export const getMessageContent = async (id: string, options?: Parameters<typeof 
 
 
 export const getGetMessageContentQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/api/v0/messages/${id}/content`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMessageContent>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>;
     }
 
 
@@ -2226,7 +2235,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> }
 }
 
 export type GetMessageContentQueryResult = NonNullable<Awaited<ReturnType<typeof getMessageContent>>>
@@ -2246,7 +2255,7 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> }
 /**
  * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
  * @summary Get Message Content
@@ -2260,7 +2269,7 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> }
 /**
  * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
  * @summary Get Message Content
@@ -2268,7 +2277,7 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> }
 /**
  * Returns what the view of one of the signed-in account's messages shows: its bodies, whether its HTML refers to remote images, and its attachments. Content not stored yet, e.g. of a message older than the 90 days kept in the background, is fetched from the mail provider first, which can take a few seconds.
  * @summary Get Message Content
@@ -2276,11 +2285,11 @@ export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessag
 export function useGetMessageContent<TData = Awaited<ReturnType<typeof getMessageContent>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMessageContent>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> } {
 
   const queryOptions = getGetMessageContentQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMessageContent>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2398,9 +2407,10 @@ export const listOutgoingMessages = async ( options?: Parameters<typeof transpor
 
 
 export const getListOutgoingMessagesQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/outgoing-messages`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -2419,7 +2429,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> }
 }
 
 export type ListOutgoingMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listOutgoingMessages>>>
@@ -2439,7 +2449,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> }
 /**
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
@@ -2453,7 +2463,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> }
 /**
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
@@ -2461,7 +2471,7 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> }
 /**
  * Lists at most 50 messages the signed-in account sent from amplop, without their bodies, including those that failed or whose outcome is unknown: the outstanding ones first, so newer finished ones never push one out, then the rest, each newest first; past 50 outstanding, the oldest of those are left out.
  * @summary List Outgoing Messages
@@ -2469,11 +2479,11 @@ export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOu
 export function useListOutgoingMessages<TData = Awaited<ReturnType<typeof listOutgoingMessages>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutgoingMessages>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> } {
 
   const queryOptions = getListOutgoingMessagesQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOutgoingMessages>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2590,9 +2600,10 @@ export const getOutgoingMessage = async (id: string, options?: Parameters<typeof
 
 
 export const getGetOutgoingMessageQueryKey = (id: string,) => {
-    return [
+    const queryKey = [
     `/api/v0/outgoing-messages/${id}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -2611,7 +2622,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> }
 }
 
 export type GetOutgoingMessageQueryResult = NonNullable<Awaited<ReturnType<typeof getOutgoingMessage>>>
@@ -2631,7 +2642,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> }
 /**
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
@@ -2645,7 +2656,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> }
 /**
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
@@ -2653,7 +2664,7 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> }
 /**
  * Returns one of the signed-in account's outgoing messages with its body and status.
  * @summary Get Outgoing Message
@@ -2661,11 +2672,11 @@ export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgo
 export function useGetOutgoingMessage<TData = Awaited<ReturnType<typeof getOutgoingMessage>>, TError = ErrorType<UnauthenticatedResponse | Problem | ValidationErrorResponse | InternalErrorResponse | ServiceBusyResponse>>(
  id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOutgoingMessage>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> } {
 
   const queryOptions = getGetOutgoingMessageQueryOptions(id,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOutgoingMessage>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3014,9 +3025,10 @@ export const listPlaces = async ( options?: Parameters<typeof transport>[1]): Pr
 
 
 export const getListPlacesQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/places`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaces>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -3035,7 +3047,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> }
 }
 
 export type ListPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaces>>>
@@ -3055,7 +3067,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> }
 /**
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
@@ -3069,7 +3081,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> }
 /**
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
@@ -3077,7 +3089,7 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> }
 /**
  * Lists the places of each of the signed-in account's connected accounts, its views and labels, with how many of their conversations are unread. A label is a mailbox the member made at the provider: a Gmail label, and later an IMAP folder, shown alike. The provider's own mailboxes are places only through the views.
  * @summary List Places
@@ -3085,11 +3097,11 @@ export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TE
 export function useListPlaces<TData = Awaited<ReturnType<typeof listPlaces>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaces>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> } {
 
   const queryOptions = getListPlacesQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaces>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3129,9 +3141,10 @@ export const getRegistration = async ( options?: Parameters<typeof transport>[1]
 
 
 export const getGetRegistrationQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/registration`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistration>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -3150,7 +3163,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> }
 }
 
 export type GetRegistrationQueryResult = NonNullable<Awaited<ReturnType<typeof getRegistration>>>
@@ -3170,7 +3183,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> }
 /**
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
@@ -3184,7 +3197,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> }
 /**
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
@@ -3192,7 +3205,7 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> }
 /**
  * Whether visitors can ask for a registration link.
  * @summary Get Registration Status
@@ -3200,11 +3213,11 @@ export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistra
 export function useGetRegistration<TData = Awaited<ReturnType<typeof getRegistration>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistration>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> } {
 
   const queryOptions = getGetRegistrationQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistration>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3397,9 +3410,10 @@ export const getRegistrationSettings = async ( options?: Parameters<typeof trans
 
 
 export const getGetRegistrationSettingsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/registration/settings`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -3418,7 +3432,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 }
 
 export type GetRegistrationSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getRegistrationSettings>>>
@@ -3435,7 +3449,7 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>> & Pick<
@@ -3446,21 +3460,21 @@ export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof get
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> }
 /** @summary Get Registration Settings */
 export function useGetRegistrationSettings<TData = Awaited<ReturnType<typeof getRegistrationSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRegistrationSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> } {
 
   const queryOptions = getGetRegistrationSettingsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRegistrationSettings>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3577,9 +3591,10 @@ export const listSessions = async ( options?: Parameters<typeof transport>[1]): 
 
 
 export const getListSessionsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/sessions`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSessions>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -3598,7 +3613,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 }
 
 export type ListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSessions>>>
@@ -3618,7 +3633,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
  * Lists the signed-in account's live sessions.
  * @summary List Sessions
@@ -3632,7 +3647,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
  * Lists the signed-in account's live sessions.
  * @summary List Sessions
@@ -3640,7 +3655,7 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> }
 /**
  * Lists the signed-in account's live sessions.
  * @summary List Sessions
@@ -3648,11 +3663,11 @@ export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>
 export function useListSessions<TData = Awaited<ReturnType<typeof listSessions>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> } {
 
   const queryOptions = getListSessionsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3845,9 +3860,10 @@ export const getCurrentSession = async ( options?: Parameters<typeof transport>[
 
 
 export const getGetCurrentSessionQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/sessions/current`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCurrentSession>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -3866,7 +3882,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 }
 
 export type GetCurrentSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentSession>>>
@@ -3886,7 +3902,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
  * Returns the signed-in account.
  * @summary Get Current Session
@@ -3900,7 +3916,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
  * Returns the signed-in account.
  * @summary Get Current Session
@@ -3908,7 +3924,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
  * Returns the signed-in account.
  * @summary Get Current Session
@@ -3916,11 +3932,11 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> } {
 
   const queryOptions = getGetCurrentSessionQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4191,9 +4207,10 @@ export const getSetupStatus = async ( options?: Parameters<typeof transport>[1])
 
 
 export const getGetSetupStatusQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/setup`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSetupStatus>>, ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -4212,7 +4229,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> }
 }
 
 export type GetSetupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getSetupStatus>>>
@@ -4232,7 +4249,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> }
 /**
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
@@ -4246,7 +4263,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> }
 /**
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
@@ -4254,7 +4271,7 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> }
 /**
  * Whether the first administrator can be created: done once an administrator exists, and done stays done; otherwise unconfigured without a setup token, or open with one.
  * @summary Get Setup Status
@@ -4262,11 +4279,11 @@ export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStat
 export function useGetSetupStatus<TData = Awaited<ReturnType<typeof getSetupStatus>>, TError = ErrorType<FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> } {
 
   const queryOptions = getGetSetupStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSetupStatus>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4383,9 +4400,10 @@ export const getSystemEmail = async ( options?: Parameters<typeof transport>[1])
 
 
 export const getGetSystemEmailQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/system-email`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSystemEmail>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -4404,7 +4422,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> }
 }
 
 export type GetSystemEmailQueryResult = NonNullable<Awaited<ReturnType<typeof getSystemEmail>>>
@@ -4424,7 +4442,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> }
 /**
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
@@ -4438,7 +4456,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> }
 /**
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
@@ -4446,7 +4464,7 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> }
 /**
  * The instance's own sender, separate from members' mailboxes. The password is never returned.
  * @summary Get System Email Settings
@@ -4454,11 +4472,11 @@ export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEma
 export function useGetSystemEmail<TData = Awaited<ReturnType<typeof getSystemEmail>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemEmail>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> } {
 
   const queryOptions = getGetSystemEmailQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSystemEmail>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4651,9 +4669,10 @@ export const getTOTPStatus = async ( options?: Parameters<typeof transport>[1]):
 
 
 export const getGetTOTPStatusQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v0/totp`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTOTPStatus>>, ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>;
     }
 
 
@@ -4672,7 +4691,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 }
 
 export type GetTOTPStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getTOTPStatus>>>
@@ -4689,7 +4708,7 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>> & Pick<
@@ -4700,21 +4719,21 @@ export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus
         > , 'initialData'
       >, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> }
 /** @summary Get Two-Factor Status */
 export function useGetTOTPStatus<TData = Awaited<ReturnType<typeof getTOTPStatus>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | ServiceBusyResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTOTPStatus>>, TError, TData>>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> } {
 
   const queryOptions = getGetTOTPStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTOTPStatus>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

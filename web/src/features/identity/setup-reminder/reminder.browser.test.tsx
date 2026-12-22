@@ -70,9 +70,10 @@ function serve(opened: Opened): Server {
  * returns the query client and the server.
  */
 async function open(opened: Opened, { address = "/" }: { address?: string } = {}) {
-  const server = serve(opened).install();
+  const session = { ...memberSession, ...opened };
+  const server = serve(session).install();
   const client = testQueryClient();
-  client.setQueryData(getGetCurrentSessionQueryKey(), { data: server.session });
+  client.setQueryData(getGetCurrentSessionQueryKey(), { data: session });
   await stubRouter(null, {
     at: address,
     pages: [

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { testQueryClient } from "@/test/query-client";
+import { memberSession } from "@/test/server";
 import { expect, it } from "vite-plus/test";
 import { getGetSetupStatusQueryKey, getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import {
@@ -12,9 +13,9 @@ import {
 
 it("clears account data and credentials while retaining public setup status", async () => {
   const client = testQueryClient();
-  const setup = { data: { status: "done" } };
+  const setup = { data: { status: "done" as const } };
   client.setQueryData(getGetSetupStatusQueryKey(), setup);
-  client.setQueryData(getGetCurrentSessionQueryKey(), { data: { email: "old@example.com" } });
+  client.setQueryData(getGetCurrentSessionQueryKey(), { data: memberSession });
   client.setQueryData(["private-messages"], ["old account data"]);
   const mutation = client.getMutationCache().build(client, {
     mutationFn: async (_credentials: { password: string }) => undefined,
