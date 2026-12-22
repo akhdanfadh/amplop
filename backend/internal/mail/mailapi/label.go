@@ -13,7 +13,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
-	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 const labelsPath = "/labels"
@@ -75,8 +75,10 @@ func labelProblem(err error) error {
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
-	case errors.Is(err, mailsync.ErrProviderBusy), errors.Is(err, connectedaccount.ErrRefreshFailed),
-		errors.Is(err, connectedaccount.ErrCredentialChanged):
+	// [provider.ErrAccessTokenRefused] means that a new token was handed
+	// out since ([connectedaccount.Service.AfterRefusal]).
+	case errors.Is(err, provider.ErrBusy), errors.Is(err, provider.ErrAccessTokenRefused),
+		errors.Is(err, connectedaccount.ErrRefreshFailed), errors.Is(err, connectedaccount.ErrCredentialChanged):
 		busy := httpapi.NewProblem(http.StatusServiceUnavailable, mailProviderBusyType, "Mail provider busy", "The label's mail provider is not answering right now. Try again shortly.")
 		return huma.ErrorWithHeaders(busy, http.Header{httpapi.RetryAfterHeader: {httpapi.RetryAfterSeconds(providerBusyRetry)}})
 	// Huma's pattern check refuses a name of ASCII white space first, in

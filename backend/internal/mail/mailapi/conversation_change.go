@@ -91,12 +91,12 @@ func (h conversationHandler) handleApplyConversationAction(ctx context.Context, 
 	if err != nil {
 		return nil, conversationActionProblem(err)
 	}
-	return h.respondApplied(ctx, memberID, applied), nil
+	return h.respondApplied(ctx, memberID, applied)
 }
 
 // respondApplied returns applied as userID's answer, with the unread
-// counts after it.
-func (h conversationHandler) respondApplied(ctx context.Context, userID memberid.ID, applied conversation.Applied) *httpapi.Output[conversationActionResult] {
+// counts after it, or ctx's cancellation when the client left before them.
+func (h conversationHandler) respondApplied(ctx context.Context, userID memberid.ID, applied conversation.Applied) (*httpapi.Output[conversationActionResult], error) {
 	result := conversationActionResult{
 		Conversations: make([]conversationRow, 0, len(applied.Conversations)),
 		Refused:       make([]refusedConversation, 0, len(applied.Refused)),
@@ -114,13 +114,17 @@ func (h conversationHandler) respondApplied(ctx context.Context, userID memberid
 	// The change is done at the provider, so a count that fails is left out
 	// rather than failing the answer; the next List Places brings it.
 	counts, err := h.conversations.Places(ctx, userID)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		// The client left, which is no failure to warn of.
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		h.logger.WarnContext(ctx, "place counts after a conversation change failed", "err", err)
-		return httpapi.Data(result)
+		return httpapi.Data(result), nil
 	}
 	listed := placeCountsOf(counts)
 	result.Places = &listed
-	return httpapi.Data(result)
+	return httpapi.Data(result), nil
 }
 
 type conversationChangesInput struct {
@@ -323,5 +327,5 @@ func (h conversationHandler) handleChangeConversations(ctx context.Context, in *
 	if err != nil {
 		return nil, conversationChangesProblem(err)
 	}
-	return h.respondApplied(ctx, memberID, applied), nil
+	return h.respondApplied(ctx, memberID, applied)
 }

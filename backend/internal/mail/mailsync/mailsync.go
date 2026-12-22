@@ -21,10 +21,6 @@ var (
 	// It also wraps the error of that list when it failed; nothing was
 	// written then either.
 	ErrUnknownMailbox = errors.New("message names a mailbox the account does not have")
-	// ErrProviderBusy means the provider kept refusing for its rate limits,
-	// or kept failing, past the retries, or asked to wait longer than a
-	// retry waits. Trying later may succeed.
-	ErrProviderBusy = errors.New("provider is rate limiting or unavailable")
 	// ErrSuperseded means the account's sync state no longer belongs to
 	// the sync that asked: a newer full sync started, or this sync, full or
 	// poll, already ended.

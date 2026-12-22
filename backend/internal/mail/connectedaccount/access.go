@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -169,6 +170,32 @@ func (s *Service) Token(ctx context.Context, accountID int64) (AccessToken, erro
 		return s.token(ctx, provider, accountID)
 	}
 	return token, err
+}
+
+// AfterRefusal returns err, from a provider call made with a token
+// [Service.Token] handed out for account accountID, as it is unless it
+// wraps [provider.ErrAccessTokenRefused]. For a refused token it calls
+// [Service.Token] once more, which no longer hands that token out, since
+// the connector has called [AccessToken.Refused], and returns that call's
+// error, e.g. [ErrNeedsReconnect] once the member removed amplop's access,
+// [ErrNotFound] once the account was disconnected, or storage's. When
+// Token hands out another token, the account is as it was, and
+// AfterRefusal returns err: asking again may work.
+//
+// DESIGN: the call is not made again with the new token. A second run of
+// a change that stopped part way can report success for what it did not
+// finish, e.g. a label renamed before the labels inside it. And a token
+// cannot expire in a member's request, which is far shorter than
+// tokenRenewBefore; only a job's long step meets an expired one, and the
+// job repeats it.
+func (s *Service) AfterRefusal(ctx context.Context, accountID int64, err error) error {
+	if !errors.Is(err, provider.ErrAccessTokenRefused) {
+		return err
+	}
+	if _, tokenErr := s.Token(ctx, accountID); tokenErr != nil {
+		return tokenErr
+	}
+	return err
 }
 
 // forget drops the access token kept for account accountID.

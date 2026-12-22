@@ -42,7 +42,7 @@ func startEmulator(t *testing.T) (*googleemulator.Emulator, *Client) {
 			{ID: "m1", Mailbox: "alex@example.com", From: "blair@example.com", Subject: "Hello", Body: "Hi."},
 		},
 	})
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: e.BaseURL}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: e.BaseURL}, microtime.Now)
 	return e, client
 }
 
@@ -84,7 +84,7 @@ func stubGoogle(t *testing.T, now time.Time, respond func(issuer string) map[str
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, func() time.Time { return now })
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, func() time.Time { return now })
 	issuer = client.issuers[0]
 	return client
 }
@@ -123,10 +123,10 @@ func TestConfigured(t *testing.T) {
 		settings Settings
 		want     bool
 	}{
-		{"both", Settings{ClientID: testClientID, ClientSecret: testSecret}, true},
+		{"both", Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret)}, true},
 		{"none", Settings{}, false},
 		{"no secret", Settings{ClientID: testClientID}, false},
-		{"no ID", Settings{ClientSecret: testSecret}, false},
+		{"no ID", Settings{ClientSecret: sensitive.NewText(testSecret)}, false},
 	}
 
 	for _, tc := range cases {

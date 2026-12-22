@@ -20,6 +20,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/messagecontent/s3"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
 )
@@ -157,7 +158,7 @@ func TestSyncRetryStopped(t *testing.T) {
 			// The worker stops while the step waits its first 30 seconds.
 			time.AfterFunc(50*time.Millisecond, cancel)
 		}
-		return "", mailsync.ErrProviderBusy
+		return "", provider.ErrBusy
 	}
 
 	started := microtime.Now()

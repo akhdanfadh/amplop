@@ -17,6 +17,7 @@ import (
 	"google.golang.org/api/gmail/v1"
 
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/util/microtime"
 )
@@ -181,7 +182,7 @@ func TestMessagesFailure(t *testing.T) {
 
 	_, err := client.Messages(t.Context(), stubToken, testAccountID, []string{"m1", "m2", "m3"})
 
-	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+	require.ErrorIs(t, err, provider.ErrBusy)
 	assert.Contains(t, err.Error(), "429")
 	assert.Len(t, p.all(), retryAttempts-1)
 }
@@ -215,7 +216,7 @@ func TestMessagesPaceDeadline(t *testing.T) {
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	_, err = client.Messages(short, stubToken, testAccountID, []string{"next"})
-	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+	require.ErrorIs(t, err, provider.ErrBusy)
 	require.NoError(t, short.Err(), "refused before the deadline")
 	assert.Equal(t, int32(burstFetches), calls.Load(), "the refused fetch sent nothing")
 

@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // Gmail's limits on a label's whole name, with the names of the labels it is
@@ -256,9 +257,9 @@ func cleanLabelName(name string) string {
 // [label] error it means: a 409 as [label.ErrNameTaken], Gmail's 400 for a
 // name it keeps as [label.ErrNameReserved], and a 404 as
 // [label.ErrNotFound]. A refusal waiting can outlast wraps
-// [mailsync.ErrProviderBusy]; any other error is redacted.
+// [provider.ErrBusy]; any other error is redacted.
 func labelRefusal(ctx context.Context, err error) error {
-	if errors.Is(err, mailsync.ErrProviderBusy) {
+	if errors.Is(err, provider.ErrBusy) {
 		return err
 	}
 	if refused, ok := errors.AsType[*googleapi.Error](err); ok {
@@ -272,7 +273,7 @@ func labelRefusal(ctx context.Context, err error) error {
 		}
 	}
 	if retryable(ctx, err) {
-		return fmt.Errorf("%w: %w", mailsync.ErrProviderBusy, redactGmail(err))
+		return fmt.Errorf("%w: %w", provider.ErrBusy, redactGmail(err))
 	}
 	return redactGmail(err)
 }

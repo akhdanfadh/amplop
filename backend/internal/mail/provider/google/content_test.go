@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 )
 
@@ -220,7 +220,7 @@ func TestContentPaceDeadline(t *testing.T) {
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	_, err = client.Message(short, stubToken, testAccountID, "m1")
-	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+	require.ErrorIs(t, err, provider.ErrBusy)
 	require.NoError(t, short.Err(), "refused before the deadline")
 	assert.Equal(t, int32(1), calls.Load(), "the refused fetch sent nothing")
 

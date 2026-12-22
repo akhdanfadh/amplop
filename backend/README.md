@@ -465,7 +465,7 @@ once each. How a step's error ends the sync is `mailsync.EndingOf`:
 | The account was disconnected, or another sync took over | no | nothing to record | nothing to record |
 | Gmail no longer keeps the history asked for (404) | no | | a full sync, in the same run |
 | The refresh token no key opens | no | `fail`: `failed`, `token-unreadable` | `poll fail`: `token-unreadable` |
-| Gmail failing, e.g. `mailsync.ErrProviderBusy`, or Google's token endpoint failing (`connectedaccount.ErrRefreshFailed`) | 4 more times, within the step, waiting 30 seconds, then 1, 2, and 2 minutes | `fail`: `failed`, `provider` | `poll fail`: `provider` |
+| Gmail failing, e.g. `provider.ErrBusy`, or Google's token endpoint failing (`connectedaccount.ErrRefreshFailed`) | 4 more times, within the step, waiting 30 seconds, then 1, 2, and 2 minutes | `fail`: `failed`, `provider` | `poll fail`: `provider` |
 | Anything else, e.g. the database, also while taking a token | the same | `fail`: `failed`, `internal` | `poll fail`: `internal` |
 
 Gmail's 401 for an access token it no longer accepts is retried like
@@ -843,7 +843,10 @@ not. A client that leaves cancels its request's context; a copy's stop
 never does, as it waits for requests instead. Returning that cancellation
 logs "client closed request" at info level, and the request's line shows
 status 499, as a client leaving is no failure of amplop's; any other error
-while the client leaves stays an unexpected 500.
+while the client leaves stays an unexpected 500. Once a conversation action
+or change, or a label change, turns to the provider, it goes on to its end
+even if its client leaves, within the request's deadline, with `Detached`
+([providerbudget](internal/mail/util/providerbudget/providerbudget.go)).
 
 Stop a copy with Ctrl+C or SIGTERM. It stops accepting connections,
 closes those that have not sent a request, e.g. a browser's preconnect,
@@ -1789,13 +1792,13 @@ opens. The pace is the process's own; one sync and one body fetch per
 account at a time keep the worker's whole, while another process's
 fetches, e.g. for a member who opens a message, use that process's own,
 inside the room left. A call whose wait for the pace would outlast its
-context's deadline returns `mailsync.ErrProviderBusy` at once, sending
-nothing. Each `Provider` call retries a 429, a 403 rate limit, a 500,
+context's deadline returns `provider.ErrBusy` at once, sending nothing.
+Each `Provider` call retries a 429, a 403 rate limit, a 500,
 502, 503, or 504, or a timeout after 1, 2, 4, and 8 seconds, each plus
 up to a second at random, or after the `Retry-After` Gmail sends; past
 five attempts, or for a `Retry-After` over 32 seconds, it returns
-`mailsync.ErrProviderBusy` for the job to try later. Errors keep only
-Gmail's status, never its text, and an answer that does not decode fails
+`provider.ErrBusy` for the job to try later. Errors keep only Gmail's
+status, never its text, and an answer that does not decode fails
 without quoting it. The Google client's own logging is off, since at
 `GOOGLE_SDK_GO_LOGGING_LEVEL=debug` it would log whole answers.
 
@@ -2554,7 +2557,8 @@ every feature of the area, for `server` to mount.
   `messagecontent.Received`, the provider-neutral input of its `Parse`.
   It serves six mail features, so it
   sits in `mail/provider/`, where a second mail provider's package would
-  sit.
+  sit. `mail/provider` itself is a package, which holds what is true of
+  every mail provider and imports no feature.
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed, and holds a reply on a test's word.
 - `smtptest` runs mail servers for tests that send system email, and
@@ -2820,8 +2824,8 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
   keeping a new token drops the expired ones. When any Gmail call
   answers 401, the `google` client's transport calls the token's
   `Refused`, which drops it from `connectedaccount.Service` unless a
-  newer one replaced it, so the job's next try, a send's or a sync's,
-  trades the refresh token again. No feature handles the 401 itself.
+  newer one replaced it. What a call that met the 401 does next is in
+  [Mail providers](internal/mail/provider/README.md).
 
 - It saves a replacement refresh token Google sends before handing out
   the access token, and never revokes the one replaced.
@@ -2855,9 +2859,9 @@ on that queue needs no listen of its own.
 
 The `mailsync.Provider` methods back off Gmail's rate limits themselves,
 as [Synchronized mail](#synchronized-mail) describes, and return
-`mailsync.ErrProviderBusy` once the retries run out.
+`provider.ErrBusy` once the retries run out.
 
 Keep the token out of a step's output: DBOS saves outputs in the
-database. `AccessToken` saves as `{}` in JSON and prints as a
+database. JSON refuses to encode an `AccessToken`, and it prints as a
 placeholder, so a slip shows nothing, but a step should return what
 later steps need, never the token.

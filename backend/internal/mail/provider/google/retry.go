@@ -14,7 +14,7 @@ import (
 
 	"google.golang.org/api/googleapi"
 
-	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // Gmail's backoff, as its usage limits page describes it: wait 1, 2, 4
@@ -46,7 +46,7 @@ func pause(ctx context.Context, d time.Duration) error {
 // retry returns call's result, calling it again after a wait while it
 // fails for a reason waiting can outlast, at most [retryAttempts] times.
 // Once those run out, or Gmail asks to wait past [backoffMax], it returns
-// an error wrapping [mailsync.ErrProviderBusy] and the last one's status;
+// an error wrapping [provider.ErrBusy] and the last one's status;
 // any other error is returned as call returned it.
 func retry[T any](ctx context.Context, c *Client, call func() (T, error)) (T, error) {
 	var zero T
@@ -60,7 +60,7 @@ func retry[T any](ctx context.Context, c *Client, call func() (T, error)) (T, er
 		}
 		wait, ok := retryWait(err, attempt, c.now())
 		if !ok || attempt == retryAttempts {
-			return zero, fmt.Errorf("%w: %w", mailsync.ErrProviderBusy, redactGmail(err))
+			return zero, fmt.Errorf("%w: %w", provider.ErrBusy, redactGmail(err))
 		}
 		if err := c.pause(ctx, wait); err != nil {
 			return zero, err

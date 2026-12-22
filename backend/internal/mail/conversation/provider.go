@@ -8,7 +8,9 @@ import (
 )
 
 // Provider applies actions and changes at a member's provider, and finds
-// conversations in its own web app.
+// conversations in its own web app. Each method that takes an access token
+// returns an error wrapping [provider.ErrAccessTokenRefused] when the
+// provider refuses it.
 type Provider interface {
 	// Version returns the account's current change number at the
 	// provider, as [mailsync.Message.Version] counts: every change made

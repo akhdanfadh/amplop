@@ -72,7 +72,7 @@ func TestExchangeAudienceList(t *testing.T) {
 
 // Google's own issuers are compared exactly, in both forms Google sends.
 func TestParseIDTokenGoogleIssuer(t *testing.T) {
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, func() time.Time { return testNow })
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect}, func() time.Time { return testNow })
 	cases := []struct {
 		issuer string
 		want   error
@@ -98,7 +98,7 @@ func TestParseIDTokenGoogleIssuer(t *testing.T) {
 }
 
 func TestParseIDTokenMalformed(t *testing.T) {
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, func() time.Time { return testNow })
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect}, func() time.Time { return testNow })
 	cases := map[string]any{
 		"not text":        42,
 		"two parts":       "a.b",

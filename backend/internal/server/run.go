@@ -286,7 +286,7 @@ func googleClient(settings *config.Google, redirectURL string, now func() time.T
 	}
 	return google.New(google.Settings{
 		ClientID:     settings.ClientID,
-		ClientSecret: settings.ClientSecret.Reveal(),
+		ClientSecret: settings.ClientSecret,
 		RedirectURL:  redirectURL,
 		BaseURL:      settings.BaseURL,
 	}, now)

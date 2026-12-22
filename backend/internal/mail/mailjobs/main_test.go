@@ -59,7 +59,7 @@ func gmailAccounts() *connectedaccount.Service {
 // gmailClient returns a Google client with made-up credentials, which
 // nothing here calls.
 func gmailClient() *google.Client {
-	return google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+	return google.New(google.Settings{ClientID: "test-client", ClientSecret: sensitive.NewText("test-secret")}, microtime.Now)
 }
 
 // syncedAccount is the account the tests' jobs work on.

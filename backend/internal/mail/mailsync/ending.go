@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 )
 
 // errProvider marks an error from a [Provider] call.
@@ -62,7 +63,7 @@ func FailureOf(err error) Failure {
 	switch {
 	case errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return FailureTokenUnreadable
-	case errors.Is(err, errProvider), errors.Is(err, ErrProviderBusy), errors.Is(err, connectedaccount.ErrRefreshFailed):
+	case errors.Is(err, errProvider), errors.Is(err, provider.ErrBusy), errors.Is(err, connectedaccount.ErrRefreshFailed):
 		return FailureProvider
 	default:
 		return FailureInternal

@@ -19,6 +19,7 @@ import (
 	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/microtime"
 )
 
 // contentAnswer is what a test reads of Get Message Content's answer.
@@ -145,7 +146,8 @@ func openedMessage() string {
 // A member opens a message before the background fetch reached it: Gmail
 // gives its content, which amplop keeps, and the view, the HTML body, and
 // each part come from there. The subtests run in order on one deployment,
-// on the message opened first unless they name another.
+// on the message opened first unless they name another; the last
+// disconnects the account.
 func TestMessageContent(t *testing.T) {
 	t.Parallel()
 	const alex = "alex@example.com"
@@ -444,6 +446,32 @@ func TestMessageContent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got, len(large))
 	})
+
+	// An account disconnected while a first download is at Gmail is gone,
+	// not a provider that fails: Gmail refuses the access token the
+	// download took before.
+	t.Run("a file of an account disconnected meanwhile", func(t *testing.T) {
+		// Given a first download, which reads the message and then the file,
+		// held at the message.
+		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
+		request := jsonRequest(t, http.MethodGet, api.URL.String()+partURLs["spare.gif"], "")
+		request.Header.Set("Sec-Fetch-Dest", "empty")
+		answered := sendAway(member, request)
+		held.Accepted(t)
+
+		// When the member disconnects the account, whose job ends amplop's
+		// access at Google, and the download goes on to the file.
+		disconnect(t, api, member, account)
+		deployment.WaitForJobs(t)
+		held.Release(t)
+		got := <-answered
+
+		// Then the message is gone.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusNotFound, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/message-not-found", problem)
+	})
 }
 
 // A text body is clipped in the view and whole at its URL, and an HTML body
@@ -537,7 +565,7 @@ func longLatin1() string {
 
 // Opening a message whose content can't be had says why, and saves nothing,
 // while a slow save is not a slow Gmail. The subtests run in order on one
-// deployment; the last stops the account.
+// deployment; "access removed" stops the account.
 func TestMessageContentRefused(t *testing.T) {
 	t.Parallel()
 	const alex = "alex@example.com"
@@ -573,6 +601,7 @@ func TestMessageContentRefused(t *testing.T) {
 		problem string
 	}{
 		{"gone at Gmail", http.StatusNotFound, http.StatusNotFound, "message-not-found"},
+		{"access token refused once", http.StatusUnauthorized, http.StatusServiceUnavailable, "mail-provider-busy"},
 		{"refused by Gmail", http.StatusBadRequest, http.StatusBadGateway, "message-unreadable"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -613,6 +642,53 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Zero(t, partRows(t, deployment, id))
 	})
 
+	// Taking the access token stays within the budget too, which only the
+	// time tells, as in "account state slow after a refused token".
+	t.Run("access token slow", func(t *testing.T) {
+		const requestTime = 4 * time.Second
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: requestTime})
+		held := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+
+		start := microtime.Now()
+		problem := refused(t, short, http.StatusServiceUnavailable)
+		took := time.Since(start)
+		held.Release(t)
+
+		assert.Equal(t, "mail-provider-busy", problem)
+		assert.Zero(t, partRows(t, deployment, id))
+		assert.Less(t, took, requestTime)
+	})
+
+	// Asking for the account's state after a refused access token stays
+	// within the budget too. Google's token endpoint not answering reads as
+	// a busy provider either way, so only the time tells: the answer comes
+	// while the request still has some.
+	t.Run("account state slow after a refused token", func(t *testing.T) {
+		// Given a message whose fetch is held at Gmail.
+		const requestTime = 4 * time.Second
+		short := deployment.StartCopy(t, servertest.CopyOptions{RequestTimeout: requestTime})
+		held := deployment.Gmail.Hold(t, http.MethodGet, messagesPath+"/m1")
+		start := microtime.Now()
+		answered := sendAway(member, jsonRequest(t, http.MethodGet, short.URL.JoinPath(messagePath(id, "content")).String(), ""))
+		held.Accepted(t)
+
+		// When Gmail refuses its access token, and Google's token endpoint
+		// does not answer.
+		token := deployment.Gmail.Hold(t, http.MethodPost, tokenPath)
+		held.Answer(t, http.StatusUnauthorized)
+		got := <-answered
+		took := time.Since(start)
+		token.Release(t)
+
+		// Then the provider is busy, in time.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusServiceUnavailable, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/mail-provider-busy", problem)
+		assert.Zero(t, partRows(t, deployment, id))
+		assert.Less(t, took, requestTime)
+	})
+
 	// The budget ends with Gmail's answer: the save that follows, here
 	// waiting for a sync write's lock, has the request's whole time.
 	t.Run("slow save", func(t *testing.T) {
@@ -634,10 +710,26 @@ func TestMessageContentRefused(t *testing.T) {
 		assert.Equal(t, http.StatusOK, got.status, string(got.body))
 	})
 
-	t.Run("needs reconnect", func(t *testing.T) {
+	// Access the member removed at Google shows as Gmail refusing the access
+	// token amplop still holds, and the request that meets it says the
+	// account needs reconnecting.
+	t.Run("access removed", func(t *testing.T) {
 		deployment.Gmail.Revoke(t, storedRefreshToken(t, deployment, api, account))
-		syncNow(t, deployment)
+		asked := deployment.Gmail.Requests(http.MethodGet, messagesPath+"/m1")
 
-		assert.Equal(t, "account-needs-reconnect", refused(t, api, http.StatusConflict))
+		problem := refused(t, api, http.StatusConflict)
+
+		assert.Equal(t, "account-needs-reconnect", problem)
+		assert.Equal(t, asked+1, deployment.Gmail.Requests(http.MethodGet, messagesPath+"/m1"), "Gmail refused the token")
+	})
+
+	// An account known to need reconnecting is refused without asking Gmail.
+	t.Run("needs reconnect", func(t *testing.T) {
+		asked := deployment.Gmail.Requests(http.MethodGet, messagesPath+"/m1")
+
+		problem := refused(t, api, http.StatusConflict)
+
+		assert.Equal(t, "account-needs-reconnect", problem)
+		assert.Equal(t, asked, deployment.Gmail.Requests(http.MethodGet, messagesPath+"/m1"))
 	})
 }

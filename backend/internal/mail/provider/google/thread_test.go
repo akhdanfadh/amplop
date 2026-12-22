@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 )
 
@@ -108,7 +109,7 @@ func TestChangeThreadBusy(t *testing.T) {
 
 	_, err := client.ChangeThread(t.Context(), connectedaccount.NewAccessToken("access-1"), t1, conversation.ActionUntrash)
 
-	require.ErrorIs(t, err, mailsync.ErrProviderBusy)
+	require.ErrorIs(t, err, provider.ErrBusy)
 	assert.Len(t, pauses.all(), retryAttempts-1)
 }
 

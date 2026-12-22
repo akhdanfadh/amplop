@@ -46,7 +46,7 @@ const formatFull = "full"
 // returns [messagecontent.ErrGone] when Gmail no longer has the message,
 // [messagecontent.ErrTooLarge] when the answer passes 16 MiB,
 // [messagecontent.ErrUnreadable] when Gmail refuses the request or its
-// answer cannot be read, and [mailsync.ErrProviderBusy] when the account's
+// answer cannot be read, and [provider.ErrBusy] when the account's
 // pace or Gmail's rate limits keep it waiting too long.
 func (c *Client) Message(ctx context.Context, token connectedaccount.AccessToken, accountID int64, providerID string) (messagecontent.Received, error) {
 	pace := c.paces.take(accountID)
@@ -73,7 +73,7 @@ func (c *Client) Message(ctx context.Context, token connectedaccount.AccessToken
 // longer has the message or it has no such part,
 // [messagecontent.ErrTooLarge] when an answer passes its cap,
 // [messagecontent.ErrUnreadable] when Gmail refuses a request or an
-// answer, its data included, cannot be read, and [mailsync.ErrProviderBusy]
+// answer, its data included, cannot be read, and [provider.ErrBusy]
 // as [Client.Message] does.
 //
 // DESIGN: The attachmentId comes from a messages.get made now, never from
