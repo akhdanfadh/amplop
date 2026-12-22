@@ -100,17 +100,20 @@ func (s *Service) run(ctx context.Context, userID memberid.ID, ids []uuid.UUID, 
 		return Applied{}, err
 	}
 
-	// 2. Act at each account's provider, all at once, within the budget.
+	// 2. Act at each account's provider, all at once, within the budget. An
+	// account that fails cancels no other: another's provider may have made
+	// a change that is still to be written. The action then fails once
+	// every account has ended.
 	outcomes := make([]accountOutcome, 0, len(byAccount))
 	for accountID, accountThreads := range byAccount {
 		outcomes = append(outcomes, accountOutcome{accountID: accountID, threads: accountThreads})
 	}
-	group, groupCtx := errgroup.WithContext(ctx)
-	budget, cancel := providerbudget.Within(groupCtx)
+	group := errgroup.Group{}
+	budget, cancel := providerbudget.Within(ctx)
 	defer cancel()
 	for i := range outcomes {
 		group.Go(func() error {
-			return s.applyAccount(groupCtx, budget, call, &outcomes[i])
+			return s.applyAccount(ctx, budget, call, &outcomes[i])
 		})
 	}
 	if err := group.Wait(); err != nil {

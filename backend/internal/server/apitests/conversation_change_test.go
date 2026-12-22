@@ -1,6 +1,7 @@
 package apitests
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/gmail/v1"
 
+	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/server/servertest"
 	"amplop/internal/util/microtime"
@@ -104,7 +106,7 @@ func syncReports(t testing.TB, api *servertest.Copy, member *http.Client) map[in
 	return reports
 }
 
-// changeSeed is two Google accounts, alex's with a label and ten
+// changeSeed is two Google accounts, alex's with a label and eleven
 // conversations, blair's with a label and one; each conversation is a
 // thread of the same number.
 func changeSeed() googleemulator.Seed {
@@ -132,6 +134,7 @@ func changeSeed() googleemulator.Seed {
 			{ID: "m11", ThreadID: "t9", Mailbox: alex, From: blair, Subject: "Fresh", LabelIDs: unread, Received: now.Add(-10 * time.Hour)},
 			{ID: "m12", ThreadID: "t10", Mailbox: alex, From: blair, Subject: "Unlisted", LabelIDs: unread, Received: now.Add(-11 * time.Hour)},
 			{ID: "m13", ThreadID: "t11", Mailbox: alex, From: blair, Subject: "Vanished", LabelIDs: unread, Received: now.Add(-12 * time.Hour)},
+			{ID: "m14", ThreadID: "t12", Mailbox: alex, From: blair, Subject: "Kept", LabelIDs: unread, Received: now.Add(-13 * time.Hour)},
 		},
 	}
 }
@@ -232,6 +235,52 @@ func TestConversationChange(t *testing.T) {
 		}
 		assert.NotContains(t, gmailRead[0], "UNREAD")
 		assert.NotContains(t, gmailRead[1], "UNREAD")
+	})
+
+	// An account that fails for amplop's own reason fails the action, but
+	// not what another account's Gmail had already changed: amplop writes
+	// that all the same.
+	t.Run("one account fails", func(t *testing.T) {
+		// Given an action whose change is held at alex's Gmail, while the
+		// write of blair's waits for a lock on that account's sync state.
+		holder, err := deployment.DB.Begin(t.Context())
+		require.NoError(t, err)
+		defer func() { _ = holder.Rollback(context.Background()) }()
+		_, err = holder.Exec(t.Context(), "SELECT 1 FROM sync_states WHERE connected_account_id = $1 FOR UPDATE", blairAccount)
+		require.NoError(t, err)
+		held := deployment.Gmail.Hold(t, http.MethodPost, "/gmail/v1/users/me/threads/t12/modify")
+		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(conversationActionsPath).String(),
+			actionBody(t, "read", []uuid.UUID{inbox["Kept"].ID, inbox["Blair's"].ID}))
+		answered := sendAway(member, servertest.ExpectStatus(request, http.StatusInternalServerError))
+		held.Accepted(t)
+		postgrestest.WaitForLockBy(t, deployment.DB, "amplop all worker", "the write of blair's account did not wait")
+
+		// When the database ends blair's write, and alex's Gmail answers
+		// after that. The session is idle once amplop has the error and
+		// rolled the write back.
+		var writer int32
+		err = deployment.DB.QueryRow(t.Context(), "SELECT pid FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))",
+			holder.Conn().PgConn().PID()).Scan(&writer)
+		require.NoError(t, err)
+		_, err = deployment.DB.Exec(t.Context(), "SELECT pg_cancel_backend($1)", writer)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			var idle bool
+			err := deployment.DB.QueryRow(t.Context(), "SELECT state = 'idle' FROM pg_stat_activity WHERE pid = $1", writer).Scan(&idle)
+			return err == nil && idle
+		}, 10*time.Second, 10*time.Millisecond, "blair's write did not fail")
+		held.Release(t)
+		got := <-answered
+
+		// Then the action fails, and amplop shows alex's conversation as
+		// Gmail has it, and blair's as before.
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusInternalServerError, got.status, string(got.body))
+		problem, _ := problemOf(t, got.body)
+		assert.Equal(t, "/api/v0/problems/internal-error", problem)
+		listed := conversationsIn(t, api, member, "inbox")
+		assert.False(t, listed["Kept"].Unread)
+		assert.True(t, listed["Blair's"].Unread)
 	})
 
 	// A change adds and removes places and sets marks as it is; a label of
