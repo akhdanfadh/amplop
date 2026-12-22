@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/totp"
+	"amplop/internal/infra/httpapi"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/encryption"
@@ -31,6 +33,14 @@ func testKeyring(t *testing.T) *encryption.Keyring {
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	return ring
+}
+
+// newIdentityAPI returns the kit with identity's operations, which ask
+// services.
+func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi.API {
+	api := httpapi.New(logger, services.Checker(), httpapi.Options{})
+	identityapi.Register(api, services)
+	return api
 }
 
 // saveFactor saves factor for userID through [DB.UpdateTOTP].

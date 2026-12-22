@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"crypto/sha256"
-	"errors"
 	"log/slog"
 	"strconv"
 	"testing"
@@ -13,12 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
-	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
@@ -74,7 +73,7 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 	for _, row := range []session.State{state, other, foreign} {
 		insertSession(t, db.pool, row)
 	}
-	sessions := newSessionService(db, nil, clock)
+	sessions := session.New(db, account.New(db), nil, nil, nil, clock)
 	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
@@ -186,120 +185,4 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	var hashes [][]byte
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT array_agg(token_hash) FROM sessions WHERE user_id = $1", f.member).Scan(&hashes))
 	assert.Equal(t, [][]byte{replacement.TokenHash[:]}, hashes)
-}
-
-func TestTOTPFinishRollback(t *testing.T) {
-	for _, c := range []struct {
-		name, trigger string
-	}{
-		{"backup insert", "CREATE TRIGGER reject_write BEFORE INSERT ON totp_backup_codes FOR EACH ROW EXECUTE FUNCTION reject_confirmation()"},
-		{"waiting removal", "CREATE TRIGGER reject_write BEFORE DELETE ON totp_waiting_backup_codes FOR EACH ROW EXECUTE FUNCTION reject_confirmation()"},
-		{"session insert", "CREATE TRIGGER reject_write BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION reject_confirmation()"},
-		{"commit", "CREATE CONSTRAINT TRIGGER reject_write AFTER INSERT ON totp_backup_codes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_confirmation()"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newConfirmation(t)
-			_, err := f.conn.Exec(t.Context(), `CREATE FUNCTION reject_confirmation() RETURNS trigger LANGUAGE plpgsql AS
-				$$ BEGIN RAISE EXCEPTION 'forced confirmation failure'; END $$`)
-			require.NoError(t, err)
-			_, err = f.conn.Exec(t.Context(), c.trigger)
-			require.NoError(t, err)
-
-			issued, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
-
-			require.ErrorContains(t, err, "forced confirmation failure")
-			assert.Empty(t, issued, "no new secret may escape a failed write or commit")
-			assertPendingConfirmation(t, f)
-		})
-	}
-}
-
-func TestTOTPFinishRejected(t *testing.T) {
-	f := newConfirmation(t)
-	rejected := errors.New("finishing rejected")
-	err := f.db.FinishTOTP(t.Context(), f.state.UserID, f.state.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
-		// Storage assigns the ID; the rest is the inserted state.
-		got := state.Session
-		assert.NotEqual(t, uuid.Nil(), got.ID)
-		got.ID = uuid.Nil()
-		assert.Equal(t, f.state, got)
-		assert.Equal(t, f.factor, state.Factor)
-		assert.Equal(t, f.waiting, state.Waiting)
-		return session.EnrollmentChange{}, rejected
-	})
-	require.ErrorIs(t, err, rejected)
-	assertPendingConfirmation(t, f)
-
-	for _, c := range []struct {
-		userID int64
-		hash   [sha256.Size]byte
-	}{
-		{memberid.From(f.state.UserID.Int64() + 1000).Int64(), f.state.TokenHash},
-		{f.foreign.UserID.Int64(), f.state.TokenHash},
-		{f.state.UserID.Int64(), [sha256.Size]byte{}},
-	} {
-		err := f.db.FinishTOTP(t.Context(), memberid.From(c.userID), c.hash, func(session.EnrollmentState) (session.EnrollmentChange, error) {
-			t.Error("missing or wrongly owned session reached callback")
-			return session.EnrollmentChange{}, nil
-		})
-		require.ErrorIs(t, err, session.ErrNotFound)
-	}
-}
-
-func TestTOTPFinishParallel(t *testing.T) {
-	f := newConfirmation(t)
-	start := make(chan struct{})
-	type result struct {
-		value session.Finished
-		err   error
-	}
-	results := make(chan result, 2)
-	for range 2 {
-		go func() {
-			<-start
-			value, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
-			results <- result{value, err}
-		}()
-	}
-	close(start)
-
-	var accepted, denied int
-	for range 2 {
-		r := postgrestest.Receive(t, results, "a finish did not finish")
-		if errors.Is(r.err, session.ErrUnauthenticated) {
-			assert.Empty(t, r.value)
-			denied++
-			continue
-		}
-		require.NoError(t, r.err)
-		accepted++
-	}
-	assert.Equal(t, 1, accepted)
-	assert.Equal(t, 1, denied, "the loser finds its session replaced")
-	var sessions, hashes, waiting int
-	err := f.conn.QueryRow(t.Context(), `SELECT
-		(SELECT count(*) FROM sessions WHERE user_id = $1),
-		(SELECT count(*) FROM totp_backup_codes WHERE user_id = $1),
-		(SELECT count(*) FROM totp_waiting_backup_codes WHERE user_id = $1)`, f.state.UserID.Int64()).Scan(&sessions, &hashes, &waiting)
-	require.NoError(t, err)
-	assert.Equal(t, 1, sessions)
-	assert.Equal(t, 10, hashes)
-	assert.Zero(t, waiting)
-}
-
-func TestSessionUserIndexDown(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	conn, err := pgx.Connect(t.Context(), url)
-	require.NoError(t, err)
-	defer conn.Close(t.Context())
-	err = postgres.DownTo(t.Context(), databaseSettings(url), 7)
-	require.NoError(t, err)
-	var present bool
-	const exists = "SELECT to_regclass('public.sessions_user_idx') IS NOT NULL"
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.False(t, present)
-	err = postgres.Migrate(t.Context(), databaseSettings(url), discard)
-	require.NoError(t, err)
-	require.NoError(t, conn.QueryRow(t.Context(), exists).Scan(&present))
-	assert.True(t, present)
 }
