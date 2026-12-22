@@ -87,11 +87,8 @@ func (db *DB) ReadUserSessions(ctx context.Context, userID memberid.ID) ([]sessi
 	return sessionStates(rows)
 }
 
-// DeleteUserOtherSessions deletes userID's sessions other than keep, in one
-// transaction, if check accepts the kept session, and returns the deleted
-// ones. It returns [session.ErrNotFound] when keep is missing, and
-// [account.ErrUserNotFound] when the user is.
-func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(session.State) error) ([]session.State, error) {
+// DeleteUserOtherSessions implements [session.Storage.DeleteUserOtherSessions].
+func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte) ([]session.State, error) {
 	var deleted []session.State
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
@@ -103,27 +100,19 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, k
 			return err
 		}
 
-		// 2. Read the kept session. Unlike [DB.FinishTOTP], which replaces its
-		// session, this takes no lock on it: the kept session stays, so ending
-		// it by its ID beside this gives the same as ending it right after.
-		row, err := queries.ReadUserSession(ctx, sqlc.ReadUserSessionParams{UserID: userID.Int64(), TokenHash: keep[:]})
+		// 2. Read the kept session: one that was ended meanwhile ends no
+		// other. Unlike [DB.FinishTOTP], which replaces its session, this
+		// takes no lock on it: the kept session stays, so ending it by its ID
+		// beside this gives the same as ending it right after.
+		_, err := queries.ReadUserSession(ctx, sqlc.ReadUserSessionParams{UserID: userID.Int64(), TokenHash: keep[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("read kept session: %w", err)
 		}
-		state, err := sessionState(row)
-		if err != nil {
-			return err
-		}
 
-		// 3. Let check accept or refuse the kept session.
-		if err := check(state); err != nil {
-			return err
-		}
-
-		// 4. Delete the other sessions in one statement.
+		// 3. Delete the other sessions in one statement.
 		rows, err := queries.DeleteUserOtherSessions(ctx, sqlc.DeleteUserOtherSessionsParams{UserID: userID.Int64(), Keep: keep[:]})
 		if err != nil {
 			return fmt.Errorf("delete other sessions: %w", err)

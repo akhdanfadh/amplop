@@ -46,9 +46,6 @@ func registerSessionList(api *httpapi.API, handler sessionHandler) {
 func (h sessionHandler) handleListSessions(ctx context.Context, _ *struct{}) (*httpapi.Output[listedSessions], error) {
 	current := currentFrom(ctx)
 	sessions, err := h.service.List(ctx, current)
-	if errors.Is(err, session.ErrUnauthenticated) {
-		return nil, httpapi.Unauthenticated()
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -117,8 +114,6 @@ func sessionEndResponses(api *httpapi.API) map[string]*huma.Response {
 // sessionEndProblem maps the errors of ending one session.
 func sessionEndProblem(err error) error {
 	switch {
-	case errors.Is(err, session.ErrUnauthenticated):
-		return httpapi.Unauthenticated()
 	case errors.Is(err, session.ErrNotFound):
 		return httpapi.NewProblem(http.StatusNotFound, sessionNotFoundType, "Session not found", "The session has already ended or does not exist.")
 	case errors.Is(err, session.ErrCurrentSession):

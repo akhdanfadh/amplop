@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"time"
 
@@ -94,19 +93,18 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 		result, saved = s.signedIn(credentials.User.ID, state, device)
 		return s.sessionChange(saved), nil
 	})
-	if errors.Is(err, ErrNotFound) {
-		return SignedIn{}, account.ErrInvalidCredentials
-	}
 	if err != nil {
 		return SignedIn{}, err
 	}
 	return result, nil
 }
 
-// SignInFirstAdmin signs in the administrator that first-admin setup just
-// created, with enrollment access only, so they go straight to setting up
-// two-factor authentication. It returns [ErrNotFound] unless userID is an
-// active administrator without a confirmed factor.
+// SignInFirstAdmin signs in the account userID names from device, without
+// checking a password or the account's role, for first-admin setup, whose
+// new administrator gets enrollment access only and so goes straight to
+// setting up two-factor authentication. It returns [ErrNotFound] when
+// userID has a confirmed factor. Only setup may call it, for the account it
+// has just saved (#171 tracks setup saving that session itself).
 //
 // DESIGN: setup already proved the setup token and the new password, so a
 // second password entry would prove nothing. If this fails after setup
@@ -114,7 +112,9 @@ func (s *Service) StartSignIn(ctx context.Context, email string, password sensit
 func (s *Service) SignInFirstAdmin(ctx context.Context, userID memberid.ID, device Device) (SignedIn, error) {
 	var result SignedIn
 	err := s.storage.StartSignIn(ctx, userID, func(state SignInState) (SignInChange, error) {
-		if state.Deactivated || state.Role != account.RoleAdmin || factorConfirmed(state.Factor) {
+		// Two-factor authentication turned on since setup saved the account: a
+		// session without a code would skip it.
+		if factorConfirmed(state.Factor) {
 			return SignInChange{}, ErrNotFound
 		}
 		var saved State

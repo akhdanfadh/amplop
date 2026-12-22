@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
@@ -43,12 +42,11 @@ func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level 
 	}
 
 	identity := current.Identity
-	known := identity.Access >= access.Enrollment && identity.Access <= access.Admin && knownRole(identity)
 	// An administrator without two-factor authentication may only set it up.
-	if known && level > access.Enrollment && identity.User.Role == account.RoleAdmin && identity.TOTPRequired {
+	if identity.TOTPRequired && level > access.Enrollment {
 		return httpapi.Caller{}, ctx, totpRequiredProblem()
 	}
-	if !known || identity.Access < level || (level == access.Admin && identity.User.Role != account.RoleAdmin) {
+	if identity.Access < level {
 		return httpapi.Caller{}, ctx, forbiddenProblem()
 	}
 	caller := httpapi.Caller{
@@ -58,19 +56,13 @@ func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level 
 	return caller, context.WithValue(ctx, currentKey{}, current), nil
 }
 
-// knownRole reports whether identity's role is one access checks know.
-func knownRole(identity session.Identity) bool {
-	return identity.User.Role == account.RoleMember || identity.User.Role == account.RoleAdmin
-}
-
 // addAccessRefusals documents the refusals of [sessionChecker] on the
 // operations whose level can meet them.
 //
 // DESIGN: only an administrator operation can answer forbidden, because no
 // session the check gets reaches its other forbidden refusals: an
 // administrator without two-factor authentication has enrollment access and
-// is refused with totp-required first, and a session of an unknown role
-// fails the session check before access is compared.
+// is refused with totp-required first.
 func addAccessRefusals(api *httpapi.API) {
 	api.AddRefusal(forbiddenProblem(), []access.Level{access.Admin},
 		"The account is not an administrator.", "Administrator operations")

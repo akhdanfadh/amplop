@@ -26,12 +26,7 @@ type Listed struct {
 // first. checkSession drops expired rows, as [Service.Current] would, but List
 // deletes nothing.
 func (s *Service) List(ctx context.Context, current Authenticated) ([]Listed, error) {
-	userID := current.Identity.User.ID
-	if current.Session == (Reference{}) || userID.IsZero() {
-		return nil, ErrUnauthenticated
-	}
-
-	states, err := s.storage.ReadUserSessions(ctx, userID)
+	states, err := s.storage.ReadUserSessions(ctx, current.Identity.User.ID)
 	if err != nil {
 		return nil, err
 	}

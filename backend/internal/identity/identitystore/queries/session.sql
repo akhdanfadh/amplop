@@ -9,14 +9,12 @@ UPDATE sessions SET last_used_at = @last_used_at WHERE token_hash = @token_hash;
 DELETE FROM sessions WHERE token_hash = @token_hash;
 
 -- name: ReadUserSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash;
+SELECT id FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash;
 
 -- name: LockUserSession :one
 -- An enrollment's finish locks the session it replaces, under the member's
 -- lock, until it has replaced it.
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
+SELECT id FROM sessions WHERE user_id = @user_id AND token_hash = @token_hash FOR UPDATE;
 
 -- name: DeleteUserSessionByID :one
 -- The owner is part of the lookup, so another user's id finds nothing.

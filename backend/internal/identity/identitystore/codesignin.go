@@ -83,15 +83,12 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha2
 			}
 			return nil
 		}
-		if next.Action != session.CodeActionDelete && next.Action != session.CodeActionComplete {
-			return errors.New("invalid code sign-in action")
-		}
 
 		// 6. Otherwise consume the challenge. A refused one ends here.
 		if _, err := queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]}); err != nil {
 			return fmt.Errorf("consume sign-in challenge: %w", err)
 		}
-		if next.Action == session.CodeActionDelete {
+		if next.Action != session.CodeActionComplete {
 			return nil
 		}
 

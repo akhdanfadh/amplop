@@ -59,28 +59,3 @@ func TestChallengeExpiry(t *testing.T) {
 		})
 	}
 }
-
-func TestChallengeFailures(t *testing.T) {
-	for _, c := range []struct {
-		name     string
-		failures int
-		want     error
-	}{
-		{"new", 0, nil},
-		{"four failures", 4, nil},
-		{"five failures", 5, ErrInvalidChallenge},
-		{"over limit", 6, ErrInvalidChallenge},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			clock := &fakeClock{now: time.Date(2026, time.October, 29, 12, 0, 0, 0, time.UTC)}
-			_, state := newChallenge(memberid.From(42), clock.Now)
-			state.Failures = c.failures
-			original := state
-
-			err := checkChallenge(state, clock.Now)
-
-			require.ErrorIs(t, err, c.want)
-			assert.Equal(t, original, state, "a check must not change or extend the challenge")
-		})
-	}
-}

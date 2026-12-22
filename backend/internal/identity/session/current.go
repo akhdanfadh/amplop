@@ -13,8 +13,6 @@ import (
 // ErrUnauthenticated means no valid session identifies a current user.
 var ErrUnauthenticated = errors.New("unauthenticated")
 
-var errInvalidRole = errors.New("invalid user role")
-
 // Identity is the current user and the access allowed for this request.
 // An administrator without confirmed TOTP has enrollment access.
 type Identity struct {
@@ -78,16 +76,12 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 	}
 
 	// 3. Give the account the access its role and factor allow.
-	user := state.User
-	if user.Role != account.RoleMember && user.Role != account.RoleAdmin {
-		return Authenticated{}, errInvalidRole
-	}
-
+	//
 	// Role alone is insufficient: an administrator without a confirmed
 	// factor may only set one up, because for an administrator the password
 	// alone must not open mail or administration.
-	identity := Identity{User: user, Access: access.Member, EmailVerified: state.EmailVerified}
-	if user.Role == account.RoleAdmin {
+	identity := Identity{User: state.User, Access: access.Member, EmailVerified: state.EmailVerified}
+	if state.User.Role == account.RoleAdmin {
 		identity.TOTPRequired = !state.TOTPConfirmed
 		identity.Access = access.Admin
 		if !state.TOTPConfirmed {

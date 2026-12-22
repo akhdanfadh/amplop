@@ -294,8 +294,7 @@ func (q *Queries) LockAttemptClient(ctx context.Context, clientPrefix string) er
 }
 
 const lockUserSession = `-- name: LockUserSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
+SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
 `
 
 type LockUserSessionParams struct {
@@ -305,20 +304,11 @@ type LockUserSessionParams struct {
 
 // An enrollment's finish locks the session it replaces, under the member's
 // lock, until it has replaced it.
-func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams) (Session, error) {
+func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockUserSession, arg.UserID, arg.TokenHash)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const readSessionIdentity = `-- name: ReadSessionIdentity :one
@@ -385,8 +375,7 @@ func (q *Queries) ReadSignInChallengeUser(ctx context.Context, tokenHash []byte)
 }
 
 const readUserSession = `-- name: ReadUserSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE user_id = $1 AND token_hash = $2
+SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $2
 `
 
 type ReadUserSessionParams struct {
@@ -394,20 +383,11 @@ type ReadUserSessionParams struct {
 	TokenHash []byte
 }
 
-func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams) (Session, error) {
+func (q *Queries) ReadUserSession(ctx context.Context, arg ReadUserSessionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, readUserSession, arg.UserID, arg.TokenHash)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const readUserSessions = `-- name: ReadUserSessions :many

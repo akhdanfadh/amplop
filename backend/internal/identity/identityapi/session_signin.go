@@ -79,8 +79,6 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 		cookies = []http.Cookie{httpapi.SessionCookie(issued.Secret, maxAge), clearedChallengeCookie()}
 	case session.SignInStepTOTP:
 		cookies = []http.Cookie{challengeCookie(issued.Secret, maxAge), httpapi.ClearedSessionCookie()}
-	default:
-		return nil, errors.New("invalid sign-in result step")
 	}
 
 	return &sessionOutput{

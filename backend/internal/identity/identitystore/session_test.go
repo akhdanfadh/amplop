@@ -63,7 +63,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 
 	// When the other sessions are ended, and the holder replaces them all.
 	ended := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.db.DeleteUserOtherSessions(t.Context(), kept.UserID, kept.TokenHash, func(session.State) error { return nil })
+		_, err := f.db.DeleteUserOtherSessions(t.Context(), kept.UserID, kept.TokenHash)
 		return err
 	}, "ending the other sessions did not wait for the member's row")
 	_, err = holder.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.member)

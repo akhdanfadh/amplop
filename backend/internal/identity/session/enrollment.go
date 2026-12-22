@@ -11,7 +11,6 @@ import (
 
 // EnrollmentState is what a finish reads while the member is locked.
 type EnrollmentState struct {
-	Session State
 	Factor  *totp.Factor
 	Waiting *totp.Waiting
 }
@@ -40,27 +39,15 @@ type Finished struct {
 // the replacement, which keeps the device details of this request, with
 // the count of active codes. It returns [totp.ErrNotPending],
 // [totp.ErrAlreadyOn], [totp.ErrEnrollmentExpired], or [totp.ErrNotWaiting]
-// when no live set waits for token.
+// when no live set waits for token, [ErrUnauthenticated] when current was
+// ended since it was checked, and [account.ErrUserNotFound] when its user
+// was deactivated.
 func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, token string, device Device) (Finished, error) {
-	// 1. Refuse an empty Authenticated value, which Go permits.
 	userID := current.Identity.User.ID
-	if current.Session == (Reference{}) || userID.IsZero() {
-		return Finished{}, ErrUnauthenticated
-	}
-
 	issued := newSession(userID, device, maxLifetime, s.now)
 	var active int
 	err := s.storage.FinishTOTP(ctx, userID, current.Session.hash, func(state EnrollmentState) (EnrollmentChange, error) {
-		// 2. Check the session again under the lock: Current's earlier check
-		// can become stale.
-		if state.Session.UserID != userID || state.Session.TokenHash != current.Session.hash {
-			return EnrollmentChange{}, ErrUnauthenticated
-		}
-		if _, err := checkSession(state.Session, s.now); err != nil {
-			return EnrollmentChange{}, ErrUnauthenticated
-		}
-
-		// 3. Refuse anything but a live enrollment whose codes wait for this
+		// 1. Refuse anything but a live enrollment whose codes wait for this
 		// token. The token proves this browser received the codes, which a
 		// stolen session cookie alone cannot.
 		now := s.now()
@@ -84,6 +71,8 @@ func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, t
 		active = len(state.Waiting.Hashes)
 		return EnrollmentChange{Factor: factor, Session: issued.state, BackupHashes: state.Waiting.Hashes}, nil
 	})
+	// The session was ended since Current checked it: a new one would undo
+	// that.
 	if errors.Is(err, ErrNotFound) {
 		return Finished{}, ErrUnauthenticated
 	}
@@ -91,6 +80,6 @@ func (s *Service) FinishEnrollment(ctx context.Context, current Authenticated, t
 		return Finished{}, err
 	}
 
-	// 4. Reveal the cookie secret only after storage commits.
+	// 2. Reveal the cookie secret only after storage commits.
 	return Finished{Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt, BackupCodesLeft: active}, nil
 }

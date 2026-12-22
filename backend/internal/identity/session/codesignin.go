@@ -72,9 +72,6 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 
 	// 3. Reserve an attempt before any code is verified.
 	attemptID, err := s.codeThrottle.Begin(ctx, userID.Int64())
-	if errors.Is(err, account.ErrUserNotFound) {
-		return SignedIn{}, ErrInvalidChallenge
-	}
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -84,12 +81,8 @@ func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.
 	verified := false
 	err = s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
 		// 4. Under the member's lock, refuse a challenge that cannot complete
-		// before verifying anything.
-		if state.Challenge.UserID != userID || state.Challenge.TokenHash != hash {
-			return CodeSignInChange{}, ErrInvalidChallenge
-		}
-		// The password step already proved the password, so the account's
-		// status may be told; the challenge can never complete.
+		// before verifying anything. The password step already proved the
+		// password, so a deactivated account's status may be told.
 		if state.Deactivated {
 			outcome = account.ErrDeactivated
 			return CodeSignInChange{Action: CodeActionDelete}, nil

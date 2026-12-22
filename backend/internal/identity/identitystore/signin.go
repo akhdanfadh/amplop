@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -60,8 +59,6 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			err = queries.InsertSignInChallenge(ctx, sqlc.InsertSignInChallengeParams{
 				UserID: userID.Int64(), TokenHash: next.Challenge.TokenHash[:], ExpiresAt: next.Challenge.ExpiresAt,
 			})
-		default:
-			return errors.New("invalid sign-in step")
 		}
 		if err != nil {
 			return fmt.Errorf("save sign-in proof: %w", err)

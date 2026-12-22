@@ -37,10 +37,10 @@ func newChallenge(userID memberid.ID, now func() time.Time) (sensitive.Text, Cha
 	}
 }
 
-// checkChallenge never extends expiry or resets failures during a retry.
-// [Storage] must check and update the challenge under the same lock.
+// checkChallenge returns [ErrInvalidChallenge] for a challenge that has
+// expired at now, and nil for one still in time.
 func checkChallenge(state Challenge, now func() time.Time) error {
-	if !now().Before(state.ExpiresAt) || state.Failures >= challengeFailureLimit {
+	if !now().Before(state.ExpiresAt) {
 		return ErrInvalidChallenge
 	}
 	return nil

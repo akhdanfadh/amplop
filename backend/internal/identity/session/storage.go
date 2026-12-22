@@ -48,12 +48,11 @@ type Storage interface {
 	// [ErrNotFound], like a missing one.
 	DeleteUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID) (State, error)
 
-	// DeleteUserOtherSessions locks the user, reads the session keep, and
-	// calls check with its state. If check accepts it, one statement deletes
-	// the user's other sessions, and they are returned, expired ones included.
-	// A missing keep returns [ErrNotFound], and a missing user
-	// [account.ErrUserNotFound]. An error deletes nothing.
-	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error)
+	// DeleteUserOtherSessions locks the user and, if the session keep still
+	// exists, deletes the user's other sessions in one statement and returns
+	// them, expired ones included. A missing keep returns [ErrNotFound] and
+	// deletes nothing; a missing user returns [account.ErrUserNotFound].
+	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte) ([]State, error)
 
 	// ReserveAttempt saves an attempt and returns its ID if check accepts it.
 	// It removes rows created at or before cutoff, then calls check with the
