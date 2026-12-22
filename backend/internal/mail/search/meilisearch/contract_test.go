@@ -45,9 +45,10 @@ var firstPage = search.Query{Page: 1, PageSize: 20}
 func TestContract(t *testing.T) {
 	t.Run("accounts", func(t *testing.T) {
 		index := newIndex(t)
-		work := messageIn(asha, ashaWork, "invoice")
-		home := messageIn(asha, ashaHome, "invoice")
-		upsert(t, index, work, home, messageIn(budi, budiAccount, "invoice"))
+		work := messageIn(ashaWork, "invoice")
+		home := messageIn(ashaHome, "invoice")
+		upsert(t, index, asha, work, home)
+		upsert(t, index, budi, messageIn(budiAccount, "invoice"))
 
 		// Budi's account ID asks for Budi's mail, which Asha never gets,
 		// alone or beside Asha's own.
@@ -68,10 +69,11 @@ func TestContract(t *testing.T) {
 		// tell apart: 2^53 and 2^53 + 1.
 		const first, second int64 = 1 << 53, 1<<53 + 1
 		member, other := memberid.From(first), memberid.From(second)
-		mine := messageIn(member, first, "invoice")
-		theirs := messageIn(other, second, "invoice")
+		mine := messageIn(first, "invoice")
+		theirs := messageIn(second, "invoice")
 		index := newIndex(t)
-		upsert(t, index, mine, theirs)
+		upsert(t, index, member, mine)
+		upsert(t, index, other, theirs)
 
 		found := find(t, index, member, query("invoice"))
 		require.NoError(t, index.DeleteAccount(t.Context(), other, second))
@@ -83,16 +85,16 @@ func TestContract(t *testing.T) {
 
 	t.Run("scope excludes mailboxes", func(t *testing.T) {
 		index := newIndex(t)
-		inbox := messageIn(asha, ashaWork, "invoice")
+		inbox := messageIn(ashaWork, "invoice")
 		inbox.MailboxIDs = []uuid.UUID{inboxBox, clientsBox}
 		// In the inbox and Spam at once: one excluded mailbox leaves it out.
-		spam := messageIn(asha, ashaWork, "invoice")
+		spam := messageIn(ashaWork, "invoice")
 		spam.MailboxIDs = []uuid.UUID{inboxBox, spamBox}
-		trash := messageIn(asha, ashaWork, "invoice")
+		trash := messageIn(ashaWork, "invoice")
 		trash.MailboxIDs = []uuid.UUID{trashBox}
 		// In no mailbox, e.g. archived in Gmail.
-		none := messageIn(asha, ashaWork, "invoice")
-		upsert(t, index, inbox, spam, trash, none)
+		none := messageIn(ashaWork, "invoice")
+		upsert(t, index, asha, inbox, spam, trash, none)
 
 		q := query("invoice")
 		q.Scopes = excluding(spamBox, trashBox)
@@ -105,11 +107,11 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		// The message is in no mailbox itself; its conversation is in
 		// Clients and the inbox, e.g. through a reply.
-		clients := messageIn(asha, ashaWork, "invoice")
+		clients := messageIn(ashaWork, "invoice")
 		clients.ConversationMailboxIDs = []uuid.UUID{clientsBox, inboxBox}
-		inbox := messageIn(asha, ashaWork, "invoice")
+		inbox := messageIn(ashaWork, "invoice")
 		inbox.ConversationMailboxIDs = []uuid.UUID{inboxBox}
-		upsert(t, index, clients, inbox, messageIn(asha, ashaWork, "invoice"))
+		upsert(t, index, asha, clients, inbox, messageIn(ashaWork, "invoice"))
 
 		q := query("invoice")
 		q.Scopes = []search.Scope{{InConversation: []uuid.UUID{clientsBox, spamBox}}}
@@ -120,9 +122,9 @@ func TestContract(t *testing.T) {
 
 	t.Run("scope flagged", func(t *testing.T) {
 		index := newIndex(t)
-		starred := messageIn(asha, ashaWork, "invoice")
+		starred := messageIn(ashaWork, "invoice")
 		starred.ConversationFlagged = true
-		upsert(t, index, starred, messageIn(asha, ashaWork, "invoice"))
+		upsert(t, index, asha, starred, messageIn(ashaWork, "invoice"))
 
 		q := query("invoice")
 		q.Scopes = []search.Scope{{Flagged: true}}
@@ -133,17 +135,17 @@ func TestContract(t *testing.T) {
 
 	t.Run("scope holds every part", func(t *testing.T) {
 		index := newIndex(t)
-		kept := messageIn(asha, ashaWork, "invoice")
+		kept := messageIn(ashaWork, "invoice")
 		kept.ConversationMailboxIDs = []uuid.UUID{clientsBox}
 		kept.ConversationFlagged = true
 		// Its conversation is in Clients and starred, but it is in Trash.
-		trashed := messageIn(asha, ashaWork, "invoice")
+		trashed := messageIn(ashaWork, "invoice")
 		trashed.ConversationMailboxIDs = []uuid.UUID{clientsBox}
 		trashed.ConversationFlagged = true
 		trashed.MailboxIDs = []uuid.UUID{trashBox}
-		unstarred := messageIn(asha, ashaWork, "invoice")
+		unstarred := messageIn(ashaWork, "invoice")
 		unstarred.ConversationMailboxIDs = []uuid.UUID{clientsBox}
-		upsert(t, index, kept, trashed, unstarred)
+		upsert(t, index, asha, kept, trashed, unstarred)
 
 		q := query("invoice")
 		q.Scopes = []search.Scope{{InConversation: []uuid.UUID{clientsBox}, Flagged: true, Exclude: []uuid.UUID{trashBox}}}
@@ -154,17 +156,17 @@ func TestContract(t *testing.T) {
 
 	t.Run("any of the scopes", func(t *testing.T) {
 		index := newIndex(t)
-		clients := messageIn(asha, ashaWork, "invoice")
+		clients := messageIn(ashaWork, "invoice")
 		clients.ConversationMailboxIDs = []uuid.UUID{clientsBox}
-		spam := messageIn(asha, ashaWork, "invoice")
+		spam := messageIn(ashaWork, "invoice")
 		spam.ConversationMailboxIDs = []uuid.UUID{spamBox}
 		spam.MailboxIDs = []uuid.UUID{spamBox}
 		// In Clients too, but in Spam, which the Clients scope leaves out
 		// and the Spam scope does not reach.
-		both := messageIn(asha, ashaWork, "invoice")
+		both := messageIn(ashaWork, "invoice")
 		both.ConversationMailboxIDs = []uuid.UUID{clientsBox}
 		both.MailboxIDs = []uuid.UUID{spamBox}
-		upsert(t, index, clients, spam, both, messageIn(asha, ashaWork, "invoice"))
+		upsert(t, index, asha, clients, spam, both, messageIn(ashaWork, "invoice"))
 
 		q := query("invoice")
 		q.Scopes = []search.Scope{
@@ -179,15 +181,16 @@ func TestContract(t *testing.T) {
 
 	t.Run("from", func(t *testing.T) {
 		index := newIndex(t)
-		fajar := messageIn(asha, ashaWork, "invoice")
+		fajar := messageIn(ashaWork, "invoice")
 		// Two senders, one written in capitals.
-		both := messageIn(asha, ashaWork, "invoice")
+		both := messageIn(ashaWork, "invoice")
 		both.FromAddresses = []string{"ani@example.com", "Citra@Example.com"}
-		umlaut := messageIn(asha, ashaWork, "invoice")
+		umlaut := messageIn(ashaWork, "invoice")
 		umlaut.FromAddresses = []string{"Ümit@example.com"}
-		theirs := messageIn(budi, budiAccount, "invoice")
+		theirs := messageIn(budiAccount, "invoice")
 		theirs.FromAddresses = []string{"citra@example.com"}
-		upsert(t, index, fajar, both, umlaut, theirs)
+		upsert(t, index, asha, fajar, both, umlaut)
+		upsert(t, index, budi, theirs)
 
 		sentBy := func(from ...string) []uuid.UUID {
 			q := query("invoice")
@@ -205,13 +208,13 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 		// Milliseconds apart, as Gmail dates messages.
-		first := messageIn(asha, ashaWork, "invoice")
+		first := messageIn(ashaWork, "invoice")
 		first.InternalDate = at
-		second := messageIn(asha, ashaWork, "invoice")
+		second := messageIn(ashaWork, "invoice")
 		second.InternalDate = at.Add(900 * time.Millisecond)
-		third := messageIn(asha, ashaWork, "invoice")
+		third := messageIn(ashaWork, "invoice")
 		third.InternalDate = at.Add(time.Second)
-		upsert(t, index, first, second, third)
+		upsert(t, index, asha, first, second, third)
 
 		within := func(since, before time.Time) []uuid.UUID {
 			q := query("invoice")
@@ -246,10 +249,10 @@ func TestContract(t *testing.T) {
 
 	t.Run("attachment", func(t *testing.T) {
 		index := newIndex(t)
-		with := messageIn(asha, ashaWork, "invoice")
+		with := messageIn(ashaWork, "invoice")
 		with.HasAttachment = true
-		without := messageIn(asha, ashaWork, "invoice")
-		upsert(t, index, with, without)
+		without := messageIn(ashaWork, "invoice")
+		upsert(t, index, asha, with, without)
 
 		q := query("invoice")
 		q.WithAttachment = true
@@ -261,17 +264,17 @@ func TestContract(t *testing.T) {
 	t.Run("filters before one per conversation", func(t *testing.T) {
 		index := newIndex(t)
 		// The attachment came first; a newer reply has none.
-		attached := messageIn(asha, ashaWork, "invoice")
+		attached := messageIn(ashaWork, "invoice")
 		attached.HasAttachment = true
-		reply := messageIn(asha, ashaWork, "invoice")
+		reply := messageIn(ashaWork, "invoice")
 		reply.ThreadID = attached.ThreadID
 		reply.InternalDate = attached.InternalDate.Add(time.Hour)
 		// The words in one message, the attachment in another.
-		words := messageIn(asha, ashaWork, "invoice")
-		file := messageIn(asha, ashaWork, "scan")
+		words := messageIn(ashaWork, "invoice")
+		file := messageIn(ashaWork, "scan")
 		file.ThreadID = words.ThreadID
 		file.HasAttachment = true
-		upsert(t, index, attached, reply, words, file)
+		upsert(t, index, asha, attached, reply, words, file)
 
 		q := query("invoice")
 		q.WithAttachment = true
@@ -284,17 +287,17 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		at := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 		// Written in another order than their dates.
-		middle := messageIn(asha, ashaWork, "hello")
+		middle := messageIn(ashaWork, "hello")
 		middle.InternalDate = at
-		oldest := messageIn(asha, ashaWork, "invoice")
+		oldest := messageIn(ashaWork, "invoice")
 		oldest.InternalDate = at.Add(-time.Hour)
-		newest := messageIn(asha, ashaHome, "receipt")
+		newest := messageIn(ashaHome, "receipt")
 		newest.InternalDate = at.Add(time.Hour)
 		// Newer than the rest, but filtered out.
-		other := messageIn(asha, ashaWork, "hello")
+		other := messageIn(ashaWork, "hello")
 		other.InternalDate = at.Add(2 * time.Hour)
 		other.FromAddresses = []string{"citra@example.com"}
-		upsert(t, index, middle, oldest, newest, other)
+		upsert(t, index, asha, middle, oldest, newest, other)
 
 		q := search.Query{From: []string{"fajar@example.com"}, Page: 1, PageSize: 2}
 		first := find(t, index, asha, q)
@@ -314,14 +317,14 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		added := messageIn(asha, ashaWork, "invoice")
+		added := messageIn(ashaWork, "invoice")
 
 		_, searchErr := index.Search(ctx, asha, query("invoice"))
 		_, ownersErr := index.Owners(ctx)
 		_, idsErr := index.DocumentIDs(ctx, asha)
 		errs := map[string]error{
 			"prepare":        index.Prepare(ctx),
-			"upsert":         index.Upsert(ctx, []search.Document{added}),
+			"upsert":         index.Upsert(ctx, asha, []search.Document{added}),
 			"delete":         index.Delete(ctx, asha, []uuid.UUID{added.ID}),
 			"delete account": index.DeleteAccount(ctx, asha, ashaWork),
 			"search":         searchErr,
@@ -339,18 +342,18 @@ func TestContract(t *testing.T) {
 
 	t.Run("fields", func(t *testing.T) {
 		index := newIndex(t)
-		subject := messageIn(asha, ashaWork, "invoice")
-		from := messageIn(asha, ashaWork, "hello")
+		subject := messageIn(ashaWork, "invoice")
+		from := messageIn(ashaWork, "hello")
 		from.From = "Citra <citra@example.com>"
-		to := messageIn(asha, ashaWork, "hello")
+		to := messageIn(ashaWork, "hello")
 		to.To = []string{"Dewi <dewi@example.com>"}
-		cc := messageIn(asha, ashaWork, "hello")
+		cc := messageIn(ashaWork, "hello")
 		cc.CC = []string{"Eka <eka@example.com>"}
-		body := messageIn(asha, ashaWork, "hello")
+		body := messageIn(ashaWork, "hello")
 		body.BodyText = "the quarterly report"
-		alt := messageIn(asha, ashaWork, "hello")
+		alt := messageIn(ashaWork, "hello")
 		alt.AltText = "the annual budget"
-		upsert(t, index, subject, from, to, cc, body, alt)
+		upsert(t, index, asha, subject, from, to, cc, body, alt)
 
 		cases := map[string]uuid.UUID{"invoice": subject.ID, "citra": from.ID, "dewi": to.ID, "eka": cc.ID, "quarterly": body.ID, "annual": alt.ID}
 		for word, want := range cases {
@@ -363,14 +366,14 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		// The newer of two equal matches is the conversation's best, though
 		// written second.
-		older := messageIn(asha, ashaWork, "invoice")
-		newer := messageIn(asha, ashaWork, "invoice")
+		older := messageIn(ashaWork, "invoice")
+		newer := messageIn(ashaWork, "invoice")
 		newer.ThreadID = older.ThreadID
 		newer.InternalDate = older.InternalDate.Add(time.Hour)
 		// The same thread ID in another account is another conversation.
-		home := messageIn(asha, ashaHome, "invoice")
+		home := messageIn(ashaHome, "invoice")
 		home.ThreadID = older.ThreadID
-		upsert(t, index, older, newer, home)
+		upsert(t, index, asha, older, newer, home)
 
 		result := find(t, index, asha, query("invoice"))
 
@@ -380,12 +383,12 @@ func TestContract(t *testing.T) {
 
 	t.Run("conversation without its excluded messages", func(t *testing.T) {
 		index := newIndex(t)
-		trashed := messageIn(asha, ashaWork, "invoice")
+		trashed := messageIn(ashaWork, "invoice")
 		trashed.MailboxIDs = []uuid.UUID{trashBox}
-		kept := messageIn(asha, ashaWork, "invoice")
+		kept := messageIn(ashaWork, "invoice")
 		kept.ThreadID = trashed.ThreadID
 		kept.InternalDate = trashed.InternalDate.Add(-time.Hour)
-		upsert(t, index, trashed, kept)
+		upsert(t, index, asha, trashed, kept)
 
 		q := query("invoice")
 		q.Scopes = excluding(trashBox)
@@ -398,11 +401,11 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		// Bytes, not characters, before the match: é and the dash take more
 		// than one each.
-		both := messageIn(asha, ashaWork, "Café — invoice")
+		both := messageIn(ashaWork, "Café — invoice")
 		both.BodyText = "Please pay the invoice today."
-		subject := messageIn(asha, ashaWork, "Paid invoice")
+		subject := messageIn(ashaWork, "Paid invoice")
 		subject.BodyText = "Thank you."
-		upsert(t, index, both, subject)
+		upsert(t, index, asha, both, subject)
 
 		result := searched(t, index, asha, query("invoice"))
 		byID := map[uuid.UUID]search.Hit{}
@@ -424,9 +427,10 @@ func TestContract(t *testing.T) {
 
 	t.Run("empty text", func(t *testing.T) {
 		index := newIndex(t)
-		first := messageIn(asha, ashaWork, "invoice")
-		second := messageIn(asha, ashaWork, "hello")
-		upsert(t, index, first, second, messageIn(budi, budiAccount, "invoice"))
+		first := messageIn(ashaWork, "invoice")
+		second := messageIn(ashaWork, "hello")
+		upsert(t, index, asha, first, second)
+		upsert(t, index, budi, messageIn(budiAccount, "invoice"))
 
 		result := find(t, index, asha, query(""))
 
@@ -435,10 +439,10 @@ func TestContract(t *testing.T) {
 
 	t.Run("delete", func(t *testing.T) {
 		index := newIndex(t)
-		kept := messageIn(asha, ashaWork, "invoice")
-		first := messageIn(asha, ashaWork, "invoice")
-		second := messageIn(asha, ashaWork, "invoice")
-		upsert(t, index, kept, first, second)
+		kept := messageIn(ashaWork, "invoice")
+		first := messageIn(ashaWork, "invoice")
+		second := messageIn(ashaWork, "invoice")
+		upsert(t, index, asha, kept, first, second)
 
 		// One ID the index never had.
 		ids := []uuid.UUID{first.ID, second.ID, uuid.New()}
@@ -451,9 +455,9 @@ func TestContract(t *testing.T) {
 
 	t.Run("delete account", func(t *testing.T) {
 		index := newIndex(t)
-		work := messageIn(asha, ashaWork, "invoice")
-		home := messageIn(asha, ashaHome, "invoice")
-		upsert(t, index, work, home)
+		work := messageIn(ashaWork, "invoice")
+		home := messageIn(ashaHome, "invoice")
+		upsert(t, index, asha, work, home)
 
 		require.NoError(t, index.DeleteAccount(t.Context(), asha, ashaWork))
 		require.NoError(t, index.DeleteAccount(t.Context(), asha, ashaWork))
@@ -464,12 +468,11 @@ func TestContract(t *testing.T) {
 
 	t.Run("one ID, two owners", func(t *testing.T) {
 		index := newIndex(t)
-		mine := messageIn(asha, ashaWork, "invoice")
+		mine := messageIn(ashaWork, "invoice")
 		theirs := mine
-		theirs.OwnerUserID = budi
 		theirs.ConnectedAccountID = budiAccount
-		upsert(t, index, mine)
-		upsert(t, index, theirs)
+		upsert(t, index, asha, mine)
+		upsert(t, index, budi, theirs)
 
 		require.NoError(t, index.Delete(t.Context(), budi, []uuid.UUID{theirs.ID}))
 		kept := find(t, index, asha, query("invoice"))
@@ -481,8 +484,9 @@ func TestContract(t *testing.T) {
 
 	t.Run("deletes stay with the owner", func(t *testing.T) {
 		index := newIndex(t)
-		theirs := messageIn(budi, budiAccount, "invoice")
-		upsert(t, index, messageIn(asha, ashaWork, "invoice"), theirs)
+		theirs := messageIn(budiAccount, "invoice")
+		upsert(t, index, asha, messageIn(ashaWork, "invoice"))
+		upsert(t, index, budi, theirs)
 
 		// Asha names Budi's message and Budi's account.
 		require.NoError(t, index.Delete(t.Context(), asha, []uuid.UUID{theirs.ID}))
@@ -494,7 +498,7 @@ func TestContract(t *testing.T) {
 
 	t.Run("nothing indexed yet", func(t *testing.T) {
 		index := newIndex(t)
-		upsert(t, index, messageIn(asha, ashaWork, "invoice"))
+		upsert(t, index, asha, messageIn(ashaWork, "invoice"))
 
 		// Budi has never had a document indexed.
 		result := find(t, index, budi, query("invoice"))
@@ -513,11 +517,11 @@ func TestContract(t *testing.T) {
 	t.Run("pages", func(t *testing.T) {
 		index := newIndex(t)
 		all := []search.Document{
-			messageIn(asha, ashaWork, "invoice"),
-			messageIn(asha, ashaWork, "invoice"),
-			messageIn(asha, ashaWork, "invoice"),
+			messageIn(ashaWork, "invoice"),
+			messageIn(ashaWork, "invoice"),
+			messageIn(ashaWork, "invoice"),
 		}
-		upsert(t, index, all...)
+		upsert(t, index, asha, all...)
 
 		q := search.Query{Text: "invoice", Page: 1, PageSize: 2}
 		first := find(t, index, asha, q)
@@ -548,9 +552,9 @@ func TestContract(t *testing.T) {
 		index := newIndex(t)
 		all := make([]search.Document, search.MaxTotal+3)
 		for n := range all {
-			all[n] = messageIn(asha, ashaWork, "invoice")
+			all[n] = messageIn(ashaWork, "invoice")
 		}
-		upsert(t, index, all...)
+		upsert(t, index, asha, all...)
 
 		result := find(t, index, asha, search.Query{Text: "invoice", Page: 1, PageSize: 10})
 
@@ -569,9 +573,7 @@ func TestContract(t *testing.T) {
 		noAccountOwner := index.DeleteAccount(t.Context(), memberid.ID{}, ashaWork)
 		_, noListOwner := index.DocumentIDs(t.Context(), memberid.ID{})
 		noRemovedOwner := index.DeleteOwner(t.Context(), memberid.ID{})
-		unowned := messageIn(memberid.ID{}, ashaWork, "invoice")
-		noUpsertOwner := index.Upsert(t.Context(), []search.Document{messageIn(asha, ashaWork, "invoice"), unowned})
-		stored := find(t, index, asha, query("invoice"))
+		noUpsertOwner := index.Upsert(t.Context(), memberid.ID{}, nil)
 
 		require.ErrorIs(t, noOwner, search.ErrNoOwner)
 		require.ErrorIs(t, noPage, search.ErrBadPage)
@@ -580,23 +582,28 @@ func TestContract(t *testing.T) {
 		require.ErrorIs(t, noAccountOwner, search.ErrNoOwner)
 		require.ErrorIs(t, noListOwner, search.ErrNoOwner)
 		require.ErrorIs(t, noRemovedOwner, search.ErrNoOwner)
-		// A batch with one unowned document writes none of it.
 		require.ErrorIs(t, noUpsertOwner, search.ErrNoOwner)
-		assert.Empty(t, stored.IDs)
 	})
 
+	// Writing nothing is no error, and does not make the owner one the index
+	// keeps documents for.
 	t.Run("nothing to write", func(t *testing.T) {
 		index := newIndex(t)
 
-		require.NoError(t, index.Upsert(t.Context(), nil))
+		require.NoError(t, index.Upsert(t.Context(), asha, nil))
 		require.NoError(t, index.Delete(t.Context(), asha, nil))
+		owners, err := index.Owners(t.Context())
+
+		require.NoError(t, err)
+		assert.Empty(t, owners)
 	})
 
 	t.Run("owners", func(t *testing.T) {
 		index := newIndex(t)
-		mine := messageIn(asha, ashaWork, "invoice")
-		theirs := messageIn(budi, budiAccount, "invoice")
-		upsert(t, index, mine, theirs)
+		mine := messageIn(ashaWork, "invoice")
+		theirs := messageIn(budiAccount, "invoice")
+		upsert(t, index, asha, mine)
+		upsert(t, index, budi, theirs)
 
 		// An owner whose documents were all deleted is still kept.
 		require.NoError(t, index.Delete(t.Context(), asha, []uuid.UUID{mine.ID}))
@@ -613,15 +620,16 @@ func TestContract(t *testing.T) {
 
 	t.Run("delete owner", func(t *testing.T) {
 		index := newIndex(t)
-		mine := messageIn(asha, ashaWork, "invoice")
-		theirs := messageIn(budi, budiAccount, "invoice")
-		upsert(t, index, mine, theirs)
+		mine := messageIn(ashaWork, "invoice")
+		theirs := messageIn(budiAccount, "invoice")
+		upsert(t, index, asha, mine)
+		upsert(t, index, budi, theirs)
 
 		require.NoError(t, index.DeleteOwner(t.Context(), asha))
 		gone := find(t, index, asha, query("invoice"))
 		kept := find(t, index, budi, query("invoice"))
 		// Written again after the delete, the owner is back.
-		upsert(t, index, mine)
+		upsert(t, index, asha, mine)
 		back := find(t, index, asha, query("invoice"))
 
 		assert.Empty(t, gone.IDs)
@@ -630,13 +638,12 @@ func TestContract(t *testing.T) {
 	})
 }
 
-// messageIn returns a message of owner's in account with subject, a new ID,
-// and a thread of its own, received at a fixed time.
-func messageIn(owner memberid.ID, account int64, subject string) search.Document {
+// messageIn returns a message in account with subject, a new ID, and a thread
+// of its own, received at a fixed time.
+func messageIn(account int64, subject string) search.Document {
 	id := uuid.New()
 	return search.Document{
 		ID:                 id,
-		OwnerUserID:        owner,
 		ConnectedAccountID: account,
 		ThreadID:           "thread-" + id.String(),
 		InternalDate:       time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC),
@@ -659,9 +666,9 @@ func query(text string) search.Query {
 }
 
 // upsert adds documents to index, failing the test on an error.
-func upsert(t *testing.T, index *Index, documents ...search.Document) {
+func upsert(t *testing.T, index *Index, owner memberid.ID, documents ...search.Document) {
 	t.Helper()
-	require.NoError(t, index.Upsert(t.Context(), documents))
+	require.NoError(t, index.Upsert(t.Context(), owner, documents))
 }
 
 // foundIDs is the IDs and total of a search's result.

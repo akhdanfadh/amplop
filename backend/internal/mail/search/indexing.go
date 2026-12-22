@@ -48,7 +48,7 @@ func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uu
 				return fmt.Errorf("read body text: %w", err)
 			}
 		}
-		documents = append(documents, documentOf(owner, source, texts))
+		documents = append(documents, documentOf(source, texts))
 		found[source.ID] = true
 	}
 	var gone []uuid.UUID
@@ -58,7 +58,7 @@ func (s *Service) IndexMessages(ctx context.Context, owner memberid.ID, ids []uu
 		}
 	}
 
-	if err := s.index.Upsert(ctx, documents); err != nil {
+	if err := s.index.Upsert(ctx, owner, documents); err != nil {
 		return err
 	}
 	return s.index.Delete(ctx, owner, gone)
@@ -70,12 +70,11 @@ func (s *Service) RemoveAccount(ctx context.Context, owner memberid.ID, accountI
 	return s.index.DeleteAccount(ctx, owner, accountID)
 }
 
-// documentOf returns owner's message source as the index holds it, with
-// texts, the text of its stored text parts, empty until its body is stored.
-func documentOf(owner memberid.ID, source Source, texts messagecontent.MessageTexts) Document {
+// documentOf returns message source as the index holds it, with texts, the
+// text of its stored text parts, empty until its body is stored.
+func documentOf(source Source, texts messagecontent.MessageTexts) Document {
 	return Document{
 		ID:                 source.ID,
-		OwnerUserID:        owner,
 		ConnectedAccountID: source.AccountID,
 		ThreadID:           source.ThreadID,
 		InternalDate:       source.InternalDate,

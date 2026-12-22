@@ -9,7 +9,6 @@ import (
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
-	"amplop/internal/util/memberid"
 )
 
 // A message's document holds its headers as a reader sees them, the
@@ -46,7 +45,6 @@ func TestDocumentOf(t *testing.T) {
 	}
 	want := Document{
 		ID:                 source.ID,
-		OwnerUserID:        memberid.From(1),
 		ConnectedAccountID: 11,
 		ThreadID:           "thread-1",
 		InternalDate:       source.InternalDate,
@@ -73,7 +71,7 @@ func TestDocumentOf(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// When it becomes a document.
-			got := documentOf(memberid.From(1), source, c.texts)
+			got := documentOf(source, c.texts)
 
 			// Then the document holds all of it.
 			assert.Equal(t, c.want, got)
@@ -88,7 +86,7 @@ func TestDocumentOfGroup(t *testing.T) {
 	source := Source{From: []mailsync.Address{{Name: "Undisclosed"}, {Address: "citra@example.com"}}}
 
 	// When it becomes a document.
-	got := documentOf(memberid.From(1), source, messagecontent.MessageTexts{})
+	got := documentOf(source, messagecontent.MessageTexts{})
 
 	// Then only the address can be filtered on.
 	assert.Equal(t, []string{"citra@example.com"}, got.FromAddresses)

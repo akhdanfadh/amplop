@@ -10,13 +10,13 @@ import (
 )
 
 // Document is one message as the index holds it: the text a search matches
-// and the facts it filters on.
+// and the facts it filters on. The owner is not part of it: [Index.Upsert]
+// takes the owner as its own argument.
 type Document struct {
-	ID                 uuid.UUID   // the message
-	OwnerUserID        memberid.ID // the member whose mail it is
-	ConnectedAccountID int64       // the account it synchronized from
-	ThreadID           string      // the provider's thread; with the account, the message's conversation
-	InternalDate       time.Time   // when the provider received it
+	ID                 uuid.UUID // the message
+	ConnectedAccountID int64     // the account it synchronized from
+	ThreadID           string    // the provider's thread; with the account, the message's conversation
+	InternalDate       time.Time // when the provider received it
 	Subject            string
 	From               string   // name and address, e.g. "Asha K <asha.k@example.net>"
 	To                 []string // each name and address
@@ -128,20 +128,20 @@ var (
 var ErrUnavailable = errors.New("search: index unavailable")
 
 // Index is the derived search index. It keeps each member's documents
-// apart: every method that names an owner reads or changes only that
-// member's documents, whatever IDs it is given. Every method may be called
-// again with the same input, e.g. by a job that retries, and leaves the
-// index as one call would. Calls are not ordered against each other,
-// though: an upsert repeated after a delete of the same message brings it
-// back, so a caller that may repeat an older write must order its writes
-// itself. A method returns once the index has applied the change, so a
-// later search sees it, or returns ctx's error, wrapped, when the caller
-// gives up first.
+// apart: every method but [Index.Owners] takes the owner, and reads or
+// changes only that member's documents, whatever IDs it is given. Every
+// method may be called again with the same input, e.g. by a job that
+// retries, and leaves the index as one call would. Calls are not ordered
+// against each other, though: an upsert repeated after a delete of the same
+// message brings it back, so a caller that may repeat an older write must
+// order its writes itself. A method returns once the index has applied the
+// change, so a later search sees it, or returns ctx's error, wrapped, when
+// the caller gives up first.
 type Index interface {
-	// Upsert adds documents, each under its own owner, replacing whole any
-	// of that owner's with the same ID. It returns [ErrNoOwner], from
-	// [ValidateDocuments], before writing any of them.
-	Upsert(ctx context.Context, documents []Document) error
+	// Upsert adds owner's documents, replacing whole any of theirs with the
+	// same ID. It returns [ErrNoOwner], from [ValidateOwner], before
+	// writing.
+	Upsert(ctx context.Context, owner memberid.ID, documents []Document) error
 
 	// Delete removes owner's documents with these message IDs; an ID owner
 	// has no document for is not an error. It returns [ErrNoOwner], from
@@ -185,18 +185,6 @@ func ValidateOwner(owner memberid.ID) error {
 	// User IDs start at 1 (an identity column), so 0 is an owner left unset.
 	if owner.Int64() < 1 {
 		return ErrNoOwner
-	}
-	return nil
-}
-
-// ValidateDocuments holds documents to the rule every [Index] checks
-// before it writes them. It returns [ErrNoOwner] when any document's
-// owner is not a user ID.
-func ValidateDocuments(documents []Document) error {
-	for _, document := range documents {
-		if err := ValidateOwner(document.OwnerUserID); err != nil {
-			return err
-		}
 	}
 	return nil
 }

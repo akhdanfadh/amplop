@@ -218,9 +218,8 @@ func TestSearchConversations(t *testing.T) {
 	// one a disconnect has yet to remove, which such a place does not count.
 	t.Run("a view with no mailbox", func(t *testing.T) {
 		admin := deployment.Admin(t)
-		require.NoError(t, searchIndex(api).Upsert(t.Context(), []search.Document{
-			{ID: uuid.New(), OwnerUserID: memberid.From(memberID(t, deployment, servertest.AdminEmail)), Subject: "Invoice"},
-		}))
+		adminID := memberid.From(memberID(t, deployment, servertest.AdminEmail))
+		require.NoError(t, searchIndex(api).Upsert(t.Context(), adminID, []search.Document{{ID: uuid.New(), Subject: "Invoice"}}))
 		require.Equal(t, 1, searchFor(t, api, admin, "q=invoice").Total)
 
 		page := searchFor(t, api, admin, "place=spam&place=sent&q=invoice")
@@ -499,12 +498,12 @@ func TestSearchRebuild(t *testing.T) {
 	// holds one of no message and one of the other member's; the other
 	// member's is gone; a member without mail has a document left, e.g. of an
 	// account whose removal gave up; and an owner who is no member has one.
-	require.NoError(t, index.Upsert(t.Context(), []search.Document{
-		{ID: uuid.New(), OwnerUserID: alexID, ConnectedAccountID: account, Subject: "Ghost"},
-		{ID: three, OwnerUserID: alexID, ConnectedAccountID: account, Subject: "Three plumword"},
-		{ID: uuid.New(), OwnerUserID: formerID, Subject: "Former"},
-		{ID: uuid.New(), OwnerUserID: memberid.From(987654), Subject: "Stranger"},
+	require.NoError(t, index.Upsert(t.Context(), alexID, []search.Document{
+		{ID: uuid.New(), ConnectedAccountID: account, Subject: "Ghost"},
+		{ID: three, ConnectedAccountID: account, Subject: "Three plumword"},
 	}))
+	require.NoError(t, index.Upsert(t.Context(), formerID, []search.Document{{ID: uuid.New(), Subject: "Former"}}))
+	require.NoError(t, index.Upsert(t.Context(), memberid.From(987654), []search.Document{{ID: uuid.New(), Subject: "Stranger"}}))
 	require.NoError(t, index.Delete(t.Context(), alexID, []uuid.UUID{two}))
 	require.NoError(t, index.DeleteOwner(t.Context(), blairID))
 

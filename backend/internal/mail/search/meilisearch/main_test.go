@@ -170,14 +170,13 @@ func assertSettings(t *testing.T, index *Index, owner memberid.ID) {
 	assert.Equal(t, meili.MinWordSizeForTypos{OneTypo: 5, TwoTypos: 9}, settings.TypoTolerance.MinWordSizeForTypos)
 }
 
-// message returns a document of owner's in account with subject, a new
-// ID, and a thread of its own.
+// message returns a document in account with subject, a new ID, and a thread
+// of its own.
 func message(subject string) search.Document {
 	id := uuid.New()
 	return search.Document{
 		ID:                 id,
 		ThreadID:           "thread-" + id.String(),
-		OwnerUserID:        owner,
 		ConnectedAccountID: account,
 		InternalDate:       time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC),
 		Subject:            subject,

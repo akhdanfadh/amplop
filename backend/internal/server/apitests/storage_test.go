@@ -29,7 +29,7 @@ func TestOwnIndexesAndBucket(t *testing.T) {
 			require.NoError(t, err, "the test's bucket does not exist")
 		}
 		index := searchIndex(api)
-		require.NoError(t, index.Upsert(t.Context(), []search.Document{{OwnerUserID: memberid.From(1)}}))
+		require.NoError(t, index.Upsert(t.Context(), memberid.From(1), []search.Document{{}}))
 		owners, err := index.Owners(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, []memberid.ID{memberid.From(1)}, owners)

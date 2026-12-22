@@ -41,23 +41,22 @@ type document struct {
 	ConversationFlagged    bool     `json:"conversation_flagged"`
 }
 
-// Upsert adds documents to their owners' indexes, replacing whole any with
-// the same ID, and waits until Meilisearch has applied it. It returns
-// [search.ErrNoOwner] before writing any. When an owner's write fails,
-// the owners before it are written already; repeating the call is safe.
-func (i *Index) Upsert(ctx context.Context, documents []search.Document) error {
-	if err := search.ValidateDocuments(documents); err != nil {
+// Upsert adds documents to owner's index, replacing whole any with the same
+// ID, and waits until Meilisearch has applied it. It returns
+// [search.ErrNoOwner] before writing.
+func (i *Index) Upsert(ctx context.Context, owner memberid.ID, documents []search.Document) error {
+	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
-	var owners []memberid.ID
-	rows := map[memberid.ID][]document{}
-	for _, d := range documents {
-		if _, ok := rows[d.OwnerUserID]; !ok {
-			owners = append(owners, d.OwnerUserID)
-		}
-		rows[d.OwnerUserID] = append(rows[d.OwnerUserID], document{
+	// Not even the settings for none: they would create owner's index.
+	if len(documents) == 0 {
+		return nil
+	}
+	rows := make([]document, len(documents))
+	for n, d := range documents {
+		rows[n] = document{
 			ID:                     d.ID.String(),
-			OwnerUserID:            decimal(d.OwnerUserID.Int64()),
+			OwnerUserID:            decimal(owner.Int64()),
 			ConnectedAccountID:     decimal(d.ConnectedAccountID),
 			InternalDate:           d.InternalDate.UnixMilli(),
 			Subject:                d.Subject,
@@ -72,14 +71,9 @@ func (i *Index) Upsert(ctx context.Context, documents []search.Document) error {
 			Conversation:           conversation(d.ConnectedAccountID, d.ThreadID),
 			ConversationMailboxIDs: texts(d.ConversationMailboxIDs),
 			ConversationFlagged:    d.ConversationFlagged,
-		})
-	}
-	for _, owner := range owners {
-		if err := i.upsert(ctx, i.uid(owner), rows[owner]); err != nil {
-			return err
 		}
 	}
-	return nil
+	return i.upsert(ctx, i.uid(owner), rows)
 }
 
 // conversation returns the conversation key of a message in account's
