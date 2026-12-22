@@ -118,9 +118,10 @@ var Actions = []Action{ActionSync, ActionSend, ActionChangeMail, ActionReconnect
 // [Account.NeedsReconnectSince] is set, outgoingmessage refuses a send
 // from an account whose permission the provider refused or no key opens,
 // conversation actions and label changes refuse an account by the same
-// rule, and the HTTP API refuses a sync, send, mail change, or reconnect
-// when no client is configured. An unreadable token still syncs: the
-// sync records why it failed, which the account's sync shows.
+// rule, and a sync, send, mail change, or reconnect is refused with
+// [provider.ErrNotConfigured] when no client is configured. An unreadable
+// token still syncs: the sync records why it failed, which the account's
+// sync shows.
 func (a Account) AllowedActions(offered bool) []Action {
 	actions := make([]Action, 0, len(Actions))
 	if offered && a.NeedsReconnectSince == nil {
@@ -193,6 +194,10 @@ func New(storage Storage, keys *encryption.Keyring, connector Connector, now fun
 
 // Offers reports whether accounts of name can be connected and used, i.e.
 // an administrator set up the provider's client.
+//
+// DESIGN: the answer is about the provider and no account, but it comes
+// from the provider's client, which only this feature's [Connector] asks,
+// so the features ask here (#29 tracks where the question lives).
 func (s *Service) Offers(name provider.Name) bool {
 	return name == provider.Gmail && s.connector.Configured()
 }
