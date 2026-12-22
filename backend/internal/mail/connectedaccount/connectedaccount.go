@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
@@ -36,21 +37,11 @@ var (
 	// ErrNameInvalid means an account's name holds a control character or
 	// another line break.
 	ErrNameInvalid = errors.New("account name has a control character")
-	// ErrNotConfigured means the provider has no credentials, i.e. no
-	// administrator set up its client, so no account of it can be connected
-	// or used.
-	ErrNotConfigured = errors.New("provider not configured")
 )
 
 // MaxNameLength is the most characters an account's name may have:
 // amplop's choice, enough for a name beside the address in the sidebar.
 const MaxNameLength = 64
-
-// ProviderName names the service a connected account belongs to.
-type ProviderName string
-
-// ProviderGmail is a Google account's Gmail, reached through the Gmail API.
-const ProviderGmail ProviderName = "gmail"
 
 // Identity is a Google account as Google's side of the flow read it from an
 // ID token: Google's lasting ID for it and its email.
@@ -80,7 +71,7 @@ const (
 type Account struct {
 	ID       int64
 	UserID   memberid.ID
-	Provider ProviderName
+	Provider provider.Name
 	Email    string
 	// Subject is the provider's sub, which stays the same for the account's
 	// life.
@@ -161,7 +152,7 @@ type Credential struct {
 // NewAccount is an account to save, before it has an ID.
 type NewAccount struct {
 	UserID    memberid.ID
-	Provider  ProviderName
+	Provider  provider.Name
 	Email     string
 	Subject   string
 	CreatedAt time.Time // when it is connected
@@ -202,8 +193,8 @@ func New(storage Storage, keys *encryption.Keyring, provider Provider, now func(
 
 // Offers reports whether accounts of name can be connected and used, i.e.
 // an administrator set up the provider's client.
-func (s *Service) Offers(name ProviderName) bool {
-	return name == ProviderGmail && s.provider.Configured()
+func (s *Service) Offers(name provider.Name) bool {
+	return name == provider.Gmail && s.provider.Configured()
 }
 
 // AllowedActions returns the actions accepted for account now, as
@@ -213,15 +204,15 @@ func (s *Service) AllowedActions(account Account) []Action {
 	return account.AllowedActions(s.Offers(account.Provider))
 }
 
-// configured returns the provider, or [ErrNotConfigured] when it has no
-// credentials.
+// configured returns the provider, or [provider.ErrNotConfigured] when it
+// has no credentials.
 //
 // DESIGN: every method that reaches the provider takes it from here, so
 // none calls it unchecked: a client built without credentials still points
 // at Google's real hosts.
 func (s *Service) configured() (Provider, error) {
 	if !s.provider.Configured() {
-		return nil, ErrNotConfigured
+		return nil, provider.ErrNotConfigured
 	}
 	return s.provider, nil
 }
@@ -245,7 +236,7 @@ func (s *Service) connect(ctx context.Context, userID memberid.ID, identity Iden
 	// refuses a deactivated member and the due syncs skip them. Refusing
 	// would throw away amplop's only copy of a refresh token whose grant
 	// stays at Google, as [Service.Finish] leaves an unsaved grant unrevoked.
-	account := NewAccount{UserID: userID, Provider: ProviderGmail, Email: email, Subject: identity.Subject, CreatedAt: s.now().UTC()}
+	account := NewAccount{UserID: userID, Provider: provider.Gmail, Email: email, Subject: identity.Subject, CreatedAt: s.now().UTC()}
 	return usable(s.storage.InsertConnectedAccount(ctx, account, func(accountID int64) (Credential, error) {
 		return s.seal(userID, accountID, refreshToken)
 	}))

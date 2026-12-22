@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/duration"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
@@ -69,7 +70,7 @@ func connectStartResponses(api *httpapi.API) map[string]*huma.Response {
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so Gmail is not offered."
-	conflict.Content[httpapi.ProblemContentType].Example = connectStartProblem(connectedaccount.ErrNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = connectStartProblem(provider.ErrNotConfigured)
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many connections are unfinished."
@@ -79,7 +80,7 @@ func connectStartResponses(api *httpapi.API) map[string]*huma.Response {
 
 func connectStartProblem(err error) error {
 	switch {
-	case errors.Is(err, connectedaccount.ErrNotConfigured):
+	case errors.Is(err, provider.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail can't be connected until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrStartThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, connectThrottledType, "Too many connections", "Too many Gmail connections were started recently."), err)
@@ -211,7 +212,7 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 	// Without a Google client the flow never runs, so the state is not
 	// used: it still expires in minutes, bound to its session and PKCE
 	// verifier. Asked before the session, and no failure to log.
-	if !h.accounts.Offers(connectedaccount.ProviderGmail) {
+	if !h.accounts.Offers(provider.Gmail) {
 		return outcomeFailed
 	}
 

@@ -11,8 +11,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/infra/httpapi"
-	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -60,7 +60,7 @@ type conversationActionResult struct {
 
 // conversationActionProblem maps the errors of applying an action.
 func conversationActionProblem(err error) error {
-	if errors.Is(err, connectedaccount.ErrNotConfigured) {
+	if errors.Is(err, provider.ErrNotConfigured) {
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Conversations can't be changed until an administrator sets up a Google client.")
 	}
 	return err
@@ -70,7 +70,7 @@ func registerConversationAction(api *httpapi.API, handler conversationHandler) {
 	responses := api.ProblemResponses(http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(connectedaccount.ErrNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(provider.ErrNotConfigured)
 
 	huma.Register(api.Member(), huma.Operation{
 		OperationID: "applyConversationAction",
@@ -299,7 +299,7 @@ func registerConversationChanges(api *httpapi.API, handler conversationHandler) 
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict)
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
 	conflict.Description = "No Google client is configured, so amplop can't reach Gmail."
-	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(connectedaccount.ErrNotConfigured)
+	conflict.Content[httpapi.ProblemContentType].Example = conversationActionProblem(provider.ErrNotConfigured)
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "A label is not one of the member's in a conversation's account, e.g. deleted since."
 	notFound.Content[httpapi.ProblemContentType].Example = placeProblem(conversation.ErrLabelNotFound)

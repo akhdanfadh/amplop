@@ -3,8 +3,8 @@ package google
 import (
 	"net/url"
 
-	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/provider"
 )
 
 // ConversationURL returns where Gmail's web app shows row, a conversation
@@ -17,7 +17,7 @@ import (
 // opens it, and the fragment names a view and the thread by its Gmail API
 // ID.
 func (c *Client) ConversationURL(source conversation.Source, row conversation.Conversation) string {
-	if source.Provider != connectedaccount.ProviderGmail {
+	if source.Provider != provider.Gmail {
 		return ""
 	}
 	// All mail leaves out Spam and Trash, so a conversation only there

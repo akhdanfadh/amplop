@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/microtime"
 )
 
@@ -15,7 +15,7 @@ import (
 func TestConversationURL(t *testing.T) {
 	// Built without credentials: the address needs none.
 	client := New(Settings{}, microtime.Now)
-	gmail := conversation.Source{Provider: connectedaccount.ProviderGmail, Address: "alex+work@example.com", ThreadID: "18c2f0a1b2c3d4e5"}
+	gmail := conversation.Source{Provider: provider.Gmail, Address: "alex+work@example.com", ThreadID: "18c2f0a1b2c3d4e5"}
 	for _, c := range []struct {
 		name   string
 		source conversation.Source

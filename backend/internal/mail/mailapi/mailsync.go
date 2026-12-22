@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/duration"
 )
 
@@ -70,7 +71,7 @@ func registerAccountSync(api *httpapi.API, handler connectedAccountHandler) {
 	conflict.Description = "Google stopped accepting the account's permission, so reconnect it first; or no Google client is configured, so Gmail is not offered."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: accountSyncProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: accountSyncProblem(connectedaccount.ErrNotConfigured)},
+		"gmailNotConfigured": {Value: accountSyncProblem(provider.ErrNotConfigured)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -104,7 +105,7 @@ func accountSyncProblem(err error) error {
 	switch {
 	case errors.Is(err, mailsync.ErrNotFound):
 		return connectedAccountProblem(connectedaccount.ErrNotFound)
-	case errors.Is(err, connectedaccount.ErrNotConfigured):
+	case errors.Is(err, provider.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail accounts can't sync until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "Google stopped accepting this account's permission. Reconnect it to sync.")

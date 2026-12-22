@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"amplop/internal/mail/connectedaccount"
+	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
@@ -18,7 +19,7 @@ func TestOffers(t *testing.T) {
 	service := connectedaccount.New(nil, nil, client, microtime.Now)
 
 	// When a caller asks about Gmail and about another provider.
-	gmail := service.Offers(connectedaccount.ProviderGmail)
+	gmail := service.Offers(provider.Gmail)
 	another := service.Offers("another")
 
 	// Then only Gmail is offered.

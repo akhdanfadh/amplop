@@ -16,6 +16,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
@@ -93,7 +94,7 @@ func connectAdmin(t *testing.T, db *mailstore.DB, conn *pgx.Conn) (connectedacco
 func connectAccount(t *testing.T, db *mailstore.DB, ring *encryption.Keyring, userID int64, identity connectedaccount.Identity, refreshToken string) (connectedaccount.Account, error) {
 	t.Helper()
 	account := connectedaccount.NewAccount{
-		UserID: memberid.From(userID), Provider: connectedaccount.ProviderGmail,
+		UserID: memberid.From(userID), Provider: provider.Gmail,
 		Email: identity.Email, Subject: identity.Subject, CreatedAt: microtime.Now().UTC(),
 	}
 	return db.InsertConnectedAccount(t.Context(), account, func(accountID int64) (connectedaccount.Credential, error) {

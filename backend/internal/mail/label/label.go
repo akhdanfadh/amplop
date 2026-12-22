@@ -108,7 +108,7 @@ func ValidateName(name string) error {
 // Create makes a label named name in userID's account accountID, under
 // the label parent, or at the top when parent is [uuid.Nil], and returns
 // it as the provider lists it after, e.g. with its name's white space
-// collapsed. It returns [connectedaccount.ErrNotConfigured] when Gmail is
+// collapsed. It returns [provider.ErrNotConfigured] when Gmail is
 // not offered, the errors of [ValidateName] and [Provider],
 // [connectedaccount.ErrNotFound] when userID has no account accountID, and
 // those of [connectedaccount.Service.Token] for an account the provider
@@ -116,8 +116,8 @@ func ValidateName(name string) error {
 func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int64, name string, parent uuid.UUID) (Label, error) {
 	// Asked first, so without a Google client every request is refused
 	// alike, whatever it names.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Label{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Label{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.
@@ -160,8 +160,8 @@ func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int6
 // userID has no label id, and the errors of [Service.Create].
 func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, name string, parent uuid.UUID) (Label, error) {
 	// Asked first, as [Service.Create] asks.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Label{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Label{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.
@@ -202,8 +202,8 @@ func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, na
 // finishes it.
 func (s *Service) Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) ([]uuid.UUID, error) {
 	// Asked first, as [Service.Create] asks.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return nil, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return nil, provider.ErrNotConfigured
 	}
 
 	// 1. Find the label and the labels inside it, as amplop has them now.

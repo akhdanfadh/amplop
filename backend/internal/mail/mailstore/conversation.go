@@ -9,11 +9,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailstore/sqlc"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -170,7 +170,7 @@ func (db *DB) ReadConversation(ctx context.Context, userID memberid.ID, id uuid.
 			return fmt.Errorf("read conversation source: %w", err)
 		}
 		read.Source = conversation.Source{
-			Provider: connectedaccount.ProviderName(source.Provider),
+			Provider: provider.Name(source.Provider),
 			Address:  source.Email,
 			ThreadID: source.ProviderThreadID,
 		}

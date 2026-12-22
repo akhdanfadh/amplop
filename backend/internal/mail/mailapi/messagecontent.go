@@ -58,7 +58,7 @@ func messageContentProblem(err error) error {
 	// The member was deactivated after the session was checked.
 	case errors.Is(err, connectedaccount.ErrDeactivated):
 		return connectedAccountProblem(err)
-	case errors.Is(err, connectedaccount.ErrNotConfigured):
+	case errors.Is(err, provider.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "The message can't be loaded until an administrator sets up a Google client.")
 	case errors.Is(err, messagecontent.ErrPartNotFound):
 		return httpapi.NewProblem(http.StatusNotFound, messagePartNotFoundType, "Part not found", "The message has no such part to show.")
@@ -106,7 +106,7 @@ func messageContentResponses(api *httpapi.API, notFound error) map[string]*huma.
 	conflict.Description = "The message's account needs reconnecting before its content can be fetched, or no Google client is configured to fetch it with. Content already stored needs neither."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: messageContentProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: messageContentProblem(connectedaccount.ErrNotConfigured)},
+		"gmailNotConfigured": {Value: messageContentProblem(provider.ErrNotConfigured)},
 	}
 	return responses
 }

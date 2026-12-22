@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/outgoingmessage"
+	"amplop/internal/mail/provider"
 )
 
 // Services holds the mail operations the area's jobs call; package mail
@@ -68,7 +69,7 @@ func Register(w *dbosutil.Worker, services Services, waits Waits, logger *slog.L
 	}
 
 	// Gmail's jobs run only where Gmail is offered.
-	offersGmail := services.Accounts != nil && services.Accounts.Offers(connectedaccount.ProviderGmail)
+	offersGmail := services.Accounts != nil && services.Accounts.Offers(provider.Gmail)
 
 	if err := addConnectStateCleanup(w, services.Accounts); err != nil {
 		return fmt.Errorf("schedule cleanup: %w", err)

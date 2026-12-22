@@ -123,12 +123,12 @@ type Callback struct {
 
 // Start saves a new state for userID's session sessionID and returns the
 // address of Google's consent page. accountID names the account to
-// reconnect, or is 0 to connect a new one. It returns [ErrNotConfigured]
-// without credentials, [ErrNotFound] when userID has no account
-// accountID, an [*attemptlimit.Error] wrapping [ErrStartThrottled] when
-// userID has too many unfinished starts, and, when either happened since
-// the session was checked, [ErrDeactivated] for a deactivated userID or
-// [ErrSessionEnded] for an ended session.
+// reconnect, or is 0 to connect a new one. It returns
+// [provider.ErrNotConfigured] without credentials, [ErrNotFound] when
+// userID has no account accountID, an [*attemptlimit.Error] wrapping
+// [ErrStartThrottled] when userID has too many unfinished starts, and,
+// when either happened since the session was checked, [ErrDeactivated] for
+// a deactivated userID or [ErrSessionEnded] for an ended session.
 func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
 	provider, err := s.configured()
 	if err != nil {
@@ -168,8 +168,8 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 // once, whatever the outcome. A callback without a session gives the zero
 // userID, whose state check fails.
 //
-// It returns [ErrNotConfigured] without credentials, before it takes
-// the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
+// It returns [provider.ErrNotConfigured] without credentials, before it
+// takes the state, [ErrStateInvalid], [ErrCancelled], [ErrGmailNotGranted],
 // [ErrEmailNotVerified], [ErrNoGmail], [ErrAlreadyConnected],
 // [ErrDifferentAccount], or [ErrNotFound] when the reconnected account went
 // in the moment before the save; any other error is a failure the member

@@ -8,6 +8,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -72,7 +73,7 @@ var (
 // Apply applies action to userID's conversations of ids at their
 // providers, and writes each thread's messages as the provider answers,
 // one write per account, the accounts at once. It returns
-// [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrInvalidAction] and [ErrInvalidIDs] for bad input, and any other error
 // as a failure of the whole action; a conversation's own failure is a
 // [Refusal].
@@ -83,8 +84,8 @@ var (
 func (s *Service) Apply(ctx context.Context, userID memberid.ID, action Action, ids []uuid.UUID) (Applied, error) {
 	// Asked first, so without a Google client every request is refused
 	// alike, whatever it names.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Applied{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Applied{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.

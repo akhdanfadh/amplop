@@ -13,7 +13,7 @@ import (
 // whatever its date, mailbox, or earlier failure, as when a member opens
 // it. A message whose parts are saved keeps them, and its text is stored
 // again under the IDs they name, which restores text the store lost. It
-// returns [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// returns [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], an access error from
 // [connectedaccount.Service.Token], a [Provider]'s errors,
 // [provider.ErrBusy] when the provider took too long,
@@ -115,7 +115,7 @@ func separateTexts(root Part, texts []Text) []Part {
 // content converted to UTF-8 as [DecodeFrom] does, any other's as the
 // provider gives it. A part stored before is stored again under its ID,
 // which restores content the store lost. It returns
-// [connectedaccount.ErrNotConfigured] when Gmail is not offered,
+// [provider.ErrNotConfigured] when Gmail is not offered,
 // [ErrMessageNotFound], [ErrPartNotFound] when the message's parts went
 // meanwhile, an access error, a [Provider]'s errors, or a store's or
 // storage's error.

@@ -1,5 +1,6 @@
-// Package provider holds what is true of a mail provider whichever
-// feature calls it: the failures every connector reports the same way.
+// Package provider holds what the mail features share about a mail
+// provider: its name, the error for one with no client set up, and the
+// failures every connector reports the same way.
 //
 // DESIGN: the package imports no feature, so every feature and every
 // connector can import it. What a connector must do for one feature is
@@ -8,6 +9,18 @@
 package provider
 
 import "errors"
+
+// Name names a mail provider, the service a connected account's mailbox
+// is kept at.
+type Name string
+
+// Gmail is a Google account's Gmail, reached through the Gmail API.
+const Gmail Name = "gmail"
+
+// ErrNotConfigured means amplop has no credentials for the provider, i.e.
+// no administrator set up its client, so no account of it can be connected
+// or used.
+var ErrNotConfigured = errors.New("provider not configured")
 
 // Errors a call to a saved account's mailbox may return, whichever
 // feature makes it. Each comes wrapped, so a caller compares with

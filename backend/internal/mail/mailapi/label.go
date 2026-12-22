@@ -71,7 +71,7 @@ func labelProblem(err error) error {
 		return labelNotFoundProblem()
 	case errors.Is(err, connectedaccount.ErrNotFound), errors.Is(err, connectedaccount.ErrDeactivated):
 		return connectedAccountProblem(err)
-	case errors.Is(err, connectedaccount.ErrNotConfigured):
+	case errors.Is(err, provider.ErrNotConfigured):
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Labels can't be changed until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrNeedsReconnect), errors.Is(err, connectedaccount.ErrTokenUnreadable):
 		return httpapi.NewProblem(http.StatusConflict, accountNeedsReconnectType, "Account needs reconnecting", "The label's account no longer opens. Reconnect it to change its labels.")
@@ -131,7 +131,7 @@ func labelResponses(api *httpapi.API, notFound string, notFoundExample error, in
 		"Or no Google client is configured, so Gmail is not offered. The account's allowedActions in List Connected Accounts says whether its labels can change now."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"needsReconnect":     {Value: labelProblem(connectedaccount.ErrNeedsReconnect)},
-		"gmailNotConfigured": {Value: labelProblem(connectedaccount.ErrNotConfigured)},
+		"gmailNotConfigured": {Value: labelProblem(provider.ErrNotConfigured)},
 	}
 
 	busy := responses[strconv.Itoa(http.StatusServiceUnavailable)]

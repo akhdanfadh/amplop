@@ -8,6 +8,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -146,7 +147,7 @@ func ValidateChange(change Change) error {
 
 // ApplyChanges applies changes to userID's conversations at their
 // providers, as [Service.Apply] applies an action, each conversation
-// its own change. It returns [connectedaccount.ErrNotConfigured] when
+// its own change. It returns [provider.ErrNotConfigured] when
 // Gmail is not offered; [ErrInvalidIDs] when the changes name no
 // conversation, more than [MaxActionIDs], or one twice; the errors of
 // [ValidateChange]; and [ErrLabelNotFound] when a place is not in a
@@ -154,8 +155,8 @@ func ValidateChange(change Change) error {
 // since.
 func (s *Service) ApplyChanges(ctx context.Context, userID memberid.ID, changes []Change) (Applied, error) {
 	// Asked first, as [Service.Apply] asks.
-	if !s.accounts.Offers(connectedaccount.ProviderGmail) {
-		return Applied{}, connectedaccount.ErrNotConfigured
+	if !s.accounts.Offers(provider.Gmail) {
+		return Applied{}, provider.ErrNotConfigured
 	}
 
 	// 1. Refuse bad input before any read or provider call.

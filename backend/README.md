@@ -2557,8 +2557,8 @@ every feature of the area, for `server` to mount.
   `messagecontent.Received`, the provider-neutral input of its `Parse`.
   It serves six mail features, so it
   sits in `mail/provider/`, where a second mail provider's package would
-  sit. `mail/provider` itself is a package, which holds what is true of
-  every mail provider and imports no feature.
+  sit. `mail/provider` itself is a package, which holds what the mail
+  features share about a mail provider and imports no feature.
 - `googleemulator` starts the [Google emulator](#google-emulator) for
   tests, each with its own seed, and holds a reply on a test's word.
 - `smtptest` runs mail servers for tests that send system email, and
@@ -2851,7 +2851,7 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 
 A job's service takes the area's one `connectedaccount.Service` where it
 needs a token. Each is built whatever the settings: it refuses with
-`connectedaccount.ErrNotConfigured` what needs Gmail while Gmail is not
+`provider.ErrNotConfigured` what needs Gmail while Gmail is not
 offered, and `mailjobs.Register` registers the jobs that call Gmail only
 while `Service.Offers` is true for Gmail. The worker listens to
 `amplop.google` only while `Service.Offers` is true for Gmail, so a job

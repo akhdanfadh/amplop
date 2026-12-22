@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 )
 
@@ -425,7 +425,7 @@ func TestReadConversation(t *testing.T) {
 	// draft.
 	require.NoError(t, err)
 	assert.Equal(t, id, read.Conversation.ID)
-	assert.Equal(t, conversation.Source{Provider: connectedaccount.ProviderGmail, Address: "sub-alex@example.com", ThreadID: "t1"}, read.Source)
+	assert.Equal(t, conversation.Source{Provider: provider.Gmail, Address: "sub-alex@example.com", ThreadID: "t1"}, read.Source)
 	assert.Empty(t, read.ProviderURL, "the service links it")
 	mailbox := func(providerID string, role mailsync.Role, maker mailsync.Maker) conversation.Mailbox {
 		return conversation.Mailbox{ID: c.mailboxID(t, c.account, providerID), Role: role, MadeBy: maker}

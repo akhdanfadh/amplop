@@ -14,6 +14,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 const (
@@ -68,14 +69,14 @@ const (
 // connectedAccount is one of the member's connected accounts. Google's ID
 // for the account stays on the server.
 type connectedAccount struct {
-	ID                  int64                         `json:"id"`
-	Provider            connectedaccount.ProviderName `json:"provider" enum:"gmail"`
-	Email               string                        `json:"email"`
-	NeedsReconnectSince *time.Time                    `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
-	Status              connectedaccount.Status       `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
-	CreatedAt           time.Time                     `json:"createdAt"`
-	Name                *string                       `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
-	Color               int                           `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
+	ID                  int64                   `json:"id"`
+	Provider            provider.Name           `json:"provider" enum:"gmail"`
+	Email               string                  `json:"email"`
+	NeedsReconnectSince *time.Time              `json:"needsReconnectSince" nullable:"true" doc:"When Google stopped accepting the account's permission; null until it does. Reconnecting clears it."`
+	Status              connectedaccount.Status `json:"status" enum:"usable,needs-reconnect,token-unreadable" doc:"Whether amplop can use the account, as far as it knows now. usable: the saved permission opens and Google has not refused it, which it may still do at the next use. needs-reconnect: Google stopped accepting its permission, since needsReconnectSince. token-unreadable: no key amplop has opens the permission it saved, e.g. after a server key was lost; checked at each read, so restoring the key makes it usable again. Reconnecting fixes either."`
+	CreatedAt           time.Time               `json:"createdAt"`
+	Name                *string                 `json:"name" nullable:"true" doc:"What the member calls the account, shown instead of its email; null until they choose one."`
+	Color               int                     `json:"color" minimum:"1" maximum:"8" doc:"The account's colour, one of eight the web app defines, given at connect: the lowest the member's other accounts use least."`
 }
 
 func connectedAccountOf(account connectedaccount.Account) connectedAccount {

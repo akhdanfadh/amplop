@@ -29,7 +29,7 @@ func TestMessageContentProblem(t *testing.T) {
 		"account gone":         {connectedaccount.ErrNotFound, http.StatusNotFound, messageNotFoundType, ""},
 		"no such part":         {messagecontent.ErrPartNotFound, http.StatusNotFound, messagePartNotFoundType, ""},
 		"member deactivated":   {connectedaccount.ErrDeactivated, http.StatusUnauthorized, problemType(t, httpapi.Unauthenticated()), ""},
-		"Gmail not configured": {connectedaccount.ErrNotConfigured, http.StatusConflict, gmailNotConfiguredType, ""},
+		"Gmail not configured": {provider.ErrNotConfigured, http.StatusConflict, gmailNotConfiguredType, ""},
 		"needs reconnect":      {connectedaccount.ErrNeedsReconnect, http.StatusConflict, accountNeedsReconnectType, ""},
 		"token unreadable":     {connectedaccount.ErrTokenUnreadable, http.StatusConflict, accountNeedsReconnectType, ""},
 		"too large":            {messagecontent.ErrTooLarge, http.StatusBadGateway, messageUnreadableType, ""},

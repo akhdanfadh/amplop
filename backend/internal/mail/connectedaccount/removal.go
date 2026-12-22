@@ -38,12 +38,12 @@ type Removal struct {
 	Shared bool
 }
 
-// Revoke revokes the token of removal removalID at Google, unless
-// another connected account is the same Google account, then deletes the
-// removal, for the job a disconnect saves. It returns what became of the
-// token, or [ErrNotConfigured] without credentials or Google's error,
-// after which the removal stays for another try. Running it again after a
-// success returns [RevokeGone].
+// Revoke revokes the token of removal removalID at Google, unless another
+// connected account is the same Google account, then deletes the removal,
+// for the job a disconnect saves. It returns what became of the token, or
+// [provider.ErrNotConfigured] without credentials or Google's error, after
+// which the removal stays for another try. Running it again after a success
+// returns [RevokeGone].
 //
 // DESIGN: the same Google account connected by another member shares the
 // grant, which revoking would end too. The check runs here rather than at the

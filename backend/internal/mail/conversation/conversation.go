@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/provider"
 )
 
 // Errors a caller shows the member.
@@ -137,7 +138,7 @@ func (c Conversation) In(place Place) bool {
 // Source is where a conversation comes from: its account's provider and
 // address, and its thread there.
 type Source struct {
-	Provider connectedaccount.ProviderName
+	Provider provider.Name
 	Address  string
 	ThreadID string
 }

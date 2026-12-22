@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore/sqlc"
+	"amplop/internal/mail/provider"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
@@ -315,7 +316,7 @@ func connectedAccountFromRow(row sqlc.InsertConnectedAccountRow) connectedaccoun
 	account := connectedaccount.Account{
 		ID:        row.ID,
 		UserID:    memberid.From(row.UserID),
-		Provider:  connectedaccount.ProviderName(row.Provider),
+		Provider:  provider.Name(row.Provider),
 		Email:     row.Email,
 		Subject:   row.OauthSubject,
 		CreatedAt: row.CreatedAt.UTC(),

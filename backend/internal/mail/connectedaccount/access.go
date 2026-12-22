@@ -148,12 +148,13 @@ type keptToken struct {
 // account, just before returning; a job that must not act for an account gone
 // or a member deactivated since checks again where it acts.
 //
-// It returns [ErrNotConfigured] without credentials, [ErrNotFound] when
-// the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when Google
-// refuses the refresh token, now or before, [ErrTokenUnreadable],
+// It returns [provider.ErrNotConfigured] without credentials, [ErrNotFound]
+// when the account is gone, [ErrDeactivated], [ErrNeedsReconnect] when
+// Google refuses the refresh token, now or before, [ErrTokenUnreadable],
 // [ErrCredentialChanged] when the credential changed twice while this call
-// held it, an error wrapping [ErrRefreshFailed] when Google's token endpoint
-// failed, and any other error, e.g. storage's, as a failure that may pass.
+// held it, an error wrapping [ErrRefreshFailed] when Google's token
+// endpoint failed, and any other error, e.g. storage's, as a failure that
+// may pass.
 //
 // DESIGN: a refresh token Google replaces is left alone at Google, not revoked:
 // revoking it would end the grant the replacement belongs to.
