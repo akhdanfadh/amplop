@@ -338,6 +338,43 @@ func (q *Queries) LockAccountColors(ctx context.Context, userID int64) error {
 	return err
 }
 
+const lockConnectStateAccount = `-- name: LockConnectStateAccount :one
+SELECT id FROM connected_accounts WHERE id = $1 AND user_id = $2 FOR KEY SHARE
+`
+
+type LockConnectStateAccountParams struct {
+	ID     int64
+	UserID int64
+}
+
+// The key share lock keeps the account from being deleted until the
+// transaction ends, so a disconnect waits and then deletes the state saved
+// meanwhile with it. Without the lock the state's foreign key would refuse
+// an account deleted meanwhile with SQLSTATE 23503, an error no caller can
+// name, where this read finds no account.
+func (q *Queries) LockConnectStateAccount(ctx context.Context, arg LockConnectStateAccountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockConnectStateAccount, arg.ID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockConnectStateSession = `-- name: LockConnectStateSession :one
+SELECT id FROM member_sessions WHERE id = $1 FOR KEY SHARE
+`
+
+// The key share lock keeps the session from being deleted until the
+// transaction ends, so a sign-out waits and then deletes the state saved
+// meanwhile with it. Without the lock the state's foreign key would refuse
+// a session ended meanwhile with SQLSTATE 23503, an error no caller can
+// name, where this read finds no session.
+func (q *Queries) LockConnectStateSession(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockConnectStateSession, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockConnectedAccount = `-- name: LockConnectedAccount :one
 SELECT id, user_id, provider, email, oauth_subject, needs_reconnect_since, created_at, name, color
 FROM connected_accounts

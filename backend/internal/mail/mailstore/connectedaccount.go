@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -330,11 +331,14 @@ func connectedAccountFromRow(row sqlc.InsertConnectedAccountRow) connectedaccoun
 	return account
 }
 
-// InsertConnectState locks userID, calls create with when each of its saved
-// states was created, and saves the state create returns, in one transaction;
-// an AccountID of 0 is saved as no account. It returns
-// [connectedaccount.ErrDeactivated] when userID is deactivated or gone.
-func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create func([]time.Time) (connectedaccount.ConnectState, error)) error {
+// InsertConnectState locks userID, session sessionID, and userID's account
+// accountID, calls create with when each of userID's saved states was
+// created, and saves the state create returns for the ones it locked, in one
+// transaction; an accountID of 0 locks none and is saved as no account. It
+// returns [connectedaccount.ErrDeactivated] when userID is deactivated or
+// gone, [connectedaccount.ErrSessionEnded] when the session is gone, and
+// [connectedaccount.ErrNotFound] when userID has no such account.
+func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64, create func([]time.Time) (connectedaccount.NewConnectState, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
@@ -343,7 +347,28 @@ func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create
 			return err
 		}
 
-		// 2. Let create count the user's states and decide.
+		// 2. Lock the session, then the account, as the lock order ranks them,
+		// so that neither goes before the state naming it is saved. Both come
+		// before create decides, so that a throttled user still learns that an
+		// account is not theirs.
+		_, err := queries.LockConnectStateSession(ctx, sessionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return connectedaccount.ErrSessionEnded
+		}
+		if err != nil {
+			return fmt.Errorf("lock connect state session: %w", err)
+		}
+		if accountID != 0 {
+			_, err := queries.LockConnectStateAccount(ctx, sqlc.LockConnectStateAccountParams{ID: accountID, UserID: userID.Int64()})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return connectedaccount.ErrNotFound
+			}
+			if err != nil {
+				return fmt.Errorf("lock connect state account: %w", err)
+			}
+		}
+
+		// 3. Let create count the user's states and decide.
 		createdAt, err := queries.ListConnectStateTimes(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("list connect state times: %w", err)
@@ -353,7 +378,7 @@ func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create
 			return err
 		}
 
-		// 3. Save the state. The locked user owns it, whatever create put in it.
+		// 4. Save the state for the user, session, and account locked above.
 		// The verifier is saved as it is, not hashed: the callback must send
 		// Google the verifier itself. Alone it proves nothing, as Google sends
 		// the code it goes with only to the browser that started the flow,
@@ -361,13 +386,13 @@ func (db *DB) InsertConnectState(ctx context.Context, userID memberid.ID, create
 		params := sqlc.InsertConnectStateParams{
 			StateHash:    state.StateHash[:],
 			UserID:       userID.Int64(),
-			SessionID:    state.SessionID,
+			SessionID:    sessionID,
 			CodeVerifier: state.CodeVerifier.Reveal(),
 			CreatedAt:    state.CreatedAt,
 			ExpiresAt:    state.ExpiresAt,
 		}
-		if state.AccountID != 0 {
-			params.AccountID = &state.AccountID
+		if accountID != 0 {
+			params.AccountID = &accountID
 		}
 		if err := queries.InsertConnectState(ctx, params); err != nil {
 			return fmt.Errorf("insert connect state: %w", err)

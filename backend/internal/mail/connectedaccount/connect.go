@@ -51,6 +51,9 @@ var (
 	ErrNoGmail = errors.New("the google account has no gmail")
 	// ErrStartThrottled means the member has too many unfinished starts.
 	ErrStartThrottled = errors.New("too many unfinished gmail connections")
+	// ErrSessionEnded means the session that started a connect ended before
+	// its state was saved.
+	ErrSessionEnded = errors.New("the session ended before the connect started")
 )
 
 // Answers from Google the member cannot fix, all shown as a failure.
@@ -101,6 +104,15 @@ type ConnectState struct {
 	ExpiresAt    time.Time
 }
 
+// NewConnectState is a state to save, before it has its member, session,
+// and account: storage saves it for the ones it locked.
+type NewConnectState struct {
+	StateHash    [sha256.Size]byte
+	CodeVerifier sensitive.Text
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+}
+
 // Callback is what Google's redirect brings back: the state, and either a
 // code or an error.
 type Callback struct {
@@ -114,8 +126,9 @@ type Callback struct {
 // reconnect, or is 0 to connect a new one. It returns [ErrNotConfigured]
 // without credentials, [ErrNotFound] when userID has no account
 // accountID, an [*attemptlimit.Error] wrapping [ErrStartThrottled] when
-// userID has too many unfinished starts, and [ErrDeactivated] when userID
-// was deactivated since its session was checked.
+// userID has too many unfinished starts, and, when either happened since
+// the session was checked, [ErrDeactivated] for a deactivated userID or
+// [ErrSessionEnded] for an ended session.
 func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64) (string, error) {
 	provider, err := s.configured()
 	if err != nil {
@@ -125,34 +138,19 @@ func (s *Service) Start(ctx context.Context, userID memberid.ID, sessionID uuid.
 		return "", errNoSession
 	}
 
-	// 1. Refuse a reconnect of an account the member does not have, before
-	// saving a state that names it. A disconnect after this check deletes
-	// the state with the account.
-	if accountID != 0 {
-		accounts, err := s.List(ctx, userID)
-		if err != nil {
-			return "", err
-		}
-		if !hasAccount(accounts, accountID) {
-			return "", ErrNotFound
-		}
-	}
-
-	// 2. Save the state before the member can use it, unless the member has
+	// Save the state before the member can use it, unless the member has
 	// too many unfinished starts. The verifier is a second random secret:
 	// base64url is a valid PKCE verifier.
 	state, stateHash := randomsecret.New()
 	verifier, _ := randomsecret.New()
-	err = s.storage.InsertConnectState(ctx, userID, func(started []time.Time) (ConnectState, error) {
+	err = s.storage.InsertConnectState(ctx, userID, sessionID, accountID, func(started []time.Time) (NewConnectState, error) {
+		// Read under the locks, so a start that waited counts from now.
 		now := s.now().UTC()
 		if wait := attemptlimit.Wait(started, now, startLimit); wait > 0 {
-			return ConnectState{}, &attemptlimit.Error{Err: ErrStartThrottled, Wait: wait}
+			return NewConnectState{}, &attemptlimit.Error{Err: ErrStartThrottled, Wait: wait}
 		}
-		return ConnectState{
+		return NewConnectState{
 			StateHash:    stateHash,
-			UserID:       userID,
-			SessionID:    sessionID,
-			AccountID:    accountID,
 			CodeVerifier: verifier,
 			CreatedAt:    now,
 			ExpiresAt:    now.Add(StateLifetime),
@@ -306,14 +304,4 @@ func checkState(state ConnectState, userID memberid.ID, sessionID uuid.UUID, now
 		return ErrStateInvalid
 	}
 	return nil
-}
-
-// hasAccount reports whether accounts includes accountID.
-func hasAccount(accounts []Account, accountID int64) bool {
-	for _, account := range accounts {
-		if account.ID == accountID {
-			return true
-		}
-	}
-	return false
 }

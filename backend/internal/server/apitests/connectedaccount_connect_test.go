@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/server/servertest"
 )
 
@@ -249,4 +251,57 @@ func TestConnectedAccountDeactivatedDuringConnect(t *testing.T) {
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM connected_accounts").Scan(&accounts))
 	assert.Equal(t, 1, accounts)
 	assert.Equal(t, 1, deployment.Gmail.Requests(http.MethodPost, tokenPath))
+}
+
+// A start whose session ended while it waited for the member's row
+// answers 401, as every signed-in operation does once no session is left.
+func TestConnectedAccountConnectSessionEnded(t *testing.T) {
+	t.Parallel()
+
+	// Given a hold on the member's row.
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.MemberEmail)
+
+	// When the member starts a connection, and their sessions end once the
+	// start waits for the row.
+	answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(connectedAccountsPath+"/google").String(), ""))
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the start waits for the member's row")
+	_, err := holder.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)", servertest.MemberEmail)
+	require.NoError(t, err)
+	require.NoError(t, holder.Commit(t.Context()))
+	got := postgrestest.Receive(t, answered, "the start's answer")
+
+	// Then it is refused as the end of the session.
+	require.NoError(t, got.err)
+	assert.Equal(t, http.StatusUnauthorized, got.status, string(got.body))
+}
+
+// A start that waited for the member's row counts from when it got the
+// row, so the wait takes nothing from the time to finish at Google.
+func TestConnectedAccountConnectCountedFromLock(t *testing.T) {
+	t.Parallel()
+
+	// Given a member's start that waits for the held row of the member.
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE email = $1 FOR UPDATE", servertest.MemberEmail)
+	answered := sendAway(member, jsonRequest(t, http.MethodPost, api.URL.JoinPath(connectedAccountsPath+"/google").String(), ""))
+	postgrestest.WaitForLockBy(t, deployment.DB, "amplop api", "the start waits for the member's row")
+
+	// When it gets the row a minute later.
+	deployment.Clock.Advance(time.Minute)
+	at := deployment.Clock.Now()
+	require.NoError(t, holder.Rollback(t.Context()))
+	got := postgrestest.Receive(t, answered, "the start's answer")
+
+	// Then its state is dated from that moment, and lasts its whole time.
+	require.NoError(t, got.err)
+	require.Equal(t, http.StatusOK, got.status, string(got.body))
+	var createdAt, expiresAt time.Time
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT created_at, expires_at FROM connect_states").Scan(&createdAt, &expiresAt))
+	assert.WithinDuration(t, at, createdAt, 0)
+	assert.WithinDuration(t, at.Add(connectedaccount.StateLifetime), expiresAt, 0)
 }

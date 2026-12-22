@@ -31,6 +31,8 @@ var tableRules = rules{
 		"system_email":              identityQueries + "systememail.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,
+		// What mail may know of a session, over sessions.
+		"member_sessions": identityQueries,
 
 		"connected_accounts":     mailQueries + "connectedaccount.sql",
 		"account_removals":       mailQueries + "connectedaccount.sql",

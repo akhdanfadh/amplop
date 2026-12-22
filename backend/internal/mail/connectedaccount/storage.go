@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"time"
+	"uuid"
 
 	"amplop/internal/util/memberid"
 )
@@ -42,11 +43,14 @@ type Storage interface {
 	// [ErrNotFound] when userID has no such account.
 	DeleteConnectedAccount(ctx context.Context, userID memberid.ID, accountID int64) (StoredAccount, error)
 
-	// InsertConnectState locks userID, calls create with when each of its
-	// saved states was created, and saves the state create returns, in one
-	// transaction. It returns [ErrDeactivated] when userID is deactivated or
-	// gone. An error from create saves nothing and is returned unchanged.
-	InsertConnectState(ctx context.Context, userID memberid.ID, create func(started []time.Time) (ConnectState, error)) error
+	// InsertConnectState locks userID, then session sessionID, then userID's
+	// account accountID unless that is 0, calls create with when each of
+	// userID's saved states was created, and saves the state create returns
+	// for the ones it locked, in one transaction. It returns
+	// [ErrDeactivated] when userID is deactivated or gone, [ErrSessionEnded]
+	// when the session is gone, and [ErrNotFound] when userID has no such
+	// account. An error from create saves nothing and is returned unchanged.
+	InsertConnectState(ctx context.Context, userID memberid.ID, sessionID uuid.UUID, accountID int64, create func(started []time.Time) (NewConnectState, error)) error
 
 	// DeleteConnectState deletes the state saved under stateHash and returns
 	// it, or [ErrStateInvalid] when there is none.

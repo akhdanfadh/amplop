@@ -83,6 +83,9 @@ func connectStartProblem(err error) error {
 		return httpapi.NewProblem(http.StatusConflict, gmailNotConfiguredType, "Gmail not configured", "Gmail can't be connected until an administrator sets up a Google client.")
 	case errors.Is(err, connectedaccount.ErrStartThrottled):
 		return httpapi.RetryAfter(httpapi.NewProblem(http.StatusTooManyRequests, connectThrottledType, "Too many connections", "Too many Gmail connections were started recently."), err)
+	// The session ended after it was checked.
+	case errors.Is(err, connectedaccount.ErrSessionEnded):
+		return httpapi.Unauthenticated()
 	default:
 		return connectedAccountProblem(err)
 	}
