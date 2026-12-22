@@ -7,6 +7,9 @@ import (
 	"time"
 	"uuid"
 
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/totp"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
@@ -29,6 +32,25 @@ const (
 
 var errExpired = errors.New("session is expired")
 
+// Service holds the rules of signing in and of browser sessions.
+type Service struct {
+	storage      Storage
+	accounts     *account.Service
+	verifier     *totp.Verifier
+	codeThrottle *totp.Throttle
+	keys         *encryption.Keyring
+	now          func() time.Time
+}
+
+// New returns a [Service] that keeps sessions, sign-in challenges and
+// sign-in attempts in storage, checks passwords with accounts and sign-in
+// codes with verifier, counts code attempts with codeThrottle, opens a
+// factor's secret with keys, and dates what it saves by now.
+func New(storage Storage, accounts *account.Service, verifier *totp.Verifier, codeThrottle *totp.Throttle,
+	keys *encryption.Keyring, now func() time.Time) *Service {
+	return &Service{storage: storage, accounts: accounts, verifier: verifier, codeThrottle: codeThrottle, keys: keys, now: now}
+}
+
 // State is the session data saved by storage, without the cookie secret.
 // ID is the public identifier storage assigns; it is the nil UUID before insert.
 type State struct {
@@ -41,21 +63,21 @@ type State struct {
 	Device     Device
 }
 
-// Issued is a new session's cookie secret and the state to save in storage.
-type Issued struct {
-	Secret sensitive.Text
-	State  State
+// issued is a new session's cookie secret and the state to save.
+type issued struct {
+	secret sensitive.Text
+	state  State
 }
 
 // newSession creates a fresh secret that lives at most lifetime, normally
 // [maxLifetime]. It keeps the device details of the request that creates
 // the session.
-func newSession(userID memberid.ID, device Device, lifetime time.Duration, now func() time.Time) Issued {
+func newSession(userID memberid.ID, device Device, lifetime time.Duration, now func() time.Time) issued {
 	secret, hash := randomsecret.New()
 	createdAt := now().UTC()
-	return Issued{
-		Secret: secret,
-		State: State{
+	return issued{
+		secret: secret,
+		state: State{
 			TokenHash:  hash,
 			UserID:     userID,
 			CreatedAt:  createdAt,

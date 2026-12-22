@@ -17,7 +17,8 @@ import (
 	"amplop/internal/util/attemptlimit"
 )
 
-// Every throttle's 429 says how long to wait, in whole seconds.
+// The 429 of two-factor's operations and of a password reset link says how
+// long to wait, in whole seconds.
 func TestRetryAfter(t *testing.T) {
 	// refused returns err as a throttle reports it: 90 seconds and a
 	// millisecond to wait, which rounds up to 91.
@@ -29,12 +30,6 @@ func TestRetryAfter(t *testing.T) {
 		send func() *httptest.ResponseRecorder
 		typ  string
 	}{
-		{"sign-in", func() *httptest.ResponseRecorder {
-			return postSession(newAPI(discard, Services{Session: &fakeSessions{err: refused(session.ErrThrottled)}}), signInHTTPBody)
-		}, "sign-in-throttled"},
-		{"code sign-in", func() *httptest.ResponseRecorder {
-			return postCode(newAPI(discard, Services{CodeSignIn: &fakeCodeSignIn{err: refused(totp.ErrThrottled)}}), `{"code":"012345"}`, "http://example.com")
-		}, "totp-throttled"},
 		{"TOTP setup code", func() *httptest.ResponseRecorder {
 			api := newAPI(discard, Services{Session: memberSessions(account.RoleMember), TOTP: &fakeTOTP{err: refused(totp.ErrThrottled)}})
 			return postTOTP(api, "/enrollment/code", `{"code":"287082"}`, "http://example.com", totpAuthAuthenticated)

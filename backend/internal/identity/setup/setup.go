@@ -60,16 +60,15 @@ type State struct {
 type Service struct {
 	storage  Storage
 	sessions *session.Service
-	throttle *session.Throttle
 	token    sensitive.Text // zero: no setup token configured
 	now      func() time.Time
 }
 
-// New returns a [Service] that saves through storage, counts attempts with
-// throttle, signs the first administrator in with sessions, and dates them
-// by now. token is empty, or one whose length was checked at startup.
-func New(storage Storage, sessions *session.Service, throttle *session.Throttle, token sensitive.Text, now func() time.Time) *Service {
-	return &Service{storage: storage, sessions: sessions, throttle: throttle, token: token, now: now}
+// New returns a [Service] that saves through storage, counts attempts and
+// signs the first administrator in with sessions, and dates them by now.
+// token is empty, or one whose length was checked at startup.
+func New(storage Storage, sessions *session.Service, token sensitive.Text, now func() time.Time) *Service {
+	return &Service{storage: storage, sessions: sessions, token: token, now: now}
 }
 
 // Status returns [StatusDone] once an administrator exists, even after the
@@ -91,9 +90,10 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 
 // Setup creates the first administrator and signs them in from
 // input.Device. It returns the administrator and their session. It returns
-// session's throttle error, [emailaddress.ErrInvalid] for an invalid
-// email, [account.ErrPasswordInvalid] for a password that breaks the rule,
-// and [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid] when setup is not
+// the error of [session.Service.ReserveSetupAttempt] over the limit,
+// [emailaddress.ErrInvalid] for an invalid email,
+// [account.ErrPasswordInvalid] for a password that breaks the rule, and
+// [ErrDone], [ErrUnconfigured], or [ErrTokenInvalid] when setup is not
 // open to input's token.
 func (s *Service) Setup(ctx context.Context, input Input) (account.User, session.SignedIn, error) {
 	// 1. Refuse an invalid email or password before anything is stored:
@@ -106,9 +106,9 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, session
 		return account.User{}, session.SignedIn{}, err
 	}
 
-	// 2. Reserve a throttle attempt from the client's address. A refusal
-	// below keeps it, so a failed attempt counts.
-	attempt, err := s.throttle.BeginSetup(ctx, input.Device.Addr)
+	// 2. Reserve an attempt from the client's address. A refusal below keeps
+	// it, so a failed attempt counts.
+	attempt, err := s.sessions.ReserveSetupAttempt(ctx, input.Device.Addr)
 	if err != nil {
 		return account.User{}, session.SignedIn{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Service) Setup(ctx context.Context, input Input) (account.User, session
 	if err != nil {
 		return account.User{}, session.SignedIn{}, err
 	}
-	if err := s.throttle.Succeed(ctx, attempt); err != nil {
+	if err := s.sessions.ClearAttempt(ctx, attempt); err != nil {
 		return account.User{}, session.SignedIn{}, err
 	}
 

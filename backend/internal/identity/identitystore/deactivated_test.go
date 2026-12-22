@@ -47,10 +47,9 @@ func newDeactivatedAccounts(t *testing.T, withTOTP bool) deactivatedAccounts {
 	t.Helper()
 
 	db, conn := setupStorage(t)
-	accounts := account.New(db)
 	f := deactivatedAccounts{
 		db: db, conn: conn,
-		sessions: session.NewService(db, accounts, session.NewThrottle(db, microtime.Now), microtime.Now),
+		sessions: newSessionService(db, nil, microtime.Now),
 		members:  members.New(db, microtime.Now),
 	}
 	// The accounts joined before a member a test registers at requestNow.
@@ -164,7 +163,7 @@ func TestDeactivatedCodeSignIn(t *testing.T) {
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", f.userID)
 	require.NoError(t, err)
 
-	issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(f.code), deactivatedDevice)
+	issued, err := f.sessions.CompleteSignIn(t.Context(), challenge.Secret, sensitive.NewText(f.code), deactivatedDevice)
 
 	require.ErrorIs(t, err, account.ErrDeactivated)
 	assert.Zero(t, issued)
@@ -183,7 +182,7 @@ func TestDeactivatedWrites(t *testing.T) {
 		TokenHash: sha256.Sum256([]byte("live")), UserID: memberid.From(f.member),
 		CreatedAt: microtime.Now(), LastUsedAt: microtime.Now(), ExpiresAt: microtime.Now().Add(time.Hour),
 	}
-	require.NoError(t, f.db.InsertSession(t.Context(), live))
+	insertSession(t, f.db.pool, live)
 	f.setDeactivated(t, true)
 	before := memberSnapshot(t, f.conn, f.member)
 	called := func(t *testing.T) { t.Error("read state for a deactivated account") }
@@ -295,9 +294,9 @@ func deactivatedAPI(t *testing.T, f deactivatedAccounts) (*http.Cookie, func(met
 		"INSERT INTO user_totp (user_id, key_id, secret_ciphertext, confirmed_at, started_at) VALUES ($1, '1', 'ciphertext', now(), now())", f.admin)
 	require.NoError(t, err)
 	now := microtime.Now()
-	require.NoError(t, f.db.InsertSession(t.Context(), session.State{
+	insertSession(t, f.db.pool, session.State{
 		TokenHash: sha256.Sum256(make([]byte, 32)), UserID: memberid.From(f.admin), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour),
-	}))
+	})
 	// This cookie is the base64url encoding of 32 zero bytes.
 	admin := &http.Cookie{Name: "__Host-amplop-session", Value: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 	api := newIdentityAPI(discard, identityapi.Services{Session: f.sessions, Members: f.members})

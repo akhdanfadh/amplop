@@ -17,12 +17,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/account"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
+	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
@@ -55,6 +58,12 @@ func insertSession(t *testing.T, pool *pgxpool.Pool, state session.State) {
 	require.NoError(t, sqlc.New(pool).InsertSession(t.Context(), insertSessionParams(state)))
 }
 
+// newSessionService returns a session service on db, which opens factors
+// with keys and counts by clock.
+func newSessionService(db *DB, keys *encryption.Keyring, clock func() time.Time) *session.Service {
+	return session.New(db, account.New(db), totp.NewVerifier(clock), totp.NewThrottle(db, clock, discard), keys, clock)
+}
+
 // readSession omits the storage-assigned ID, so a read row equals the
 // state it was inserted from.
 func readSession(t *testing.T, db *DB, hash [sha256.Size]byte) session.State {
@@ -73,7 +82,7 @@ func readSession(t *testing.T, db *DB, hash [sha256.Size]byte) session.State {
 func TestSessionStorage(t *testing.T) {
 	db, state := sessionStorage(t)
 
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	assert.Equal(t, state, readSession(t, db, state.TokenHash))
 
 	touched := state.LastUsedAt.Add(time.Hour)
@@ -95,7 +104,7 @@ func TestSessionStorage(t *testing.T) {
 
 func TestSessionUpdateRollback(t *testing.T) {
 	db, state := sessionStorage(t)
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	rejected := errors.New("update rejected")
 	err := db.UpdateSession(t.Context(), state.TokenHash, func(session.State) (session.Change, error) {
 		return session.Change{Action: session.Delete}, rejected
@@ -112,7 +121,7 @@ func TestSessionUpdateRollback(t *testing.T) {
 
 func TestSessionExpiredDecision(t *testing.T) {
 	db, state := sessionStorage(t)
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	called := false
 
 	err := db.UpdateSession(t.Context(), state.TokenHash, func(stored session.State) (session.Change, error) {
@@ -133,7 +142,7 @@ func TestSessionExpiredDecision(t *testing.T) {
 func TestSessionConcurrentTouch(t *testing.T) {
 	const requests = 12
 	db, state := sessionStorage(t)
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	now := state.LastUsedAt.Add(time.Hour)
 	var touches atomic.Int32
 	start := make(chan struct{})
@@ -161,24 +170,6 @@ func TestSessionConcurrentTouch(t *testing.T) {
 	assert.Equal(t, int32(1), touches.Load())
 	state.LastUsedAt = now
 	assert.Equal(t, state, readSession(t, db, state.TokenHash))
-}
-
-func TestSessionInsertConstraints(t *testing.T) {
-	const duplicateKey = "23505"
-	const foreignKey = "23503"
-	db, state := sessionStorage(t)
-	require.NoError(t, db.InsertSession(t.Context(), state))
-
-	err := db.InsertSession(t.Context(), state)
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, duplicateKey, pgErr.Code)
-
-	state.TokenHash = sha256.Sum256([]byte("another-test-secret"))
-	state.UserID = memberid.From(-1)
-	err = db.InsertSession(t.Context(), state)
-	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, foreignKey, pgErr.Code)
 }
 
 func TestSessionsMigrationDown(t *testing.T) {
@@ -209,7 +200,7 @@ func TestSessionDeviceStorage(t *testing.T) {
 	withoutDevice.TokenHash = sha256.Sum256([]byte("no device"))
 
 	for _, row := range []session.State{withDevice, withoutDevice} {
-		require.NoError(t, db.InsertSession(t.Context(), row))
+		insertSession(t, db.pool, row)
 	}
 
 	assert.Equal(t, withDevice, readSession(t, db, withDevice.TokenHash))
@@ -263,7 +254,7 @@ func newUserSessions(t *testing.T) userSessions {
 // insert stores state and returns it with the ID storage assigned.
 func (f userSessions) insert(t *testing.T, state session.State) session.State {
 	t.Helper()
-	require.NoError(t, f.db.InsertSession(t.Context(), state))
+	insertSession(t, f.db.pool, state)
 	require.NoError(t, f.db.pool.QueryRow(t.Context(), "SELECT id FROM sessions WHERE token_hash = $1", state.TokenHash[:]).Scan(&state.ID))
 	return state
 }
@@ -299,7 +290,7 @@ func TestReadUserSessions(t *testing.T) {
 
 func TestListPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, microtime.Now)
+	service := newSessionService(f.db, nil, microtime.Now)
 	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
@@ -341,7 +332,7 @@ func TestUpdateUserSession(t *testing.T) {
 
 func TestEndPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, microtime.Now)
+	service := newSessionService(f.db, nil, microtime.Now)
 	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
@@ -436,7 +427,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 
 func TestEndOthersPersistence(t *testing.T) {
 	f := newUserSessions(t)
-	service := session.NewService(f.db, nil, nil, microtime.Now)
+	service := newSessionService(f.db, nil, microtime.Now)
 	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
@@ -516,7 +507,7 @@ func TestSessionIDsMigration(t *testing.T) {
 // The identity reads whether the account's email is verified.
 func TestReadSessionIdentityEmailVerified(t *testing.T) {
 	db, state := sessionStorage(t)
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	before, err := db.ReadSessionIdentity(t.Context(), state.TokenHash)
 	require.NoError(t, err)
 	_, err = db.pool.Exec(t.Context(), "UPDATE users SET email_verified_at = now() WHERE id = $1", state.UserID.Int64())

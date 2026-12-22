@@ -88,7 +88,7 @@ func requestTOTP(api *httpapi.API, method string, auth totpAuth) *httptest.Respo
 	request := httptest.NewRequest(method, "/api/v0/totp", nil)
 	request.Header.Set("Origin", "http://"+request.Host)
 	if auth == totpAuthAuthenticated {
-		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
+		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionSecret})
 	}
 	response := httptest.NewRecorder()
 	api.Handler().ServeHTTP(response, request)
@@ -103,7 +103,7 @@ func postTOTP(api *httpapi.API, path, body, origin string, auth totpAuth) *httpt
 	request.Header.Set("Origin", origin)
 	request.Header.Set("User-Agent", "amplop-totp-test/1.0")
 	if auth == totpAuthAuthenticated {
-		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-secret"})
+		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionSecret})
 	}
 	response := httptest.NewRecorder()
 	api.Handler().ServeHTTP(response, request)
@@ -112,17 +112,15 @@ func postTOTP(api *httpapi.API, path, body, origin string, auth totpAuth) *httpt
 
 // enrollingSessions is an administrator without two-factor, whose session
 // has enrollment access.
-func enrollingSessions() *fakeSessions {
+func enrollingSessions() *session.Service {
 	return memberSessions(account.RoleAdmin)
 }
 
 // confirmedSessions is an account with two-factor on.
-func confirmedSessions(role account.Role) *fakeSessions {
-	sessions := memberSessions(role)
-	if role == account.RoleAdmin {
-		sessions.identity.Access, sessions.identity.TOTPRequired = access.Admin, false
-	}
-	return sessions
+func confirmedSessions(role account.Role) *session.Service {
+	state := memberState(role)
+	state.TOTPConfirmed = true
+	return signedInAs(state)
 }
 
 // throttledFor returns err as a throttle reports it, with a wait.
@@ -156,8 +154,9 @@ func assertCodeFieldHoldsDetail(t *testing.T, body []byte) {
 // ========================
 
 func TestStartTOTPEnrollment(t *testing.T) {
-	for _, sessions := range []*fakeSessions{memberSessions(account.RoleMember), enrollingSessions()} {
-		t.Run(string(sessions.identity.User.Role), func(t *testing.T) {
+	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
+		t.Run(string(role), func(t *testing.T) {
+			sessions := memberSessions(role)
 			service := &fakeTOTP{started: totp.Started{Secret: "manual-secret", URI: "otpauth://test"}}
 			var logs bytes.Buffer
 			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
@@ -167,7 +166,7 @@ func TestStartTOTPEnrollment(t *testing.T) {
 			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 			assert.JSONEq(t, `{"data":{"secret":"manual-secret","uri":"otpauth://test"}}`, response.Body.String())
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
-			assert.Equal(t, sessions.identity.User, service.user)
+			assert.Equal(t, memberState(role).User, service.user)
 			assert.Equal(t, "current password", service.password)
 			assert.Equal(t, netip.MustParseAddr("192.0.2.1"), service.addr, "wrong passwords count per client")
 			assert.Equal(t, 1, service.calls)
@@ -312,7 +311,7 @@ func TestCheckTOTPEnrollmentCode(t *testing.T) {
 	assert.Equal(t, "012345", service.code)
 	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	assert.Empty(t, response.Result().Cookies(), "two-factor is still off; the session stays")
-	for _, secret := range append([]string{"012345", "one-time-token", "session-secret"}, tenCodes...) {
+	for _, secret := range append([]string{"012345", "one-time-token", sessionSecret}, tenCodes...) {
 		assert.NotContains(t, logs.String(), secret)
 	}
 }
@@ -391,7 +390,7 @@ type fakeEnrollment struct {
 	calls   int
 }
 
-func (f *fakeEnrollment) Finish(_ context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error) {
+func (f *fakeEnrollment) FinishEnrollment(_ context.Context, current session.Authenticated, token string, device session.Device) (session.Finished, error) {
 	f.calls++
 	f.current, f.token, f.device = current, token, device
 	return f.issued, f.err
@@ -399,10 +398,10 @@ func (f *fakeEnrollment) Finish(_ context.Context, current session.Authenticated
 
 func TestFinishTOTPEnrollment(t *testing.T) {
 	sessions := enrollingSessions()
-	sessions.reference = checkedReference(t)
 	expires := cookieTime.Add(2 * time.Hour)
 	service := &fakeEnrollment{issued: session.Finished{
-		Issued:          session.Issued{Secret: sensitive.NewText("replacement-cookie-secret"), State: session.State{ExpiresAt: expires}},
+		Secret:          sensitive.NewText("replacement-cookie-secret"),
+		ExpiresAt:       expires,
 		BackupCodesLeft: 10,
 	}}
 	var logs bytes.Buffer
@@ -412,7 +411,9 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.JSONEq(t, `{"data":{"status":"on","backupCodesLeft":10,"backupCodesWaiting":false}}`, response.Body.String())
-	assert.Equal(t, session.Authenticated{Identity: sessions.identity, Session: sessions.reference}, service.current)
+	identity := session.Identity{User: memberState(account.RoleAdmin).User, Access: access.Enrollment, TOTPRequired: true}
+	assert.Equal(t, identity, service.current.Identity)
+	assert.NotZero(t, service.current.Session)
 	assert.Equal(t, "one-time-token", service.token)
 	assert.Equal(t, session.Device{UserAgent: "amplop-totp-test/1.0", Addr: netip.MustParseAddr("192.0.2.1")}, service.device)
 	assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
@@ -427,7 +428,7 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 	assert.True(t, cookie.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
-	for _, secret := range []string{"one-time-token", "session-secret", service.issued.Secret.Reveal()} {
+	for _, secret := range []string{"one-time-token", sessionSecret, service.issued.Secret.Reveal()} {
 		assert.NotContains(t, logs.String(), secret)
 	}
 	assert.NotContains(t, response.Body.String(), service.issued.Secret.Reveal())
@@ -448,7 +449,7 @@ func TestFinishTOTPProblems(t *testing.T) {
 		{"commit failed", errors.New("private commit failure"), http.StatusInternalServerError, "internal-error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeEnrollment{err: fmt.Errorf("finish: %w", c.err), issued: session.Finished{Issued: session.Issued{Secret: sensitive.NewText("must-not-issue")}}}
+			service := &fakeEnrollment{err: fmt.Errorf("finish: %w", c.err), issued: session.Finished{Secret: sensitive.NewText("must-not-issue")}}
 			api := newAPI(discard, Services{Session: enrollingSessions(), Enrollment: service})
 
 			response := postTOTP(api, "/enrollment/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)
@@ -584,7 +585,7 @@ func TestReplaceBackupCodes(t *testing.T) {
 			assert.Equal(t, "012345", service.code)
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 			assert.Empty(t, response.Result().Cookies(), "replacement does not replace or clear sessions")
-			for _, secret := range append([]string{"012345", "one-time-token", "session-secret"}, tenCodes...) {
+			for _, secret := range append([]string{"012345", "one-time-token", sessionSecret}, tenCodes...) {
 				assert.NotContains(t, logs.String(), secret)
 			}
 		})
@@ -817,7 +818,7 @@ func TestDisableTOTP(t *testing.T) {
 			assert.Empty(t, response.Result().Cookies())
 			assert.NotContains(t, response.Body.String(), code)
 			assert.NotContains(t, logs.String(), code)
-			assert.NotContains(t, logs.String(), "session-secret")
+			assert.NotContains(t, logs.String(), sessionSecret)
 		})
 	}
 }
@@ -893,7 +894,7 @@ func deleteTOTPEnrollment(api *httpapi.API, origin string, auth totpAuth) *httpt
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/totp/enrollment", nil)
 	request.Header.Set("Origin", origin)
 	if auth == totpAuthAuthenticated {
-		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "private-session-secret"})
+		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionSecret})
 	}
 	response := httptest.NewRecorder()
 	api.Handler().ServeHTTP(response, request)
@@ -901,8 +902,9 @@ func deleteTOTPEnrollment(api *httpapi.API, origin string, auth totpAuth) *httpt
 }
 
 func TestCancelTOTPEnrollment(t *testing.T) {
-	for _, sessions := range []*fakeSessions{memberSessions(account.RoleMember), enrollingSessions()} {
-		t.Run(string(sessions.identity.User.Role), func(t *testing.T) {
+	for _, role := range []account.Role{account.RoleMember, account.RoleAdmin} {
+		t.Run(string(role), func(t *testing.T) {
+			sessions := memberSessions(role)
 			service := &fakeTOTP{}
 			var logs bytes.Buffer
 			api := newAPI(slog.New(slog.NewTextHandler(&logs, nil)), Services{TOTP: service, Session: sessions})
@@ -915,7 +917,7 @@ func TestCancelTOTPEnrollment(t *testing.T) {
 			assert.Equal(t, 1, service.calls, "success must not perform another status read")
 			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 			assert.Empty(t, response.Result().Cookies())
-			assert.NotContains(t, logs.String(), "private-session-secret")
+			assert.NotContains(t, logs.String(), sessionSecret)
 		})
 	}
 }

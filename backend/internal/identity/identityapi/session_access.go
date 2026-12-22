@@ -15,7 +15,7 @@ import (
 // sessionChecker is identity's [httpapi.Checker]: whether a session cookie's
 // secret names a live session, and whether it may call an operation.
 type sessionChecker struct {
-	service sessionService
+	service *session.Service
 }
 
 // currentKey identifies the checked session and identity in the request

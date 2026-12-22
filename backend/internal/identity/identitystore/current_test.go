@@ -21,7 +21,6 @@ import (
 
 func TestCurrentPersistence(t *testing.T) {
 	db, conn := setupStorage(t)
-	accounts := account.New(db)
 	const password = "a long sign-in password"
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
 		return setup.Admin{Email: "admin@example.com", PasswordHash: passwordhash.From(hashPassword(t, password)), CreatedAt: microtime.Now()}, nil
@@ -29,7 +28,7 @@ func TestCurrentPersistence(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
-	service := session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
+	service := newSessionService(db, nil, clock)
 	issued, err := service.StartSignIn(t.Context(), user.Email, sensitive.NewText(password), session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 	require.NoError(t, err)
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret.Reveal())
@@ -90,7 +89,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 	const secret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	const secretBytes = 32
 	state.TokenHash = sha256.Sum256(make([]byte, secretBytes))
-	require.NoError(t, db.InsertSession(t.Context(), state))
+	insertSession(t, db.pool, state)
 	_, err := db.pool.Exec(t.Context(), `
 		CREATE FUNCTION reject_session_delete() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'forced session deletion failure'; END $$;
@@ -98,7 +97,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_session_delete();`)
 	require.NoError(t, err)
 	clock := func() time.Time { return state.LastUsedAt.Add(7 * 24 * time.Hour) }
-	service := session.NewService(db, account.New(db), nil, clock)
+	service := newSessionService(db, nil, clock)
 
 	identity, err := service.Current(t.Context(), sensitive.NewText(secret))
 
@@ -116,7 +115,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 func TestCurrentConfirmedAccess(t *testing.T) {
 	f := newConfirmation(t)
 
-	issued, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
+	issued, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 	require.NoError(t, err)
 	current, err := f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)

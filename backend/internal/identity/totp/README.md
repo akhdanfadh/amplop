@@ -32,8 +32,7 @@ step atomically with its action.
   check `totp` asks for, and finishing enrollment. Finishing belongs here because
   it replaces the current session and ends the other sessions.
   Session-secret generation stays private to this package.
-- `session.Enrollment` declares an update-function storage method for
-  finishing: storage locks and loads the user, the current session, the
+- `session.Storage` has an update-function method for finishing: storage locks and loads the user, the current session, the
   factor, and its waiting codes, calls the feature's decision, then
   confirms the factor, makes the waiting codes active, ends other sessions,
   and replaces the current session in one transaction.
@@ -249,7 +248,7 @@ cookie and password take over the backup codes, and with them sign-in.
 
 ### Finishing
 
-`session.Enrollment.Finish` takes the token. Under the owner's lock, then
+`session.Service.FinishEnrollment` takes the token. Under the owner's lock, then
 the session's, it rechecks the session, refuses anything but a live enrollment
 whose codes wait for this token, and saves: the factor confirmed, the
 waiting hashes as the active codes, the waiting set deleted, every session
@@ -318,8 +317,8 @@ access only; finishing enrollment replaces it with a full session.
 First-admin setup signs its new administrator in the same way
 (`session.Service.SignInFirstAdmin`).
 
-`session.CodeSignIn.Complete` locates the challenge owner, reserves a shared
-code attempt, and calls `CompleteSignIn`. Its locked callback checks expiry,
+`session.Service.CompleteSignIn` locates the challenge owner, reserves a shared
+code attempt, and calls its storage method of the same name. Its locked callback checks expiry,
 failure count, and the current confirmed factor. Six ASCII digits select
 TOTP; other inputs try the remaining salted backup hashes. A wrong code
 commits its counter before returning an error. The fifth wrong code or an

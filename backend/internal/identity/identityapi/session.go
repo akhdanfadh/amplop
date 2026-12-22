@@ -1,10 +1,8 @@
 package identityapi
 
 import (
-	"context"
 	"net/http"
 	"time"
-	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -22,36 +20,21 @@ const (
 	accountDeactivatedType      = httpapi.ProblemPrefix + "account-deactivated"
 )
 
-// sessionService is the session behavior called by these HTTP operations.
-type sessionService interface {
-	StartSignIn(ctx context.Context, email string, password sensitive.Text, device session.Device) (session.SignedIn, error)
-	Current(ctx context.Context, secret sensitive.Text) (session.Authenticated, error)
-	SignOut(ctx context.Context, ref session.Reference) error
-	List(ctx context.Context, current session.Authenticated) ([]session.Listed, error)
-	End(ctx context.Context, current session.Authenticated, id uuid.UUID) error
-	EndOthers(ctx context.Context, current session.Authenticated) (int, error)
-}
-
-type codeSignInService interface {
-	Complete(ctx context.Context, challenge, code sensitive.Text, device session.Device) (session.Issued, error)
-}
-
-// sessionHandler holds the session operations' service dependencies.
+// sessionHandler holds what the session operations use.
 type sessionHandler struct {
-	service sessionService
-	codes   codeSignInService
+	service *session.Service
 	now     func() time.Time // counts the cookies' lifetimes
 }
 
 // registerSession adds sign-in, current account, sign-out, and the operations
 // that list and end the user's sessions.
-func registerSession(api *httpapi.API, service sessionService, codes codeSignInService, now func() time.Time) {
+func registerSession(api *httpapi.API, service *session.Service, now func() time.Time) {
 	api.AddSecurityScheme(challengeSecuritySchemeName, &huma.SecurityScheme{
 		Type: "apiKey", In: "cookie", Name: challengeCookieName,
 		Description: "Temporary password proof. Grants no session access.",
 	})
 
-	handler := sessionHandler{service: service, codes: codes, now: now}
+	handler := sessionHandler{service: service, now: now}
 	registerSignIn(api, handler)
 	registerCodeSignIn(api, handler)
 	registerCurrentSession(api, handler)

@@ -2,14 +2,11 @@ package session
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"strconv"
-	"time"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
-	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -52,71 +49,37 @@ type CodeSignInChange struct {
 	AttemptID    int64
 }
 
-type codeSignInStore interface {
-	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)
-	// CompleteSignIn locks the user before the owned challenge, then calls update.
-	// Completion consumes the challenge and optional backup code, saves the step
-	// and session, deletes the user's expired sessions, and removes only the
-	// successful attempt in one transaction. It reads whether the owner is
-	// deactivated.
-	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
-}
-
-type secretOpener interface {
-	Open(keyID string, ciphertext []byte, owner string) (sensitive.Text, error)
-}
-
-type codeAttempts interface {
-	Begin(ctx context.Context, userID int64) (int64, error)
-	Release(ctx context.Context, id int64)
-}
-
-// CodeSignIn exchanges password proof and a second factor for a session.
-type CodeSignIn struct {
-	storage    codeSignInStore
-	encryption secretOpener
-	verifier   *totp.Verifier
-	throttle   codeAttempts
-	now        func() time.Time
-}
-
-// NewCodeSignIn supplies owner-bound encryption, the code verifier and
-// attempt limit, and a clock.
-func NewCodeSignIn(storage codeSignInStore, encryption secretOpener, verifier *totp.Verifier, throttle codeAttempts, now func() time.Time) *CodeSignIn {
-	return &CodeSignIn{storage: storage, encryption: encryption, verifier: verifier, throttle: throttle, now: now}
-}
-
-// Complete returns a session secret only after consuming both proofs commits.
+// CompleteSignIn returns a session secret only after consuming both proofs commits.
 // The new session keeps the device details of this code request.
 // It deletes a deactivated account's challenge and returns
 // [account.ErrDeactivated].
-func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Text, device Device) (Issued, error) {
+func (s *Service) CompleteSignIn(ctx context.Context, challenge, code sensitive.Text, device Device) (SignedIn, error) {
 	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(challenge)
 	if err != nil {
-		return Issued{}, ErrInvalidChallenge
+		return SignedIn{}, ErrInvalidChallenge
 	}
 
 	// 2. Find the challenge's user. This lookup only locates the limiter's
 	// owner; storage checks the challenge again under its lock.
 	userID, err := s.storage.ChallengeUser(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
-		return Issued{}, ErrInvalidChallenge
+		return SignedIn{}, ErrInvalidChallenge
 	}
 	if err != nil {
-		return Issued{}, err
+		return SignedIn{}, err
 	}
 
 	// 3. Reserve an attempt before any code is verified.
-	attemptID, err := s.throttle.Begin(ctx, userID.Int64())
+	attemptID, err := s.codeThrottle.Begin(ctx, userID.Int64())
 	if errors.Is(err, account.ErrUserNotFound) {
-		return Issued{}, ErrInvalidChallenge
+		return SignedIn{}, ErrInvalidChallenge
 	}
 	if err != nil {
-		return Issued{}, err
+		return SignedIn{}, err
 	}
 
-	var issued Issued
+	var result SignedIn
 	outcome := ErrInvalidChallenge
 	verified := false
 	err = s.storage.CompleteSignIn(ctx, userID, hash, func(state CodeSignInState) (CodeSignInChange, error) {
@@ -139,7 +102,7 @@ func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Tex
 		var secret sensitive.Text
 		if isTOTPCode(code.Reveal()) {
 			var err error
-			secret, err = s.encryption.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID.Int64(), 10))
+			secret, err = s.keys.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID.Int64(), 10))
 			if err != nil {
 				return CodeSignInChange{}, err
 			}
@@ -147,12 +110,8 @@ func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Tex
 
 		// 6. Verify the code. A wrong code counts against the challenge, and
 		// the last allowed failure deletes it.
-		verified = true
 		factor, backupID, err := s.verifyCode(ctx, state, secret, code)
-		// A request that ended while waiting to compare made no guess.
-		if errors.Is(err, totp.ErrNotVerified) {
-			verified = false
-		}
+		verified = guessed(err)
 		if errors.Is(err, totp.ErrInvalidCode) {
 			failures := state.Challenge.Failures + 1
 			if failures >= challengeFailureLimit {
@@ -167,10 +126,11 @@ func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Tex
 		}
 
 		// 7. Issue the session.
-		issued = newSession(userID, device, maxLifetime, s.now)
+		issued := newSession(userID, device, maxLifetime, s.now)
+		result = SignedIn{Step: SignInStepComplete, Secret: issued.secret, ExpiresAt: issued.state.ExpiresAt}
 		outcome = nil
 		return CodeSignInChange{
-			Action: CodeActionComplete, Factor: factor, Session: issued.State, Expiry: expiryAt(s.now()),
+			Action: CodeActionComplete, Factor: factor, Session: issued.state, Expiry: expiryAt(s.now()),
 			BackupCodeID: backupID, AttemptID: attemptID,
 		}, nil
 	})
@@ -178,24 +138,32 @@ func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Tex
 	// 8. Release the attempt when no code was verified. A request refused
 	// before that, e.g. with an expired challenge, made no guess.
 	if (err != nil || outcome != nil) && !verified {
-		s.throttle.Release(ctx, attemptID)
+		s.codeThrottle.Release(ctx, attemptID)
 	}
 	if errors.Is(err, ErrNotFound) {
-		return Issued{}, ErrInvalidChallenge
+		return SignedIn{}, ErrInvalidChallenge
 	}
 	if err != nil {
-		return Issued{}, err
+		return SignedIn{}, err
 	}
 	if outcome != nil {
-		return Issued{}, outcome
+		return SignedIn{}, outcome
 	}
-	return issued, nil
+	return result, nil
+}
+
+// guessed reports whether a code check that ended with err compared the
+// code with anything. A request that ended while it waited to compare,
+// which [totp.MatchBackupCode] marks with [totp.ErrNotVerified], made no
+// guess, so its attempt is given back.
+func guessed(err error) bool {
+	return !errors.Is(err, totp.ErrNotVerified)
 }
 
 // verifyCode verifies code against the factor's decrypted secret when it is six
 // digits, or else against the unused backup codes. It returns the factor with
 // the accepted step, or the matched backup code's ID.
-func (s *CodeSignIn) verifyCode(ctx context.Context, state CodeSignInState, secret, code sensitive.Text) (*totp.Factor, int64, error) {
+func (s *Service) verifyCode(ctx context.Context, state CodeSignInState, secret, code sensitive.Text) (*totp.Factor, int64, error) {
 	if isTOTPCode(code.Reveal()) {
 		step, err := s.verifier.Verify(secret.Reveal(), code.Reveal(), state.Factor.LastStep)
 		if err != nil {

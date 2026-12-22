@@ -10,9 +10,10 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// ErrNotFound means no session row matches. Ending a session by ID also
-// returns it for an expired row or another user's row, and reading an
-// identity or confirming TOTP returns it for a deactivated user.
+// ErrNotFound means no session, or no sign-in challenge, matches. Ending a
+// session by ID also returns it for an expired row or another user's row,
+// and reading an identity or confirming TOTP returns it for a deactivated
+// user.
 var ErrNotFound = errors.New("session not found")
 
 // Action is what a session check decides for the session's row.
@@ -33,8 +34,8 @@ type Change struct {
 	LastUsedAt time.Time
 }
 
-// Storage stores session hashes and lifetimes.
-// Updates serialize decisions for each session.
+// Storage keeps sessions, sign-in challenges and sign-in attempts in the
+// database. Updates serialize decisions for each session.
 type Storage interface {
 	// ReadSessionIdentity loads account, factor, and email verification state in
 	// one snapshot, rechecking the session so enrollment revocation cannot grant
@@ -71,4 +72,33 @@ type Storage interface {
 	// user's other sessions, and they are returned, expired ones included.
 	// A missing user or keep returns [ErrNotFound]. An error deletes nothing.
 	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error)
+
+	// ReserveAttempt saves an attempt and returns its ID if check accepts it.
+	// It removes rows created at or before cutoff, then calls check with the
+	// client's remaining rows. A check error saves nothing. Reservations for
+	// one client wait for each other, across every copy of the API, so
+	// attempts sent at once cannot pass a limit together.
+	ReserveAttempt(ctx context.Context, attempt Attempt, cutoff time.Time, check func([]Attempt) error) (int64, error)
+
+	// DeleteAttempt removes an attempt by ID. A missing ID is harmless.
+	DeleteAttempt(ctx context.Context, id int64) error
+
+	// ChallengeUser returns the user the sign-in challenge with hash belongs
+	// to, without granting them anything, or [ErrNotFound].
+	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)
+
+	// CompleteSignIn locks the user before the owned challenge, then calls update.
+	// Completion consumes the challenge and optional backup code, saves the step
+	// and session, deletes the user's expired sessions, and removes only the
+	// successful attempt in one transaction. It reads whether the owner is
+	// deactivated. A missing challenge returns [ErrNotFound].
+	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
+
+	// FinishTOTP locks the user, then the session, and loads the factor and
+	// waiting set. A missing user or session, or a deactivated user, returns
+	// [ErrNotFound]. On callback success it saves the factor, makes the
+	// hashes the active backup codes, deletes the waiting set, and replaces
+	// all user sessions with the new session, in the same transaction.
+	// Any error rolls back every write.
+	FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error
 }

@@ -164,7 +164,7 @@ func registerCodeSignIn(api *httpapi.API, handler sessionHandler) {
 }
 
 func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *codeSessionInput) (*sessionOutput, error) {
-	issued, err := h.codes.Complete(ctx, in.challenge, in.Body.Code.Text, in.device)
+	issued, err := h.service.CompleteSignIn(ctx, in.challenge, in.Body.Code.Text, in.device)
 	if err != nil {
 		problem := codeSignInProblem(err)
 		if errors.Is(err, session.ErrInvalidChallenge) || errors.Is(err, account.ErrDeactivated) {
@@ -179,10 +179,10 @@ func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *cod
 	// Replace password proof with the committed session.
 	return &sessionOutput{
 		SetCookie: []http.Cookie{
-			httpapi.SessionCookie(issued.Secret, int(issued.State.ExpiresAt.Sub(h.now())/time.Second)),
+			httpapi.SessionCookie(issued.Secret, int(issued.ExpiresAt.Sub(h.now())/time.Second)),
 			clearedChallengeCookie(),
 		},
-		Body: httpapi.Data(signInResult{Step: session.SignInStepComplete}).Body,
+		Body: httpapi.Data(signInResult{Step: issued.Step}).Body,
 	}, nil
 }
 

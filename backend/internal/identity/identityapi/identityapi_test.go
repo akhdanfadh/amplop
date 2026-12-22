@@ -1,20 +1,29 @@
 package identityapi
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/identity/account"
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
+	"amplop/internal/util/microtime"
 )
 
 // discard silences request logs in tests that do not inspect them.
@@ -154,3 +163,86 @@ func TestInputExample(t *testing.T) {
 	assert.Contains(t, match[1], "\n  \"type\":")
 	assert.Contains(t, match[1], "\n    {\"location\":")
 }
+
+// sessionSecret is a session cookie's value as amplop makes one: 32 bytes
+// in base64url.
+var sessionSecret = strings.Repeat("A", 43)
+
+// scriptedSessions is a session storage that holds one live session of the
+// account state names, for the two-factor handler tests.
+type scriptedSessions struct {
+	session.Storage
+	state session.IdentityState
+}
+
+// ReadSessionIdentity returns the account.
+func (s scriptedSessions) ReadSessionIdentity(context.Context, [sha256.Size]byte) (session.IdentityState, error) {
+	return s.state, nil
+}
+
+// UpdateSession checks a session just used, so the check writes nothing.
+func (s scriptedSessions) UpdateSession(_ context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
+	now := microtime.Now()
+	_, err := update(session.State{TokenHash: hash, ID: uuid.New(), UserID: s.state.User.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
+	return err
+}
+
+// DeleteSession lets the session sign out.
+func (s scriptedSessions) DeleteSession(context.Context, [sha256.Size]byte) error { return nil }
+
+// signedInAs returns a session service with one live session of the
+// account state names.
+func signedInAs(state session.IdentityState) *session.Service {
+	return session.New(scriptedSessions{state: state}, nil, nil, nil, nil, microtime.Now)
+}
+
+// memberState is the account [memberSessions] signs in.
+func memberState(role account.Role) session.IdentityState {
+	return session.IdentityState{User: account.User{ID: memberid.From(42), Email: "alice@example.com", Role: role}}
+}
+
+// memberSessions returns a session service with one session signed in
+// without two-factor: a member, or an administrator who still needs it.
+func memberSessions(role account.Role) *session.Service {
+	return signedInAs(memberState(role))
+}
+
+// requestAuthenticated sends a signed-in request with a same-origin write
+// source, and body as JSON unless it is empty.
+func requestAuthenticated(api *httpapi.API, method, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, "/api/v0"+path, strings.NewReader(body))
+	request.Header.Set("Origin", "http://"+request.Host)
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionSecret})
+	response := httptest.NewRecorder()
+	api.Handler().ServeHTTP(response, request)
+	return response
+}
+
+// assertSessionCookieCleared checks that response clears the session cookie
+// when cleared is true, and sets no cookie otherwise.
+func assertSessionCookieCleared(t *testing.T, response *httptest.ResponseRecorder, cleared bool) {
+	t.Helper()
+	cookies := response.Result().Cookies()
+	if !cleared {
+		assert.Empty(t, cookies)
+		return
+	}
+	require.Len(t, cookies, 1)
+	assert.Equal(t, sessionCookieName, cookies[0].Name)
+	assert.Empty(t, cookies[0].Value)
+	assert.Negative(t, cookies[0].MaxAge)
+	// A __Host- cookie is cleared only by one with the same attributes.
+	assert.Equal(t, "/", cookies[0].Path)
+	assert.True(t, cookies[0].Secure)
+	assert.True(t, cookies[0].HttpOnly)
+}
+
+// cookieTime is the time of the tests that read a cookie's lifetime, years
+// from the real clock, so a lifetime counted by the real clock shows.
+var cookieTime = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// cookieClock is the clock that reads [cookieTime].
+func cookieClock() time.Time { return cookieTime }

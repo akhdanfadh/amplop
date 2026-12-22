@@ -8,7 +8,6 @@ import (
 
 	"amplop/internal/util/attemptlimit"
 	"amplop/internal/util/clientprefix"
-	"amplop/internal/util/emailaddress"
 )
 
 const attemptWindow = 15 * time.Minute
@@ -32,68 +31,48 @@ type Attempt struct {
 	CreatedAt    time.Time
 }
 
-// AttemptStorage stores sign-in and setup attempts.
-// Reservations for one client must be serialized across API instances.
-type AttemptStorage interface {
-	// ReserveAttempt saves an attempt and returns its ID if check accepts it.
-	// It removes rows created at or before cutoff, then calls check with the
-	// client's remaining rows. A check error saves nothing.
-	ReserveAttempt(ctx context.Context, attempt Attempt, cutoff time.Time, check func([]Attempt) error) (int64, error)
-
-	// DeleteAttempt removes an attempt by ID. A missing ID is harmless.
-	DeleteAttempt(ctx context.Context, id int64) error
-}
-
-// Throttle is the failure limiter for sign-in and first-admin setup.
-// Pending checks count as failures until [Throttle.Succeed] removes them.
-type Throttle struct {
-	storage AttemptStorage
-	now     func() time.Time
-}
-
-// NewThrottle creates a failure limiter using storage and the given clock.
-func NewThrottle(storage AttemptStorage, now func() time.Time) *Throttle {
-	return &Throttle{storage: storage, now: now}
-}
-
-// Begin reserves a sign-in attempt for email from addr and returns its ID if
-// the limits allow it. Call it before checking the password. Leave the row on
-// failure. It returns [emailaddress.ErrInvalid] for an invalid email, and an
-// [*attemptlimit.Error] wrapping [ErrThrottled] when a limit is reached.
-func (t *Throttle) Begin(ctx context.Context, email string, addr netip.Addr) (int64, error) {
-	key, err := emailaddress.Parse(email)
-	if err != nil {
-		return 0, err
-	}
-	return t.begin(ctx, &key, addr)
-}
-
-// BeginSetup reserves a setup attempt and returns its ID, or an
-// [*attemptlimit.Error] wrapping [ErrThrottled] when the limit is reached.
-// Only the client limit applies; setup attempts have no email key.
-func (t *Throttle) BeginSetup(ctx context.Context, addr netip.Addr) (int64, error) {
-	return t.begin(ctx, nil, addr)
-}
-
-// Succeed removes the reservation for a successful sign-in or setup attempt.
-func (t *Throttle) Succeed(ctx context.Context, id int64) error {
-	return t.storage.DeleteAttempt(ctx, id)
-}
-
-// begin reserves an attempt and checks the limits that apply to it.
-func (t *Throttle) begin(ctx context.Context, email *string, addr netip.Addr) (int64, error) {
-	// 1. Refuse an invalid address before storage.
+// attemptFor returns the attempt to reserve for email, nil at setup, from
+// addr at now. Its client is addr's prefix as [clientprefix.Parse] counts
+// it, so every address of one IPv6 /64 is one client. It returns
+// [clientprefix.ErrInvalid] for an address that is no client's.
+func attemptFor(email *string, addr netip.Addr, now time.Time) (Attempt, error) {
 	prefix, err := clientprefix.Parse(addr)
+	if err != nil {
+		return Attempt{}, err
+	}
+	return Attempt{Email: email, ClientPrefix: prefix.String(), CreatedAt: now}, nil
+}
+
+// ReserveSetupAttempt reserves an attempt at first-admin setup from addr
+// and returns its ID, or an [*attemptlimit.Error] wrapping [ErrThrottled]
+// when the client's limit is reached. Only the client limit applies: a
+// setup attempt has no email.
+func (s *Service) ReserveSetupAttempt(ctx context.Context, addr netip.Addr) (int64, error) {
+	return s.reserveAttempt(ctx, nil, addr)
+}
+
+// ClearAttempt removes the attempt with id, which
+// [Service.ReserveSetupAttempt] returned, once setup succeeded: only
+// failures count.
+func (s *Service) ClearAttempt(ctx context.Context, id int64) error {
+	return s.storage.DeleteAttempt(ctx, id)
+}
+
+// reserveAttempt reserves an attempt for email, nil at setup, from addr and
+// returns its ID if the limits that apply to it leave room, or an
+// [*attemptlimit.Error] wrapping [ErrThrottled]. A pending attempt counts
+// as a failure until it is removed.
+func (s *Service) reserveAttempt(ctx context.Context, email *string, addr netip.Addr) (int64, error) {
+	// 1. Refuse an invalid address before storage.
+	now := s.now().UTC()
+	attempt, err := attemptFor(email, addr, now)
 	if err != nil {
 		return 0, err
 	}
 
 	// 2. Reserve the attempt if the earlier ones from the client, and for
 	// the email, leave room.
-	now := t.now().UTC()
-	cutoff := now.Add(-attemptWindow)
-	attempt := Attempt{Email: email, ClientPrefix: prefix.String(), CreatedAt: now}
-	return t.storage.ReserveAttempt(ctx, attempt, cutoff, func(rows []Attempt) error {
+	return s.storage.ReserveAttempt(ctx, attempt, now.Add(-attemptWindow), func(rows []Attempt) error {
 		var client, pair []time.Time
 		for _, row := range rows {
 			client = append(client, row.CreatedAt)

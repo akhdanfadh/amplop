@@ -17,6 +17,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/randomsecret"
 )
 
 func TestCancelEnrollmentStorage(t *testing.T) {
@@ -54,7 +55,7 @@ func TestCancelEnrollmentStorage(t *testing.T) {
 
 func TestCancelConfirmedEnrollment(t *testing.T) {
 	f := newConfirmation(t)
-	_, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
+	_, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 	require.NoError(t, err)
 	before, err := f.db.ReadTOTP(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
@@ -141,7 +142,7 @@ func TestCancelBeforeConfirmation(t *testing.T) {
 		})
 	})
 	confirmed := postgrestest.Blocked(t, f.db.pool, func() error {
-		_, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
+		_, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 		return err
 	})
 
@@ -192,7 +193,7 @@ func TestCancelEnrollmentHTTP(t *testing.T) {
 
 func TestCancelConfirmedHTTP(t *testing.T) {
 	f := newConfirmation(t)
-	confirmed, err := f.service.Finish(t.Context(), f.current, f.codes.Token, session.Device{})
+	confirmed, err := f.sessions.FinishEnrollment(t.Context(), f.current, f.codes.Token, session.Device{})
 	require.NoError(t, err)
 	queries := sqlc.New(f.conn)
 	before, err := f.db.ReadTOTP(t.Context(), f.state.UserID.Int64())
@@ -203,6 +204,9 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	api := newIdentityAPI(slog.New(slog.DiscardHandler), identityapi.Services{
 		Session: f.sessions, TOTP: newTOTPService(t, f.db, microtime.Now),
 	})
+	hash, err := randomsecret.Hash(confirmed.Secret)
+	require.NoError(t, err)
+	saved := readSession(t, f.db, hash)
 	request := httptest.NewRequest(http.MethodDelete, "/api/v0/totp/enrollment", nil)
 	request.Header.Set("Origin", "http://example.com")
 	request.AddCookie(&http.Cookie{Name: "__Host-amplop-session", Value: confirmed.Secret.Reveal()})
@@ -220,5 +224,5 @@ func TestCancelConfirmedHTTP(t *testing.T) {
 	afterCodes, err := queries.ReadTOTPBackupCodes(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, codes, afterCodes)
-	assert.Equal(t, confirmed.State, readSession(t, f.db, confirmed.State.TokenHash))
+	assert.Equal(t, saved, readSession(t, f.db, hash))
 }

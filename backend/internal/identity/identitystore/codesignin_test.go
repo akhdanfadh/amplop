@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"amplop/internal/identity/account"
 	"amplop/internal/identity/identityapi"
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
@@ -100,7 +99,6 @@ type codeFixture struct {
 	db       *DB
 	conn     *pgx.Conn
 	sessions *session.Service
-	codes    *session.CodeSignIn
 	api      *httpapi.API
 	userID   int64
 	now      time.Time
@@ -110,7 +108,6 @@ type codeFixture struct {
 func newCodeFixture(t *testing.T) *codeFixture {
 	t.Helper()
 	db, conn := setupStorage(t)
-	accounts := account.New(db)
 	user, err := db.UpdateSetup(t.Context(), func(setup.State) (setup.Admin, error) {
 		return setup.Admin{Email: "alice@example.com", PasswordHash: passwordhash.From(hashPassword(t, codeSignInPassword)), CreatedAt: microtime.Now()}, nil
 	})
@@ -126,9 +123,8 @@ func newCodeFixture(t *testing.T) *codeFixture {
 	f.code, err = hotp.GenerateCode(confirmationSecret, uint64(f.now.Unix()/30))
 	require.NoError(t, err)
 	logger := slog.New(slog.DiscardHandler)
-	f.sessions = session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
-	f.codes = session.NewCodeSignIn(db, ring, totp.NewVerifier(clock), totp.NewThrottle(db, clock, logger), clock)
-	f.api = newIdentityAPI(logger, identityapi.Services{Session: f.sessions, CodeSignIn: f.codes})
+	f.sessions = newSessionService(db, ring, clock)
+	f.api = newIdentityAPI(logger, identityapi.Services{Session: f.sessions})
 	return f
 }
 
@@ -165,10 +161,10 @@ func codePost(f *codeFixture, path, body string, cookie *http.Cookie) *httptest.
 func TestCodeSignInHTTP(t *testing.T) {
 	f := newCodeFixture(t)
 	idle := f.now.Add(-8 * 24 * time.Hour)
-	require.NoError(t, f.db.InsertSession(t.Context(), session.State{
+	insertSession(t, f.db.pool, session.State{
 		TokenHash: sha256.Sum256([]byte("abandoned")), UserID: memberid.From(f.userID),
 		CreatedAt: idle, LastUsedAt: idle, ExpiresAt: idle.Add(30 * 24 * time.Hour),
-	}))
+	})
 
 	password := codePost(f, "/sessions", `{"email":"alice@example.com","password":"a long sign-in password"}`, nil)
 
@@ -229,7 +225,7 @@ func TestCodeFailureLimit(t *testing.T) {
 	f := newCodeFixture(t)
 	challenge := startCodeSignIn(t, f)
 	for i := 1; i <= 5; i++ {
-		_, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText("wrong"), session.Device{})
+		_, err := f.sessions.CompleteSignIn(t.Context(), challenge.Secret, sensitive.NewText("wrong"), session.Device{})
 		if i == 5 {
 			require.ErrorIs(t, err, session.ErrInvalidChallenge)
 			continue
@@ -240,7 +236,7 @@ func TestCodeFailureLimit(t *testing.T) {
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_challenges").Scan(&count))
 	assert.Zero(t, count)
 	newChallenge := startCodeSignIn(t, f)
-	_, err := f.codes.Complete(t.Context(), newChallenge.Secret, sensitive.NewText(f.code), session.Device{})
+	_, err := f.sessions.CompleteSignIn(t.Context(), newChallenge.Secret, sensitive.NewText(f.code), session.Device{})
 	require.ErrorIs(t, err, totp.ErrThrottled, "a fresh challenge must not reset user limits")
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions").Scan(&count))
 	assert.Zero(t, count)
@@ -251,7 +247,7 @@ func TestCodeChallengeExpiry(t *testing.T) {
 	challenge := startCodeSignIn(t, f)
 	f.now = challenge.ExpiresAt
 
-	issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(f.code), session.Device{})
+	issued, err := f.sessions.CompleteSignIn(t.Context(), challenge.Secret, sensitive.NewText(f.code), session.Device{})
 
 	require.ErrorIs(t, err, session.ErrInvalidChallenge)
 	assert.Empty(t, issued)
@@ -273,7 +269,7 @@ func TestCodeSignInParallel(t *testing.T) {
 			for _, secret := range []string{first.Secret.Reveal(), second.Secret.Reveal()} {
 				go func() {
 					<-start
-					_, err := f.codes.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText(code), session.Device{})
+					_, err := f.sessions.CompleteSignIn(t.Context(), sensitive.NewText(secret), sensitive.NewText(code), session.Device{})
 					results <- err
 				}()
 			}
@@ -316,7 +312,7 @@ func TestCodeSignInRollback(t *testing.T) {
 				code = "ABCDE-FGHJK"
 			}
 
-			issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(code), session.Device{})
+			issued, err := f.sessions.CompleteSignIn(t.Context(), challenge.Secret, sensitive.NewText(code), session.Device{})
 
 			require.ErrorContains(t, err, "forced sign-in failure")
 			assert.Empty(t, issued)

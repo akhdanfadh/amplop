@@ -15,14 +15,6 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// InsertSession saves the hash and fixed lifetime chosen by the session rules.
-func (db *DB) InsertSession(ctx context.Context, state session.State) error {
-	if err := sqlc.New(db.pool).InsertSession(ctx, insertSessionParams(state)); err != nil {
-		return fmt.Errorf("insert session: %w", err)
-	}
-	return nil
-}
-
 // insertSessionParams saves an empty User-Agent or invalid address as NULL.
 // Storage assigns the public ID, so state.ID is ignored.
 func insertSessionParams(state session.State) sqlc.InsertSessionParams {
