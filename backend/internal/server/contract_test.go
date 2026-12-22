@@ -140,6 +140,61 @@ func TestContractSession(t *testing.T) {
 	}
 }
 
+// The session cookie is documented as the credential it is: a key a browser
+// sends in the cookie the server sets.
+func TestContractSessionScheme(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	scheme := spec.Components.SecuritySchemes[httpapi.SessionScheme]
+
+	require.NotNil(t, scheme)
+	assert.Equal(t, "apiKey", scheme.Value.Type)
+	assert.Equal(t, "cookie", scheme.Value.In)
+	assert.Equal(t, "__Host-amplop-session", scheme.Value.Name)
+}
+
+// enrollmentOperations are the signed-in operations an administrator may
+// call before setting up two-factor authentication, by operation ID: what
+// setting it up needs, and signing out.
+var enrollmentOperations = []string{
+	"getCurrentSession", "deleteCurrentSession", "getTOTPStatus", "startTOTPEnrollment",
+	"cancelTOTPEnrollment", "checkTOTPEnrollmentCode", "finishTOTPEnrollment", "showWaitingTOTPBackupCodes",
+}
+
+// Every operation that asks for a session, by its 401, also documents the
+// 403 that sends an administrator without two-factor authentication to set
+// it up, but [enrollmentOperations]. An operation above enrollment access
+// registered at enrollment level, or the other way round, shows here.
+func TestContractEnrollmentAccess(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	var without []string
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if hasExample(op, "401", "unauthenticated") && !hasExample(op, "403", "totpRequired") {
+				without = append(without, op.OperationID)
+			}
+		}
+	}
+
+	assert.ElementsMatch(t, enrollmentOperations, without)
+}
+
+// hasExample reports whether op documents example in its answer with
+// status.
+func hasExample(op *openapi3.Operation, status, example string) bool {
+	response := op.Responses.Value(status)
+	if response == nil {
+		return false
+	}
+	for _, media := range response.Value.Content {
+		if media.Examples[example] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // memberWords are the words amplop's contract and code call a member by.
 var memberWords = []string{
 	"member", "members", "user", "users", "owner", "owners",
