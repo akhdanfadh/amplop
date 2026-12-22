@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/randomsecret"
-	"amplop/internal/util/sensitive"
 )
 
 type fakeClock struct{ now time.Time }
@@ -24,13 +24,13 @@ func (c *fakeClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 func TestNewSession(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	issued := newSession(7, Device{}, maxLifetime, clock.Now)
+	issued := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
 
-	assert.Regexp(t, `^[A-Za-z0-9_-]{43}$`, issued.Secret)
-	secret, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
+	assert.Regexp(t, `^[A-Za-z0-9_-]{43}$`, issued.Secret.Reveal())
+	secret, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret.Reveal())
 	require.NoError(t, err)
 	assert.Len(t, secret, 32)
-	assert.Equal(t, int64(7), issued.State.UserID)
+	assert.Equal(t, memberid.From(7), issued.State.UserID)
 	assert.Equal(t, uuid.Nil(), issued.State.ID, "storage assigns the public ID")
 	assert.Equal(t, clock.now, issued.State.CreatedAt)
 	assert.Equal(t, clock.now, issued.State.LastUsedAt)
@@ -40,7 +40,7 @@ func TestNewSession(t *testing.T) {
 func TestNewSessionDevice(t *testing.T) {
 	device := Device{UserAgent: "agent\xff", Addr: netip.MustParseAddr("::ffff:192.0.2.1")}
 
-	issued := newSession(7, device, maxLifetime, microtime.Now)
+	issued := newSession(memberid.From(7), device, maxLifetime, microtime.Now)
 
 	assert.Equal(t, Device{UserAgent: "agent", Addr: netip.MustParseAddr("192.0.2.1")}, issued.State.Device)
 }
@@ -48,12 +48,12 @@ func TestNewSessionDevice(t *testing.T) {
 func TestNewSessionSecrets(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
 
-	first := newSession(7, Device{}, maxLifetime, clock.Now)
-	second := newSession(7, Device{}, maxLifetime, clock.Now)
-	hash, err := randomsecret.Hash(sensitive.NewText(first.Secret))
+	first := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
+	second := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
+	hash, err := randomsecret.Hash(first.Secret)
 	require.NoError(t, err)
 
-	assert.NotEqual(t, first.Secret, second.Secret)
+	assert.NotEqual(t, first.Secret.Reveal(), second.Secret.Reveal())
 	assert.NotEqual(t, first.State.TokenHash, second.State.TokenHash)
 	assert.Equal(t, first.State.TokenHash, hash)
 }
@@ -71,7 +71,7 @@ func TestCheckSessionIdle(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
 			clock.Advance(c.age)
 
 			state, err := checkSession(issued.State, clock.Now)
@@ -101,7 +101,7 @@ func TestCheckSessionMax(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
 			// Recent activity must not extend the fixed lifetime.
 			issued.State.LastUsedAt = clock.now.Add(29 * 24 * time.Hour)
 			clock.Advance(c.age)
@@ -134,7 +134,7 @@ func TestCheckSessionTouch(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(7, Device{}, maxLifetime, clock.Now)
+			issued := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
 			clock.Advance(c.age)
 
 			state, err := checkSession(issued.State, clock.Now)
@@ -149,7 +149,7 @@ func TestCheckSessionTouch(t *testing.T) {
 
 func TestCheckSessionActivity(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)}
-	issued := newSession(7, Device{}, maxLifetime, clock.Now)
+	issued := newSession(memberid.From(7), Device{}, maxLifetime, clock.Now)
 	state := issued.State
 
 	// Activity every six days keeps the idle deadline from being reached.

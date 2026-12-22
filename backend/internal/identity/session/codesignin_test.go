@@ -14,6 +14,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -59,11 +60,11 @@ type codeSignInStorage struct {
 	calls                        int
 }
 
-func (f *codeSignInStorage) ChallengeUser(context.Context, [sha256.Size]byte) (int64, error) {
-	return 42, f.lookupErr
+func (f *codeSignInStorage) ChallengeUser(context.Context, [sha256.Size]byte) (memberid.ID, error) {
+	return memberid.From(42), f.lookupErr
 }
 
-func (f *codeSignInStorage) CompleteSignIn(_ context.Context, _ int64, _ [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error {
+func (f *codeSignInStorage) CompleteSignIn(_ context.Context, _ memberid.ID, _ [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error {
 	f.calls++
 	if f.readErr != nil {
 		return f.readErr
@@ -81,20 +82,20 @@ func (f *codeSignInStorage) CompleteSignIn(_ context.Context, _ int64, _ [sha256
 
 func codeSignInFixture() (*CodeSignIn, *codeSignInStorage, *codeAttemptsFake, string) {
 	clock := &fakeClock{now: time.Unix(59, 0).UTC()}
-	secret, challenge := newChallenge(42, clock.Now)
+	secret, challenge := newChallenge(memberid.From(42), clock.Now)
 	store := &codeSignInStorage{state: CodeSignInState{
 		Challenge: challenge,
 		Factor:    &totp.Factor{KeyID: "1", Ciphertext: []byte("encrypted"), ConfirmedAt: &clock.now, LastStep: -1},
 	}}
 	attempts := &codeAttemptsFake{}
-	return NewCodeSignIn(store, &codeOpener{}, totp.NewVerifier(clock.Now), attempts, clock.Now), store, attempts, secret
+	return NewCodeSignIn(store, &codeOpener{}, totp.NewVerifier(clock.Now), attempts, clock.Now), store, attempts, secret.Reveal()
 }
 
 func TestCodeSignInTOTP(t *testing.T) {
 	service, store, attempts, secret := codeSignInFixture()
 
 	device := Device{UserAgent: "code request", Addr: netip.MustParseAddr("2001:db8::7")}
-	issued, err := service.Complete(t.Context(), secret, "287082", device)
+	issued, err := service.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText("287082"), device)
 
 	require.NoError(t, err)
 	require.NotNil(t, store.change)
@@ -110,7 +111,7 @@ func TestCodeSignInTOTP(t *testing.T) {
 	assert.Zero(t, store.change.BackupCodeID)
 	assert.Equal(t, int64(7), store.change.AttemptID)
 	assert.Equal(t, int64(42), attempts.userID)
-	hash, err := randomsecret.Hash(sensitive.NewText(issued.Secret))
+	hash, err := randomsecret.Hash(issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, hash, issued.State.TokenHash)
 }
@@ -119,7 +120,7 @@ func TestCodeSignInBackup(t *testing.T) {
 	service, store, _, secret := codeSignInFixture()
 	store.state.BackupCodes = []BackupCode{{ID: 9, Hash: hashPassword(t, "ZZZZZZZZZZ")}, {ID: 10, Hash: hashPassword(t, "ABCDEFGHJK")}}
 
-	issued, err := service.Complete(t.Context(), secret, "abcde-fghjk", Device{})
+	issued, err := service.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText("abcde-fghjk"), Device{})
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, issued.Secret)
@@ -151,7 +152,7 @@ func TestCodeSignInRejected(t *testing.T) {
 			service, store, attempts, secret := codeSignInFixture()
 			c.edit(&store.state)
 
-			issued, err := service.Complete(t.Context(), secret, c.code, Device{})
+			issued, err := service.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText(c.code), Device{})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, issued)
@@ -190,7 +191,7 @@ func TestCodeSignInErrors(t *testing.T) {
 			service, store, attempts, secret := codeSignInFixture()
 			store.lookupErr, store.readErr, store.writeErr, attempts.err = c.lookup, c.read, c.write, c.throttle
 
-			issued, err := service.Complete(t.Context(), secret, "287082", Device{})
+			issued, err := service.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText("287082"), Device{})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, issued)
@@ -206,7 +207,7 @@ func TestCodeSignInErrors(t *testing.T) {
 		})
 	}
 	service, store, attempts, _ := codeSignInFixture()
-	_, err := service.Complete(t.Context(), "malformed cookie", "287082", Device{})
+	_, err := service.Complete(t.Context(), sensitive.NewText("malformed cookie"), sensitive.NewText("287082"), Device{})
 	require.ErrorIs(t, err, ErrInvalidChallenge)
 	assert.Zero(t, attempts.calls)
 	assert.Zero(t, store.calls)
@@ -221,14 +222,14 @@ func TestCodeSignInUnchecked(t *testing.T) {
 		edit func(*codeSignInStorage, *codeOpener)
 		want error
 	}{
-		{"other user's challenge", func(s *codeSignInStorage, _ *codeOpener) { s.state.Challenge.UserID++ }, ErrInvalidChallenge},
+		{"other user's challenge", func(s *codeSignInStorage, _ *codeOpener) { s.state.Challenge.UserID = memberid.From(43) }, ErrInvalidChallenge},
 		{"decryption", func(_ *codeSignInStorage, o *codeOpener) { o.err = failure }, failure},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			service, store, attempts, secret := codeSignInFixture()
 			c.edit(store, service.encryption.(*codeOpener))
 
-			issued, err := service.Complete(t.Context(), secret, "287082", Device{})
+			issued, err := service.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText("287082"), Device{})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Empty(t, issued)
@@ -246,7 +247,7 @@ func TestCodeSignInBackupEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	issued, err := service.Complete(ctx, secret, "abcde-fghjk", Device{})
+	issued, err := service.Complete(ctx, sensitive.NewText(secret), sensitive.NewText("abcde-fghjk"), Device{})
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, issued)

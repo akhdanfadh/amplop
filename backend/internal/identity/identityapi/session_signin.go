@@ -14,14 +14,15 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
+	"amplop/internal/util/sensitive"
 )
 
 const invalidCredentialsType = httpapi.ProblemPrefix + "invalid-credentials"
 
 // newSession is the sign-in request body. Password creation rules do not apply.
 type newSession struct {
-	Email    string `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z match in either case."`
-	Password string `json:"password" writeOnly:"true" maxLength:"128"`
+	Email    string             `json:"email" format:"idn-email" minLength:"3" maxLength:"254" doc:"Letters A to Z match in either case."`
+	Password httpapi.SecretText `json:"password" writeOnly:"true" maxLength:"128"`
 }
 
 // sessionInput combines credentials with the requesting browser's details.
@@ -64,7 +65,7 @@ func registerSignIn(api *httpapi.API, handler sessionHandler) {
 
 // handleCreateSession issues the cookie for the next sign-in step.
 func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInput) (*sessionOutput, error) {
-	issued, err := h.service.StartSignIn(ctx, in.Body.Email, in.Body.Password, in.device)
+	issued, err := h.service.StartSignIn(ctx, in.Body.Email, in.Body.Password.Text, in.device)
 	if err != nil {
 		return nil, signInProblem(err)
 	}
@@ -129,11 +130,11 @@ const (
 )
 
 type newCodeSession struct {
-	Code string `json:"code" writeOnly:"true" maxLength:"128" doc:"Authenticator code or unused backup code."`
+	Code httpapi.SecretText `json:"code" writeOnly:"true" maxLength:"128" doc:"Authenticator code or unused backup code."`
 }
 
 type codeSessionInput struct {
-	challenge string
+	challenge sensitive.Text
 	device    session.Device
 	Body      newCodeSession
 }
@@ -143,7 +144,7 @@ type codeSessionInput struct {
 func (in *codeSessionInput) Resolve(ctx huma.Context) []error {
 	cookie, err := huma.ReadCookie(ctx, challengeCookieName)
 	if err == nil {
-		in.challenge = cookie.Value
+		in.challenge = sensitive.NewText(cookie.Value)
 	}
 	return resolveDevice(ctx, &in.device)
 }
@@ -163,7 +164,7 @@ func registerCodeSignIn(api *httpapi.API, handler sessionHandler) {
 }
 
 func (h sessionHandler) handleCreateSessionWithCode(ctx context.Context, in *codeSessionInput) (*sessionOutput, error) {
-	issued, err := h.codes.Complete(ctx, in.challenge, in.Body.Code, in.device)
+	issued, err := h.codes.Complete(ctx, in.challenge, in.Body.Code.Text, in.device)
 	if err != nil {
 		problem := codeSignInProblem(err)
 		if errors.Is(err, session.ErrInvalidChallenge) || errors.Is(err, account.ErrDeactivated) {

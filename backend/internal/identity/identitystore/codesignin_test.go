@@ -29,6 +29,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/access"
 	"amplop/internal/util/encryption"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 	"amplop/internal/util/sensitive"
 )
@@ -75,7 +76,7 @@ func TestCompleteSignInWaitsForMember(t *testing.T) {
 			// When the code step runs, and the holder commits its change.
 			var codes []string
 			completed := postgrestest.Blocked(t, f.db.pool, func() error {
-				return f.db.CompleteSignIn(t.Context(), f.member, challenge, func(state session.CodeSignInState) (session.CodeSignInChange, error) {
+				return f.db.CompleteSignIn(t.Context(), memberid.From(f.member), challenge, func(state session.CodeSignInState) (session.CodeSignInChange, error) {
 					for _, code := range state.BackupCodes {
 						codes = append(codes, code.Hash)
 					}
@@ -141,7 +142,7 @@ func newIdentityAPI(logger *slog.Logger, services identityapi.Services) *httpapi
 
 func startCodeSignIn(t *testing.T, f *codeFixture) session.SignedIn {
 	t.Helper()
-	result, err := f.sessions.StartSignIn(t.Context(), "alice@example.com", codeSignInPassword, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
+	result, err := f.sessions.StartSignIn(t.Context(), "alice@example.com", sensitive.NewText(codeSignInPassword), session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 	require.NoError(t, err)
 	require.Equal(t, session.SignInStepTOTP, result.Step)
 	return result
@@ -165,7 +166,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	f := newCodeFixture(t)
 	idle := f.now.Add(-8 * 24 * time.Hour)
 	require.NoError(t, f.db.InsertSession(t.Context(), session.State{
-		TokenHash: sha256.Sum256([]byte("abandoned")), UserID: f.userID,
+		TokenHash: sha256.Sum256([]byte("abandoned")), UserID: memberid.From(f.userID),
 		CreatedAt: idle, LastUsedAt: idle, ExpiresAt: idle.Add(30 * 24 * time.Hour),
 	}))
 
@@ -183,7 +184,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	assert.True(t, challenge.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, challenge.SameSite)
 	assert.Negative(t, cookies[1].MaxAge)
-	_, err := f.sessions.Current(t.Context(), challenge.Value)
+	_, err := f.sessions.Current(t.Context(), sensitive.NewText(challenge.Value))
 	require.ErrorIs(t, err, session.ErrUnauthenticated, "a challenge cannot authorize a session")
 
 	wrong := codePost(f, "/sessions/totp", `{"code":"wrong"}`, challenge)
@@ -197,7 +198,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	require.Len(t, cookies, 2)
 	assert.Equal(t, "__Host-amplop-session", cookies[0].Name)
 	assert.Negative(t, cookies[1].MaxAge)
-	current, err := f.sessions.Current(t.Context(), cookies[0].Value)
+	current, err := f.sessions.Current(t.Context(), sensitive.NewText(cookies[0].Value))
 	require.NoError(t, err)
 	assert.Equal(t, f.userID, current.Identity.User.ID.Int64())
 	assert.Equal(t, access.Admin, current.Identity.Access)
@@ -208,7 +209,7 @@ func TestCodeSignInHTTP(t *testing.T) {
 	stored := readSession(t, f.db, sha256.Sum256(raw))
 	assert.Equal(t, session.Device{UserAgent: "browser for /sessions/totp", Addr: netip.MustParseAddr("192.0.2.1")}, stored.Device,
 		"the session keeps the code request's details")
-	sessions, err := f.db.ReadUserSessions(t.Context(), f.userID)
+	sessions, err := f.db.ReadUserSessions(t.Context(), memberid.From(f.userID))
 	require.NoError(t, err)
 	require.Len(t, sessions, 1, "completing sign-in deleted the expired session")
 	assert.Equal(t, stored.TokenHash, sessions[0].TokenHash)
@@ -228,7 +229,7 @@ func TestCodeFailureLimit(t *testing.T) {
 	f := newCodeFixture(t)
 	challenge := startCodeSignIn(t, f)
 	for i := 1; i <= 5; i++ {
-		_, err := f.codes.Complete(t.Context(), challenge.Secret, "wrong", session.Device{})
+		_, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText("wrong"), session.Device{})
 		if i == 5 {
 			require.ErrorIs(t, err, session.ErrInvalidChallenge)
 			continue
@@ -239,7 +240,7 @@ func TestCodeFailureLimit(t *testing.T) {
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sign_in_challenges").Scan(&count))
 	assert.Zero(t, count)
 	newChallenge := startCodeSignIn(t, f)
-	_, err := f.codes.Complete(t.Context(), newChallenge.Secret, f.code, session.Device{})
+	_, err := f.codes.Complete(t.Context(), newChallenge.Secret, sensitive.NewText(f.code), session.Device{})
 	require.ErrorIs(t, err, totp.ErrThrottled, "a fresh challenge must not reset user limits")
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM sessions").Scan(&count))
 	assert.Zero(t, count)
@@ -250,7 +251,7 @@ func TestCodeChallengeExpiry(t *testing.T) {
 	challenge := startCodeSignIn(t, f)
 	f.now = challenge.ExpiresAt
 
-	issued, err := f.codes.Complete(t.Context(), challenge.Secret, f.code, session.Device{})
+	issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(f.code), session.Device{})
 
 	require.ErrorIs(t, err, session.ErrInvalidChallenge)
 	assert.Empty(t, issued)
@@ -269,10 +270,10 @@ func TestCodeSignInParallel(t *testing.T) {
 				code = "abcde-fghjk"
 			}
 			start, results := make(chan struct{}), make(chan error, 2)
-			for _, secret := range []string{first.Secret, second.Secret} {
+			for _, secret := range []string{first.Secret.Reveal(), second.Secret.Reveal()} {
 				go func() {
 					<-start
-					_, err := f.codes.Complete(t.Context(), secret, code, session.Device{})
+					_, err := f.codes.Complete(t.Context(), sensitive.NewText(secret), sensitive.NewText(code), session.Device{})
 					results <- err
 				}()
 			}
@@ -315,7 +316,7 @@ func TestCodeSignInRollback(t *testing.T) {
 				code = "ABCDE-FGHJK"
 			}
 
-			issued, err := f.codes.Complete(t.Context(), challenge.Secret, code, session.Device{})
+			issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(code), session.Device{})
 
 			require.ErrorContains(t, err, "forced sign-in failure")
 			assert.Empty(t, issued)
@@ -346,7 +347,7 @@ func TestPasswordEnrollmentRace(t *testing.T) {
 	require.NoError(t, err)
 	var issued session.SignedIn
 	done := postgrestest.Blocked(t, f.db.pool, func() (err error) {
-		issued, err = f.sessions.StartSignIn(t.Context(), "alice@example.com", codeSignInPassword, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
+		issued, err = f.sessions.StartSignIn(t.Context(), "alice@example.com", sensitive.NewText(codeSignInPassword), session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 		return err
 	})
 	require.NoError(t, tx.Commit(t.Context()))

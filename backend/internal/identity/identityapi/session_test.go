@@ -28,6 +28,7 @@ import (
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // ========================
@@ -72,15 +73,15 @@ func (f *fakeSessions) SignOut(_ context.Context, ref session.Reference) error {
 	return f.signOutErr
 }
 
-func (f *fakeSessions) Current(_ context.Context, secret string) (session.Authenticated, error) {
+func (f *fakeSessions) Current(_ context.Context, secret sensitive.Text) (session.Authenticated, error) {
 	f.currentCalls++
-	f.currentSecret = secret
+	f.currentSecret = secret.Reveal()
 	return session.Authenticated{Identity: f.identity, Session: f.reference}, f.currentErr
 }
 
-func (f *fakeSessions) StartSignIn(_ context.Context, email, password string, device session.Device) (session.SignedIn, error) {
+func (f *fakeSessions) StartSignIn(_ context.Context, email string, password sensitive.Text, device session.Device) (session.SignedIn, error) {
 	f.calls++
-	f.email, f.password, f.device = email, password, device
+	f.email, f.password, f.device = email, password.Reveal(), device
 	return f.issued, f.err
 }
 
@@ -111,14 +112,14 @@ func (referenceStorage) ReadSessionIdentity(context.Context, [sha256.Size]byte) 
 
 func (referenceStorage) UpdateSession(_ context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
 	now := microtime.Now()
-	_, err := update(session.State{TokenHash: hash, ID: uuid.New(), UserID: 42, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
+	_, err := update(session.State{TokenHash: hash, ID: uuid.New(), UserID: memberid.From(42), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
 	return err
 }
 
 func checkedReference(t *testing.T) session.Reference {
 	t.Helper()
 	service := session.NewService(referenceStorage{}, nil, nil, microtime.Now)
-	current, err := service.Current(t.Context(), strings.Repeat("A", encodedSecretLength))
+	current, err := service.Current(t.Context(), sensitive.NewText(strings.Repeat("A", encodedSecretLength)))
 	require.NoError(t, err)
 	require.NotZero(t, current.Session)
 	return current.Session
@@ -213,7 +214,7 @@ func postSession(api *httpapi.API, body string) *httptest.ResponseRecorder {
 func TestCreateSession(t *testing.T) {
 	service := &fakeSessions{issued: session.SignedIn{
 		Step:   session.SignInStepComplete,
-		Secret: strings.Repeat("A", encodedSecretLength), ExpiresAt: cookieTime.Add(2 * time.Hour),
+		Secret: sensitive.NewText(strings.Repeat("A", encodedSecretLength)), ExpiresAt: cookieTime.Add(2 * time.Hour),
 	}}
 
 	response := postSession(newAPI(discard, Services{Session: service, Now: cookieClock}), signInHTTPBody)
@@ -229,14 +230,14 @@ func TestCreateSession(t *testing.T) {
 	assert.Negative(t, cookies[1].MaxAge)
 	cookie := cookies[0]
 	assert.Equal(t, "__Host-amplop-session", cookie.Name)
-	assert.Equal(t, service.issued.Secret, cookie.Value)
+	assert.Equal(t, service.issued.Secret.Reveal(), cookie.Value)
 	assert.True(t, cookie.Secure)
 	assert.True(t, cookie.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	assert.Equal(t, "/", cookie.Path)
 	assert.Empty(t, cookie.Domain)
 	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
-	assert.NotContains(t, response.Body.String(), service.issued.Secret)
+	assert.NotContains(t, response.Body.String(), service.issued.Secret.Reveal())
 }
 
 func TestCreateSessionErrors(t *testing.T) {

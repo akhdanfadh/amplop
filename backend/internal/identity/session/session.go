@@ -7,7 +7,9 @@ import (
 	"time"
 	"uuid"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -32,7 +34,7 @@ var errExpired = errors.New("session is expired")
 type State struct {
 	TokenHash  [sha256.Size]byte
 	ID         uuid.UUID
-	UserID     int64
+	UserID     memberid.ID
 	CreatedAt  time.Time
 	LastUsedAt time.Time
 	ExpiresAt  time.Time
@@ -41,18 +43,18 @@ type State struct {
 
 // Issued is a new session's cookie secret and the state to save in storage.
 type Issued struct {
-	Secret string
+	Secret sensitive.Text
 	State  State
 }
 
 // newSession creates a fresh secret that lives at most lifetime, normally
 // [maxLifetime]. It keeps the device details of the request that creates
 // the session.
-func newSession(userID int64, device Device, lifetime time.Duration, now func() time.Time) Issued {
+func newSession(userID memberid.ID, device Device, lifetime time.Duration, now func() time.Time) Issued {
 	secret, hash := randomsecret.New()
 	createdAt := now().UTC()
 	return Issued{
-		Secret: secret.Reveal(),
+		Secret: secret,
 		State: State{
 			TokenHash:  hash,
 			UserID:     userID,

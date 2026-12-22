@@ -23,7 +23,9 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 func sessionStorage(t *testing.T) (*DB, session.State) {
@@ -35,7 +37,7 @@ func sessionStorage(t *testing.T) (*DB, session.State) {
 	require.NoError(t, err)
 	created := time.Date(2020, time.January, 1, 12, 0, 0, 0, time.UTC)
 	return db, session.State{
-		TokenHash: sha256.Sum256([]byte("test-only-session-secret")), UserID: user.ID.Int64(),
+		TokenHash: sha256.Sum256([]byte("test-only-session-secret")), UserID: user.ID,
 		CreatedAt: created, LastUsedAt: created, ExpiresAt: created.Add(30 * 24 * time.Hour),
 	}
 }
@@ -43,7 +45,7 @@ func sessionStorage(t *testing.T) (*DB, session.State) {
 // sessionOf returns a live session of member, just signed in to at
 // [fixtureTime], whose cookie holds secret.
 func sessionOf(member int64, secret string) session.State {
-	return session.State{TokenHash: sha256.Sum256([]byte(secret)), UserID: member, CreatedAt: fixtureTime, LastUsedAt: fixtureTime, ExpiresAt: fixtureTime.Add(time.Hour)}
+	return session.State{TokenHash: sha256.Sum256([]byte(secret)), UserID: memberid.From(member), CreatedAt: fixtureTime, LastUsedAt: fixtureTime, ExpiresAt: fixtureTime.Add(time.Hour)}
 }
 
 // insertSession saves state as a sign-in would, for a test that needs a
@@ -173,7 +175,7 @@ func TestSessionInsertConstraints(t *testing.T) {
 	assert.Equal(t, duplicateKey, pgErr.Code)
 
 	state.TokenHash = sha256.Sum256([]byte("another-test-secret"))
-	state.UserID = -1
+	state.UserID = memberid.From(-1)
 	err = db.InsertSession(t.Context(), state)
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, foreignKey, pgErr.Code)
@@ -218,7 +220,7 @@ func TestSessionDeviceStorage(t *testing.T) {
 	assert.Equal(t, 1, addrs, "an unknown address is stored as NULL")
 
 	_, err := db.pool.Exec(t.Context(), `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent)
-		VALUES ('\x01', $1, now(), now(), now() + interval '1 day', '')`, state.UserID)
+		VALUES ('\x01', $1, now(), now(), now() + interval '1 day', '')`, state.UserID.Int64())
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, checkViolation, pgErr.Code, "empty User-Agent")
@@ -251,7 +253,7 @@ func newUserSessions(t *testing.T) userSessions {
 	f.other.Device = session.Device{UserAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0", Addr: netip.MustParseAddr("192.0.2.9")}
 	f.expired.TokenHash = sha256.Sum256([]byte("expired"))
 	f.expired.LastUsedAt = now.Add(-8 * 24 * time.Hour)
-	f.foreign.TokenHash, f.foreign.UserID = sha256.Sum256([]byte("foreign")), otherUser
+	f.foreign.TokenHash, f.foreign.UserID = sha256.Sum256([]byte("foreign")), memberid.From(otherUser)
 	for _, row := range []*session.State{&f.current, &f.other, &f.expired, &f.foreign} {
 		*row = f.insert(t, *row)
 	}
@@ -269,7 +271,7 @@ func (f userSessions) insert(t *testing.T, state session.State) session.State {
 // ids lists the user's stored session IDs.
 func (f userSessions) ids(t *testing.T, userID int64) []uuid.UUID {
 	t.Helper()
-	rows, err := f.db.ReadUserSessions(t.Context(), userID)
+	rows, err := f.db.ReadUserSessions(t.Context(), memberid.From(userID))
 	require.NoError(t, err)
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
@@ -290,7 +292,7 @@ func TestReadUserSessions(t *testing.T) {
 		tied = []session.State{f.expired, f.current}
 	}
 	assert.Equal(t, append([]session.State{f.other}, tied...), rows, "newest sign-in first, expired rows included")
-	missing, err := f.db.ReadUserSessions(t.Context(), -1)
+	missing, err := f.db.ReadUserSessions(t.Context(), memberid.From(-1))
 	require.NoError(t, err)
 	assert.Empty(t, missing)
 }
@@ -298,7 +300,7 @@ func TestReadUserSessions(t *testing.T) {
 func TestListPersistence(t *testing.T) {
 	f := newUserSessions(t)
 	service := session.NewService(f.db, nil, nil, microtime.Now)
-	current, err := service.Current(t.Context(), currentCookie)
+	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
 	listed, err := service.List(t.Context(), current)
@@ -312,7 +314,7 @@ func TestListPersistence(t *testing.T) {
 	assert.Equal(t, f.current.ID, listed[1].ID)
 	assert.True(t, listed[1].Current)
 	assert.Empty(t, listed[1].Browser, "a session without details is an unknown browser")
-	assert.ElementsMatch(t, []uuid.UUID{f.current.ID, f.other.ID, f.expired.ID}, f.ids(t, f.current.UserID), "listing deletes nothing")
+	assert.ElementsMatch(t, []uuid.UUID{f.current.ID, f.other.ID, f.expired.ID}, f.ids(t, f.current.UserID.Int64()), "listing deletes nothing")
 }
 
 func TestUpdateUserSession(t *testing.T) {
@@ -333,14 +335,14 @@ func TestUpdateUserSession(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []uuid.UUID{f.current.ID, f.expired.ID}, f.ids(t, f.current.UserID))
-	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID))
+	assert.ElementsMatch(t, []uuid.UUID{f.current.ID, f.expired.ID}, f.ids(t, f.current.UserID.Int64()))
+	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID.Int64()))
 }
 
 func TestEndPersistence(t *testing.T) {
 	f := newUserSessions(t)
 	service := session.NewService(f.db, nil, nil, microtime.Now)
-	current, err := service.Current(t.Context(), currentCookie)
+	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
 	// When the user ends sessions one at a time.
@@ -356,8 +358,8 @@ func TestEndPersistence(t *testing.T) {
 	require.ErrorIs(t, expired, session.ErrNotFound)
 	require.NoError(t, other)
 	require.ErrorIs(t, again, session.ErrNotFound, "ending twice finds nothing")
-	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID))
-	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID))
+	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID.Int64()))
+	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID.Int64()))
 }
 
 func TestDeleteUserOtherSessions(t *testing.T) {
@@ -370,8 +372,8 @@ func TestDeleteUserOtherSessions(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []session.State{f.other, f.expired}, deleted)
-	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID))
-	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID))
+	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID.Int64()))
+	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID.Int64()))
 }
 
 func TestDeleteUserOtherSessionsRejected(t *testing.T) {
@@ -385,26 +387,26 @@ func TestDeleteUserOtherSessionsRejected(t *testing.T) {
 
 	require.ErrorIs(t, err, rejected)
 	assert.Nil(t, deleted)
-	assert.ElementsMatch(t, all, f.ids(t, f.current.UserID))
+	assert.ElementsMatch(t, all, f.ids(t, f.current.UserID.Int64()))
 
 	// A kept session that is missing or another user's deletes nothing.
 	for _, c := range []struct {
 		userID int64
 		keep   [sha256.Size]byte
 	}{
-		{f.current.UserID, sha256.Sum256([]byte("missing"))},
-		{f.current.UserID, f.foreign.TokenHash},
-		{f.foreign.UserID + 1000, f.current.TokenHash},
+		{f.current.UserID.Int64(), sha256.Sum256([]byte("missing"))},
+		{f.current.UserID.Int64(), f.foreign.TokenHash},
+		{memberid.From(f.foreign.UserID.Int64() + 1000).Int64(), f.current.TokenHash},
 	} {
-		deleted, err := f.db.DeleteUserOtherSessions(t.Context(), c.userID, c.keep, func(session.State) error {
+		deleted, err := f.db.DeleteUserOtherSessions(t.Context(), memberid.From(c.userID), c.keep, func(session.State) error {
 			t.Error("a missing kept session reached check")
 			return nil
 		})
 		require.ErrorIs(t, err, session.ErrNotFound)
 		assert.Nil(t, deleted)
 	}
-	assert.ElementsMatch(t, all, f.ids(t, f.current.UserID))
-	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID))
+	assert.ElementsMatch(t, all, f.ids(t, f.current.UserID.Int64()))
+	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID.Int64()))
 }
 
 // TestDeleteUserOtherSessionsLockOrder holds the locks enrollment
@@ -416,7 +418,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 	tx, err := f.db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	defer tx.Rollback(t.Context()) //nolint:errcheck // Only cleans up after a failed test; after Commit it reports the transaction closed.
-	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID)
+	_, err = tx.Exec(t.Context(), "SELECT id FROM users WHERE id = $1 FOR UPDATE", f.current.UserID.Int64())
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), "SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE", f.other.TokenHash[:])
 	require.NoError(t, err)
@@ -425,7 +427,7 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 		_, err := f.db.DeleteUserOtherSessions(t.Context(), f.current.UserID, f.current.TokenHash, func(session.State) error { return nil })
 		return err
 	})
-	_, err = tx.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.current.UserID)
+	_, err = tx.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", f.current.UserID.Int64())
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(t.Context()))
 
@@ -435,15 +437,15 @@ func TestDeleteUserOtherSessionsLockOrder(t *testing.T) {
 func TestEndOthersPersistence(t *testing.T) {
 	f := newUserSessions(t)
 	service := session.NewService(f.db, nil, nil, microtime.Now)
-	current, err := service.Current(t.Context(), currentCookie)
+	current, err := service.Current(t.Context(), sensitive.NewText(currentCookie))
 	require.NoError(t, err)
 
 	ended, err := service.EndOthers(t.Context(), current)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, ended, "the expired row is deleted but not counted")
-	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID))
-	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID))
+	assert.Equal(t, []uuid.UUID{f.current.ID}, f.ids(t, f.current.UserID.Int64()))
+	assert.Equal(t, []uuid.UUID{f.foreign.ID}, f.ids(t, f.foreign.UserID.Int64()))
 }
 
 func TestSessionDevicesMigration(t *testing.T) {
@@ -517,7 +519,7 @@ func TestReadSessionIdentityEmailVerified(t *testing.T) {
 	require.NoError(t, db.InsertSession(t.Context(), state))
 	before, err := db.ReadSessionIdentity(t.Context(), state.TokenHash)
 	require.NoError(t, err)
-	_, err = db.pool.Exec(t.Context(), "UPDATE users SET email_verified_at = now() WHERE id = $1", state.UserID)
+	_, err = db.pool.Exec(t.Context(), "UPDATE users SET email_verified_at = now() WHERE id = $1", state.UserID.Int64())
 	require.NoError(t, err)
 
 	after, err := db.ReadSessionIdentity(t.Context(), state.TokenHash)

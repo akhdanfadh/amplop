@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/memberid"
 )
 
 // FinishTOTP activates userID's factor, makes its waiting codes the active
@@ -17,13 +18,13 @@ import (
 // change update returns for the session with hash. It returns
 // [session.ErrNotFound] when the session is gone or the owner is deactivated.
 // An error rolls back every write.
-func (db *DB) FinishTOTP(ctx context.Context, userID int64, hash [sha256.Size]byte, update func(session.EnrollmentState) (session.EnrollmentChange, error)) error {
+func (db *DB) FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.EnrollmentState) (session.EnrollmentChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner, in the lock order enrollment restart and attempt
 		// reservation use.
-		deactivated, err := queries.LockTOTPUser(ctx, userID)
+		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
 		// A deactivation ended the session this request was checked with.
 		if errors.Is(err, pgx.ErrNoRows) || deactivated {
 			return session.ErrNotFound
@@ -33,18 +34,18 @@ func (db *DB) FinishTOTP(ctx context.Context, userID int64, hash [sha256.Size]by
 		}
 
 		// 2. Lock the session and read the factor and waiting set.
-		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID, TokenHash: hash[:]})
+		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID.Int64(), TokenHash: hash[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("lock finishing session: %w", err)
 		}
-		factor, err := readTOTP(ctx, queries, userID)
+		factor, err := readTOTP(ctx, queries, userID.Int64())
 		if err != nil {
 			return err
 		}
-		waiting, err := readWaiting(ctx, queries, userID)
+		waiting, err := readWaiting(ctx, queries, userID.Int64())
 		if err != nil {
 			return err
 		}
@@ -61,19 +62,19 @@ func (db *DB) FinishTOTP(ctx context.Context, userID int64, hash [sha256.Size]by
 
 		// 4. Activate the factor, make the waiting codes active, and delete
 		// the waiting set with its display copy.
-		if err := saveTOTP(ctx, queries, userID, next.Factor); err != nil {
+		if err := saveTOTP(ctx, queries, userID.Int64(), next.Factor); err != nil {
 			return fmt.Errorf("activate TOTP factor: %w", err)
 		}
-		if err := replaceBackupCodes(ctx, queries, userID, next.BackupHashes); err != nil {
+		if err := replaceBackupCodes(ctx, queries, userID.Int64(), next.BackupHashes); err != nil {
 			return err
 		}
-		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID); err != nil {
+		if err := queries.DeleteTOTPWaitingBackupCodes(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("delete finished waiting codes: %w", err)
 		}
 
 		// 5. Remove every old session, including password-only ones, before
 		// inserting the replacement.
-		if err := queries.DeleteUserSessions(ctx, userID); err != nil {
+		if err := queries.DeleteUserSessions(ctx, userID.Int64()); err != nil {
 			return fmt.Errorf("end finishing sessions: %w", err)
 		}
 		if err := queries.InsertSession(ctx, insertSessionParams(next.Session)); err != nil {

@@ -43,7 +43,7 @@ func saveFactor(ctx context.Context, db *DB, userID int64, factor totp.Factor) e
 // acceptPasswords is a password check that accepts every password.
 type acceptPasswords struct{}
 
-func (acceptPasswords) VerifyPassword(context.Context, account.User, string, netip.Addr) error {
+func (acceptPasswords) VerifyPassword(context.Context, account.User, sensitive.Text, netip.Addr) error {
 	return nil
 }
 

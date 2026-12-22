@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 	"uuid"
+
+	"amplop/internal/util/memberid"
 )
 
 // ErrNotFound means no session row matches. Ending a session by ID also
@@ -44,7 +46,7 @@ type Storage interface {
 	// and whether the owner is deactivated.
 	// It saves the chosen session or challenge and deletes expired challenges
 	// atomically; saving a session also deletes the user's expired sessions.
-	StartSignIn(ctx context.Context, userID int64, update func(SignInState) (SignInChange, error)) error
+	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) error
 
 	// UpdateSession applies a Go decision to a session in one transaction.
 	// It locks and loads the row, calls update, then saves its decision.
@@ -57,16 +59,16 @@ type Storage interface {
 
 	// ReadUserSessions returns every session row the user owns, newest
 	// sign-in first, including expired rows the Go rules have not deleted yet.
-	ReadUserSessions(ctx context.Context, userID int64) ([]State, error)
+	ReadUserSessions(ctx context.Context, userID memberid.ID) ([]State, error)
 
 	// UpdateUserSession is [Storage.UpdateSession] for the user's session with
 	// this public ID. Another user's session returns [ErrNotFound], like a missing
 	// one.
-	UpdateUserSession(ctx context.Context, userID int64, id uuid.UUID, update func(State) (Change, error)) error
+	UpdateUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID, update func(State) (Change, error)) error
 
 	// DeleteUserOtherSessions locks the user, then the session keep, and calls
 	// check with keep's state. If check accepts it, one statement deletes the
 	// user's other sessions, and they are returned, expired ones included.
 	// A missing user or keep returns [ErrNotFound]. An error deletes nothing.
-	DeleteUserOtherSessions(ctx context.Context, userID int64, keep [sha256.Size]byte, check func(State) error) ([]State, error)
+	DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error)
 }

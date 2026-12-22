@@ -5,7 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -21,14 +23,14 @@ var ErrInvalidChallenge = errors.New("invalid sign-in challenge")
 // [Storage] receives the hash; only the browser receives the secret.
 type Challenge struct {
 	TokenHash [sha256.Size]byte
-	UserID    int64
+	UserID    memberid.ID
 	ExpiresAt time.Time
 	Failures  int
 }
 
-func newChallenge(userID int64, now func() time.Time) (string, Challenge) {
+func newChallenge(userID memberid.ID, now func() time.Time) (sensitive.Text, Challenge) {
 	secret, hash := randomsecret.New()
-	return secret.Reveal(), Challenge{
+	return secret, Challenge{
 		TokenHash: hash,
 		UserID:    userID,
 		ExpiresAt: now().UTC().Add(challengeLifetime),

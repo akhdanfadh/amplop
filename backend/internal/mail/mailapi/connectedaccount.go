@@ -15,6 +15,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -43,7 +44,7 @@ type connectedAccountHandler struct {
 	syncs    *mailsync.Service
 	// lookup is the kit's [httpapi.API.Lookup], for the callback, which
 	// checks its session itself.
-	lookup func(ctx context.Context, secret string) (httpapi.Caller, bool, error)
+	lookup func(ctx context.Context, secret sensitive.Text) (httpapi.Caller, bool, error)
 	logger *slog.Logger
 }
 

@@ -83,7 +83,7 @@ func (f deactivatedAccounts) setDeactivated(t *testing.T, deactivated bool) {
 func TestDeactivatedSessionCheck(t *testing.T) {
 	// Given a signed-in member.
 	f := newDeactivatedAccounts(t, false)
-	signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
+	signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", sensitive.NewText(deactivatedPassword), deactivatedDevice)
 	require.NoError(t, err)
 
 	// When the session is checked while the member is deactivated, and again
@@ -116,8 +116,8 @@ func TestDeactivatedSignIn(t *testing.T) {
 			_, err := f.members.Deactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
-			_, wrongErr := f.sessions.StartSignIn(t.Context(), "member@example.com", "a wrong password", deactivatedDevice)
-			_, rightErr := f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
+			_, wrongErr := f.sessions.StartSignIn(t.Context(), "member@example.com", sensitive.NewText("a wrong password"), deactivatedDevice)
+			_, rightErr := f.sessions.StartSignIn(t.Context(), "member@example.com", sensitive.NewText(deactivatedPassword), deactivatedDevice)
 
 			require.ErrorIs(t, wrongErr, account.ErrInvalidCredentials)
 			require.ErrorIs(t, rightErr, account.ErrDeactivated)
@@ -148,7 +148,7 @@ func TestDeactivatedSignInReactivated(t *testing.T) {
 			_, err = f.members.Reactivate(t.Context(), memberid.From(f.admin), memberid.From(f.member))
 			require.NoError(t, err)
 
-			signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
+			signedIn, err := f.sessions.StartSignIn(t.Context(), "member@example.com", sensitive.NewText(deactivatedPassword), deactivatedDevice)
 			require.NoError(t, err)
 
 			assert.Equal(t, c.step, signedIn.Step)
@@ -164,7 +164,7 @@ func TestDeactivatedCodeSignIn(t *testing.T) {
 	_, err := f.conn.Exec(t.Context(), "UPDATE users SET deactivated_at = now() WHERE id = $1", f.userID)
 	require.NoError(t, err)
 
-	issued, err := f.codes.Complete(t.Context(), challenge.Secret, f.code, deactivatedDevice)
+	issued, err := f.codes.Complete(t.Context(), challenge.Secret, sensitive.NewText(f.code), deactivatedDevice)
 
 	require.ErrorIs(t, err, account.ErrDeactivated)
 	assert.Zero(t, issued)
@@ -180,7 +180,7 @@ func TestDeactivatedCodeSignIn(t *testing.T) {
 func TestDeactivatedWrites(t *testing.T) {
 	f := newDeactivatedAccounts(t, true)
 	live := session.State{
-		TokenHash: sha256.Sum256([]byte("live")), UserID: f.member,
+		TokenHash: sha256.Sum256([]byte("live")), UserID: memberid.From(f.member),
 		CreatedAt: microtime.Now(), LastUsedAt: microtime.Now(), ExpiresAt: microtime.Now().Add(time.Hour),
 	}
 	require.NoError(t, f.db.InsertSession(t.Context(), live))
@@ -206,7 +206,7 @@ func TestDeactivatedWrites(t *testing.T) {
 			})
 		}, account.ErrUserNotFound},
 		{"finish enrollment", func(t *testing.T) error {
-			return f.db.FinishTOTP(t.Context(), f.member, live.TokenHash, func(session.EnrollmentState) (session.EnrollmentChange, error) {
+			return f.db.FinishTOTP(t.Context(), memberid.From(f.member), live.TokenHash, func(session.EnrollmentState) (session.EnrollmentChange, error) {
 				called(t)
 				return session.EnrollmentChange{}, nil
 			})
@@ -262,7 +262,7 @@ func TestDeactivatedSignInRace(t *testing.T) {
 				var wg sync.WaitGroup
 				var signInErr, deactivateErr error
 				wg.Go(func() {
-					_, signInErr = f.sessions.StartSignIn(t.Context(), "member@example.com", deactivatedPassword, deactivatedDevice)
+					_, signInErr = f.sessions.StartSignIn(t.Context(), "member@example.com", sensitive.NewText(deactivatedPassword), deactivatedDevice)
 				})
 				wg.Go(func() {
 					time.Sleep(delay)
@@ -296,7 +296,7 @@ func deactivatedAPI(t *testing.T, f deactivatedAccounts) (*http.Cookie, func(met
 	require.NoError(t, err)
 	now := microtime.Now()
 	require.NoError(t, f.db.InsertSession(t.Context(), session.State{
-		TokenHash: sha256.Sum256(make([]byte, 32)), UserID: f.admin, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour),
+		TokenHash: sha256.Sum256(make([]byte, 32)), UserID: memberid.From(f.admin), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour),
 	}))
 	// This cookie is the base64url encoding of 32 zero bytes.
 	admin := &http.Cookie{Name: "__Host-amplop-session", Value: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}

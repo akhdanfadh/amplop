@@ -15,6 +15,7 @@ import (
 
 	"amplop/internal/util/access"
 	"amplop/internal/util/memberid"
+	"amplop/internal/util/sensitive"
 )
 
 // fakeChecker answers every session cookie with caller, or refuses
@@ -24,7 +25,7 @@ type fakeChecker struct {
 	err    error
 }
 
-func (c fakeChecker) Check(ctx context.Context, _ string, _ access.Level) (Caller, context.Context, error) {
+func (c fakeChecker) Check(ctx context.Context, _ sensitive.Text, _ access.Level) (Caller, context.Context, error) {
 	return c.caller, ctx, c.err
 }
 

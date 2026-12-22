@@ -9,6 +9,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
@@ -52,13 +53,13 @@ type CodeSignInChange struct {
 }
 
 type codeSignInStore interface {
-	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (int64, error)
+	ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error)
 	// CompleteSignIn locks the user before the owned challenge, then calls update.
 	// Completion consumes the challenge and optional backup code, saves the step
 	// and session, deletes the user's expired sessions, and removes only the
 	// successful attempt in one transaction. It reads whether the owner is
 	// deactivated.
-	CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
+	CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(CodeSignInState) (CodeSignInChange, error)) error
 }
 
 type secretOpener interface {
@@ -89,9 +90,9 @@ func NewCodeSignIn(storage codeSignInStore, encryption secretOpener, verifier *t
 // The new session keeps the device details of this code request.
 // It deletes a deactivated account's challenge and returns
 // [account.ErrDeactivated].
-func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device Device) (Issued, error) {
+func (s *CodeSignIn) Complete(ctx context.Context, challenge, code sensitive.Text, device Device) (Issued, error) {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(sensitive.NewText(secret))
+	hash, err := randomsecret.Hash(challenge)
 	if err != nil {
 		return Issued{}, ErrInvalidChallenge
 	}
@@ -107,7 +108,7 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 	}
 
 	// 3. Reserve an attempt before any code is verified.
-	attemptID, err := s.throttle.Begin(ctx, userID)
+	attemptID, err := s.throttle.Begin(ctx, userID.Int64())
 	if errors.Is(err, account.ErrUserNotFound) {
 		return Issued{}, ErrInvalidChallenge
 	}
@@ -136,9 +137,9 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 
 		// 5. Decrypt the factor's secret, for a TOTP code only.
 		var secret sensitive.Text
-		if isTOTPCode(code) {
+		if isTOTPCode(code.Reveal()) {
 			var err error
-			secret, err = s.encryption.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID, 10))
+			secret, err = s.encryption.Open(state.Factor.KeyID, state.Factor.Ciphertext, "totp:"+strconv.FormatInt(userID.Int64(), 10))
 			if err != nil {
 				return CodeSignInChange{}, err
 			}
@@ -147,7 +148,7 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 		// 6. Verify the code. A wrong code counts against the challenge, and
 		// the last allowed failure deletes it.
 		verified = true
-		factor, backupID, err := s.verifyCode(ctx, state, []byte(secret.Reveal()), code)
+		factor, backupID, err := s.verifyCode(ctx, state, secret, code)
 		// A request that ended while waiting to compare made no guess.
 		if errors.Is(err, totp.ErrNotVerified) {
 			verified = false
@@ -194,9 +195,9 @@ func (s *CodeSignIn) Complete(ctx context.Context, secret, code string, device D
 // verifyCode verifies code against the factor's decrypted secret when it is six
 // digits, or else against the unused backup codes. It returns the factor with
 // the accepted step, or the matched backup code's ID.
-func (s *CodeSignIn) verifyCode(ctx context.Context, state CodeSignInState, secret []byte, code string) (*totp.Factor, int64, error) {
-	if isTOTPCode(code) {
-		step, err := s.verifier.Verify(string(secret), code, state.Factor.LastStep)
+func (s *CodeSignIn) verifyCode(ctx context.Context, state CodeSignInState, secret, code sensitive.Text) (*totp.Factor, int64, error) {
+	if isTOTPCode(code.Reveal()) {
+		step, err := s.verifier.Verify(secret.Reveal(), code.Reveal(), state.Factor.LastStep)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -209,7 +210,7 @@ func (s *CodeSignIn) verifyCode(ctx context.Context, state CodeSignInState, secr
 	for i, backup := range state.BackupCodes {
 		hashes[i] = backup.Hash
 	}
-	i, err := totp.MatchBackupCode(ctx, code, hashes)
+	i, err := totp.MatchBackupCode(ctx, code.Reveal(), hashes)
 	if err != nil {
 		return nil, 0, err
 	}

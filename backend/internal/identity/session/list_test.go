@@ -29,12 +29,12 @@ type memorySessions struct {
 	Storage
 	rows    []State
 	err     error
-	userID  int64
+	userID  memberid.ID
 	keep    [sha256.Size]byte
 	deleted []State
 }
 
-func (f *memorySessions) ReadUserSessions(_ context.Context, userID int64) ([]State, error) {
+func (f *memorySessions) ReadUserSessions(_ context.Context, userID memberid.ID) ([]State, error) {
 	f.userID = userID
 	var owned []State
 	for _, row := range f.rows {
@@ -45,7 +45,7 @@ func (f *memorySessions) ReadUserSessions(_ context.Context, userID int64) ([]St
 	return owned, f.err
 }
 
-func (f *memorySessions) UpdateUserSession(_ context.Context, userID int64, id uuid.UUID, update func(State) (Change, error)) error {
+func (f *memorySessions) UpdateUserSession(_ context.Context, userID memberid.ID, id uuid.UUID, update func(State) (Change, error)) error {
 	f.userID = userID
 	if f.err != nil {
 		return f.err
@@ -67,7 +67,7 @@ func (f *memorySessions) UpdateUserSession(_ context.Context, userID int64, id u
 	return ErrNotFound
 }
 
-func (f *memorySessions) DeleteUserOtherSessions(_ context.Context, userID int64, keep [sha256.Size]byte, check func(State) error) ([]State, error) {
+func (f *memorySessions) DeleteUserOtherSessions(_ context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(State) error) ([]State, error) {
 	f.userID, f.keep = userID, keep
 	if f.err != nil {
 		return nil, f.err
@@ -110,7 +110,7 @@ func newSessionsFixture() sessionsFixture {
 	row := func(id byte, userID int64, created time.Duration, device Device) State {
 		createdAt := clock.now.Add(-created)
 		return State{
-			TokenHash: sha256.Sum256([]byte{id}), ID: sessionID(id), UserID: userID,
+			TokenHash: sha256.Sum256([]byte{id}), ID: sessionID(id), UserID: memberid.From(userID),
 			CreatedAt: createdAt, LastUsedAt: createdAt, ExpiresAt: createdAt.Add(maxLifetime), Device: device,
 		}
 	}
@@ -131,7 +131,7 @@ func TestList(t *testing.T) {
 	f := newSessionsFixture()
 	// A session from before device capture has no details.
 	f.store.rows = slices.Insert(f.store.rows, 1, State{
-		TokenHash: sha256.Sum256([]byte("old")), ID: sessionID(5), UserID: 42,
+		TokenHash: sha256.Sum256([]byte("old")), ID: sessionID(5), UserID: memberid.From(42),
 		CreatedAt: f.clock.now.Add(-2 * time.Hour), LastUsedAt: f.clock.now.Add(-30 * time.Minute),
 		ExpiresAt: f.clock.now.Add(maxLifetime),
 	})
@@ -139,7 +139,7 @@ func TestList(t *testing.T) {
 	listed, err := f.service.List(t.Context(), f.current)
 
 	require.NoError(t, err)
-	assert.Equal(t, int64(42), f.store.userID)
+	assert.Equal(t, memberid.From(42), f.store.userID)
 	assert.Equal(t, []Listed{
 		{
 			ID: sessionID(2), Browser: "Firefox", OS: "Windows", SignedInFrom: netip.MustParseAddr("2001:db8::2"),

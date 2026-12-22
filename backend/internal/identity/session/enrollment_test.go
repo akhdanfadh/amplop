@@ -15,7 +15,6 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/randomsecret"
-	"amplop/internal/util/sensitive"
 )
 
 type enrollmentStorage struct {
@@ -23,11 +22,11 @@ type enrollmentStorage struct {
 	change             *EnrollmentChange
 	readErr, commitErr error
 	calls              int
-	userID             int64
+	userID             memberid.ID
 	hash               [sha256.Size]byte
 }
 
-func (f *enrollmentStorage) FinishTOTP(_ context.Context, userID int64, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error {
+func (f *enrollmentStorage) FinishTOTP(_ context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error {
 	f.calls++
 	f.userID, f.hash = userID, hash
 	if f.readErr != nil {
@@ -48,7 +47,7 @@ func (f *enrollmentStorage) FinishTOTP(_ context.Context, userID int64, hash [sh
 // started, with codes waiting for the returned token.
 func enrollmentFixture() (*Enrollment, *enrollmentStorage, Authenticated, string, *fakeClock) {
 	clock := &fakeClock{now: time.Unix(1_000_000, 0).UTC()}
-	issued := newSession(42, Device{}, EnrollmentSessionLifetime, clock.Now)
+	issued := newSession(memberid.From(42), Device{}, EnrollmentSessionLifetime, clock.Now)
 	token, tokenHash := randomsecret.New()
 	store := &enrollmentStorage{state: EnrollmentState{
 		Session: issued.State,
@@ -68,17 +67,17 @@ func TestFinishEnrollment(t *testing.T) {
 
 	require.NotNil(t, store.change)
 	assert.Equal(t, device, store.change.Session.Device)
-	assert.Equal(t, current.Identity.User.ID.Int64(), store.userID)
+	assert.Equal(t, current.Identity.User.ID, store.userID)
 	assert.Equal(t, current.Session.hash, store.hash)
 	assert.Nil(t, store.state.Factor.ConfirmedAt, "the callback must not mutate stored input")
 	require.NotNil(t, store.change.Factor.ConfirmedAt)
 	assert.Equal(t, clock.Now(), *store.change.Factor.ConfirmedAt)
 	assert.Equal(t, int64(3), store.change.Factor.LastStep)
 	assert.Equal(t, []string{"a", "b"}, store.change.BackupHashes)
-	assert.Equal(t, current.Identity.User.ID.Int64(), issued.State.UserID)
+	assert.Equal(t, current.Identity.User.ID, issued.State.UserID)
 	assert.Equal(t, clock.Now().Add(maxLifetime), issued.State.ExpiresAt, "the replacement is a full session")
 	assert.NotEqual(t, current.Session.hash, issued.State.TokenHash)
-	hash, err := randomsecret.Hash(sensitive.NewText(issued.Secret))
+	hash, err := randomsecret.Hash(issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, issued.State.TokenHash, hash)
 	assert.Equal(t, issued.State, store.change.Session)
@@ -102,7 +101,7 @@ func TestFinishEnrollmentRejected(t *testing.T) {
 		{"wrong token", func(*enrollmentStorage, *fakeClock) {}, func(string) string { other, _ := randomsecret.New(); return other.Reveal() }, totp.ErrNotWaiting},
 		{"malformed token", func(*enrollmentStorage, *fakeClock) {}, func(string) string { return "malformed" }, totp.ErrNotWaiting},
 		{"expired session", func(s *enrollmentStorage, c *fakeClock) { s.state.Session.ExpiresAt = c.Now() }, nil, ErrUnauthenticated},
-		{"wrong owner", func(s *enrollmentStorage, _ *fakeClock) { s.state.Session.UserID++ }, nil, ErrUnauthenticated},
+		{"wrong owner", func(s *enrollmentStorage, _ *fakeClock) { s.state.Session.UserID = memberid.From(43) }, nil, ErrUnauthenticated},
 		{"wrong session", func(s *enrollmentStorage, _ *fakeClock) { s.state.Session.TokenHash[0]++ }, nil, ErrUnauthenticated},
 		{"missing session", func(s *enrollmentStorage, _ *fakeClock) { s.readErr = ErrNotFound }, nil, ErrUnauthenticated},
 		{"storage", func(s *enrollmentStorage, _ *fakeClock) { s.readErr = failure }, nil, failure},

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"uuid"
 
+	"amplop/internal/util/memberid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +17,7 @@ func TestEnd(t *testing.T) {
 	err := f.service.End(t.Context(), f.current, sessionID(2))
 
 	require.NoError(t, err)
-	assert.Equal(t, int64(42), f.store.userID)
+	assert.Equal(t, memberid.From(42), f.store.userID)
 	require.Len(t, f.store.deleted, 1)
 	assert.Equal(t, sessionID(2), f.store.deleted[0].ID)
 	assert.Len(t, f.store.rows, 3)
@@ -82,7 +83,7 @@ func TestEndOthers(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, ended, "the expired session is deleted but not counted")
-	assert.Equal(t, int64(42), f.store.userID)
+	assert.Equal(t, memberid.From(42), f.store.userID)
 	assert.Equal(t, f.current.Session.hash, f.store.keep)
 	require.Len(t, f.store.deleted, 2)
 	var kept []uuid.UUID

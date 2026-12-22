@@ -20,6 +20,7 @@ import (
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/sensitive"
 )
 
 type fakeCodeSignIn struct {
@@ -30,9 +31,9 @@ type fakeCodeSignIn struct {
 	calls        int
 }
 
-func (f *fakeCodeSignIn) Complete(_ context.Context, secret, code string, device session.Device) (session.Issued, error) {
+func (f *fakeCodeSignIn) Complete(_ context.Context, secret, code sensitive.Text, device session.Device) (session.Issued, error) {
 	f.calls++
-	f.secret, f.code, f.device = secret, code, device
+	f.secret, f.code, f.device = secret.Reveal(), code.Reveal(), device
 	return f.issued, f.err
 }
 
@@ -51,7 +52,7 @@ func postCode(api *httpapi.API, body, origin string) *httptest.ResponseRecorder 
 
 func TestCreateSessionWithCode(t *testing.T) {
 	service := &fakeCodeSignIn{issued: session.Issued{
-		Secret: "private-session",
+		Secret: sensitive.NewText("private-session"),
 		State:  session.State{ExpiresAt: cookieTime.Add(time.Hour)},
 	}}
 	var logs bytes.Buffer
@@ -69,7 +70,7 @@ func TestCreateSessionWithCode(t *testing.T) {
 	cookies := response.Result().Cookies()
 	require.Len(t, cookies, 2)
 	assert.Equal(t, sessionCookieName, cookies[0].Name)
-	assert.Equal(t, service.issued.Secret, cookies[0].Value)
+	assert.Equal(t, service.issued.Secret.Reveal(), cookies[0].Value)
 	assert.True(t, cookies[0].Secure)
 	assert.True(t, cookies[0].HttpOnly)
 	assert.Equal(t, "/", cookies[0].Path)
@@ -99,7 +100,7 @@ func TestCodeSessionProblems(t *testing.T) {
 		{"commit failure", errors.New("private storage failure"), http.StatusInternalServerError, "internal-error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeCodeSignIn{err: c.err, issued: session.Issued{Secret: "must-not-issue"}}
+			service := &fakeCodeSignIn{err: c.err, issued: session.Issued{Secret: sensitive.NewText("must-not-issue")}}
 			api := newAPI(discard, Services{CodeSignIn: service})
 
 			response := postCode(api, `{"code":"012345"}`, "http://example.com")

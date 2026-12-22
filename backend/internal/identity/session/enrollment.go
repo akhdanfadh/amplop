@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/totp"
+	"amplop/internal/util/memberid"
 )
 
 // EnrollmentState is loaded while the user and current session are locked.
@@ -32,7 +33,7 @@ type enrollmentStore interface {
 	// hashes the active backup codes, deletes the waiting set, and replaces
 	// all user sessions with the new session, in the same transaction.
 	// Any error rolls back every write.
-	FinishTOTP(ctx context.Context, userID int64, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error
+	FinishTOTP(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(EnrollmentState) (EnrollmentChange, error)) error
 }
 
 // Enrollment turns two-factor authentication on and replaces sessions in one
@@ -64,8 +65,8 @@ type Finished struct {
 // when no live set waits for token.
 func (e *Enrollment) Finish(ctx context.Context, current Authenticated, token string, device Device) (Finished, error) {
 	// 1. Refuse an empty Authenticated value, which Go permits.
-	userID := current.Identity.User.ID.Int64()
-	if current.Session == (Reference{}) || userID <= 0 {
+	userID := current.Identity.User.ID
+	if current.Session == (Reference{}) || userID.IsZero() {
 		return Finished{}, ErrUnauthenticated
 	}
 

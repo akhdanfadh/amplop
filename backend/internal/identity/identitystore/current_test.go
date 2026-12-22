@@ -16,6 +16,7 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/access"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 func TestCurrentPersistence(t *testing.T) {
@@ -29,9 +30,9 @@ func TestCurrentPersistence(t *testing.T) {
 	now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	service := session.NewService(db, accounts, session.NewThrottle(db, clock), clock)
-	issued, err := service.StartSignIn(t.Context(), user.Email, password, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
+	issued, err := service.StartSignIn(t.Context(), user.Email, sensitive.NewText(password), session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 	require.NoError(t, err)
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(issued.Secret.Reveal())
 	require.NoError(t, err)
 	tokenHash := sha256.Sum256(raw)
 
@@ -55,9 +56,9 @@ func TestCurrentPersistence(t *testing.T) {
 	assert.False(t, current.Identity.TOTPRequired)
 
 	// A member's session lives long enough to record its use an hour later.
-	issued, err = service.StartSignIn(t.Context(), "member@example.com", password, session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
+	issued, err = service.StartSignIn(t.Context(), "member@example.com", sensitive.NewText(password), session.Device{Addr: netip.MustParseAddr("192.0.2.1")})
 	require.NoError(t, err)
-	raw, err = base64.RawURLEncoding.Strict().DecodeString(issued.Secret)
+	raw, err = base64.RawURLEncoding.Strict().DecodeString(issued.Secret.Reveal())
 	require.NoError(t, err)
 	tokenHash = sha256.Sum256(raw)
 	now = now.Add(time.Hour)
@@ -99,7 +100,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 	clock := func() time.Time { return state.LastUsedAt.Add(7 * 24 * time.Hour) }
 	service := session.NewService(db, account.New(db), nil, clock)
 
-	identity, err := service.Current(t.Context(), secret)
+	identity, err := service.Current(t.Context(), sensitive.NewText(secret))
 
 	require.ErrorContains(t, err, "forced session deletion failure")
 	assert.Zero(t, identity)
@@ -107,7 +108,7 @@ func TestCurrentDeleteFailure(t *testing.T) {
 
 	_, err = db.pool.Exec(t.Context(), "DROP TRIGGER reject_session_delete ON sessions")
 	require.NoError(t, err)
-	identity, err = service.Current(t.Context(), secret)
+	identity, err = service.Current(t.Context(), sensitive.NewText(secret))
 	require.ErrorIs(t, err, session.ErrUnauthenticated)
 	assert.Zero(t, identity)
 }
@@ -127,23 +128,23 @@ func TestCurrentConfirmedAccess(t *testing.T) {
 	require.ErrorIs(t, err, session.ErrNotFound)
 
 	// Identity always uses the current role and factor rather than cookie claims.
-	_, err = f.conn.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.state.UserID)
+	_, err = f.conn.Exec(t.Context(), "UPDATE users SET role='member' WHERE id=$1", f.state.UserID.Int64())
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, access.Member, current.Identity.Access)
 	assert.False(t, current.Identity.TOTPRequired)
 
-	_, err = f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID)
+	_, err = f.conn.Exec(t.Context(), "UPDATE users SET role='admin' WHERE id=$1", f.state.UserID.Int64())
 	require.NoError(t, err)
-	_, err = f.conn.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=NULL WHERE user_id=$1", f.state.UserID)
+	_, err = f.conn.Exec(t.Context(), "UPDATE user_totp SET confirmed_at=NULL WHERE user_id=$1", f.state.UserID.Int64())
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, access.Enrollment, current.Identity.Access)
 	assert.True(t, current.Identity.TOTPRequired)
 
-	_, err = f.conn.Exec(t.Context(), "DELETE FROM user_totp WHERE user_id=$1", f.state.UserID)
+	_, err = f.conn.Exec(t.Context(), "DELETE FROM user_totp WHERE user_id=$1", f.state.UserID.Int64())
 	require.NoError(t, err)
 	current, err = f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)

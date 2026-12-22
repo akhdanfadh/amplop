@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -28,8 +29,8 @@ func (f *signOutStorage) DeleteSession(_ context.Context, hash [sha256.Size]byte
 }
 
 func TestSignOut(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
-	other := newSession(42, Device{}, maxLifetime, microtime.Now)
+	issued := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
+	other := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
 	store := &signOutStorage{currentStorage: &currentStorage{row: &issued.State}}
 	service := NewService(store, nil, nil, microtime.Now)
 	current, err := service.Current(t.Context(), issued.Secret)
@@ -58,7 +59,7 @@ func TestSignOutMissingReference(t *testing.T) {
 }
 
 func TestSignOutStorageFailure(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
+	issued := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
 	lost := errors.New("session storage unavailable")
 	store := &signOutStorage{currentStorage: &currentStorage{row: &issued.State}, err: lost}
 	service := NewService(store, nil, nil, microtime.Now)

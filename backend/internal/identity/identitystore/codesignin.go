@@ -10,30 +10,31 @@ import (
 
 	"amplop/internal/identity/identitystore/sqlc"
 	"amplop/internal/identity/session"
+	"amplop/internal/util/memberid"
 )
 
 // ChallengeUser locates the limiter owner without granting session access.
-func (db *DB) ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (int64, error) {
+func (db *DB) ChallengeUser(ctx context.Context, hash [sha256.Size]byte) (memberid.ID, error) {
 	id, err := sqlc.New(db.pool).ReadSignInChallengeUser(ctx, hash[:])
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, session.ErrNotFound
+		return memberid.ID{}, session.ErrNotFound
 	}
 	if err != nil {
-		return 0, fmt.Errorf("read challenge owner: %w", err)
+		return memberid.ID{}, fmt.Errorf("read challenge owner: %w", err)
 	}
-	return id, nil
+	return memberid.From(id), nil
 }
 
 // CompleteSignIn saves the outcome update returns for userID's challenge with
 // hash, in one transaction: a counted failure, a deleted challenge, or a new
 // session that consumes the challenge and the code used. It returns
 // [session.ErrNotFound] when the user or the challenge is missing.
-func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Size]byte, update func(session.CodeSignInState) (session.CodeSignInChange, error)) error {
+func (db *DB) CompleteSignIn(ctx context.Context, userID memberid.ID, hash [sha256.Size]byte, update func(session.CodeSignInState) (session.CodeSignInChange, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner, the lock every TOTP write takes first.
-		deactivated, err := queries.LockTOTPUser(ctx, userID)
+		deactivated, err := queries.LockTOTPUser(ctx, userID.Int64())
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
@@ -42,7 +43,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 		}
 
 		// 2. Lock the challenge.
-		row, err := queries.LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: userID, TokenHash: hash[:]})
+		row, err := queries.LockSignInChallenge(ctx, sqlc.LockSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
@@ -51,11 +52,11 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 		}
 
 		// 3. Read the factor and the backup codes.
-		factor, err := readTOTP(ctx, queries, userID)
+		factor, err := readTOTP(ctx, queries, userID.Int64())
 		if err != nil {
 			return err
 		}
-		rows, err := queries.ReadTOTPBackupCodes(ctx, userID)
+		rows, err := queries.ReadTOTPBackupCodes(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("read sign-in backup codes: %w", err)
 		}
@@ -66,7 +67,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 
 		// 4. Let update decide.
 		next, err := update(session.CodeSignInState{
-			Challenge: session.Challenge{TokenHash: hash, UserID: row.UserID, ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
+			Challenge: session.Challenge{TokenHash: hash, UserID: memberid.From(row.UserID), ExpiresAt: row.ExpiresAt.UTC(), Failures: int(row.Failures)},
 			Factor:    factor, BackupCodes: codes, Deactivated: deactivated,
 		})
 		if err != nil {
@@ -76,7 +77,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 		// 5. Count a failure and keep the challenge for another try.
 		if next.Action == session.CodeActionFail {
 			if err := queries.UpdateSignInChallengeFailures(ctx, sqlc.UpdateSignInChallengeFailuresParams{
-				UserID: userID, TokenHash: hash[:], Failures: int32(next.Failures),
+				UserID: userID.Int64(), TokenHash: hash[:], Failures: int32(next.Failures),
 			}); err != nil {
 				return fmt.Errorf("count challenge failure: %w", err)
 			}
@@ -87,7 +88,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 		}
 
 		// 6. Otherwise consume the challenge. A refused one ends here.
-		if _, err := queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: userID, TokenHash: hash[:]}); err != nil {
+		if _, err := queries.DeleteSignInChallenge(ctx, sqlc.DeleteSignInChallengeParams{UserID: userID.Int64(), TokenHash: hash[:]}); err != nil {
 			return fmt.Errorf("consume sign-in challenge: %w", err)
 		}
 		if next.Action == session.CodeActionDelete {
@@ -96,12 +97,12 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 
 		// 7. Consume the TOTP step or the backup code used.
 		if next.Factor != nil {
-			if err := saveTOTP(ctx, queries, userID, *next.Factor); err != nil {
+			if err := saveTOTP(ctx, queries, userID.Int64(), *next.Factor); err != nil {
 				return fmt.Errorf("consume sign-in TOTP step: %w", err)
 			}
 		}
 		if next.BackupCodeID != 0 {
-			if _, err := queries.ConsumeTOTPBackupCode(ctx, sqlc.ConsumeTOTPBackupCodeParams{UserID: userID, ID: next.BackupCodeID}); err != nil {
+			if _, err := queries.ConsumeTOTPBackupCode(ctx, sqlc.ConsumeTOTPBackupCodeParams{UserID: userID.Int64(), ID: next.BackupCodeID}); err != nil {
 				return fmt.Errorf("consume sign-in backup code: %w", err)
 			}
 		}
@@ -115,7 +116,7 @@ func (db *DB) CompleteSignIn(ctx context.Context, userID int64, hash [sha256.Siz
 		}
 
 		// 9. Clear the attempt, which rolls back with the sign-in.
-		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID, ID: next.AttemptID}); err != nil {
+		if err := queries.DeleteUserTOTPAttempt(ctx, sqlc.DeleteUserTOTPAttemptParams{UserID: userID.Int64(), ID: next.AttemptID}); err != nil {
 			return fmt.Errorf("clear code sign-in attempt: %w", err)
 		}
 		return nil

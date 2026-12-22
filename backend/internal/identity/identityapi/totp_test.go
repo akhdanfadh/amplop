@@ -25,6 +25,7 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
 	"amplop/internal/util/attemptlimit"
+	"amplop/internal/util/sensitive"
 )
 
 // tenCodes is a backup-code set a fake returns.
@@ -401,7 +402,7 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 	sessions.reference = checkedReference(t)
 	expires := cookieTime.Add(2 * time.Hour)
 	service := &fakeEnrollment{issued: session.Finished{
-		Issued:          session.Issued{Secret: "replacement-cookie-secret", State: session.State{ExpiresAt: expires}},
+		Issued:          session.Issued{Secret: sensitive.NewText("replacement-cookie-secret"), State: session.State{ExpiresAt: expires}},
 		BackupCodesLeft: 10,
 	}}
 	var logs bytes.Buffer
@@ -419,17 +420,17 @@ func TestFinishTOTPEnrollment(t *testing.T) {
 	require.Len(t, cookies, 1)
 	cookie := cookies[0]
 	assert.Equal(t, sessionCookieName, cookie.Name)
-	assert.Equal(t, service.issued.Secret, cookie.Value)
+	assert.Equal(t, service.issued.Secret.Reveal(), cookie.Value)
 	assert.Equal(t, "/", cookie.Path)
 	assert.Empty(t, cookie.Domain)
 	assert.True(t, cookie.Secure)
 	assert.True(t, cookie.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	assert.Equal(t, int((2*time.Hour)/time.Second), cookie.MaxAge)
-	for _, secret := range []string{"one-time-token", "session-secret", service.issued.Secret} {
+	for _, secret := range []string{"one-time-token", "session-secret", service.issued.Secret.Reveal()} {
 		assert.NotContains(t, logs.String(), secret)
 	}
-	assert.NotContains(t, response.Body.String(), service.issued.Secret)
+	assert.NotContains(t, response.Body.String(), service.issued.Secret.Reveal())
 }
 
 func TestFinishTOTPProblems(t *testing.T) {
@@ -447,7 +448,7 @@ func TestFinishTOTPProblems(t *testing.T) {
 		{"commit failed", errors.New("private commit failure"), http.StatusInternalServerError, "internal-error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			service := &fakeEnrollment{err: fmt.Errorf("finish: %w", c.err), issued: session.Finished{Issued: session.Issued{Secret: "must-not-issue"}}}
+			service := &fakeEnrollment{err: fmt.Errorf("finish: %w", c.err), issued: session.Finished{Issued: session.Issued{Secret: sensitive.NewText("must-not-issue")}}}
 			api := newAPI(discard, Services{Session: enrollingSessions(), Enrollment: service})
 
 			response := postTOTP(api, "/enrollment/finish", `{"token":"one-time-token"}`, "http://example.com", totpAuthAuthenticated)

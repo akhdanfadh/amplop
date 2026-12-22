@@ -15,6 +15,7 @@ import (
 	"amplop/internal/util/access"
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 type currentStorage struct {
@@ -58,14 +59,14 @@ func (f *currentStorage) ReadSessionIdentity(ctx context.Context, hash [sha256.S
 		return IdentityState{}, ErrNotFound
 	}
 	if f.identity != nil {
-		return f.identity(ctx, f.row.UserID)
+		return f.identity(ctx, f.row.UserID.Int64())
 	}
-	return IdentityState{User: account.User{ID: memberid.From(f.row.UserID), Role: account.RoleMember}}, nil
+	return IdentityState{User: account.User{ID: f.row.UserID, Role: account.RoleMember}}, nil
 }
 
 func TestCurrent(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)}
-	issued := newSession(42, Device{}, maxLifetime, clock.Now)
+	issued := newSession(memberid.From(42), Device{}, maxLifetime, clock.Now)
 	store := &currentStorage{row: &issued.State}
 	user := account.User{ID: memberid.From(42), Email: "admin@example.com", Role: account.RoleAdmin}
 	reads := 0
@@ -112,7 +113,7 @@ func TestCurrentExpired(t *testing.T) {
 	for _, lifetime := range []string{"idle", "maximum"} {
 		t.Run(lifetime, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(42, Device{}, maxLifetime, clock.Now)
+			issued := newSession(memberid.From(42), Device{}, maxLifetime, clock.Now)
 			if lifetime == "idle" {
 				clock.Advance(7 * 24 * time.Hour)
 			} else {
@@ -137,7 +138,7 @@ func TestCurrentExpired(t *testing.T) {
 }
 
 func TestCurrentMissing(t *testing.T) {
-	issued := newSession(42, Device{}, maxLifetime, microtime.Now)
+	issued := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
 	for _, secret := range []string{"", "invalid-secret", strings.Repeat("A", 43)} {
 		store := &currentStorage{row: &issued.State}
 		store.identity = func(context.Context, int64) (IdentityState, error) {
@@ -145,7 +146,7 @@ func TestCurrentMissing(t *testing.T) {
 			return IdentityState{}, nil
 		}
 
-		identity, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), secret)
+		identity, err := NewService(store, nil, nil, microtime.Now).Current(t.Context(), sensitive.NewText(secret))
 
 		require.ErrorIs(t, err, ErrUnauthenticated)
 		assert.Zero(t, identity)
@@ -159,7 +160,7 @@ func TestCurrentStorageErrors(t *testing.T) {
 	for _, stage := range []string{"read", "keep commit", "touch commit", "delete commit"} {
 		t.Run(stage, func(t *testing.T) {
 			clock := &fakeClock{now: time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)}
-			issued := newSession(42, Device{}, maxLifetime, clock.Now)
+			issued := newSession(memberid.From(42), Device{}, maxLifetime, clock.Now)
 			store := &currentStorage{row: &issued.State, commitErr: lost}
 			switch stage {
 			case "read":
@@ -197,7 +198,7 @@ func TestCurrentIdentityErrors(t *testing.T) {
 		{"unknown role", account.User{ID: memberid.From(42), Role: "unknown"}, nil, errInvalidRole},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
+			issued := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
 			store := &currentStorage{row: &issued.State}
 			store.identity = func(context.Context, int64) (IdentityState, error) {
 				return IdentityState{User: c.user}, c.err
@@ -226,7 +227,7 @@ func TestCurrentAccess(t *testing.T) {
 		{"member on", account.RoleMember, true, false, access.Member, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			issued := newSession(42, Device{}, maxLifetime, microtime.Now)
+			issued := newSession(memberid.From(42), Device{}, maxLifetime, microtime.Now)
 			store := &currentStorage{row: &issued.State, identity: func(context.Context, int64) (IdentityState, error) {
 				return IdentityState{User: account.User{ID: memberid.From(42), Role: c.role}, TOTPConfirmed: c.confirmed, EmailVerified: c.verified}, nil
 			}}

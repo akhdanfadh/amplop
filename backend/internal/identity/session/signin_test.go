@@ -40,8 +40,8 @@ type signInStorage struct {
 	err          error
 }
 
-func (f *signInStorage) StartSignIn(_ context.Context, _ int64, update func(SignInState) (SignInChange, error)) error {
-	next, err := update(SignInState{PasswordHash: f.passwordHash, Role: f.role, Factor: f.factor, Deactivated: f.deactivated})
+func (f *signInStorage) StartSignIn(_ context.Context, _ memberid.ID, update func(SignInState) (SignInChange, error)) error {
+	next, err := update(SignInState{PasswordHash: passwordhash.From(f.passwordHash), Role: f.role, Factor: f.factor, Deactivated: f.deactivated})
 	if err != nil {
 		return err
 	}
@@ -97,25 +97,25 @@ func TestStartSignIn(t *testing.T) {
 	service := NewService(store, accounts, throttle, clock.Now)
 
 	device := Device{UserAgent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0", Addr: addr}
-	first, err := service.StartSignIn(t.Context(), "ADMIN@Example.COM", " password with spaces ", device)
+	first, err := service.StartSignIn(t.Context(), "ADMIN@Example.COM", sensitive.NewText(" password with spaces "), device)
 
 	require.NoError(t, err)
 	require.Len(t, store.states, 1)
 	assert.Equal(t, device, store.states[0].Device)
 	assert.Equal(t, SignInStepComplete, first.Step)
 	assert.Equal(t, first.ExpiresAt, store.states[0].ExpiresAt)
-	assert.Equal(t, int64(42), store.states[0].UserID)
+	assert.Equal(t, memberid.From(42), store.states[0].UserID)
 	assert.Equal(t, clock.Now(), store.states[0].CreatedAt, "lifetime starts after credential verification")
 	assert.Equal(t, []Expiry{{ExpiresBy: clock.Now(), LastUsedBy: clock.Now().Add(-idleTimeout)}}, store.expiries,
 		"the new session clears the user's expired ones")
-	hash, err := randomsecret.Hash(sensitive.NewText(first.Secret))
+	hash, err := randomsecret.Hash(first.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, hash, store.states[0].TokenHash)
 	assert.Len(t, attempts.rows, 4, "remove only the successful reservation")
 
-	second, err := service.StartSignIn(t.Context(), "ADMIN@Example.COM", " password with spaces ", Device{Addr: addr})
+	second, err := service.StartSignIn(t.Context(), "ADMIN@Example.COM", sensitive.NewText(" password with spaces "), Device{Addr: addr})
 	require.NoError(t, err)
-	assert.NotEqual(t, first.Secret, second.Secret)
+	assert.NotEqual(t, first.Secret.Reveal(), second.Secret.Reveal())
 	assert.Len(t, store.states, 2)
 }
 
@@ -133,7 +133,7 @@ func TestStartSignInThrottled(t *testing.T) {
 	}}
 	store := &signInStorage{}
 
-	issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "admin@example.com", "password", Device{Addr: addr})
+	issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "admin@example.com", sensitive.NewText("password"), Device{Addr: addr})
 
 	require.ErrorIs(t, err, ErrThrottled)
 	assert.Zero(t, issued)
@@ -149,7 +149,7 @@ func TestStartSignInInvalidEmail(t *testing.T) {
 	}}
 	service := NewService(&signInStorage{}, accounts, NewThrottle(attempts, microtime.Now), microtime.Now)
 
-	issued, err := service.StartSignIn(t.Context(), "admin.example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+	issued, err := service.StartSignIn(t.Context(), "admin.example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 	require.ErrorIs(t, err, emailaddress.ErrInvalid)
 	assert.Zero(t, issued)
@@ -188,7 +188,7 @@ func TestStartSignInErrors(t *testing.T) {
 			store := &signInStorage{err: c.insertErr}
 			service := NewService(store, accounts, NewThrottle(attempts, microtime.Now), microtime.Now)
 
-			issued, err := service.StartSignIn(t.Context(), "admin@example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+			issued, err := service.StartSignIn(t.Context(), "admin@example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 			require.ErrorIs(t, err, c.want)
 			assert.Zero(t, issued)
@@ -224,7 +224,7 @@ func TestPasswordRequiresTOTP(t *testing.T) {
 			throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, clock.Now)
 			service := NewService(store, accounts, throttle, clock.Now)
 
-			result, err := service.StartSignIn(t.Context(), "alice@example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+			result, err := service.StartSignIn(t.Context(), "alice@example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 			require.NoError(t, err)
 			assert.Equal(t, c.step, result.Step)
@@ -237,7 +237,7 @@ func TestPasswordRequiresTOTP(t *testing.T) {
 			}
 			assert.Empty(t, store.states)
 			require.Len(t, store.challenges, 1)
-			hash, err := randomsecret.Hash(sensitive.NewText(result.Secret))
+			hash, err := randomsecret.Hash(result.Secret)
 			require.NoError(t, err)
 			assert.Equal(t, hash, store.challenges[0].TokenHash)
 			assert.Equal(t, clock.Now().Add(5*time.Minute), result.ExpiresAt)
@@ -261,7 +261,7 @@ func TestStartSignInStalePassword(t *testing.T) {
 			}}
 			throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, microtime.Now)
 
-			issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "admin@example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+			issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "admin@example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 			require.ErrorIs(t, err, account.ErrInvalidCredentials)
 			assert.Zero(t, issued)
@@ -291,7 +291,7 @@ func TestStartSignInDeactivated(t *testing.T) {
 			attempts := &memoryAttempts{rows: map[int64]Attempt{}}
 			throttle := NewThrottle(attempts, microtime.Now)
 
-			issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "member@example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+			issued, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "member@example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 			require.ErrorIs(t, err, account.ErrDeactivated)
 			assert.Zero(t, issued)
@@ -311,7 +311,7 @@ func TestStartSignInDeactivatedStalePassword(t *testing.T) {
 	}}
 	throttle := NewThrottle(&memoryAttempts{rows: map[int64]Attempt{}}, microtime.Now)
 
-	_, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "member@example.com", "password", Device{Addr: netip.MustParseAddr("192.0.2.1")})
+	_, err := NewService(store, accounts, throttle, microtime.Now).StartSignIn(t.Context(), "member@example.com", sensitive.NewText("password"), Device{Addr: netip.MustParseAddr("192.0.2.1")})
 
 	require.ErrorIs(t, err, account.ErrInvalidCredentials)
 }
@@ -322,7 +322,7 @@ func TestSignInFirstAdmin(t *testing.T) {
 	service := NewService(store, nil, nil, clock.Now)
 	device := Device{UserAgent: "setup browser", Addr: netip.MustParseAddr("192.0.2.1")}
 
-	result, err := service.SignInFirstAdmin(t.Context(), 42, device)
+	result, err := service.SignInFirstAdmin(t.Context(), memberid.From(42), device)
 
 	require.NoError(t, err)
 	assert.Equal(t, SignInStepComplete, result.Step)
@@ -330,7 +330,7 @@ func TestSignInFirstAdmin(t *testing.T) {
 	assert.Equal(t, clock.Now().Add(EnrollmentSessionLifetime), store.states[0].ExpiresAt, "enrollment access only")
 	assert.Equal(t, store.states[0].ExpiresAt, result.ExpiresAt)
 	assert.Equal(t, device, store.states[0].Device)
-	hash, err := randomsecret.Hash(sensitive.NewText(result.Secret))
+	hash, err := randomsecret.Hash(result.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, hash, store.states[0].TokenHash)
 }
@@ -346,7 +346,7 @@ func TestSignInFirstAdminRefused(t *testing.T) {
 		{"two-factor on", &signInStorage{role: account.RoleAdmin, factor: &totp.Factor{ConfirmedAt: &now}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			result, err := NewService(c.store, nil, nil, microtime.Now).SignInFirstAdmin(t.Context(), 42, Device{})
+			result, err := NewService(c.store, nil, nil, microtime.Now).SignInFirstAdmin(t.Context(), memberid.From(42), Device{})
 
 			require.ErrorIs(t, err, ErrNotFound)
 			assert.Empty(t, result)
@@ -381,7 +381,7 @@ func TestVerifyPassword(t *testing.T) {
 			}}
 			service := NewService(nil, accounts, NewThrottle(attempts, microtime.Now), microtime.Now)
 
-			err := service.VerifyPassword(t.Context(), alice, c.password, addr)
+			err := service.VerifyPassword(t.Context(), alice, sensitive.NewText(c.password), addr)
 
 			if c.want == nil {
 				require.NoError(t, err)
@@ -406,7 +406,7 @@ func TestVerifyPasswordThrottled(t *testing.T) {
 		return account.Credentials{}, nil
 	}}
 
-	err := NewService(nil, accounts, throttle, microtime.Now).VerifyPassword(t.Context(), account.User{ID: memberid.From(42), Email: "alice@example.com"}, "right", addr)
+	err := NewService(nil, accounts, throttle, microtime.Now).VerifyPassword(t.Context(), account.User{ID: memberid.From(42), Email: "alice@example.com"}, sensitive.NewText("right"), addr)
 
 	require.ErrorIs(t, err, ErrThrottled)
 }

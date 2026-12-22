@@ -9,6 +9,7 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/access"
+	"amplop/internal/util/sensitive"
 )
 
 // sessionChecker is identity's [httpapi.Checker]: whether a session cookie's
@@ -32,7 +33,7 @@ func currentFrom(ctx context.Context) session.Authenticated {
 // the session for [currentFrom], when it may call an operation of level.
 // It refuses with the unauthenticated problem when no session is left,
 // and with [totpRequiredProblem] or [forbiddenProblem] when it may not.
-func (c sessionChecker) Check(ctx context.Context, secret string, level access.Level) (httpapi.Caller, context.Context, error) {
+func (c sessionChecker) Check(ctx context.Context, secret sensitive.Text, level access.Level) (httpapi.Caller, context.Context, error) {
 	current, err := c.service.Current(ctx, secret)
 	if errors.Is(err, session.ErrUnauthenticated) {
 		return httpapi.Caller{}, ctx, httpapi.Unauthenticated()

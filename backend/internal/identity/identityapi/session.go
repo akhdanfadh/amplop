@@ -10,6 +10,7 @@ import (
 
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/sensitive"
 )
 
 const (
@@ -23,8 +24,8 @@ const (
 
 // sessionService is the session behavior called by these HTTP operations.
 type sessionService interface {
-	StartSignIn(ctx context.Context, email, password string, device session.Device) (session.SignedIn, error)
-	Current(ctx context.Context, secret string) (session.Authenticated, error)
+	StartSignIn(ctx context.Context, email string, password sensitive.Text, device session.Device) (session.SignedIn, error)
+	Current(ctx context.Context, secret sensitive.Text) (session.Authenticated, error)
 	SignOut(ctx context.Context, ref session.Reference) error
 	List(ctx context.Context, current session.Authenticated) ([]session.Listed, error)
 	End(ctx context.Context, current session.Authenticated, id uuid.UUID) error
@@ -32,7 +33,7 @@ type sessionService interface {
 }
 
 type codeSignInService interface {
-	Complete(ctx context.Context, secret, code string, device session.Device) (session.Issued, error)
+	Complete(ctx context.Context, challenge, code sensitive.Text, device session.Device) (session.Issued, error)
 }
 
 // sessionHandler holds the session operations' service dependencies.
@@ -68,7 +69,7 @@ func accountDeactivatedProblem() *httpapi.Problem {
 
 // challengeCookie builds the cookie that gives a browser the challenge with
 // secret for maxAge seconds. It has the session cookie's attributes.
-func challengeCookie(secret string, maxAge int) http.Cookie {
+func challengeCookie(secret sensitive.Text, maxAge int) http.Cookie {
 	cookie := httpapi.SessionCookie(secret, maxAge)
 	cookie.Name = challengeCookieName
 	return cookie

@@ -27,7 +27,7 @@ func (db *DB) InsertSession(ctx context.Context, state session.State) error {
 // Storage assigns the public ID, so state.ID is ignored.
 func insertSessionParams(state session.State) sqlc.InsertSessionParams {
 	params := sqlc.InsertSessionParams{
-		TokenHash: state.TokenHash[:], UserID: state.UserID,
+		TokenHash: state.TokenHash[:], UserID: state.UserID.Int64(),
 		CreatedAt: state.CreatedAt, LastUsedAt: state.LastUsedAt, ExpiresAt: state.ExpiresAt,
 	}
 	if agent := state.Device.UserAgent; agent != "" {
@@ -45,7 +45,7 @@ func sessionState(row sqlc.Session) (session.State, error) {
 		return session.State{}, errors.New("invalid stored session hash")
 	}
 	state := session.State{
-		TokenHash: [sha256.Size]byte(row.TokenHash), ID: row.ID, UserID: row.UserID,
+		TokenHash: [sha256.Size]byte(row.TokenHash), ID: row.ID, UserID: memberid.From(row.UserID),
 		CreatedAt: row.CreatedAt.UTC(), LastUsedAt: row.LastUsedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
 	}
 	if row.UserAgent != nil {
@@ -82,12 +82,12 @@ func (db *DB) UpdateSession(ctx context.Context, hash [sha256.Size]byte, update 
 // UpdateUserSession applies the change update returns for userID's session
 // with public ID id, in one transaction, like [DB.UpdateSession]. It returns
 // [session.ErrNotFound] when userID has no such session.
-func (db *DB) UpdateUserSession(ctx context.Context, userID int64, id uuid.UUID, update func(session.State) (session.Change, error)) error {
+func (db *DB) UpdateUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID, update func(session.State) (session.Change, error)) error {
 	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the session, held through the decision and its commit.
-		row, err := queries.LockUserSessionByID(ctx, sqlc.LockUserSessionByIDParams{UserID: userID, ID: id})
+		row, err := queries.LockUserSessionByID(ctx, sqlc.LockUserSessionByIDParams{UserID: userID.Int64(), ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
@@ -138,8 +138,8 @@ func (db *DB) DeleteSession(ctx context.Context, hash [sha256.Size]byte) error {
 }
 
 // ReadUserSessions returns the user's rows; the session rules decide which are live.
-func (db *DB) ReadUserSessions(ctx context.Context, userID int64) ([]session.State, error) {
-	rows, err := sqlc.New(db.pool).ReadUserSessions(ctx, userID)
+func (db *DB) ReadUserSessions(ctx context.Context, userID memberid.ID) ([]session.State, error) {
+	rows, err := sqlc.New(db.pool).ReadUserSessions(ctx, userID.Int64())
 	if err != nil {
 		return nil, fmt.Errorf("read user sessions: %w", err)
 	}
@@ -149,14 +149,14 @@ func (db *DB) ReadUserSessions(ctx context.Context, userID int64) ([]session.Sta
 // DeleteUserOtherSessions deletes userID's sessions other than keep, in one
 // transaction, if check accepts the kept session, and returns the deleted
 // ones. It returns [session.ErrNotFound] when userID or keep is missing.
-func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID int64, keep [sha256.Size]byte, check func(session.State) error) ([]session.State, error) {
+func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID memberid.ID, keep [sha256.Size]byte, check func(session.State) error) ([]session.State, error) {
 	var deleted []session.State
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the owner. Taking it before the kept session's lock, as
 		// [DB.FinishTOTP] does, keeps the two from deadlocking.
-		if _, err := queries.LockSessionUser(ctx, userID); err != nil {
+		if _, err := queries.LockSessionUser(ctx, userID.Int64()); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return session.ErrNotFound
 			}
@@ -164,7 +164,7 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID int64, keep [s
 		}
 
 		// 2. Lock the kept session.
-		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID, TokenHash: keep[:]})
+		row, err := queries.LockUserSession(ctx, sqlc.LockUserSessionParams{UserID: userID.Int64(), TokenHash: keep[:]})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return session.ErrNotFound
 		}
@@ -182,7 +182,7 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID int64, keep [s
 		}
 
 		// 4. Delete the other sessions in one statement.
-		rows, err := queries.DeleteUserOtherSessions(ctx, sqlc.DeleteUserOtherSessionsParams{UserID: userID, Keep: keep[:]})
+		rows, err := queries.DeleteUserOtherSessions(ctx, sqlc.DeleteUserOtherSessionsParams{UserID: userID.Int64(), Keep: keep[:]})
 		if err != nil {
 			return fmt.Errorf("delete other sessions: %w", err)
 		}
@@ -198,9 +198,9 @@ func (db *DB) DeleteUserOtherSessions(ctx context.Context, userID int64, keep [s
 // deleteUserExpiredSessions runs in a sign-in transaction that holds the user's lock.
 // Its error fails the sign-in: after a failed statement PostgreSQL aborts the
 // transaction, so the session insert could not succeed anyway.
-func deleteUserExpiredSessions(ctx context.Context, queries *sqlc.Queries, userID int64, expiry session.Expiry) error {
+func deleteUserExpiredSessions(ctx context.Context, queries *sqlc.Queries, userID memberid.ID, expiry session.Expiry) error {
 	err := queries.DeleteUserExpiredSessions(ctx, sqlc.DeleteUserExpiredSessionsParams{
-		UserID: userID, ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy,
+		UserID: userID.Int64(), ExpiresBy: expiry.ExpiresBy, LastUsedBy: expiry.LastUsedBy,
 	})
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)

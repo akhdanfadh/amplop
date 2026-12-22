@@ -41,9 +41,9 @@ type Authenticated struct {
 
 // Current returns a checked session reference and current account identity.
 // It deletes expired sessions and writes last-use time at most once an hour.
-func (s *Service) Current(ctx context.Context, secret string) (Authenticated, error) {
+func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authenticated, error) {
 	// 1. Refuse a malformed secret before any storage.
-	hash, err := randomsecret.Hash(sensitive.NewText(secret))
+	hash, err := randomsecret.Hash(secret)
 	if err != nil {
 		return Authenticated{}, ErrUnauthenticated
 	}

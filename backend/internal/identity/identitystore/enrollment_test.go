@@ -23,6 +23,7 @@ import (
 	"amplop/internal/infra/postgres"
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/util/access"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/sensitive"
 )
 
@@ -70,15 +71,15 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 
 	// This cookie is the base64url encoding of 32 zero bytes.
 	const cookie = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), UserID: user.ID.Int64(), CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	state := session.State{TokenHash: sha256.Sum256(make([]byte, 32)), UserID: user.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	other, foreign := state, state
 	other.TokenHash = sha256.Sum256([]byte("another session"))
-	foreign.TokenHash, foreign.UserID = sha256.Sum256([]byte("another user's session")), otherUser
+	foreign.TokenHash, foreign.UserID = sha256.Sum256([]byte("another user's session")), memberid.From(otherUser)
 	for _, row := range []session.State{state, other, foreign} {
 		require.NoError(t, db.InsertSession(t.Context(), row))
 	}
 	sessions := session.NewService(db, account.New(db), nil, clock)
-	current, err := sessions.Current(t.Context(), cookie)
+	current, err := sessions.Current(t.Context(), sensitive.NewText(cookie))
 	require.NoError(t, err)
 	throttle := totp.NewThrottle(db, clock, slog.New(slog.DiscardHandler))
 	codes, err := totp.NewService(db, ring, acceptPasswords{}, totp.NewVerifier(clock), throttle, clock).VerifyCode(t.Context(), user.ID.Int64(), "287082")
@@ -103,11 +104,11 @@ func newConfirmation(t *testing.T) *confirmationFixture {
 // assertPendingConfirmation checks that nothing changed since the fixture.
 func assertPendingConfirmation(t *testing.T, f *confirmationFixture) {
 	t.Helper()
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
 	assert.Equal(t, f.factor, factor)
-	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.state.UserID))
-	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID)
+	assert.Equal(t, f.waiting, readWaitingCodes(t, f.conn, f.state.UserID.Int64()))
+	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	for _, row := range []session.State{f.state, f.other, f.foreign} {
@@ -133,7 +134,7 @@ func TestFinishTOTPParallel(t *testing.T) {
 		return session.EnrollmentChange{Factor: factor, Session: next}
 	}
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
-		return f.db.FinishTOTP(t.Context(), f.member, first.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
+		return f.db.FinishTOTP(t.Context(), memberid.From(f.member), first.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
 			return change(state, replacement), pause()
 		})
 	})
@@ -141,7 +142,7 @@ func TestFinishTOTPParallel(t *testing.T) {
 	// When the other session finishes it too.
 	accepted := false
 	other := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.FinishTOTP(t.Context(), f.member, second.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
+		return f.db.FinishTOTP(t.Context(), memberid.From(f.member), second.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
 			accepted = true
 			return change(state, sessionOf(f.member, "second replacement")), nil
 		})
@@ -170,7 +171,7 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 	var id uuid.UUID
 	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT id FROM sessions WHERE token_hash = $1", current.TokenHash[:]).Scan(&id))
 	finish := postgrestest.HoldInCallback(t, f.conn, func(pause func() error) error {
-		return f.db.FinishTOTP(t.Context(), f.member, current.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
+		return f.db.FinishTOTP(t.Context(), memberid.From(f.member), current.TokenHash, func(state session.EnrollmentState) (session.EnrollmentChange, error) {
 			factor := *state.Factor
 			factor.ConfirmedAt = &fixtureTime
 			return session.EnrollmentChange{Factor: factor, Session: replacement}, pause()
@@ -179,7 +180,7 @@ func TestFinishTOTPHoldsSession(t *testing.T) {
 
 	// When the finishing session is ended by its ID.
 	ended := postgrestest.Blocked(t, f.db.pool, func() error {
-		return f.db.UpdateUserSession(t.Context(), f.member, id, func(session.State) (session.Change, error) {
+		return f.db.UpdateUserSession(t.Context(), memberid.From(f.member), id, func(session.State) (session.Change, error) {
 			return session.Change{Action: session.Delete}, nil
 		})
 	}, "ending the session did not wait for its finish")
@@ -201,24 +202,24 @@ func TestTOTPFinishStorage(t *testing.T) {
 	assert.Equal(t, device, issued.State.Device)
 	assert.Equal(t, 10, issued.BackupCodesLeft, "the count of the codes it activated")
 
-	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID)
+	factor, err := f.db.ReadTOTP(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
 	require.NotNil(t, factor)
 	require.NotNil(t, factor.ConfirmedAt)
 	assert.True(t, f.now.Equal(*factor.ConfirmedAt), "confirmed at %v", *factor.ConfirmedAt)
 	assert.Equal(t, f.factor.LastStep, factor.LastStep)
 	assert.Equal(t, f.factor.Ciphertext, factor.Ciphertext)
-	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID)
+	rows, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.state.UserID.Int64())
 	require.NoError(t, err)
 	require.Len(t, rows, 10)
 	for i, row := range rows {
 		require.NoError(t, totp.VerifyBackupCode(t.Context(), f.codes.Codes[i], row.CodeHash), "the saved codes become active")
 	}
-	assert.Nil(t, readWaitingCodes(t, f.conn, f.state.UserID), "the display copy is deleted")
+	assert.Nil(t, readWaitingCodes(t, f.conn, f.state.UserID.Int64()), "the display copy is deleted")
 	assert.Equal(t, issued.State, readSession(t, f.db, issued.State.TokenHash))
 	current, err := f.sessions.Current(t.Context(), issued.Secret)
 	require.NoError(t, err)
-	assert.Equal(t, f.state.UserID, current.Identity.User.ID.Int64())
+	assert.Equal(t, f.state.UserID, current.Identity.User.ID)
 	assert.Equal(t, access.Admin, current.Identity.Access)
 	for _, hash := range [][sha256.Size]byte{f.state.TokenHash, f.other.TokenHash} {
 		err := f.db.UpdateSession(t.Context(), hash, func(session.State) (session.Change, error) {
@@ -228,12 +229,12 @@ func TestTOTPFinishStorage(t *testing.T) {
 		require.ErrorIs(t, err, session.ErrNotFound)
 	}
 	assert.Equal(t, f.foreign, readSession(t, f.db, f.foreign.TokenHash))
-	foreignHashes, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.foreign.UserID)
+	foreignHashes, err := sqlc.New(f.conn).ReadTOTPBackupCodes(t.Context(), f.foreign.UserID.Int64())
 	require.NoError(t, err)
 	require.Len(t, foreignHashes, 1)
 	assert.Equal(t, setupTestHash, foreignHashes[0].CodeHash)
 	var count int
-	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", f.state.UserID).Scan(&count))
+	require.NoError(t, f.conn.QueryRow(t.Context(), "SELECT count(*) FROM totp_attempts WHERE user_id = $1", f.state.UserID.Int64()).Scan(&count))
 	assert.Equal(t, len(f.attemptIDs), count, "finishing checks no code and leaves attempts alone")
 }
 
@@ -283,11 +284,11 @@ func TestTOTPFinishRejected(t *testing.T) {
 		userID int64
 		hash   [sha256.Size]byte
 	}{
-		{f.state.UserID + 1000, f.state.TokenHash},
-		{f.foreign.UserID, f.state.TokenHash},
-		{f.state.UserID, [sha256.Size]byte{}},
+		{memberid.From(f.state.UserID.Int64() + 1000).Int64(), f.state.TokenHash},
+		{f.foreign.UserID.Int64(), f.state.TokenHash},
+		{f.state.UserID.Int64(), [sha256.Size]byte{}},
 	} {
-		err := f.db.FinishTOTP(t.Context(), c.userID, c.hash, func(session.EnrollmentState) (session.EnrollmentChange, error) {
+		err := f.db.FinishTOTP(t.Context(), memberid.From(c.userID), c.hash, func(session.EnrollmentState) (session.EnrollmentChange, error) {
 			t.Error("missing or wrongly owned session reached callback")
 			return session.EnrollmentChange{}, nil
 		})
@@ -329,7 +330,7 @@ func TestTOTPFinishParallel(t *testing.T) {
 	err := f.conn.QueryRow(t.Context(), `SELECT
 		(SELECT count(*) FROM sessions WHERE user_id = $1),
 		(SELECT count(*) FROM totp_backup_codes WHERE user_id = $1),
-		(SELECT count(*) FROM totp_waiting_backup_codes WHERE user_id = $1)`, f.state.UserID).Scan(&sessions, &hashes, &waiting)
+		(SELECT count(*) FROM totp_waiting_backup_codes WHERE user_id = $1)`, f.state.UserID.Int64()).Scan(&sessions, &hashes, &waiting)
 	require.NoError(t, err)
 	assert.Equal(t, 1, sessions)
 	assert.Equal(t, 10, hashes)
