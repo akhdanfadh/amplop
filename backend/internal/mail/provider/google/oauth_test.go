@@ -21,7 +21,7 @@ import (
 func TestAuthCodeURL(t *testing.T) {
 	base, err := url.Parse("http://127.0.0.1:4000")
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	consentURL, err := url.Parse(client.AuthCodeURL(sensitive.NewText("state-1"), sensitive.NewText("verifier-1")))
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func TestAuthCodeURL(t *testing.T) {
 
 // Without a base URL the client uses Google's own consent page.
 func TestAuthCodeURLGoogle(t *testing.T) {
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect}, microtime.Now)
 
 	consentURL, err := url.Parse(client.AuthCodeURL(sensitive.NewText("state-1"), sensitive.NewText("verifier-1")))
 	require.NoError(t, err)
@@ -139,7 +139,7 @@ func TestExchangeRefusalRedacted(t *testing.T) {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	_, err = client.Exchange(t.Context(), sensitive.NewText("code-1"), sensitive.NewText("verifier-1"))
 
@@ -190,7 +190,7 @@ func stubRefresh(t *testing.T, status int, body map[string]any) *Client {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, func() time.Time { return testNow })
+	return New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, func() time.Time { return testNow })
 }
 
 // A renewed access token expires expires_in after the client's clock read
@@ -295,7 +295,7 @@ func stubRevoke(t *testing.T, status int, body map[string]any) (*Client, *http.R
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now), got
+	return New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now), got
 }
 
 // The token travels in the body, never the URL.

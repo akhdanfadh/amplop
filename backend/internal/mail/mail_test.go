@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // [New] sets every field of the services each role mounts, with or
@@ -26,7 +27,7 @@ func TestNewBuildsEveryFeature(t *testing.T) {
 	content := s3.New(s3.Settings{Endpoint: &url.URL{Scheme: "http", Host: "localhost"}})
 	index := meilisearch.New("http://localhost", "", "")
 	// Made-up credentials: building the client calls no one.
-	gmail := google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+	gmail := google.New(google.Settings{ClientID: "test-client", ClientSecret: sensitive.NewText("test-secret")}, microtime.Now)
 	noGmail := google.New(google.Settings{}, microtime.Now)
 
 	withGmail := New(nil, nil, nil, gmail, content, index, microtime.Now, logger)

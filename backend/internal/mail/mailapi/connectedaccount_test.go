@@ -10,13 +10,14 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider/google"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // gmailOffered returns connected accounts with a Google client that has
 // credentials and calls no one, for a test of operations that answer only
 // while Gmail is offered.
 func gmailOffered() *connectedaccount.Service {
-	client := google.New(google.Settings{ClientID: "test-client", ClientSecret: "test-secret"}, microtime.Now)
+	client := google.New(google.Settings{ClientID: "test-client", ClientSecret: sensitive.NewText("test-secret")}, microtime.Now)
 	return connectedaccount.New(nil, nil, client, microtime.Now)
 }
 

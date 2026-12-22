@@ -12,6 +12,7 @@ import (
 	"amplop/internal/mail/provider"
 	"amplop/internal/mail/provider/google/googleemulator"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // alexMailbox is the seeded mailbox the sync tests read.
@@ -28,7 +29,7 @@ func startMailbox(t *testing.T, labels []googleemulator.Label, messages []google
 		Labels:   labels,
 		Messages: messages,
 	})
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: e.BaseURL}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: e.BaseURL}, microtime.Now)
 	client.pause = (&pauses{}).record
 	code, verifier := consent(t, e, client, alexMailbox)
 	grant, err := client.Exchange(t.Context(), code, verifier)

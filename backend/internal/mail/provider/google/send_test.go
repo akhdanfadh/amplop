@@ -18,6 +18,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/microtime"
+	"amplop/internal/util/sensitive"
 )
 
 // rawMessage returns a message from alex@example.com carrying amplopID as
@@ -35,7 +36,7 @@ func stubSendGmail(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	return New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
+	return New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 }
 
 // gmailError writes Gmail's error body with status, message, and reason.
@@ -240,7 +241,7 @@ func TestSendUnreachable(t *testing.T) {
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
 	server.Close()
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base}, microtime.Now)
 
 	_, err = client.Send(t.Context(), connectedaccount.NewAccessToken("access-1"), rawMessage("<a@b>"), "")
 

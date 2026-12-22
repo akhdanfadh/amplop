@@ -16,6 +16,7 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/provider"
+	"amplop/internal/util/sensitive"
 )
 
 // stubToken is the access token stubbed Gmail calls send.
@@ -51,7 +52,7 @@ func stubGmail(t *testing.T, handler http.HandlerFunc) (*Client, *pauses) {
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
 	require.NoError(t, err)
-	client := New(Settings{ClientID: testClientID, ClientSecret: testSecret, RedirectURL: testRedirect, BaseURL: base},
+	client := New(Settings{ClientID: testClientID, ClientSecret: sensitive.NewText(testSecret), RedirectURL: testRedirect, BaseURL: base},
 		func() time.Time { return testNow })
 	p := &pauses{}
 	client.pause = p.record

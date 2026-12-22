@@ -25,6 +25,8 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
+
+	"amplop/internal/util/sensitive"
 )
 
 // Google's own addresses. The consent page is the v2 one Google's guide
@@ -41,7 +43,7 @@ var googleIssuers = []string{"https://accounts.google.com", "accounts.google.com
 // Settings configure the client.
 type Settings struct {
 	ClientID     string
-	ClientSecret string
+	ClientSecret sensitive.Text
 	// RedirectURL is amplop's callback address.
 	RedirectURL string
 	// BaseURL is one server on this machine that answers for Google, e.g.
@@ -91,7 +93,7 @@ func New(settings Settings, now func() time.Time) *Client {
 	return &Client{
 		oauth: &oauth2.Config{
 			ClientID:     settings.ClientID,
-			ClientSecret: settings.ClientSecret,
+			ClientSecret: settings.ClientSecret.Reveal(),
 			Endpoint:     endpoint,
 			RedirectURL:  settings.RedirectURL,
 			Scopes:       scopes,
