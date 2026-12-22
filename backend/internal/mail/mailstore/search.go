@@ -18,8 +18,8 @@ import (
 // IndexSources returns member owner's messages among ids, with what their
 // search documents need, in no set order. An ID owner has no message
 // with is left out.
-func (db *DB) IndexSources(ctx context.Context, owner int64, ids []uuid.UUID) ([]search.Source, error) {
-	rows, err := sqlc.New(db.pool).ListIndexSources(ctx, sqlc.ListIndexSourcesParams{Owner: owner, Ids: ids})
+func (db *DB) IndexSources(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]search.Source, error) {
+	rows, err := sqlc.New(db.pool).ListIndexSources(ctx, sqlc.ListIndexSourcesParams{Owner: owner.Int64(), Ids: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list index sources: %w", err)
 	}
@@ -49,17 +49,21 @@ func (db *DB) IndexSources(ctx context.Context, owner int64, ids []uuid.UUID) ([
 }
 
 // UserIDs returns the ID of every member, with mail or not.
-func (db *DB) UserIDs(ctx context.Context) ([]int64, error) {
+func (db *DB) UserIDs(ctx context.Context) ([]memberid.ID, error) {
 	ids, err := sqlc.New(db.pool).ListUserIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list user IDs: %w", err)
 	}
-	return ids, nil
+	members := make([]memberid.ID, len(ids))
+	for n, id := range ids {
+		members[n] = memberid.From(id)
+	}
+	return members, nil
 }
 
 // UserExists reports whether member owner exists.
-func (db *DB) UserExists(ctx context.Context, owner int64) (bool, error) {
-	exists, err := sqlc.New(db.pool).UserExists(ctx, owner)
+func (db *DB) UserExists(ctx context.Context, owner memberid.ID) (bool, error) {
+	exists, err := sqlc.New(db.pool).UserExists(ctx, owner.Int64())
 	if err != nil {
 		return false, fmt.Errorf("check user: %w", err)
 	}
@@ -68,8 +72,8 @@ func (db *DB) UserExists(ctx context.Context, owner int64) (bool, error) {
 
 // MessageIDs returns the IDs of all of member owner's messages, in every
 // connected account.
-func (db *DB) MessageIDs(ctx context.Context, owner int64) ([]uuid.UUID, error) {
-	ids, err := sqlc.New(db.pool).ListUserMessageIDs(ctx, owner)
+func (db *DB) MessageIDs(ctx context.Context, owner memberid.ID) ([]uuid.UUID, error) {
+	ids, err := sqlc.New(db.pool).ListUserMessageIDs(ctx, owner.Int64())
 	if err != nil {
 		return nil, fmt.Errorf("list user message IDs: %w", err)
 	}
@@ -78,7 +82,7 @@ func (db *DB) MessageIDs(ctx context.Context, owner int64) ([]uuid.UUID, error) 
 
 // OwnsAccount reports whether member owner has connected account
 // accountID.
-func (db *DB) OwnsAccount(ctx context.Context, owner, accountID int64) (bool, error) {
+func (db *DB) OwnsAccount(ctx context.Context, owner memberid.ID, accountID int64) (bool, error) {
 	user, err := sqlc.New(db.pool).ReadAccountOwner(ctx, accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -86,13 +90,13 @@ func (db *DB) OwnsAccount(ctx context.Context, owner, accountID int64) (bool, er
 	if err != nil {
 		return false, fmt.Errorf("read account owner: %w", err)
 	}
-	return user == owner, nil
+	return user == owner.Int64(), nil
 }
 
 // RoleMailboxes returns the IDs of member owner's mailboxes that have a
 // role, in every connected account, by role.
-func (db *DB) RoleMailboxes(ctx context.Context, owner int64) (map[mailsync.Role][]uuid.UUID, error) {
-	rows, err := sqlc.New(db.pool).ListRoleMailboxes(ctx, owner)
+func (db *DB) RoleMailboxes(ctx context.Context, owner memberid.ID) (map[mailsync.Role][]uuid.UUID, error) {
+	rows, err := sqlc.New(db.pool).ListRoleMailboxes(ctx, owner.Int64())
 	if err != nil {
 		return nil, fmt.Errorf("list role mailboxes: %w", err)
 	}
@@ -105,8 +109,8 @@ func (db *DB) RoleMailboxes(ctx context.Context, owner int64) (map[mailsync.Role
 
 // LabelIDs returns those of ids that are member owner's labels, mailboxes
 // of theirs with no role that they made.
-func (db *DB) LabelIDs(ctx context.Context, owner int64, ids []uuid.UUID) ([]uuid.UUID, error) {
-	labels, err := sqlc.New(db.pool).ListMemberLabelIDs(ctx, sqlc.ListMemberLabelIDsParams{Owner: owner, Ids: ids})
+func (db *DB) LabelIDs(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	labels, err := sqlc.New(db.pool).ListMemberLabelIDs(ctx, sqlc.ListMemberLabelIDsParams{Owner: owner.Int64(), Ids: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list labels: %w", err)
 	}
@@ -117,12 +121,12 @@ func (db *DB) LabelIDs(ctx context.Context, owner int64, ids []uuid.UUID) ([]uui
 // conversation, each with its conversation as lists show it and the roles
 // of its mailboxes, in no set order. It reads both from one snapshot, so
 // each message's roles and conversation agree.
-func (db *DB) FoundMessages(ctx context.Context, owner int64, ids []uuid.UUID) ([]search.Stored, error) {
+func (db *DB) FoundMessages(ctx context.Context, owner memberid.ID, ids []uuid.UUID) ([]search.Stored, error) {
 	var found []search.Stored
 	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, db.pool, options, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
-		rows, err := queries.ListFoundMessages(ctx, sqlc.ListFoundMessagesParams{Owner: owner, Ids: ids})
+		rows, err := queries.ListFoundMessages(ctx, sqlc.ListFoundMessagesParams{Owner: owner.Int64(), Ids: ids})
 		if err != nil {
 			return fmt.Errorf("list found messages: %w", err)
 		}
@@ -130,7 +134,7 @@ func (db *DB) FoundMessages(ctx context.Context, owner int64, ids []uuid.UUID) (
 		for n, row := range rows {
 			conversationIDs[n] = row.ConversationID
 		}
-		conversations, err := conversationRows(ctx, queries, memberid.From(owner), conversationIDs)
+		conversations, err := conversationRows(ctx, queries, owner, conversationIDs)
 		if err != nil {
 			return err
 		}
@@ -181,7 +185,7 @@ func (db *DB) indexAfter(ctx context.Context, tx pgx.Tx, accountID int64, ids []
 	if err != nil {
 		return fmt.Errorf("read account owner: %w", err)
 	}
-	if err := db.jobs.EnqueueSearchIndexing(ctx, tx, owner, ids); err != nil {
+	if err := db.jobs.EnqueueSearchIndexing(ctx, tx, memberid.From(owner), ids); err != nil {
 		return fmt.Errorf("save search indexing: %w", err)
 	}
 	return nil

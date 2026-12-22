@@ -5,7 +5,6 @@ package search
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -16,11 +15,8 @@ import (
 
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/util/memberid"
 )
-
-// ErrAccountNotFound is a search of one connected account the member does
-// not have.
-var ErrAccountNotFound = errors.New("search: no such connected account")
 
 // leadWords is how many words an excerpt keeps before its first match,
 // amplop's choice: a result's preview is one line cut off at its end, so
@@ -35,35 +31,6 @@ type Message struct {
 	From      []mailsync.Address
 	Subject   string
 	Preview   string // the provider's plain-text excerpt of its body, e.g. Gmail's snippet
-}
-
-// Stored is a message a search found, as storage holds it now, with what
-// decides whether a place shows it: the roles of the mailboxes it is in,
-// and its conversation as lists show it.
-type Stored struct {
-	Message      Message
-	Roles        []mailsync.Role
-	Conversation conversation.Conversation
-}
-
-// SearchStorage reads what a search shows, and where it looks.
-type SearchStorage interface {
-	// OwnsAccount reports whether member owner has connected account
-	// accountID.
-	OwnsAccount(ctx context.Context, owner, accountID int64) (bool, error)
-
-	// RoleMailboxes returns the IDs of owner's mailboxes that have a role,
-	// in every account, by role.
-	RoleMailboxes(ctx context.Context, owner int64) (map[mailsync.Role][]uuid.UUID, error)
-
-	// LabelIDs returns those of ids that are owner's labels, mailboxes of
-	// theirs with no role that they made, in any order.
-	LabelIDs(ctx context.Context, owner int64, ids []uuid.UUID) ([]uuid.UUID, error)
-
-	// FoundMessages returns owner's messages among ids, each with its
-	// conversation, in any order. An ID owner has no such message with,
-	// e.g. one deleted since, or a draft alone in its thread, is left out.
-	FoundMessages(ctx context.Context, owner int64, ids []uuid.UUID) ([]Stored, error)
 }
 
 // Request is what a member searches their mail for.
@@ -127,14 +94,15 @@ func NewSearcher(index Index, storage SearchStorage) *Searcher {
 // newest. A place shows a conversation as its list does, through a message in
 // neither Spam, Trash, nor drafts, or for Spam and Trash any message but a
 // draft. It returns [ErrNoOwner], [ErrBadPage], or [ErrBadRange] before
-// reading anything, [ErrAccountNotFound] for an account owner does not have,
-// [conversation.ErrLabelNotFound] for a label owner does not have, and an
-// error wrapping [ErrUnavailable] when the index does not answer.
+// reading anything, [conversation.ErrAccountNotFound] for an account owner
+// does not have, [conversation.ErrLabelNotFound] for a label owner does not
+// have, and an error wrapping [ErrUnavailable] when the index does not
+// answer.
 //
 // DESIGN: the index may lag behind storage, so storage decides what is shown:
 // the index finds messages in the places it last saw, and storage drops those
 // no longer there.
-func (s *Searcher) Search(ctx context.Context, owner int64, request Request) (Page, error) {
+func (s *Searcher) Search(ctx context.Context, owner memberid.ID, request Request) (Page, error) {
 	query := Query{
 		Text:           request.Text,
 		From:           request.From,
@@ -160,7 +128,7 @@ func (s *Searcher) Search(ctx context.Context, owner int64, request Request) (Pa
 			return Page{}, fmt.Errorf("check account: %w", err)
 		}
 		if !owns {
-			return Page{}, ErrAccountNotFound
+			return Page{}, conversation.ErrAccountNotFound
 		}
 		query.Accounts = []int64{request.Account}
 	}
@@ -221,7 +189,7 @@ func pageOf(result Result, stored []Stored, places []conversation.Place) Page {
 
 // checkLabels returns [conversation.ErrLabelNotFound] when a place among
 // places is a label owner does not have.
-func (s *Searcher) checkLabels(ctx context.Context, owner int64, places []conversation.Place) error {
+func (s *Searcher) checkLabels(ctx context.Context, owner memberid.ID, places []conversation.Place) error {
 	var wanted []uuid.UUID
 	for _, place := range places {
 		if place.View == "" {

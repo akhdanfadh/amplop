@@ -17,31 +17,31 @@ import (
 	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/searchtest"
+	"amplop/internal/util/memberid"
 )
 
-// Members and accounts of the indexer's tests.
-const (
-	asha     int64 = 1
-	ashaWork int64 = 11
-	budi     int64 = 2
-)
+// Members of the indexer's tests.
+var asha, budi = memberid.From(1), memberid.From(2)
+
+// ashaWork is an account of theirs.
+const ashaWork int64 = 11
 
 // indexMemory is storage and stored text in memory: each member's
 // messages, and the bodies of those with parts.
 type indexMemory struct {
 	mu      sync.Mutex
-	sources map[int64][]search.Source
+	sources map[memberid.ID][]search.Source
 	bodies  map[uuid.UUID]messagecontent.MessageTexts
-	users   map[int64]bool // members with no message saved yet
-	fail    error          // returned by every read when set
+	users   map[memberid.ID]bool // members with no message saved yet
+	fail    error                // returned by every read when set
 	read    []uuid.UUID
 }
 
 func newIndexMemory() *indexMemory {
-	return &indexMemory{sources: map[int64][]search.Source{}, bodies: map[uuid.UUID]messagecontent.MessageTexts{}, users: map[int64]bool{}}
+	return &indexMemory{sources: map[memberid.ID][]search.Source{}, bodies: map[uuid.UUID]messagecontent.MessageTexts{}, users: map[memberid.ID]bool{}}
 }
 
-func (m *indexMemory) IndexSources(_ context.Context, owner int64, ids []uuid.UUID) ([]search.Source, error) {
+func (m *indexMemory) IndexSources(_ context.Context, owner memberid.ID, ids []uuid.UUID) ([]search.Source, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -66,7 +66,7 @@ func (m *indexMemory) Texts(_ context.Context, _ int64, messageID uuid.UUID, _ m
 	return m.bodies[messageID], nil
 }
 
-func (m *indexMemory) UserIDs(context.Context) ([]int64, error) {
+func (m *indexMemory) UserIDs(context.Context) ([]memberid.ID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -79,7 +79,7 @@ func (m *indexMemory) UserIDs(context.Context) ([]int64, error) {
 	return ids, nil
 }
 
-func (m *indexMemory) UserExists(_ context.Context, owner int64) (bool, error) {
+func (m *indexMemory) UserExists(_ context.Context, owner memberid.ID) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -89,7 +89,7 @@ func (m *indexMemory) UserExists(_ context.Context, owner int64) (bool, error) {
 	return ok || m.users[owner], nil
 }
 
-func (m *indexMemory) MessageIDs(_ context.Context, owner int64) ([]uuid.UUID, error) {
+func (m *indexMemory) MessageIDs(_ context.Context, owner memberid.ID) ([]uuid.UUID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -103,14 +103,14 @@ func (m *indexMemory) MessageIDs(_ context.Context, owner int64) ([]uuid.UUID, e
 }
 
 // save keeps source as owner's message.
-func (m *indexMemory) save(owner int64, source search.Source) {
+func (m *indexMemory) save(owner memberid.ID, source search.Source) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sources[owner] = append(m.sources[owner], source)
 }
 
 // remove deletes owner's message id.
-func (m *indexMemory) remove(owner int64, id uuid.UUID) {
+func (m *indexMemory) remove(owner memberid.ID, id uuid.UUID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sources[owner] = slices.DeleteFunc(m.sources[owner], func(s search.Source) bool { return s.ID == id })
@@ -304,7 +304,7 @@ func TestIndexNoOwner(t *testing.T) {
 	s := newIndexStack()
 	s.memory.fail = errors.New("must not be read")
 
-	err := s.indexer.Index(t.Context(), 0, []uuid.UUID{uuid.New()})
+	err := s.indexer.Index(t.Context(), memberid.ID{}, []uuid.UUID{uuid.New()})
 
 	require.ErrorIs(t, err, search.ErrNoOwner)
 }

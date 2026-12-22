@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // Fake is a [search.Index] in memory. It matches text more simply than a
@@ -38,11 +39,11 @@ type Fake struct {
 	documents []search.Document
 	// owners are those the fake keeps documents for, as a real index keeps
 	// a member's until [Fake.DeleteOwner], even with all of them deleted.
-	owners map[int64]bool
+	owners map[memberid.ID]bool
 }
 
 // Document returns owner's document with id, and whether the fake has one.
-func (f *Fake) Document(owner int64, id uuid.UUID) (search.Document, bool) {
+func (f *Fake) Document(owner memberid.ID, id uuid.UUID) (search.Document, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i := f.find(owner, id)
@@ -70,7 +71,7 @@ func (f *Fake) Upsert(ctx context.Context, documents []search.Document) error {
 	defer f.mu.Unlock()
 	for _, document := range documents {
 		if f.owners == nil {
-			f.owners = map[int64]bool{}
+			f.owners = map[memberid.ID]bool{}
 		}
 		f.owners[document.OwnerUserID] = true
 		document = clone(document)
@@ -84,7 +85,7 @@ func (f *Fake) Upsert(ctx context.Context, documents []search.Document) error {
 }
 
 // Delete removes owner's documents with these IDs.
-func (f *Fake) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (f *Fake) Delete(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
@@ -100,7 +101,7 @@ func (f *Fake) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error {
 }
 
 // DeleteAccount removes every document of owner's connected account.
-func (f *Fake) DeleteAccount(ctx context.Context, owner, accountID int64) error {
+func (f *Fake) DeleteAccount(ctx context.Context, owner memberid.ID, accountID int64) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func (f *Fake) DeleteAccount(ctx context.Context, owner, accountID int64) error 
 }
 
 // Search returns one page of owner's documents that match query.
-func (f *Fake) Search(ctx context.Context, owner int64, query search.Query) (search.Result, error) {
+func (f *Fake) Search(ctx context.Context, owner memberid.ID, query search.Query) (search.Result, error) {
 	if err := search.ValidateQuery(owner, query); err != nil {
 		return search.Result{}, err
 	}
@@ -168,7 +169,7 @@ func (f *Fake) Search(ctx context.Context, owner int64, query search.Query) (sea
 
 // Owners returns every owner written to since [Fake.DeleteOwner] last removed
 // them.
-func (f *Fake) Owners(ctx context.Context) ([]int64, error) {
+func (f *Fake) Owners(ctx context.Context) ([]memberid.ID, error) {
 	if err := f.refuse(ctx); err != nil {
 		return nil, err
 	}
@@ -178,7 +179,7 @@ func (f *Fake) Owners(ctx context.Context) ([]int64, error) {
 }
 
 // DocumentIDs returns the IDs of owner's documents.
-func (f *Fake) DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, error) {
+func (f *Fake) DocumentIDs(ctx context.Context, owner memberid.ID) ([]uuid.UUID, error) {
 	if err := search.ValidateOwner(owner); err != nil {
 		return nil, err
 	}
@@ -197,7 +198,7 @@ func (f *Fake) DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, error
 }
 
 // DeleteOwner removes owner and their documents.
-func (f *Fake) DeleteOwner(ctx context.Context, owner int64) error {
+func (f *Fake) DeleteOwner(ctx context.Context, owner memberid.ID) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
@@ -235,7 +236,7 @@ func clone(document search.Document) search.Document {
 
 // find returns the index of owner's document with id, or -1: two members'
 // documents never replace each other, as their indexes are apart.
-func (f *Fake) find(owner int64, id uuid.UUID) int {
+func (f *Fake) find(owner memberid.ID, id uuid.UUID) int {
 	return slices.IndexFunc(f.documents, func(d search.Document) bool {
 		return d.OwnerUserID == owner && d.ID == id
 	})
@@ -244,7 +245,7 @@ func (f *Fake) find(owner int64, id uuid.UUID) int {
 // matchesFilters reports whether document is owner's, in one of query's
 // accounts when it names any, in one of its scopes when it names any, and
 // passes its sender, date, and attachment filters.
-func matchesFilters(document search.Document, owner int64, query search.Query) bool {
+func matchesFilters(document search.Document, owner memberid.ID, query search.Query) bool {
 	if document.OwnerUserID != owner {
 		return false
 	}

@@ -12,14 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
-// Members and accounts in the contract's documents.
+// Members in the contract's documents.
+var asha, budi = memberid.From(1), memberid.From(2)
+
+// Accounts of the members in the contract's documents.
 const (
-	asha        int64 = 1
 	ashaWork    int64 = 11
 	ashaHome    int64 = 12
-	budi        int64 = 2
 	budiAccount int64 = 21
 )
 
@@ -67,14 +69,15 @@ func RunContract(t *testing.T, open func(t *testing.T) search.Index) {
 		// Two IDs a 64-bit float, which JSON numbers often become, cannot
 		// tell apart: 2^53 and 2^53 + 1.
 		const first, second int64 = 1 << 53, 1<<53 + 1
-		mine := document(first, first, "invoice")
-		theirs := document(second, second, "invoice")
+		member, other := memberid.From(first), memberid.From(second)
+		mine := document(member, first, "invoice")
+		theirs := document(other, second, "invoice")
 		index := open(t)
 		upsert(t, index, mine, theirs)
 
-		found := find(t, index, first, query("invoice"))
-		require.NoError(t, index.DeleteAccount(t.Context(), second, second))
-		kept := find(t, index, first, query("invoice"))
+		found := find(t, index, member, query("invoice"))
+		require.NoError(t, index.DeleteAccount(t.Context(), other, second))
+		kept := find(t, index, member, query("invoice"))
 
 		assert.Equal(t, foundIDs{IDs: []uuid.UUID{mine.ID}, Total: 1}, found)
 		assert.Equal(t, foundIDs{IDs: []uuid.UUID{mine.ID}, Total: 1}, kept)
@@ -655,14 +658,14 @@ func RunContract(t *testing.T, open func(t *testing.T) search.Index) {
 		index := open(t)
 		ids := []uuid.UUID{uuid.New()}
 
-		_, noOwner := index.Search(t.Context(), 0, query("invoice"))
+		_, noOwner := index.Search(t.Context(), memberid.ID{}, query("invoice"))
 		_, noPage := index.Search(t.Context(), asha, search.Query{Text: "invoice", PageSize: 20})
 		_, noSize := index.Search(t.Context(), asha, search.Query{Text: "invoice", Page: 1})
-		noDeleteOwner := index.Delete(t.Context(), 0, ids)
-		noAccountOwner := index.DeleteAccount(t.Context(), 0, ashaWork)
-		_, noListOwner := index.DocumentIDs(t.Context(), 0)
-		noRemovedOwner := index.DeleteOwner(t.Context(), 0)
-		unowned := document(0, ashaWork, "invoice")
+		noDeleteOwner := index.Delete(t.Context(), memberid.ID{}, ids)
+		noAccountOwner := index.DeleteAccount(t.Context(), memberid.ID{}, ashaWork)
+		_, noListOwner := index.DocumentIDs(t.Context(), memberid.ID{})
+		noRemovedOwner := index.DeleteOwner(t.Context(), memberid.ID{})
+		unowned := document(memberid.ID{}, ashaWork, "invoice")
 		noUpsertOwner := index.Upsert(t.Context(), []search.Document{document(asha, ashaWork, "invoice"), unowned})
 		stored := find(t, index, asha, query("invoice"))
 
@@ -700,8 +703,8 @@ func RunContract(t *testing.T, open func(t *testing.T) search.Index) {
 		left, err := index.Owners(t.Context())
 		require.NoError(t, err)
 
-		assert.ElementsMatch(t, []int64{asha, budi}, kept)
-		assert.Equal(t, []int64{budi}, left)
+		assert.ElementsMatch(t, []memberid.ID{asha, budi}, kept)
+		assert.Equal(t, []memberid.ID{budi}, left)
 	})
 
 	t.Run("delete owner", func(t *testing.T) {
@@ -731,7 +734,7 @@ func RunContract(t *testing.T, open func(t *testing.T) search.Index) {
 		ids, err := index.DocumentIDs(t.Context(), asha)
 		require.NoError(t, err)
 		// A member nothing was ever written for.
-		none, err := index.DocumentIDs(t.Context(), 3)
+		none, err := index.DocumentIDs(t.Context(), memberid.From(3))
 		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []uuid.UUID{first.ID, second.ID}, ids)
@@ -752,7 +755,7 @@ func RunContract(t *testing.T, open func(t *testing.T) search.Index) {
 
 // document returns a message of owner's in account with subject, a new ID,
 // and a thread of its own, received at a fixed time.
-func document(owner, account int64, subject string) search.Document {
+func document(owner memberid.ID, account int64, subject string) search.Document {
 	id := uuid.New()
 	return search.Document{
 		ID:                 id,
@@ -792,7 +795,7 @@ type foundIDs struct {
 
 // find searches index as owner, failing the test on an error, and returns
 // the IDs it found.
-func find(t *testing.T, index search.Index, owner int64, q search.Query) foundIDs {
+func find(t *testing.T, index search.Index, owner memberid.ID, q search.Query) foundIDs {
 	t.Helper()
 	result := hits(t, index, owner, q)
 	out := foundIDs{IDs: []uuid.UUID{}, Total: result.Total}
@@ -803,7 +806,7 @@ func find(t *testing.T, index search.Index, owner int64, q search.Query) foundID
 }
 
 // hits searches index as owner, failing the test on an error.
-func hits(t *testing.T, index search.Index, owner int64, q search.Query) search.Result {
+func hits(t *testing.T, index search.Index, owner memberid.ID, q search.Query) search.Result {
 	t.Helper()
 	result, err := index.Search(t.Context(), owner, q)
 	require.NoError(t, err)

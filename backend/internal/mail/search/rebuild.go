@@ -1,28 +1,19 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"uuid"
+
+	"amplop/internal/util/memberid"
 )
-
-// RebuildStorage reads what a rebuild compares members' indexes with.
-type RebuildStorage interface {
-	// UserIDs returns the ID of every member, with mail or not.
-	UserIDs(ctx context.Context) ([]int64, error)
-
-	// UserExists reports whether member owner exists.
-	UserExists(ctx context.Context, owner int64) (bool, error)
-
-	// MessageIDs returns the IDs of all of owner's messages, in any order.
-	MessageIDs(ctx context.Context, owner int64) ([]uuid.UUID, error)
-}
 
 // indexing makes owner's messages with ids in the index what storage holds
 // now, e.g. [Indexer.Index].
 type indexing interface {
-	Index(ctx context.Context, owner int64, ids []uuid.UUID) error
+	Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error
 }
 
 // Rebuild brings members' indexes back to what storage holds after the
@@ -58,7 +49,7 @@ type Rebuilt struct {
 // Owners returns, sorted, every owner a rebuild covers: each member
 // storage has, with mail or not, and each owner the index keeps documents
 // for, e.g. a member a restored database no longer has.
-func (r *Rebuild) Owners(ctx context.Context) ([]int64, error) {
+func (r *Rebuild) Owners(ctx context.Context) ([]memberid.ID, error) {
 	members, err := r.storage.UserIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
@@ -72,9 +63,9 @@ func (r *Rebuild) Owners(ctx context.Context) ([]int64, error) {
 
 // ownersOf returns whom a rebuild covers, sorted and each once: the members
 // and the owners the index keeps documents for.
-func ownersOf(members, indexed []int64) []int64 {
+func ownersOf(members, indexed []memberid.ID) []memberid.ID {
 	owners := slices.Concat(members, indexed)
-	slices.Sort(owners)
+	slices.SortFunc(owners, func(a, b memberid.ID) int { return cmp.Compare(a.Int64(), b.Int64()) })
 	return slices.Compact(owners)
 }
 
@@ -89,7 +80,7 @@ func ownersOf(members, indexed []int64) []int64 {
 // no other write to owner's index while it runs, as the search queue runs one
 // of owner's runs at a time: it lists the index's documents page by page, and
 // writes what it read earlier.
-func (r *Rebuild) Owner(ctx context.Context, owner int64) (Rebuilt, error) {
+func (r *Rebuild) Owner(ctx context.Context, owner memberid.ID) (Rebuilt, error) {
 	if err := ValidateOwner(owner); err != nil {
 		return Rebuilt{}, err
 	}
@@ -147,7 +138,7 @@ func leftovers(indexed, written []uuid.UUID) []uuid.UUID {
 }
 
 // write indexes owner's messages with ids, [BatchSize] at a time.
-func (r *Rebuild) write(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (r *Rebuild) write(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	for batch := range slices.Chunk(ids, BatchSize) {
 		if err := r.indexer.Index(ctx, owner, batch); err != nil {
 			return err

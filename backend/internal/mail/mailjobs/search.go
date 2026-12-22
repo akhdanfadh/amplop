@@ -13,6 +13,7 @@ import (
 
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // The search index's workflows' names in DBOS's tables, where enqueued
@@ -50,14 +51,14 @@ type SearchAccountRemovalInput struct {
 // searchIndex keeps members' search indexes in step with their mail,
 // e.g. [search.Indexer].
 type searchIndex interface {
-	Index(ctx context.Context, owner int64, ids []uuid.UUID) error
-	RemoveAccount(ctx context.Context, owner, accountID int64) error
+	Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error
+	RemoveAccount(ctx context.Context, owner memberid.ID, accountID int64) error
 }
 
 // searchPartition returns the partition of [searchQueue] that owner's runs
 // share, so they run one at a time.
-func searchPartition(owner int64) string {
-	return strconv.FormatInt(owner, 10)
+func searchPartition(owner memberid.ID) string {
+	return strconv.FormatInt(owner.Int64(), 10)
 }
 
 // registerSearch registers the workflows that write to index, or nothing
@@ -90,7 +91,7 @@ func runSearchIndexing(ctx dbos.Context, index searchIndex, input SearchIndexing
 		// Indexing is repeat-safe: it writes what PostgreSQL holds when it
 		// runs, so a repeat writes the same or newer.
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-			return struct{}{}, index.Index(stepCtx, input.OwnerUserID, batch)
+			return struct{}{}, index.Index(stepCtx, memberid.From(input.OwnerUserID), batch)
 		}, append(retries.Options(), dbos.WithStepName(indexMessagesStep))...)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -110,7 +111,7 @@ func runSearchAccountRemoval(ctx dbos.Context, index searchIndex, input SearchAc
 	// Removing is repeat-safe: an account with no documents left removes
 	// nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
-		return struct{}{}, index.RemoveAccount(stepCtx, input.OwnerUserID, input.AccountID)
+		return struct{}{}, index.RemoveAccount(stepCtx, memberid.From(input.OwnerUserID), input.AccountID)
 	}, append(retries.Options(), dbos.WithStepName(removeAccountStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search account removal failed", "user_id", input.OwnerUserID, "account_id", input.AccountID, "err", err)
@@ -162,8 +163,8 @@ type SearchRebuildOutput struct {
 // searchRebuild rebuilds members' search indexes from what storage holds,
 // e.g. [search.Rebuild].
 type searchRebuild interface {
-	Owners(ctx context.Context) ([]int64, error)
-	Owner(ctx context.Context, owner int64) (search.Rebuilt, error)
+	Owners(ctx context.Context) ([]memberid.ID, error)
+	Owner(ctx context.Context, owner memberid.ID) (search.Rebuilt, error)
 }
 
 // registerSearchRebuild registers the workflows that rebuild members'
@@ -212,7 +213,16 @@ func registerSearchRebuild(w *dbosutil.Worker, rebuild searchRebuild, retries db
 func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.Retries, logger *slog.Logger) (SearchRebuildOutput, error) {
 	// 1. List the owners once: a resumed run keeps what it listed.
 	owners, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
-		return rebuild.Owners(stepCtx)
+		ids, err := rebuild.Owners(stepCtx)
+		if err != nil {
+			return nil, err
+		}
+		// Numbers, as DBOS saves them: an ID refuses JSON.
+		saved := make([]int64, len(ids))
+		for n, id := range ids {
+			saved[n] = id.Int64()
+		}
+		return saved, nil
 	}, append(retries.Options(), dbos.WithStepName(listOwnersStep))...)
 	if err != nil {
 		return SearchRebuildOutput{}, err
@@ -223,7 +233,7 @@ func runSearchRebuild(ctx dbos.Context, rebuild searchRebuild, retries dbosutil.
 	handles := make([]dbos.WorkflowHandle[search.Rebuilt], len(owners))
 	for n, owner := range owners {
 		handles[n], err = dbos.Enqueue[search.Rebuilt](ctx, searchQueue, searchMemberRebuildWorkflow, searchMemberRebuildInput{OwnerUserID: owner},
-			dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)),
+			dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))),
 		)
 		if err != nil {
 			return SearchRebuildOutput{}, err
@@ -273,7 +283,7 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 	// so: an index replaced after it needs a new rebuild, which upgrade.sh
 	// and the restore steps run.
 	rebuilt, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (search.Rebuilt, error) {
-		return rebuild.Owner(stepCtx, input.OwnerUserID)
+		return rebuild.Owner(stepCtx, memberid.From(input.OwnerUserID))
 	}, append(retries.Options(), dbos.WithStepName(rebuildMemberStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "search member rebuild failed", "user_id", input.OwnerUserID, "err", err)
@@ -286,8 +296,8 @@ func runSearchMemberRebuild(ctx dbos.Context, rebuild searchRebuild, input searc
 // partition, so it commits or rolls back with tx. Cancelling ctx stops its
 // statements. It returns DBOS's error, after which tx is aborted and must
 // roll back.
-func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error {
-	input := SearchIndexingInput{OwnerUserID: owner, MessageIDs: ids}
+func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error {
+	input := SearchIndexingInput{OwnerUserID: owner.Int64(), MessageIDs: ids}
 	_, err := dbos.Enqueue[int](c.client.DBOS(), searchQueue, searchIndexingWorkflow, input,
 		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err
@@ -298,8 +308,8 @@ func (c *Client) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int
 // owner's partition, so it commits or rolls back with tx. Cancelling ctx
 // stops its statements. It returns DBOS's error, after which tx is aborted
 // and must roll back.
-func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error {
-	input := SearchAccountRemovalInput{OwnerUserID: owner, AccountID: accountID}
+func (c *Client) EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner memberid.ID, accountID int64) error {
+	input := SearchAccountRemovalInput{OwnerUserID: owner.Int64(), AccountID: accountID}
 	_, err := dbos.Enqueue[struct{}](c.client.DBOS(), searchQueue, searchAccountRemovalWorkflow, input,
 		append(dbosutil.InTx(ctx, tx), dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))...)
 	return err

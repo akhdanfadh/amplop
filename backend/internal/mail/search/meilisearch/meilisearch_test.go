@@ -14,13 +14,14 @@ import (
 
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/searchtest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
-const (
-	owner   int64 = 1
-	account int64 = 11
-)
+// A member, and an account of theirs.
+var owner = memberid.From(1)
+
+const account int64 = 11
 
 func TestContract(t *testing.T) {
 	searchtest.RunContract(t, func(t *testing.T) search.Index { return newIndex(t) })

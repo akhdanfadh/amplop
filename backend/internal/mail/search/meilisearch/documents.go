@@ -7,6 +7,7 @@ import (
 	meili "github.com/meilisearch/meilisearch-go"
 
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // document is a [search.Document] as Meilisearch stores it.
@@ -48,15 +49,15 @@ func (i *Index) Upsert(ctx context.Context, documents []search.Document) error {
 	if err := search.ValidateDocuments(documents); err != nil {
 		return err
 	}
-	var owners []int64
-	rows := map[int64][]document{}
+	var owners []memberid.ID
+	rows := map[memberid.ID][]document{}
 	for _, d := range documents {
 		if _, ok := rows[d.OwnerUserID]; !ok {
 			owners = append(owners, d.OwnerUserID)
 		}
 		rows[d.OwnerUserID] = append(rows[d.OwnerUserID], document{
 			ID:                     d.ID.String(),
-			OwnerUserID:            decimal(d.OwnerUserID),
+			OwnerUserID:            decimal(d.OwnerUserID.Int64()),
 			ConnectedAccountID:     decimal(d.ConnectedAccountID),
 			InternalDate:           d.InternalDate.UnixMilli(),
 			Subject:                d.Subject,
@@ -133,7 +134,7 @@ func (i *Index) upsert(ctx context.Context, uid string, rows []document) error {
 // Delete removes owner's documents with these message IDs and waits until
 // Meilisearch has applied it. It returns [search.ErrNoOwner] before
 // deleting.
-func (i *Index) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (i *Index) Delete(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
@@ -151,14 +152,14 @@ func (i *Index) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error 
 // DeleteAccount removes every document of owner's connected account and
 // waits until Meilisearch has applied it. It returns [search.ErrNoOwner]
 // before deleting.
-func (i *Index) DeleteAccount(ctx context.Context, owner, accountID int64) error {
+func (i *Index) DeleteAccount(ctx context.Context, owner memberid.ID, accountID int64) error {
 	if err := search.ValidateOwner(owner); err != nil {
 		return err
 	}
 	// The owner, as in every search, in case a document reached the wrong
 	// index.
 	filter := []string{
-		fieldOwner + " = " + quote(decimal(owner)),
+		fieldOwner + " = " + quote(decimal(owner.Int64())),
 		fieldAccount + " = " + quote(decimal(accountID)),
 	}
 	task, err := i.client.Index(i.uid(owner)).DeleteDocumentsByFilter(ctx, filter, nil)

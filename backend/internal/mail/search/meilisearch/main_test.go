@@ -23,6 +23,7 @@ import (
 
 	"amplop/internal/mail/search"
 	"amplop/internal/testkit/deployimage"
+	"amplop/internal/util/memberid"
 )
 
 // Where the package's Meilisearch answers, and its master key.
@@ -74,13 +75,13 @@ func newPrefix() string {
 
 // member returns the client for owner's Meilisearch index, to read or
 // write it around [Index].
-func member(index *Index, owner int64) meili.IndexManager {
+func member(index *Index, owner memberid.ID) meili.IndexManager {
 	return index.client.Index(index.uid(owner))
 }
 
 // seed adds documents to owner's Meilisearch index around [Index], which
 // creates the index bare if it is missing, failing the test on an error.
-func seed(t *testing.T, index *Index, owner int64, documents ...map[string]any) {
+func seed(t *testing.T, index *Index, owner memberid.ID, documents ...map[string]any) {
 	t.Helper()
 	key := fieldID
 	task, err := member(index, owner).AddDocuments(t.Context(), documents, &meili.DocumentOptions{PrimaryKey: &key})
@@ -146,7 +147,7 @@ func scripted(answers *script) *Index {
 }
 
 // assertSettings checks that owner's index has the expected settings.
-func assertSettings(t *testing.T, index *Index, owner int64) {
+func assertSettings(t *testing.T, index *Index, owner memberid.ID) {
 	t.Helper()
 	settings, err := member(index, owner).GetSettings(t.Context())
 	require.NoError(t, err)

@@ -6,16 +6,18 @@ import (
 	"time"
 
 	"uuid"
+
+	"amplop/internal/util/memberid"
 )
 
 // Document is one message as the index holds it: the text a search matches
 // and the facts it filters on.
 type Document struct {
-	ID                 uuid.UUID // the message
-	OwnerUserID        int64     // the member whose mail it is
-	ConnectedAccountID int64     // the account it synchronized from
-	ThreadID           string    // the provider's thread; with the account, the message's conversation
-	InternalDate       time.Time // when the provider received it
+	ID                 uuid.UUID   // the message
+	OwnerUserID        memberid.ID // the member whose mail it is
+	ConnectedAccountID int64       // the account it synchronized from
+	ThreadID           string      // the provider's thread; with the account, the message's conversation
+	InternalDate       time.Time   // when the provider received it
 	Subject            string
 	From               string   // name and address, e.g. "Asha K <asha.k@example.net>"
 	To                 []string // each name and address
@@ -150,11 +152,11 @@ type Index interface {
 	// Delete removes owner's documents with these message IDs; an ID owner
 	// has no document for is not an error. It returns [ErrNoOwner], from
 	// [ValidateOwner], before deleting.
-	Delete(ctx context.Context, owner int64, ids []uuid.UUID) error
+	Delete(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error
 
 	// DeleteAccount removes every document of owner's connected account. It
 	// returns [ErrNoOwner], from [ValidateOwner], before deleting.
-	DeleteAccount(ctx context.Context, owner, accountID int64) error
+	DeleteAccount(ctx context.Context, owner memberid.ID, accountID int64) error
 
 	// Search returns one page of owner's messages that match every word of
 	// query and all of its filters, and never another member's, even for
@@ -164,30 +166,30 @@ type Index interface {
 	// returns [ErrNoOwner], [ErrBadPage], or [ErrBadRange], from
 	// [ValidateQuery], before searching, and an error wrapping
 	// [ErrUnavailable] when the index does not answer.
-	Search(ctx context.Context, owner int64, query Query) (Result, error)
+	Search(ctx context.Context, owner memberid.ID, query Query) (Result, error)
 
 	// Owners returns, in no set order, every owner the index keeps
 	// documents for: each owner written to since [Index.DeleteOwner] last
 	// removed them, even one whose documents were all deleted since.
-	Owners(ctx context.Context) ([]int64, error)
+	Owners(ctx context.Context) ([]memberid.ID, error)
 
 	// DocumentIDs returns the message IDs of all of owner's documents, in
 	// no set order, and none for an owner the index keeps nothing for. It
 	// returns [ErrNoOwner], from [ValidateOwner], before reading.
-	DocumentIDs(ctx context.Context, owner int64) ([]uuid.UUID, error)
+	DocumentIDs(ctx context.Context, owner memberid.ID) ([]uuid.UUID, error)
 
 	// DeleteOwner removes owner and all of their documents, so
 	// [Index.Owners] no longer returns them; an owner the index keeps
 	// nothing for is not an error. It returns [ErrNoOwner], from
 	// [ValidateOwner], before deleting.
-	DeleteOwner(ctx context.Context, owner int64) error
+	DeleteOwner(ctx context.Context, owner memberid.ID) error
 }
 
 // ValidateOwner holds an owner to the rule every [Index] checks before it
 // uses one. It returns [ErrNoOwner] when owner is not a user ID.
-func ValidateOwner(owner int64) error {
+func ValidateOwner(owner memberid.ID) error {
 	// User IDs start at 1 (an identity column), so 0 is an owner left unset.
-	if owner < 1 {
+	if owner.Int64() < 1 {
 		return ErrNoOwner
 	}
 	return nil
@@ -209,7 +211,7 @@ func ValidateDocuments(documents []Document) error {
 // runs one. It returns [ErrNoOwner] from [ValidateOwner], [ErrBadPage]
 // when the page or the page size is below 1, and [ErrBadRange] when
 // [Query.Since] is not before [Query.Before], a range nothing is in.
-func ValidateQuery(owner int64, query Query) error {
+func ValidateQuery(owner memberid.ID, query Query) error {
 	if err := ValidateOwner(owner); err != nil {
 		return err
 	}

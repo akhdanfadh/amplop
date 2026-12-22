@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"amplop/internal/util/memberid"
 )
 
 // DB stores the mail area's data in PostgreSQL. Each feature adds its
@@ -53,9 +55,9 @@ type Jobs interface {
 	// EnqueueSearchIndexing saves, in tx, the workflow that makes member
 	// owner's messages with ids in the search index what PostgreSQL holds
 	// when it runs.
-	EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner int64, ids []uuid.UUID) error
+	EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner memberid.ID, ids []uuid.UUID) error
 
 	// EnqueueSearchAccountRemoval saves, in tx, the workflow that removes
 	// member owner's disconnected account accountID from the search index.
-	EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner, accountID int64) error
+	EnqueueSearchAccountRemoval(ctx context.Context, tx pgx.Tx, owner memberid.ID, accountID int64) error
 }

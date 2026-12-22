@@ -16,6 +16,7 @@ import (
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/searchtest"
+	"amplop/internal/util/memberid"
 )
 
 // stored is a message storage holds: the message, the mailboxes it is in
@@ -29,33 +30,33 @@ type stored struct {
 // searchMemory is what a search reads, in memory: members' accounts,
 // mailboxes, and messages.
 type searchMemory struct {
-	accounts map[int64]int64 // each account's member
+	accounts map[int64]memberid.ID // each account's member
 	roles    map[uuid.UUID]mailsync.Role
-	owners   map[uuid.UUID]int64 // each mailbox's member
-	labels   map[uuid.UUID]bool  // the members' own mailboxes with no role
-	messages map[int64][]stored  // each member's messages
-	fail     error               // returned by every read when set
-	reads    int                 // how often messages were read
+	owners   map[uuid.UUID]memberid.ID // each mailbox's member
+	labels   map[uuid.UUID]bool        // the members' own mailboxes with no role
+	messages map[memberid.ID][]stored  // each member's messages
+	fail     error                     // returned by every read when set
+	reads    int                       // how often messages were read
 }
 
 func newSearchMemory() *searchMemory {
 	return &searchMemory{
-		accounts: map[int64]int64{ashaWork: asha, ashaHome: asha, budiWork: budi},
+		accounts: map[int64]memberid.ID{ashaWork: asha, ashaHome: asha, budiWork: budi},
 		roles:    map[uuid.UUID]mailsync.Role{},
-		owners:   map[uuid.UUID]int64{},
+		owners:   map[uuid.UUID]memberid.ID{},
 		labels:   map[uuid.UUID]bool{},
-		messages: map[int64][]stored{},
+		messages: map[memberid.ID][]stored{},
 	}
 }
 
-func (m *searchMemory) OwnsAccount(_ context.Context, owner, accountID int64) (bool, error) {
+func (m *searchMemory) OwnsAccount(_ context.Context, owner memberid.ID, accountID int64) (bool, error) {
 	if m.fail != nil {
 		return false, m.fail
 	}
 	return m.accounts[accountID] == owner, nil
 }
 
-func (m *searchMemory) RoleMailboxes(_ context.Context, owner int64) (map[mailsync.Role][]uuid.UUID, error) {
+func (m *searchMemory) RoleMailboxes(_ context.Context, owner memberid.ID) (map[mailsync.Role][]uuid.UUID, error) {
 	if m.fail != nil {
 		return nil, m.fail
 	}
@@ -68,7 +69,7 @@ func (m *searchMemory) RoleMailboxes(_ context.Context, owner int64) (map[mailsy
 	return out, nil
 }
 
-func (m *searchMemory) LabelIDs(_ context.Context, owner int64, ids []uuid.UUID) ([]uuid.UUID, error) {
+func (m *searchMemory) LabelIDs(_ context.Context, owner memberid.ID, ids []uuid.UUID) ([]uuid.UUID, error) {
 	if m.fail != nil {
 		return nil, m.fail
 	}
@@ -81,7 +82,7 @@ func (m *searchMemory) LabelIDs(_ context.Context, owner int64, ids []uuid.UUID)
 	return out, nil
 }
 
-func (m *searchMemory) FoundMessages(_ context.Context, owner int64, ids []uuid.UUID) ([]search.Stored, error) {
+func (m *searchMemory) FoundMessages(_ context.Context, owner memberid.ID, ids []uuid.UUID) ([]search.Stored, error) {
 	if m.fail != nil {
 		return nil, m.fail
 	}
@@ -102,14 +103,14 @@ func (m *searchMemory) FoundMessages(_ context.Context, owner int64, ids []uuid.
 }
 
 // mailbox adds owner's mailbox with role and returns its ID.
-func (m *searchMemory) mailbox(owner int64, role mailsync.Role) uuid.UUID {
+func (m *searchMemory) mailbox(owner memberid.ID, role mailsync.Role) uuid.UUID {
 	id := uuid.New()
 	m.roles[id], m.owners[id] = role, owner
 	return id
 }
 
 // label adds owner's own mailbox with no role and returns its ID.
-func (m *searchMemory) label(owner int64) uuid.UUID {
+func (m *searchMemory) label(owner memberid.ID) uuid.UUID {
 	id := m.mailbox(owner, mailsync.RoleNone)
 	m.labels[id] = true
 	return id
@@ -170,7 +171,7 @@ func newSearchStack() searchStack {
 // mailboxes, alone in its conversation, and indexes it so. Its
 // conversation is in the message's mailboxes, or for a message in Spam or
 // Trash only there; a draft has none.
-func (s searchStack) add(t *testing.T, owner, account int64, subject, body string, mailboxes ...uuid.UUID) stored {
+func (s searchStack) add(t *testing.T, owner memberid.ID, account int64, subject, body string, mailboxes ...uuid.UUID) stored {
 	t.Helper()
 	m := search.Message{
 		ID:        uuid.New(),
@@ -197,7 +198,7 @@ func (s searchStack) add(t *testing.T, owner, account int64, subject, body strin
 
 // place moves m's conversation, owner's, to p, e.g. as a reply in the
 // thread does, in storage and in the index.
-func (s searchStack) place(t *testing.T, owner int64, m stored, p placement) stored {
+func (s searchStack) place(t *testing.T, owner memberid.ID, m stored, p placement) stored {
 	t.Helper()
 	c := s.memory.conversationIn(m.message.AccountID, p)
 	c.ID = m.conversation.ID
@@ -215,7 +216,7 @@ func (s searchStack) place(t *testing.T, owner int64, m stored, p placement) sto
 
 // reindex indexes owner's message m with body, with its conversation's
 // places.
-func (s searchStack) reindex(t *testing.T, owner int64, m stored, body string) {
+func (s searchStack) reindex(t *testing.T, owner memberid.ID, m stored, body string) {
 	t.Helper()
 	document := search.Document{
 		ID:                 m.message.ID,
@@ -490,8 +491,8 @@ func TestSearchAccount(t *testing.T) {
 	_, missingErr := s.searcher.Search(t.Context(), asha, missing)
 
 	assert.Equal(t, []uuid.UUID{work.message.ID}, ids(page))
-	require.ErrorIs(t, foreignErr, search.ErrAccountNotFound)
-	require.ErrorIs(t, missingErr, search.ErrAccountNotFound)
+	require.ErrorIs(t, foreignErr, conversation.ErrAccountNotFound)
+	require.ErrorIs(t, missingErr, conversation.ErrAccountNotFound)
 }
 
 // Matches on a subject the index holds differently from storage are left
@@ -597,7 +598,7 @@ func TestSearchRefused(t *testing.T) {
 	s.memory.fail = errors.New("must not be read")
 	at := time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC)
 
-	_, noOwner := s.searcher.Search(t.Context(), 0, request("invoice"))
+	_, noOwner := s.searcher.Search(t.Context(), memberid.ID{}, request("invoice"))
 	_, noPage := s.searcher.Search(t.Context(), asha, search.Request{Text: "invoice", Limit: 20})
 	swapped := request("invoice")
 	swapped.Since, swapped.Before = at, at

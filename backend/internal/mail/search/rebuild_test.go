@@ -11,6 +11,7 @@ import (
 
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/searchtest"
+	"amplop/internal/util/memberid"
 )
 
 // rebuildStack is a rebuild with its fakes, and the indexer it writes
@@ -101,10 +102,10 @@ func TestRebuildForeignDocument(t *testing.T) {
 func TestRebuildRemovedMember(t *testing.T) {
 	s := newRebuildStack()
 	require.NoError(t, s.index.Upsert(t.Context(), []search.Document{
-		{ID: uuid.New(), OwnerUserID: 9, ConnectedAccountID: 91, Subject: "Invoice"},
+		{ID: uuid.New(), OwnerUserID: memberid.From(9), ConnectedAccountID: 91, Subject: "Invoice"},
 	}))
 
-	rebuilt, err := s.rebuild.Owner(t.Context(), 9)
+	rebuilt, err := s.rebuild.Owner(t.Context(), memberid.From(9))
 	require.NoError(t, err)
 	owners, err := s.index.Owners(t.Context())
 	require.NoError(t, err)
@@ -135,7 +136,7 @@ type countingIndexer struct {
 	failAt  int
 }
 
-func (c *countingIndexer) Index(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (c *countingIndexer) Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	c.batches = append(c.batches, len(ids))
 	if len(c.batches) == c.failAt {
 		return errors.New("index down")
@@ -215,7 +216,7 @@ func TestRebuildNoOwner(t *testing.T) {
 	s := newRebuildStack()
 	s.memory.fail = errors.New("must not be read")
 
-	_, err := s.rebuild.Owner(t.Context(), 0)
+	_, err := s.rebuild.Owner(t.Context(), memberid.ID{})
 
 	require.ErrorIs(t, err, search.ErrNoOwner)
 }
@@ -228,11 +229,11 @@ func TestRebuildOwners(t *testing.T) {
 	s.memory.users[budi] = true
 	require.NoError(t, s.index.Upsert(t.Context(), []search.Document{
 		{ID: uuid.New(), OwnerUserID: asha, ConnectedAccountID: ashaWork},
-		{ID: uuid.New(), OwnerUserID: 9, ConnectedAccountID: 91},
+		{ID: uuid.New(), OwnerUserID: memberid.From(9), ConnectedAccountID: 91},
 	}))
 
 	owners, err := s.rebuild.Owners(t.Context())
 
 	require.NoError(t, err)
-	assert.Equal(t, []int64{asha, budi, 9}, owners)
+	assert.Equal(t, []memberid.ID{asha, budi, memberid.From(9)}, owners)
 }

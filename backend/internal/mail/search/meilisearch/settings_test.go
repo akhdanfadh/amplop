@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"amplop/internal/util/memberid"
 )
 
 // [Index.Prepare] applies the index's settings to a member's index that lacks
@@ -27,7 +29,7 @@ func TestPrepare(t *testing.T) {
 func TestPrepareEveryMember(t *testing.T) {
 	index := newIndex(t)
 	index.listLimit = 2
-	owners := []int64{1, 2, 3}
+	owners := []memberid.ID{memberid.From(1), memberid.From(2), memberid.From(3)}
 	for _, o := range owners {
 		seed(t, index, o, map[string]any{"id": "m1"})
 	}

@@ -5,18 +5,28 @@ import (
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
+
+	"amplop/internal/util/memberid"
 )
 
 // A rebuild covers every member and every owner the index keeps documents
 // for, in order, each once.
 func TestOwnersOf(t *testing.T) {
+	ids := func(numbers ...int64) []memberid.ID {
+		out := make([]memberid.ID, len(numbers))
+		for n, number := range numbers {
+			out[n] = memberid.From(number)
+		}
+		return out
+	}
+
 	for _, c := range []struct {
 		name                   string
-		members, indexed, want []int64
+		members, indexed, want []memberid.ID
 	}{
 		{"no members and no index", nil, nil, nil},
-		{"members alone are sorted", []int64{3, 1, 2}, nil, []int64{1, 2, 3}},
-		{"an owner in both is covered once", []int64{2, 1}, []int64{9, 2}, []int64{1, 2, 9}},
+		{"members alone are sorted", ids(3, 1, 2), nil, ids(1, 2, 3)},
+		{"an owner in both is covered once", ids(2, 1), ids(9, 2), ids(1, 2, 9)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// When the two lists become one.

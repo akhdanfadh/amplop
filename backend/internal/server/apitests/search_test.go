@@ -23,6 +23,7 @@ import (
 	"amplop/internal/mail/search"
 	"amplop/internal/mail/search/meilisearch"
 	"amplop/internal/server/servertest"
+	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
 
@@ -218,7 +219,7 @@ func TestSearchConversations(t *testing.T) {
 	t.Run("a view with no mailbox", func(t *testing.T) {
 		admin := deployment.Admin(t)
 		require.NoError(t, searchIndex(api).Upsert(t.Context(), []search.Document{
-			{ID: uuid.New(), OwnerUserID: memberID(t, deployment, servertest.AdminEmail), Subject: "Invoice"},
+			{ID: uuid.New(), OwnerUserID: memberid.From(memberID(t, deployment, servertest.AdminEmail)), Subject: "Invoice"},
 		}))
 		require.Equal(t, 1, searchFor(t, api, admin, "q=invoice").Total)
 
@@ -488,8 +489,8 @@ func TestSearchRebuild(t *testing.T) {
 	require.NoError(t, err)
 	deployment.WaitForJobs(t)
 	index := searchIndex(api)
-	formerID := memberID(t, deployment, "former@example.com")
-	alexID, blairID := memberID(t, deployment, servertest.MemberEmail), memberID(t, deployment, servertest.AdminEmail)
+	formerID := memberid.From(memberID(t, deployment, "former@example.com"))
+	alexID, blairID := memberid.From(memberID(t, deployment, servertest.MemberEmail)), memberid.From(memberID(t, deployment, servertest.AdminEmail))
 	ids := messageIDs(t, deployment, account)
 	one, two := uuid.MustParse(ids["m1"]), uuid.MustParse(ids["m2"])
 	three := uuid.MustParse(messageIDs(t, deployment, listAccounts(t, api, admin)[0].ID)["m3"])
@@ -498,12 +499,11 @@ func TestSearchRebuild(t *testing.T) {
 	// holds one of no message and one of the other member's; the other
 	// member's is gone; a member without mail has a document left, e.g. of an
 	// account whose removal gave up; and an owner who is no member has one.
-	const stranger = 987654
 	require.NoError(t, index.Upsert(t.Context(), []search.Document{
 		{ID: uuid.New(), OwnerUserID: alexID, ConnectedAccountID: account, Subject: "Ghost"},
 		{ID: three, OwnerUserID: alexID, ConnectedAccountID: account, Subject: "Three plumword"},
 		{ID: uuid.New(), OwnerUserID: formerID, Subject: "Former"},
-		{ID: uuid.New(), OwnerUserID: stranger, Subject: "Stranger"},
+		{ID: uuid.New(), OwnerUserID: memberid.From(987654), Subject: "Stranger"},
 	}))
 	require.NoError(t, index.Delete(t.Context(), alexID, []uuid.UUID{two}))
 	require.NoError(t, index.DeleteOwner(t.Context(), blairID))
@@ -518,14 +518,14 @@ func TestSearchRebuild(t *testing.T) {
 	// Then each member's index holds their messages, so the one left without
 	// mail is empty, the stranger's is gone, and the member without mail or
 	// index got none.
-	documents := func(owner int64) []uuid.UUID {
+	documents := func(owner memberid.ID) []uuid.UUID {
 		listed, err := index.DocumentIDs(t.Context(), owner)
 		require.NoError(t, err)
 		return listed
 	}
 	owners, err := index.Owners(t.Context())
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []int64{alexID, blairID, formerID}, owners)
+	assert.ElementsMatch(t, []memberid.ID{alexID, blairID, formerID}, owners)
 	assert.ElementsMatch(t, []uuid.UUID{one, two}, documents(alexID))
 	assert.Equal(t, []uuid.UUID{three}, documents(blairID))
 	assert.Empty(t, documents(formerID))

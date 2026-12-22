@@ -17,11 +17,12 @@ import (
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // searchService searches members' mail, e.g. [search.Searcher].
 type searchService interface {
-	Search(ctx context.Context, owner int64, request search.Request) (search.Page, error)
+	Search(ctx context.Context, owner memberid.ID, request search.Request) (search.Page, error)
 }
 
 type searchHandler struct {
@@ -35,7 +36,7 @@ type searchHandler struct {
 // registerSearch adds searching, for requests that each get timeout to
 // finish.
 func registerSearch(api *httpapi.API, logger *slog.Logger, searches searchService) {
-	registerConversationSearch(api, searchHandler{
+	registerSearchConversations(api, searchHandler{
 		searches:   searches,
 		running:    newRunningSearches(maxRunningSearches),
 		logger:     logger,
@@ -172,7 +173,7 @@ type conversationSearchPage struct {
 	Total   int                 `json:"total" minimum:"0" maximum:"1000" doc:"How many conversations match, over every page; 1000 means 1000 or more."`
 }
 
-func registerConversationSearch(api *httpapi.API, handler searchHandler) {
+func registerSearchConversations(api *httpapi.API, handler searchHandler) {
 	responses := placeResponses(api, http.StatusTooManyRequests, http.StatusServiceUnavailable)
 	tooMany := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	tooMany.Description = "The signed-in account already has as many searches running as it may; Retry-After says when to try again."
@@ -205,7 +206,7 @@ type searchOutcome struct {
 }
 
 func (h searchHandler) handleSearchConversations(ctx context.Context, in *conversationSearchInput) (*httpapi.Output[conversationSearchPage], error) {
-	memberID := httpapi.CallerFrom(ctx).MemberID.Int64()
+	memberID := httpapi.CallerFrom(ctx).MemberID
 
 	// 1. Refuse a range nothing is in before taking a place, so the answer
 	// says what to correct rather than to wait.
@@ -309,9 +310,7 @@ func utf16Length(text string) int {
 // searchProblem maps the errors of a search.
 func searchProblem(err error) error {
 	switch {
-	case errors.Is(err, search.ErrAccountNotFound):
-		return placeProblem(conversation.ErrAccountNotFound)
-	case errors.Is(err, conversation.ErrLabelNotFound):
+	case errors.Is(err, conversation.ErrAccountNotFound), errors.Is(err, conversation.ErrLabelNotFound):
 		return placeProblem(err)
 	case errors.Is(err, search.ErrBadRange):
 		return badRangeProblem()
@@ -348,18 +347,18 @@ func searchUnavailableProblem() *httpapi.Problem {
 type runningSearches struct {
 	mu      sync.Mutex
 	limit   int
-	members map[int64]int // members with a search running, never 0
+	members map[memberid.ID]int // members with a search running, never 0
 }
 
 // newRunningSearches returns counts that let each member run at most
 // limit searches at once.
 func newRunningSearches(limit int) *runningSearches {
-	return &runningSearches{limit: limit, members: map[int64]int{}}
+	return &runningSearches{limit: limit, members: map[memberid.ID]int{}}
 }
 
 // take counts one more running search of member's and returns true, or
 // returns false when member already runs the limit.
-func (r *runningSearches) take(member int64) bool {
+func (r *runningSearches) take(member memberid.ID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.members[member] >= r.limit {
@@ -370,7 +369,7 @@ func (r *runningSearches) take(member int64) bool {
 }
 
 // release counts one of member's searches as ended.
-func (r *runningSearches) release(member int64) {
+func (r *runningSearches) release(member memberid.ID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.members[member]--; r.members[member] <= 0 {

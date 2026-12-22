@@ -7,6 +7,8 @@ import (
 	"strconv"
 
 	meili "github.com/meilisearch/meilisearch-go"
+
+	"amplop/internal/util/memberid"
 )
 
 const (
@@ -97,8 +99,8 @@ func clientOptions(key string) []meili.Option {
 }
 
 // uid returns the name of owner's index.
-func (i *Index) uid(owner int64) string {
-	return i.prefix + decimal(owner)
+func (i *Index) uid(owner memberid.ID) string {
+	return i.prefix + decimal(owner.Int64())
 }
 
 // decimal returns id as the string the index stores it as.

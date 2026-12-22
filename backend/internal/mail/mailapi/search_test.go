@@ -20,6 +20,7 @@ import (
 	"amplop/internal/mail/conversation"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // fakeSearches answers with page or err, or panics with panicWith when it
@@ -35,11 +36,11 @@ type fakeSearches struct {
 
 	mu      sync.Mutex
 	called  bool
-	owner   int64
+	owner   memberid.ID
 	request search.Request
 }
 
-func (f *fakeSearches) Search(ctx context.Context, owner int64, request search.Request) (search.Page, error) {
+func (f *fakeSearches) Search(ctx context.Context, owner memberid.ID, request search.Request) (search.Page, error) {
 	f.mu.Lock()
 	f.called, f.owner, f.request = true, owner, request
 	f.mu.Unlock()
@@ -123,7 +124,7 @@ func TestSearchConversations(t *testing.T) {
 			"preview":"…pay the invoice","previewMatches":[{"start":9,"length":7}]
 		}
 	}]}}`, response.Body.String())
-	assert.Equal(t, int64(42), searches.owner)
+	assert.Equal(t, memberid.From(42), searches.owner)
 	assert.Equal(t, search.Request{Text: "invoce", Account: 3, Page: 2, Limit: 5}, searches.request)
 }
 
@@ -344,7 +345,7 @@ func TestSearchConversationsProblems(t *testing.T) {
 		problem    string
 		retryAfter string
 	}{
-		"account": {search.ErrAccountNotFound, http.StatusNotFound, connectedAccountNotFoundType, ""},
+		"account": {conversation.ErrAccountNotFound, http.StatusNotFound, connectedAccountNotFoundType, ""},
 		"label":   {conversation.ErrLabelNotFound, http.StatusNotFound, labelNotFoundType, ""},
 		"index":   {fmt.Errorf("search: %w", search.ErrUnavailable), http.StatusServiceUnavailable, searchUnavailableType, "15"},
 		"range":   {search.ErrBadRange, http.StatusUnprocessableEntity, "validation-error", ""},
@@ -439,13 +440,13 @@ func TestSearchConversationsPanics(t *testing.T) {
 func TestRunningSearches(t *testing.T) {
 	running := newRunningSearches(2)
 
-	first, second, third := running.take(1), running.take(1), running.take(1)
-	other := running.take(2)
-	running.release(1)
-	again := running.take(1)
-	running.release(1)
-	running.release(1)
-	running.release(2)
+	first, second, third := running.take(memberid.From(1)), running.take(memberid.From(1)), running.take(memberid.From(1))
+	other := running.take(memberid.From(2))
+	running.release(memberid.From(1))
+	again := running.take(memberid.From(1))
+	running.release(memberid.From(1))
+	running.release(memberid.From(1))
+	running.release(memberid.From(2))
 
 	assert.Equal(t, []bool{true, true, false, true, true}, []bool{first, second, third, other, again})
 	assert.Empty(t, running.members)

@@ -26,6 +26,7 @@ import (
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/search"
+	"amplop/internal/util/memberid"
 )
 
 // indexCall is one call a [scriptedIndex] took for an owner.
@@ -139,40 +140,49 @@ func (x *scriptedIndex) Upsert(ctx context.Context, documents []search.Document)
 	for n, document := range documents {
 		ids[n] = document.ID
 	}
-	return x.write(ctx, indexCall{Method: "Upsert", Owner: documents[0].OwnerUserID, IDs: ids})
+	return x.write(ctx, indexCall{Method: "Upsert", Owner: documents[0].OwnerUserID.Int64(), IDs: ids})
 }
 
-func (x *scriptedIndex) Delete(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (x *scriptedIndex) Delete(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return x.write(ctx, indexCall{Method: "Delete", Owner: owner, IDs: slices.Clone(ids)})
+	return x.write(ctx, indexCall{Method: "Delete", Owner: owner.Int64(), IDs: slices.Clone(ids)})
 }
 
-func (x *scriptedIndex) DeleteAccount(ctx context.Context, owner, _ int64) error {
-	return x.write(ctx, indexCall{Method: "DeleteAccount", Owner: owner})
+func (x *scriptedIndex) DeleteAccount(ctx context.Context, owner memberid.ID, _ int64) error {
+	return x.write(ctx, indexCall{Method: "DeleteAccount", Owner: owner.Int64()})
 }
 
-func (x *scriptedIndex) DeleteOwner(ctx context.Context, owner int64) error {
-	return x.write(ctx, indexCall{Method: "DeleteOwner", Owner: owner})
+func (x *scriptedIndex) DeleteOwner(ctx context.Context, owner memberid.ID) error {
+	return x.write(ctx, indexCall{Method: "DeleteOwner", Owner: owner.Int64()})
 }
 
-func (x *scriptedIndex) Search(context.Context, int64, search.Query) (search.Result, error) {
+func (x *scriptedIndex) Search(context.Context, memberid.ID, search.Query) (search.Result, error) {
 	return search.Result{}, errors.New("scripted index: a job searched")
 }
 
-func (x *scriptedIndex) Owners(context.Context) ([]int64, error) {
+func (x *scriptedIndex) Owners(context.Context) ([]memberid.ID, error) {
 	x.mu.Lock()
 	x.listed++
 	x.mu.Unlock()
-	return x.owners, x.answer("Owners")
+	return memberIDs(x.owners), x.answer("Owners")
 }
 
-func (x *scriptedIndex) DocumentIDs(_ context.Context, owner int64) ([]uuid.UUID, error) {
+func (x *scriptedIndex) DocumentIDs(_ context.Context, owner memberid.ID) ([]uuid.UUID, error) {
 	x.mu.Lock()
-	x.taken = append(x.taken, indexCall{Method: "DocumentIDs", Owner: owner})
+	x.taken = append(x.taken, indexCall{Method: "DocumentIDs", Owner: owner.Int64()})
 	x.mu.Unlock()
-	return slices.Clone(x.documents[owner]), x.answer("DocumentIDs")
+	return slices.Clone(x.documents[owner.Int64()]), x.answer("DocumentIDs")
+}
+
+// memberIDs returns the members' IDs whose values are numbers.
+func memberIDs(numbers []int64) []memberid.ID {
+	ids := make([]memberid.ID, len(numbers))
+	for n, number := range numbers {
+		ids[n] = memberid.From(number)
+	}
+	return ids
 }
 
 // searchServices returns the jobs' services with search's built on the
@@ -215,13 +225,13 @@ type fakeSearch struct {
 	calls []searchCall
 }
 
-func (f *fakeSearch) Index(_ context.Context, owner int64, ids []uuid.UUID) error {
-	f.record(searchCall{Owner: owner, IDs: slices.Clone(ids)})
+func (f *fakeSearch) Index(_ context.Context, owner memberid.ID, ids []uuid.UUID) error {
+	f.record(searchCall{Owner: owner.Int64(), IDs: slices.Clone(ids)})
 	return f.err
 }
 
-func (f *fakeSearch) RemoveAccount(_ context.Context, owner, accountID int64) error {
-	f.record(searchCall{Owner: owner, AccountID: accountID})
+func (f *fakeSearch) RemoveAccount(_ context.Context, owner memberid.ID, accountID int64) error {
+	f.record(searchCall{Owner: owner.Int64(), AccountID: accountID})
 	return f.err
 }
 
@@ -255,7 +265,7 @@ func enqueueIndexing(t *testing.T, worker *dbosutil.Worker, owner int64, ids []u
 	t.Helper()
 	handle, err := dbos.Enqueue[int](worker.Context(), searchQueue, searchIndexingWorkflow,
 		SearchIndexingInput{OwnerUserID: owner, MessageIDs: ids},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))
+		dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))))
 	require.NoError(t, err)
 	return handle
 }
@@ -266,7 +276,7 @@ func enqueueRemoval(t *testing.T, worker *dbosutil.Worker, owner, account int64)
 	t.Helper()
 	handle, err := dbos.Enqueue[struct{}](worker.Context(), searchQueue, searchAccountRemovalWorkflow,
 		SearchAccountRemovalInput{OwnerUserID: owner, AccountID: account},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(owner)))
+		dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(owner))))
 	require.NoError(t, err)
 	return handle
 }
@@ -377,7 +387,7 @@ func TestSearchAccountRemoval(t *testing.T) {
 
 	handle, err := dbos.Enqueue[struct{}](worker.Context(), searchQueue, searchAccountRemovalWorkflow,
 		SearchAccountRemovalInput{OwnerUserID: 7, AccountID: 21},
-		dbos.WithEnqueueQueuePartitionKey(searchPartition(7)))
+		dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(7))))
 	require.NoError(t, err)
 	_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 
@@ -419,7 +429,7 @@ func TestClientSearchIndexing(t *testing.T) {
 	searchWorker(t, s.url, index, DefaultWaits())
 	require.Eventually(t, func() bool { return len(index.state()) == 2 }, wait, 50*time.Millisecond)
 
-	run := queuedRun{searchQueue, searchPartition(member)}
+	run := queuedRun{searchQueue, searchPartition(memberid.From(member))}
 	assert.Equal(t, []queuedRun{run, run}, queued)
 	assert.Equal(t, []searchCall{{Owner: member, IDs: []uuid.UUID{message}}, {Owner: member, IDs: []uuid.UUID{message}}}, index.state())
 }
@@ -441,7 +451,7 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 	require.NoError(t, err)
 
 	// Then one removal is saved in the member's partition.
-	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(member)}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
+	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
 
 	// And a search worker removes the account from the member's index.
 	index := &fakeSearch{}
@@ -472,14 +482,15 @@ type fakeRebuild struct {
 	listed int
 }
 
-func (f *fakeRebuild) Owners(context.Context) ([]int64, error) {
+func (f *fakeRebuild) Owners(context.Context) ([]memberid.ID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listed++
-	return f.owners, nil
+	return memberIDs(f.owners), nil
 }
 
-func (f *fakeRebuild) Owner(ctx context.Context, owner int64) (search.Rebuilt, error) {
+func (f *fakeRebuild) Owner(ctx context.Context, member memberid.ID) (search.Rebuilt, error) {
+	owner := member.Int64()
 	f.mu.Lock()
 	f.calls = append(f.calls, owner)
 	f.mu.Unlock()
@@ -611,7 +622,7 @@ func TestSearchRebuildRun(t *testing.T) {
 	// Then it sums the three, each run in its owner's partition.
 	require.NoError(t, err)
 	assert.Equal(t, SearchRebuildOutput{Members: 3, Messages: 101, Leftovers: 250, Removed: 2}, output)
-	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(member)}, {searchQueue, "8"}, {searchQueue, "9"}}, queuedRuns(t, url, searchMemberRebuildWorkflow))
+	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}, {searchQueue, "8"}, {searchQueue, "9"}}, queuedRuns(t, url, searchMemberRebuildWorkflow))
 	assert.Equal(t, []string{
 		"Upsert 100", "Upsert 1", // the run that saving the messages queued
 		"DocumentIDs 0", "Upsert 100", "Upsert 1", "Delete 100", "Delete 100", "Delete 50",
@@ -680,7 +691,7 @@ func TestSearchReadFails(t *testing.T) {
 	}
 	rebuildMember := func(t *testing.T) error {
 		handle, err := dbos.Enqueue[search.Rebuilt](worker.Context(), searchQueue, searchMemberRebuildWorkflow, searchMemberRebuildInput{OwnerUserID: member},
-			dbos.WithEnqueueQueuePartitionKey(searchPartition(member)))
+			dbos.WithEnqueueQueuePartitionKey(searchPartition(memberid.From(member))))
 		require.NoError(t, err)
 		_, err = handle.GetResult(dbos.WithHandleTimeout(wait))
 		return err
@@ -816,7 +827,7 @@ func TestSearchRebuildFails(t *testing.T) {
 		failed, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchMemberRebuildWorkflow), dbos.WithFilterStatus(dbos.WorkflowStatusError))
 		require.NoError(c, err)
 		require.Len(c, failed, 1)
-		assert.Equal(c, searchPartition(8), failed[0].QueuePartitionKey)
+		assert.Equal(c, searchPartition(memberid.From(8)), failed[0].QueuePartitionKey)
 	}, wait, 20*time.Millisecond, "8's rebuild fails")
 	close(release)
 	err := postgrestest.Receive(t, done)
@@ -1013,7 +1024,7 @@ func TestSearchSavedShapes(t *testing.T) {
 	assert.Equal(t, []string{"index messages", "remove account", "list owners", "rebuild member"},
 		[]string{indexMessagesStep, removeAccountStep, listOwnersStep, rebuildMemberStep})
 	// A member's runs share a partition across releases, or two overlap.
-	assert.Equal(t, "42", searchPartition(42))
+	assert.Equal(t, "42", searchPartition(memberid.From(42)))
 	assert.JSONEq(t, `{"OwnerUserID":42,"MessageIDs":["bfd62c98-8013-4f82-b058-bb9a15f96d6d"]}`,
 		encoded(SearchIndexingInput{OwnerUserID: 42, MessageIDs: []uuid.UUID{message}}))
 	assert.JSONEq(t, `{"OwnerUserID":42,"AccountID":7}`, encoded(SearchAccountRemovalInput{OwnerUserID: 42, AccountID: 7}))

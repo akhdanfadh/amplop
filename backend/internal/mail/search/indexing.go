@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 	"uuid"
 
 	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/messagecontent"
+	"amplop/internal/util/memberid"
 )
 
 // BatchSize is the most messages one [Indexer.Index] call should take.
@@ -17,34 +17,6 @@ import (
 // stay under about 13 MB, far below Meilisearch's 100 MB request limit,
 // and their stored text is read in one call's time.
 const BatchSize = 100
-
-// Source is what storage holds of one message for its document.
-type Source struct {
-	ID           uuid.UUID
-	AccountID    int64
-	ThreadID     string // the provider's thread ID
-	InternalDate time.Time
-	Subject      string
-	From         []mailsync.Address
-	To           []mailsync.Address
-	CC           []mailsync.Address
-	MailboxIDs   []uuid.UUID // amplop's IDs of the mailboxes it is in
-	// ConversationMailboxIDs and ConversationFlagged are its
-	// conversation's places and star, as [Document]'s fields of those
-	// names hold them.
-	ConversationMailboxIDs []uuid.UUID
-	ConversationFlagged    bool
-	// HasParts is whether content storage keeps the message's parts, so
-	// its body has text to read.
-	HasParts bool
-}
-
-// IndexStorage reads what documents are made of.
-type IndexStorage interface {
-	// IndexSources returns owner's messages among ids, in any order. An ID
-	// owner has no message with, e.g. one deleted since, is left out.
-	IndexSources(ctx context.Context, owner int64, ids []uuid.UUID) ([]Source, error)
-}
 
 // texts reads the stored text of a message's text parts, the ones a view
 // shows apart from the rest, e.g. [messagecontent.Service].
@@ -73,7 +45,7 @@ func NewIndexer(index Index, storage IndexStorage, texts texts) *Indexer {
 // documents from the change that queued it, so whichever call runs last
 // writes the latest state. That holds only while one call at a time runs for
 // an owner, as the search queue runs them: the index orders no writes itself.
-func (x *Indexer) Index(ctx context.Context, owner int64, ids []uuid.UUID) error {
+func (x *Indexer) Index(ctx context.Context, owner memberid.ID, ids []uuid.UUID) error {
 	if err := ValidateOwner(owner); err != nil {
 		return err
 	}
@@ -119,13 +91,13 @@ func (x *Indexer) Index(ctx context.Context, owner int64, ids []uuid.UUID) error
 
 // RemoveAccount removes every message of owner's connected account
 // accountID from the index. It returns [ErrNoOwner] before removing.
-func (x *Indexer) RemoveAccount(ctx context.Context, owner, accountID int64) error {
+func (x *Indexer) RemoveAccount(ctx context.Context, owner memberid.ID, accountID int64) error {
 	return x.index.DeleteAccount(ctx, owner, accountID)
 }
 
 // documentOf returns owner's message source as the index holds it, with
 // texts, the text of its stored text parts, empty until its body is stored.
-func documentOf(owner int64, source Source, texts messagecontent.MessageTexts) Document {
+func documentOf(owner memberid.ID, source Source, texts messagecontent.MessageTexts) Document {
 	return Document{
 		ID:                 source.ID,
 		OwnerUserID:        owner,
