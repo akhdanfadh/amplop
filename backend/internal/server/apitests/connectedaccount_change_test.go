@@ -113,7 +113,9 @@ func TestConnectedAccountChange(t *testing.T) {
 
 	// A revoke Google never answers is tried 6 times, the first and 5
 	// retries; then the removal is discarded, so no sealed token is kept,
-	// and the run fails.
+	// and the run fails. It records its two steps in the order an older
+	// release's run resumes by
+	// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 	t.Run("revoke gave up", func(t *testing.T) {
 		require.Equal(t, "connected", connectAs(t, deployment, api, member, connect, "blair@example.com"))
 		deployment.WaitForJobs(t)
@@ -134,5 +136,6 @@ func TestConnectedAccountChange(t *testing.T) {
 		require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM account_removals").Scan(&removals))
 		assert.Zero(t, removals)
 		assert.Equal(t, 1+6, deployment.Gmail.Requests(http.MethodPost, revokePath))
+		assert.Equal(t, map[int]string{0: "revoke token", 1: "discard token"}, lastSteps(t, deployment, accountRemovalWorkflow))
 	})
 }

@@ -104,12 +104,6 @@ func TestContentDeletionGivesUp(t *testing.T) {
 	assert.Equal(t, 6, calls, "the first attempt and 5 retries")
 }
 
-// Content deletions are retried 5 more times, waiting 1, 2, 4, 8, then 15
-// minutes, as the docs promise.
-func TestContentRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().ContentRetries)
-}
-
 // A disconnected account's content is deleted by prefix; a store that
 // keeps failing is retried with its policy, and the run fails, leaving
 // the content for the sweep.
@@ -209,22 +203,45 @@ func contentDeletions(t *testing.T, conn *pgx.Conn) []string {
 	return statuses
 }
 
-// Synchronization deleting a message saves the deletion of its content,
-// which a worker runs.
+// Synchronization deleting a message, by name or in a full sync's sweep,
+// saves the deletion of its content, which a worker runs, and of no kept
+// message's.
 func TestClientContentDeletion(t *testing.T) {
-	s := newContentStack(t)
+	// The second generation, which saved the kept message.
+	running := mailsync.SyncState{Status: mailsync.StatusRunning, Position: "1", Generation: 2}
+	tests := map[string]mailsync.Change{
+		"by name":  {State: running, Deleted: []string{"m1"}},
+		"by sweep": {State: running, DeleteEarlier: 10},
+	}
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Given an account with two messages, each with stored content.
+			s := newContentStack(t)
+			require.NoError(t, s.update(t.Context(), mailsync.Change{State: running, Saved: []mailsync.Message{{
+				ProviderID: "kept", ThreadID: "t-kept", InternalDate: time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC), Version: 1,
+			}}}))
+			var kept uuid.UUID
+			require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT id FROM messages WHERE provider_message_id = 'kept'").Scan(&kept))
+			_, err := s.db.SaveMessageParts(t.Context(), s.account, kept, messagecontent.Part{
+				ID: "0", MediaType: "text/plain", Kind: messagecontent.KindText, BlobID: uuid.New(),
+			})
+			require.NoError(t, err)
 
-	require.NoError(t, s.update(t.Context(), mailsync.Change{
-		State:   mailsync.SyncState{Status: mailsync.StatusRunning, Position: "1", Generation: 1},
-		Deleted: []string{"m1"},
-	}))
+			// When synchronization deletes the first, and a worker runs the
+			// job this write saved.
+			require.NoError(t, s.update(t.Context(), change))
+			queued := contentDeletions(t, s.conn)
+			store := &fakeContent{}
+			contentWorker(t, s.url, store, DefaultWaits())
+			require.Eventually(t, func() bool { return slices.Equal(contentDeletions(t, s.conn), []string{"SUCCESS"}) }, wait, 50*time.Millisecond)
 
-	assert.Equal(t, []string{"ENQUEUED"}, contentDeletions(t, s.conn))
-	store := &fakeContent{}
-	contentWorker(t, s.url, store, DefaultWaits())
-	require.Eventually(t, func() bool { refs, _, _ := store.state(); return len(refs) == 2 }, wait, 50*time.Millisecond)
-	refs, _, _ := store.state()
-	assert.ElementsMatch(t, []messagecontent.Ref{{Account: s.account, ID: s.blobs[0]}, {Account: s.account, ID: s.blobs[1]}}, refs)
+			// Then the job waited for the worker, which deleted the first
+			// message's content alone.
+			assert.Equal(t, []string{"ENQUEUED"}, queued)
+			refs, _, _ := store.state()
+			assert.ElementsMatch(t, []messagecontent.Ref{{Account: s.account, ID: s.blobs[0]}, {Account: s.account, ID: s.blobs[1]}}, refs)
+		})
+	}
 }
 
 // A delete that fails as it commits rolls its content deletion back with

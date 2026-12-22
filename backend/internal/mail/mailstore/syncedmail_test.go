@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,10 +37,9 @@ type syncedMailTest struct {
 func newSyncedMailTest(t *testing.T) syncedMailTest {
 	t.Helper()
 	db, conn := setupStorage(t)
-	createSearchJobTables(t, conn)
 	member := insertConnectingMember(t, conn, "member@example.com")
 	return syncedMailTest{
-		db:      New(db.pool, fakeSearchJobs{}),
+		db:      db,
 		conn:    conn,
 		member:  member,
 		account: insertSyncingAccount(t, conn, member, "sub-alex"),
@@ -1038,27 +1038,10 @@ func TestSyncReports(t *testing.T) {
 	}, reports)
 }
 
-// syncRequestTest is a syncedMailTest whose storage saves sync jobs.
-func syncRequestTest(t *testing.T) syncedMailTest {
-	t.Helper()
-	s := newSyncedMailTest(t)
-	createJobTables(t, s.conn)
-	s.db = New(s.db.pool, fakeAccountJobs{})
-	return s
-}
-
-// syncJobs counts the saved sync jobs of accountID.
-func (s syncedMailTest) syncJobs(t *testing.T, accountID int64) int {
-	t.Helper()
-	var n int
-	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT count(*) FROM test_sync_jobs WHERE account_id = $1", accountID).Scan(&n))
-	return n
-}
-
-// A request records its time and saves a sync job; a second, while the
-// first job waits, finds the first time and keeps the one job.
+// A request records its time and saves the account's sync job; a second,
+// while the first job waits, finds the first time and keeps the one job.
 func TestRequestSync(t *testing.T) {
-	s := syncRequestTest(t)
+	s := newSyncedMailTest(t)
 	first := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	second := first.Add(time.Minute)
 
@@ -1077,13 +1060,16 @@ func TestRequestSync(t *testing.T) {
 	assert.Equal(t, []mailsync.SyncRequest{{}, {RequestedAt: &first}}, found)
 	assert.Equal(t, mailsync.Report{AccountID: s.account, Status: mailsync.StatusWaiting, RequestedAt: &first}, firstReport)
 	assert.Equal(t, &second, secondReport.RequestedAt)
-	assert.Equal(t, 1, s.syncJobs(t, s.account))
-	assert.Zero(t, s.syncJobs(t, s.other))
+	rows, err := s.conn.Query(t.Context(), "SELECT deduplication_id FROM dbos.workflow_status WHERE name = 'amplop.sync'")
+	require.NoError(t, err)
+	jobs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sync-" + strconv.FormatInt(s.account, 10)}, jobs, "the account's, and none for the other")
 }
 
 // A request finds that the account needs reconnecting.
 func TestRequestSyncNeedsReconnect(t *testing.T) {
-	s := syncRequestTest(t)
+	s := newSyncedMailTest(t)
 	_, err := s.conn.Exec(t.Context(), "UPDATE connected_accounts SET needs_reconnect_since = now() WHERE id = $1", s.account)
 	require.NoError(t, err)
 
@@ -1099,13 +1085,13 @@ func TestRequestSyncNeedsReconnect(t *testing.T) {
 	state, err := s.db.Reports(t.Context(), []int64{s.account})
 	require.NoError(t, err)
 	assert.Nil(t, state[0].RequestedAt, "a refused request writes nothing")
-	assert.Zero(t, s.syncJobs(t, s.account))
+	assert.Zero(t, savedJobs(t, s.conn, "amplop.sync"))
 }
 
 // A request during another request for the account waits for it, and
 // finds the time it recorded.
 func TestRequestSyncDuringRequest(t *testing.T) {
-	s := syncRequestTest(t)
+	s := newSyncedMailTest(t)
 	first := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
 		_, err := s.db.RequestSync(t.Context(), memberid.From(s.member), s.account, func(mailsync.SyncRequest) (time.Time, error) {
@@ -1133,7 +1119,7 @@ func TestRequestSyncDuringRequest(t *testing.T) {
 func TestRequestSyncDuringDisconnect(t *testing.T) {
 	// Given a disconnect that has deleted the account and not committed,
 	// imitating DeleteConnectedAccount's delete.
-	s := syncRequestTest(t)
+	s := newSyncedMailTest(t)
 	disconnect, err := s.db.pool.Begin(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = disconnect.Rollback(context.Background()) })
@@ -1155,13 +1141,13 @@ func TestRequestSyncDuringDisconnect(t *testing.T) {
 	// Then the request is not found, and records nothing.
 	require.ErrorIs(t, postgrestest.Receive(t, requested), mailsync.ErrNotFound)
 	assert.False(t, called)
-	assert.Zero(t, s.syncJobs(t, s.account))
+	assert.Zero(t, savedJobs(t, s.conn, "amplop.sync"))
 }
 
 // Another member's account, or one gone, is not found, before request is
 // called.
 func TestRequestSyncNotFound(t *testing.T) {
-	s := syncRequestTest(t)
+	s := newSyncedMailTest(t)
 	stranger := insertConnectingMember(t, s.conn, "stranger@example.com")
 
 	called := false

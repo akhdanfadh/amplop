@@ -29,6 +29,33 @@ const (
 	syncCron = "0 * * * * *"
 )
 
+// Synchronization's step names, which DBOS records for each run. A run an
+// older release left unfinished resumes on this one only while they, and
+// their order, stay the same
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	// The schedule's run.
+	pickDueSyncsStep = "pick due syncs"
+
+	// Every sync's first step, which chooses the poll or the full sync.
+	syncPlanStep = "plan"
+
+	// The poll. The full sync's run polls with the first two.
+	syncReadChangesStep  = "read changes"
+	syncApplyChangesStep = "apply changes"
+	syncRecheckStep      = "recheck"
+	syncPollFailStep     = "poll fail"
+
+	// The full sync. The last three record how it ended; one whose account
+	// went, or that another sync replaced, records none.
+	syncStartStep         = "start"
+	syncCopyPageStep      = "copy page"
+	syncDeleteEarlierStep = "delete earlier"
+	syncFinishStep        = "finish"
+	syncWaitStep          = "wait"
+	syncFailStep          = "fail"
+)
+
 // syncScheduleSpec is synchronization's schedule, read in UTC.
 var syncScheduleSpec = dbos.ScheduleSpec{
 	ScheduleName: syncSchedule,
@@ -104,7 +131,7 @@ func startDueSyncs(ctx dbos.Context, syncs *mailsync.Service) (int, error) {
 	// for positions, once: a resumed run keeps what it picked.
 	accounts, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		return syncs.Due(stepCtx)
-	}, dbos.WithStepName("pick due syncs"))
+	}, dbos.WithStepName(pickDueSyncsStep))
 	if err != nil {
 		return 0, err
 	}
@@ -216,7 +243,7 @@ func runSync(ctx dbos.Context, syncs *mailsync.Service, input SyncInput, retries
 	logger = logger.With("account_id", accountID)
 
 	// 1. Choose the kind from the sync state, once: a resumed run keeps it.
-	planned, err := syncStep(ctx, retries, logger, "plan", func(stepCtx context.Context) (mailsync.Plan, error) {
+	planned, err := syncStep(ctx, retries, logger, syncPlanStep, func(stepCtx context.Context) (mailsync.Plan, error) {
 		return syncs.Plan(stepCtx, accountID)
 	})
 	if err != nil {
@@ -267,7 +294,7 @@ func runPoll(ctx dbos.Context, syncs *mailsync.Service, accountID int64, positio
 		// 2. Poll again when a request came after the reads began, so the
 		// read that answers it starts after it. The poll succeeded whatever
 		// this step finds.
-		recheck, err := syncStep(ctx, retries, logger, "recheck", func(stepCtx context.Context) (mailsync.Recheck, error) {
+		recheck, err := syncStep(ctx, retries, logger, syncRecheckStep, func(stepCtx context.Context) (mailsync.Recheck, error) {
 			return syncs.Recheck(stepCtx, accountID, seen)
 		})
 		if err != nil {
@@ -299,7 +326,7 @@ func pollPages(ctx dbos.Context, syncs *mailsync.Service, accountID int64, from 
 	pageToken := ""
 	for {
 		// 1. Read the page.
-		read, err := syncStep(ctx, retries, logger, "read changes", func(stepCtx context.Context) (mailsync.ChangePage, error) {
+		read, err := syncStep(ctx, retries, logger, syncReadChangesStep, func(stepCtx context.Context) (mailsync.ChangePage, error) {
 			return syncs.ReadChanges(stepCtx, accountID, from.Position, pageToken)
 		})
 		if err != nil {
@@ -312,7 +339,7 @@ func pollPages(ctx dbos.Context, syncs *mailsync.Service, accountID int64, from 
 
 		// 2. Apply it part by part.
 		for part, more := 0, true; more; part++ {
-			applied, err := syncStep(ctx, retries, logger, "apply changes", func(stepCtx context.Context) (bool, error) {
+			applied, err := syncStep(ctx, retries, logger, syncApplyChangesStep, func(stepCtx context.Context) (bool, error) {
 				return syncs.ApplyChanges(stepCtx, accountID, from, pageToken, page, part)
 			})
 			if err != nil {
@@ -368,7 +395,7 @@ func endPoll(ctx dbos.Context, syncs *mailsync.Service, accountID int64, positio
 	logger.WarnContext(ctx, "poll failed", "failure", failure)
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, syncs.FailPoll(stepCtx, accountID, position, failure)
-	}, append(retries.Options(), dbos.WithStepName("poll fail"))...)
+	}, append(retries.Options(), dbos.WithStepName(syncPollFailStep))...)
 	return errors.Join(fmt.Errorf("%w: poll: %s", errSyncFailed, failure), err)
 }
 
@@ -380,7 +407,7 @@ func endPoll(ctx dbos.Context, syncs *mailsync.Service, accountID int64, positio
 // recording the end, or the context's error when the worker is stopping.
 func runFullSync(ctx dbos.Context, syncs *mailsync.Service, accountID int64, retries dbosutil.Retries, logger *slog.Logger) (mailsync.Status, error) {
 	// 1. Start a generation, with the position read before listing.
-	started, err := syncStep(ctx, retries, logger, "start", func(stepCtx context.Context) (mailsync.Run, error) {
+	started, err := syncStep(ctx, retries, logger, syncStartStep, func(stepCtx context.Context) (mailsync.Run, error) {
 		return syncs.StartFullSync(stepCtx, accountID)
 	})
 	if err != nil {
@@ -397,7 +424,7 @@ func runFullSync(ctx dbos.Context, syncs *mailsync.Service, accountID int64, ret
 	pageToken := ""
 	position, polling := run.Position, true
 	for page := 0; ; page++ {
-		copied, err := syncStep(ctx, retries, logger, "copy page", func(stepCtx context.Context) (string, error) {
+		copied, err := syncStep(ctx, retries, logger, syncCopyPageStep, func(stepCtx context.Context) (string, error) {
 			return syncs.CopyPage(stepCtx, accountID, run, pageToken)
 		})
 		if err != nil {
@@ -434,7 +461,7 @@ func runFullSync(ctx dbos.Context, syncs *mailsync.Service, accountID int64, ret
 	// 3. Delete what the provider no longer has, only once every page is
 	// saved: a message is earlier until this generation saves it.
 	for {
-		deleted, err := syncStep(ctx, retries, logger, "delete earlier", func(stepCtx context.Context) (bool, error) {
+		deleted, err := syncStep(ctx, retries, logger, syncDeleteEarlierStep, func(stepCtx context.Context) (bool, error) {
 			return syncs.DeleteEarlier(stepCtx, accountID, run)
 		})
 		if err != nil {
@@ -449,7 +476,7 @@ func runFullSync(ctx dbos.Context, syncs *mailsync.Service, accountID int64, ret
 	}
 
 	// 4. Record the full sync as complete.
-	finished, err := syncStep(ctx, retries, logger, "finish", func(stepCtx context.Context) (struct{}, error) {
+	finished, err := syncStep(ctx, retries, logger, syncFinishStep, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, syncs.FinishFullSync(stepCtx, accountID, run)
 	})
 	if err != nil {
@@ -482,13 +509,13 @@ func endFullSync(ctx dbos.Context, syncs *mailsync.Service, accountID int64, run
 		logger.InfoContext(ctx, "full sync ended", "outcome", mailsync.StatusWaiting)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, syncs.WaitFullSync(stepCtx, accountID, run)
-		}, append(retries.Options(), dbos.WithStepName("wait"))...)
+		}, append(retries.Options(), dbos.WithStepName(syncWaitStep))...)
 		return mailsync.StatusWaiting, err
 	default:
 		logger.WarnContext(ctx, "full sync failed", "failure", failure)
 		_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 			return struct{}{}, syncs.FailFullSync(stepCtx, accountID, run, failure)
-		}, append(retries.Options(), dbos.WithStepName("fail"))...)
+		}, append(retries.Options(), dbos.WithStepName(syncFailStep))...)
 		return mailsync.StatusFailed, errors.Join(fmt.Errorf("%w: full: %s", errSyncFailed, failure), err)
 	}
 }

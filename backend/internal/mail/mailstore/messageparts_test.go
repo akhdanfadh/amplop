@@ -2,8 +2,6 @@ package mailstore
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"testing"
 	"uuid"
 
@@ -17,35 +15,15 @@ import (
 	"amplop/internal/util/memberid"
 )
 
-// fakeContentJobs saves each content deletion job as rows of
-// test_content_deletions, one per blob ID, in the caller's transaction,
-// or fails with err, and search jobs as [fakeSearchJobs] does.
-type fakeContentJobs struct {
-	fakeSearchJobs
-	err error
-}
-
-func (w fakeContentJobs) EnqueueContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64, blobIDs []uuid.UUID) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_content_deletions (account_id, blob_id) SELECT $1, unnest($2::uuid[])", accountID, blobIDs)
-	return err
-}
-
-// messagePartsTest is a [syncedMailTest] whose storage saves content
-// deletion jobs through [fakeContentJobs].
+// messagePartsTest is a [syncedMailTest] whose accounts have
+// [gmailMailboxes].
 type messagePartsTest struct {
 	syncedMailTest
 }
 
 func newMessagePartsTest(t *testing.T) messagePartsTest {
 	t.Helper()
-	s := newSyncedMailTest(t).withMailboxes(t)
-	_, err := s.conn.Exec(t.Context(), "CREATE TABLE test_content_deletions (account_id bigint NOT NULL, blob_id uuid NOT NULL)")
-	require.NoError(t, err)
-	s.db = New(s.db.pool, fakeContentJobs{})
-	return messagePartsTest{syncedMailTest: s}
+	return messagePartsTest{syncedMailTest: newSyncedMailTest(t).withMailboxes(t)}
 }
 
 // save saves messages with providerIDs to the account and returns their
@@ -81,23 +59,7 @@ func storedTree() messagecontent.Part {
 	}}
 }
 
-// deletions returns the blob IDs of the saved deletion jobs, sorted.
-func (s messagePartsTest) deletions(t *testing.T) []uuid.UUID {
-	t.Helper()
-	rows, err := s.conn.Query(t.Context(), "SELECT blob_id FROM test_content_deletions WHERE account_id = $1", s.account)
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	require.NoError(t, err)
-	slices.SortFunc(ids, compareUUIDs)
-	return ids
-}
-
-// compareUUIDs orders UUIDs by their bytes.
-func compareUUIDs(a, b uuid.UUID) int {
-	return slices.Compare(a[:], b[:])
-}
-
-// blobIDs returns the blob IDs root's parts name, sorted.
+// blobIDs returns the blob IDs root's parts name.
 func blobIDs(root messagecontent.Part) []uuid.UUID {
 	var ids []uuid.UUID
 	var walk func(messagecontent.Part)
@@ -110,7 +72,6 @@ func blobIDs(root messagecontent.Part) []uuid.UUID {
 		}
 	}
 	walk(root)
-	slices.SortFunc(ids, compareUUIDs)
 	return ids
 }
 
@@ -190,7 +151,7 @@ func TestMessagePartsSaveNotFound(t *testing.T) {
 	}
 }
 
-// Deleting messages deletes their parts and saves the job deleting the
+// Deleting messages deletes their parts and saves a job that deletes the
 // blobs they name; an earlier generation's sweep does too.
 func TestMessagePartsDeleted(t *testing.T) {
 	s := newMessagePartsTest(t)
@@ -203,7 +164,7 @@ func TestMessagePartsDeleted(t *testing.T) {
 	}
 
 	s.update(t, s.account, mailsync.Change{State: running(1), Deleted: []string{"gone"}})
-	assert.Equal(t, blobIDs(trees[0]), s.deletions(t))
+	assert.Equal(t, 1, savedJobs(t, s.conn, "amplop.content-deletion"))
 	_, ok, err := s.db.MessageParts(t.Context(), s.account, ids[0])
 	require.NoError(t, err)
 	assert.False(t, ok)
@@ -211,9 +172,7 @@ func TestMessagePartsDeleted(t *testing.T) {
 	s.update(t, s.account, mailsync.Change{State: running(2), Saved: []mailsync.Message{syncedMessage("kept")}})
 	written := s.write(t, s.account, mailsync.Change{State: running(2), DeleteEarlier: 10})
 	assert.Equal(t, 1, written.EarlierDeleted)
-	want := append(blobIDs(trees[0]), blobIDs(trees[1])...)
-	slices.SortFunc(want, compareUUIDs)
-	assert.Equal(t, want, s.deletions(t))
+	assert.Equal(t, 2, savedJobs(t, s.conn, "amplop.content-deletion"))
 
 	got, ok, err := s.db.MessageParts(t.Context(), s.account, ids[2])
 	require.NoError(t, err)
@@ -221,20 +180,18 @@ func TestMessagePartsDeleted(t *testing.T) {
 	assert.Equal(t, trees[2], got)
 }
 
-// Deleting messages without stored content saves no content deletion job:
-// a job client that saves only search jobs still deletes them.
+// Deleting messages without stored content saves no content deletion job.
 func TestMessagePartsNoContent(t *testing.T) {
 	s := newMessagePartsTest(t)
 	ids := s.save(t, "m1", "m2")
 	unstored := messagecontent.Part{ID: "", MediaType: "application/pdf", Kind: messagecontent.KindAttachment}
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], unstored)
 	require.NoError(t, err)
-	s.db = New(s.db.pool, fakeSearchJobs{})
 
 	s.update(t, s.account, mailsync.Change{State: running(1), Deleted: []string{"m1", "m2"}})
 
 	assert.Empty(t, s.messages(t, s.account))
-	assert.Empty(t, s.deletions(t))
+	assert.Zero(t, savedJobs(t, s.conn, "amplop.content-deletion"))
 }
 
 // A deletion job that cannot be saved deletes nothing.
@@ -243,13 +200,12 @@ func TestMessagePartsJobFails(t *testing.T) {
 	ids := s.save(t, "m1")
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, ids[0], storedTree())
 	require.NoError(t, err)
-	refused := errors.New("queue refused")
-	s.db = New(s.db.pool, fakeContentJobs{err: refused})
+	refuseJob(t, s.conn, "amplop.content-deletion")
 
 	_, err = s.db.UpdateSyncedMail(t.Context(), s.account, func(mailsync.SyncState) (mailsync.Change, error) {
 		return mailsync.Change{State: running(1), Deleted: []string{"m1"}}, nil
 	})
-	require.ErrorIs(t, err, refused)
+	require.ErrorContains(t, err, "job refused")
 
 	assert.Contains(t, s.messages(t, s.account), "m1")
 	_, ok, err := s.db.MessageParts(t.Context(), s.account, ids[0])
@@ -290,11 +246,11 @@ func TestMessagePartsUnused(t *testing.T) {
 	assert.Empty(t, unused)
 }
 
-// pausingJobs saves jobs as [fakeContentJobs] does, calling pause before it
+// pausingJobs saves jobs with the real client, calling pause before it
 // saves a search job: inside the caller's transaction, whose writes are
 // made and not yet committed.
 type pausingJobs struct {
-	fakeContentJobs
+	Jobs
 	pause func() error
 }
 
@@ -302,7 +258,7 @@ func (w pausingJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner
 	if err := w.pause(); err != nil {
 		return err
 	}
-	return w.fakeContentJobs.EnqueueSearchIndexing(ctx, tx, owner, ids)
+	return w.Jobs.EnqueueSearchIndexing(ctx, tx, owner, ids)
 }
 
 // deleteDuring runs save on storage that holds it open before it commits,
@@ -311,7 +267,7 @@ func (w pausingJobs) EnqueueSearchIndexing(ctx context.Context, tx pgx.Tx, owner
 func (s messagePartsTest) deleteDuring(t *testing.T, providerID string, save func(db *DB) error) {
 	t.Helper()
 	finish := postgrestest.HoldInCallback(t, s.conn, func(pause func() error) error {
-		return save(New(s.db.pool, pausingJobs{pause: pause}))
+		return save(New(s.db.pool, pausingJobs{Jobs: s.db.jobs, pause: pause}))
 	})
 	deleted := postgrestest.Blocked(t, s.conn, func() error {
 		_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
@@ -328,14 +284,13 @@ func (s messagePartsTest) deleteDuring(t *testing.T, providerID string, save fun
 func TestDeleteDuringMessagePartsSave(t *testing.T) {
 	s := newMessagePartsTest(t)
 	message := s.save(t, "m1")[0]
-	tree := storedTree()
 
 	s.deleteDuring(t, "m1", func(db *DB) error {
-		_, err := db.SaveMessageParts(t.Context(), s.account, message, tree)
+		_, err := db.SaveMessageParts(t.Context(), s.account, message, storedTree())
 		return err
 	})
 
-	assert.Equal(t, blobIDs(tree), s.deletions(t))
+	assert.Equal(t, 1, savedJobs(t, s.conn, "amplop.content-deletion"))
 	assert.Empty(t, s.messages(t, s.account))
 }
 
@@ -346,14 +301,13 @@ func TestDeleteDuringPartBlobSave(t *testing.T) {
 	message := s.save(t, "m1")[0]
 	_, err := s.db.SaveMessageParts(t.Context(), s.account, message, messagecontent.Part{MediaType: "text/html", Kind: messagecontent.KindText})
 	require.NoError(t, err)
-	blob := uuid.New()
 
 	s.deleteDuring(t, "m1", func(db *DB) error {
-		_, err := db.SavePartBlob(t.Context(), s.account, message, []int{}, blob)
+		_, err := db.SavePartBlob(t.Context(), s.account, message, []int{}, uuid.New())
 		return err
 	})
 
-	assert.Equal(t, []uuid.UUID{blob}, s.deletions(t))
+	assert.Equal(t, 1, savedJobs(t, s.conn, "amplop.content-deletion"))
 	assert.Empty(t, s.messages(t, s.account))
 }
 

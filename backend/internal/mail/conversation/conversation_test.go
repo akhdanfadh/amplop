@@ -6,8 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"amplop/internal/mail/mailsync"
 )
 
 func TestParsePlace(t *testing.T) {
@@ -59,13 +57,13 @@ func TestConversationIn(t *testing.T) {
 }
 
 func TestMessagePlaces(t *testing.T) {
-	gmails := Mailbox{ID: uuid.New(), MadeBy: mailsync.MadeByProvider}
+	gmails := Mailbox{ID: uuid.New()}
 	labelled := message(1, "asha", inbox, receipts, gmails)
 	trashed := message(2, "blair", trash)
 	junk := message(3, "casey", spam)
 	reply := message(4, "member", sent)
 
-	assert.Equal(t, []uuid.UUID{receipts.ID}, labelled.LabelIDs(), "only the member's own mailboxes with no role")
+	assert.Equal(t, []uuid.UUID{receipts.ID}, labelled.LabelIDs(), "only the member's labels")
 	assert.Equal(t, []uuid.UUID{}, trashed.LabelIDs())
 	assert.Equal(t, []bool{false, false}, []bool{labelled.InSpam(), labelled.InTrash()})
 	assert.Equal(t, []bool{false, true}, []bool{trashed.InSpam(), trashed.InTrash()})

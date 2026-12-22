@@ -126,7 +126,7 @@ LEFT JOIN LATERAL (
         bool_or(mb.role = 'sent') AS sent,
         bool_or(mb.role = 'junk') AS spam,
         bool_or(mb.role = 'trash') AS trash,
-        array_agg(mb.id ORDER BY mb.name, mb.id) FILTER (WHERE mb.role IS NULL AND mb.made_by = 'member') AS label_ids
+        array_agg(mb.id ORDER BY mb.name, mb.id) FILTER (WHERE mb.is_label) AS label_ids
     FROM conversation_mailboxes cm
     JOIN mailboxes mb ON mb.id = cm.mailbox_id
     WHERE cm.conversation_id = c.id
@@ -143,13 +143,13 @@ WHERE c.id = @id AND ca.user_id = @user_id;
 
 -- name: ListConversationMessages :many
 -- Every message of the conversation's thread, drafts too, oldest first,
--- each with the IDs, roles, and makers of its mailboxes by name, an empty
--- role for none.
+-- each with the IDs and roles of its mailboxes by name, an empty role for
+-- none, and whether each is a label.
 SELECT m.id, m.internal_date, m.subject, m.from_addresses, m.reply_to_addresses, m.to_addresses,
     m.cc_addresses, m.preview, m.seen, m.flagged, m.internet_message_id, m.in_reply_to,
     coalesce(array_agg(mb.id ORDER BY mb.name, mb.id) FILTER (WHERE mb.id IS NOT NULL), '{}')::uuid[] AS mailbox_ids,
     coalesce(array_agg(coalesce(mb.role, '') ORDER BY mb.name, mb.id) FILTER (WHERE mb.id IS NOT NULL), '{}')::text[] AS mailbox_roles,
-    coalesce(array_agg(mb.made_by ORDER BY mb.name, mb.id) FILTER (WHERE mb.id IS NOT NULL), '{}')::text[] AS mailbox_makers
+    coalesce(array_agg(mb.is_label ORDER BY mb.name, mb.id) FILTER (WHERE mb.id IS NOT NULL), '{}')::boolean[] AS mailbox_labels
 FROM conversations c
 JOIN messages m ON m.connected_account_id = c.connected_account_id
     AND m.provider_thread_id = c.provider_thread_id
@@ -197,17 +197,17 @@ WHERE ca.user_id = @user_id AND mb.role IS NOT NULL
 GROUP BY mb.connected_account_id, mb.role;
 
 -- name: ListMailboxLabelUnreadCounts :many
--- The member's own labels, those with no role that the member made, by
--- name, with how many of their conversations are unread, and the label
--- each nests under: one of the same account's own labels, else none.
+-- The member's labels by name, with how many of their conversations are
+-- unread, and the label each nests under: one of the same account's
+-- labels, else none.
 SELECT mb.connected_account_id, mb.id, mb.name, parent.id AS parent_id,
     (SELECT count(*) FROM conversation_mailboxes cm WHERE cm.mailbox_id = mb.id AND cm.unread)::integer AS unread
 FROM mailboxes mb
 JOIN connected_accounts ca ON ca.id = mb.connected_account_id
 LEFT JOIN mailboxes parent ON parent.connected_account_id = mb.connected_account_id
     AND parent.provider_mailbox_id = mb.provider_parent_id
-    AND parent.role IS NULL AND parent.made_by = 'member'
-WHERE ca.user_id = @user_id AND mb.role IS NULL AND mb.made_by = 'member'
+    AND parent.is_label
+WHERE ca.user_id = @user_id AND mb.is_label
 ORDER BY mb.name, mb.id;
 
 -- name: ListConversationUnreadCounts :many
@@ -241,5 +241,5 @@ SELECT mb.connected_account_id, mb.id, mb.role, mb.provider_mailbox_id
 FROM mailboxes mb
 JOIN connected_accounts ca ON ca.id = mb.connected_account_id
 WHERE ca.user_id = @user_id
-    AND (mb.role = ANY (@roles::text[]) OR (mb.role IS NULL AND mb.made_by = 'member'))
+    AND (mb.role = ANY (@roles::text[]) OR mb.is_label)
 ORDER BY mb.connected_account_id, mb.id;

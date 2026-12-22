@@ -108,7 +108,8 @@ const (
 
 	// searchRebuildCron fires at 03:00 UTC every day, not at 02:00, when
 	// the daily cleanups run: the rebuild reads the content store the
-	// unused content's cleanup lists. DBOS's cron has a seconds field
+	// unused content's cleanup lists. The deploy guide gives the hour,
+	// which an operator plans around. DBOS's cron has a seconds field
 	// first.
 	searchRebuildCron = "0 0 3 * * *"
 )

@@ -33,65 +33,6 @@ type connectedAccountsTest struct {
 	otherMember int64
 }
 
-// fakeAccountJobs saves each account removal job as a row of
-// test_account_removal_jobs, each account content deletion as a row of
-// test_account_content_jobs, and each sync job as a row of
-// test_sync_jobs, in the caller's transaction, or fails with
-// removalErr, contentErr, or syncErr. A second sync job of one account is
-// not saved, as DBOS's deduplication refuses it. Search jobs are saved as
-// [fakeSearchJobs] does.
-type fakeAccountJobs struct {
-	fakeSearchJobs
-	removalErr error
-	contentErr error
-	syncErr    error
-}
-
-func (w fakeAccountJobs) EnqueueAccountContentDeletion(ctx context.Context, tx pgx.Tx, accountID int64) error {
-	if w.contentErr != nil {
-		return w.contentErr
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_account_content_jobs (account_id) VALUES ($1)", accountID)
-	return err
-}
-
-func (w fakeAccountJobs) EnqueueAccountRemoval(ctx context.Context, tx pgx.Tx, removalID int64) error {
-	if w.removalErr != nil {
-		return w.removalErr
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_account_removal_jobs (removal_id) VALUES ($1)", removalID)
-	return err
-}
-
-func (w fakeAccountJobs) EnqueueSync(ctx context.Context, tx pgx.Tx, accountID int64) (bool, error) {
-	if w.syncErr != nil {
-		return false, w.syncErr
-	}
-	tag, err := tx.Exec(ctx, "INSERT INTO test_sync_jobs (account_id) VALUES ($1) ON CONFLICT DO NOTHING", accountID)
-	return tag.RowsAffected() == 1, err
-}
-
-// createJobTables creates the tables fakeAccountJobs saves jobs in.
-func createJobTables(t *testing.T, conn *pgx.Conn) {
-	t.Helper()
-	_, err := conn.Exec(t.Context(), "CREATE TABLE test_account_removal_jobs (removal_id bigint NOT NULL)")
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "CREATE TABLE test_sync_jobs (account_id bigint NOT NULL UNIQUE)")
-	require.NoError(t, err)
-	_, err = conn.Exec(t.Context(), "CREATE TABLE test_account_content_jobs (account_id bigint NOT NULL)")
-	require.NoError(t, err)
-}
-
-// syncJobs lists the account IDs of the saved sync jobs.
-func (c connectedAccountsTest) syncJobs(t *testing.T) []int64 {
-	t.Helper()
-	rows, err := c.conn.Query(t.Context(), "SELECT account_id FROM test_sync_jobs ORDER BY account_id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	require.NoError(t, err)
-	return ids
-}
-
 // syncStatus returns account accountID's sync status, or "" when it has
 // no sync state.
 func (c connectedAccountsTest) syncStatus(t *testing.T, accountID int64) string {
@@ -105,33 +46,9 @@ func (c connectedAccountsTest) syncStatus(t *testing.T, accountID int64) string 
 	return status
 }
 
-// contentJobs lists the account IDs of the saved account content
-// deletions.
-func (c connectedAccountsTest) contentJobs(t *testing.T) []int64 {
-	t.Helper()
-	rows, err := c.conn.Query(t.Context(), "SELECT account_id FROM test_account_content_jobs ORDER BY account_id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	require.NoError(t, err)
-	return ids
-}
-
-// removalJobs lists the removal IDs of the saved jobs.
-func (c connectedAccountsTest) removalJobs(t *testing.T) []int64 {
-	t.Helper()
-	rows, err := c.conn.Query(t.Context(), "SELECT removal_id FROM test_account_removal_jobs ORDER BY removal_id")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	require.NoError(t, err)
-	return ids
-}
-
 func newConnectedAccountsTest(t *testing.T) connectedAccountsTest {
 	t.Helper()
 	db, conn := setupStorage(t)
-	createJobTables(t, conn)
-	createSearchJobTables(t, conn)
-	db = New(db.pool, fakeAccountJobs{})
 	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
 	require.NoError(t, err)
 	return connectedAccountsTest{
@@ -261,7 +178,7 @@ func TestConnectedAccountConnectTwice(t *testing.T) {
 	require.ErrorIs(t, err, connectedaccount.ErrAlreadyConnected)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
 	assert.Equal(t, "refresh-1", c.storedToken(t, c.member, first.ID))
-	assert.Equal(t, []int64{first.ID}, c.syncJobs(t), "only the first connect saves a full sync")
+	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.sync"), "only the first connect saves a full sync")
 }
 
 // A connected account starts with its sync state waiting for the full
@@ -273,21 +190,18 @@ func TestConnectedAccountSyncSaved(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "waiting", c.syncStatus(t, account.ID))
-	assert.Equal(t, []int64{account.ID}, c.syncJobs(t))
+	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.sync"))
 }
 
 // A full sync that cannot be saved rolls the connect back, so no account
 // is left without one.
 func TestConnectedAccountSyncFails(t *testing.T) {
 	c := newConnectedAccountsTest(t)
-	failed := errors.New("queue unavailable")
+	refuseJob(t, c.conn, "amplop.sync")
 
-	failing := c
-	failing.db = New(c.db.pool, fakeAccountJobs{syncErr: failed})
+	_, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 
-	_, err := failing.insert(t, c.member, alexIdentity, "refresh-1")
-
-	require.ErrorIs(t, err, failed)
+	require.ErrorContains(t, err, "job refused")
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
 	var states int
 	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT count(*) FROM sync_states").Scan(&states))
@@ -540,7 +454,8 @@ func TestConnectedAccountListEmpty(t *testing.T) {
 }
 
 // A disconnect deletes the account, keeps its token as a removal, and
-// saves the job that revokes it, which needs only the removal's ID.
+// saves the job that revokes it and the one that deletes the account's
+// stored content.
 func TestConnectedAccountDisconnect(t *testing.T) {
 	c := newConnectedAccountsTest(t)
 	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
@@ -552,21 +467,22 @@ func TestConnectedAccountDisconnect(t *testing.T) {
 
 	assert.Equal(t, account, disconnected.Account)
 	assert.Equal(t, int64(0), c.countConnectedAccounts(t))
-	jobs := c.removalJobs(t)
-	require.Len(t, jobs, 1)
-	removal, err := c.db.ReadAccountRemoval(t.Context(), jobs[0])
+	var removalID int64
+	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT id FROM account_removals").Scan(&removalID))
+	removal, err := c.db.ReadAccountRemoval(t.Context(), removalID)
 	require.NoError(t, err)
 	assert.Equal(t, connectedaccount.Removal{
 		UserID: memberid.From(c.member), AccountID: account.ID,
 		Credential: connectedaccount.Credential{KeyID: keyID, Ciphertext: ciphertext},
 	}, removal)
-	assert.Equal(t, []int64{account.ID}, c.contentJobs(t))
+	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-removal"))
+	assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-content-deletion"))
 
 	t.Run("again", func(t *testing.T) {
 		_, err := c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 
 		require.ErrorIs(t, err, connectedaccount.ErrNotFound)
-		assert.Len(t, c.removalJobs(t), 1)
+		assert.Equal(t, 1, savedJobs(t, c.conn, "amplop.account-removal"))
 	})
 }
 
@@ -579,28 +495,37 @@ func TestConnectedAccountDisconnectOtherMembersAccount(t *testing.T) {
 
 	require.ErrorIs(t, err, connectedaccount.ErrNotFound)
 	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
-	assert.Empty(t, c.removalJobs(t))
+	assert.Zero(t, savedJobs(t, c.conn, "amplop.account-removal"))
 }
 
-// A disconnect whose jobs cannot be saved keeps the account and saves no
-// removal and no content deletion.
+// A disconnect of which a job cannot be saved keeps the account and saves
+// no removal and no job.
 func TestDisconnectRollback(t *testing.T) {
-	c := newConnectedAccountsTest(t)
-	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
-	require.NoError(t, err)
-	failed := errors.New("enqueue failed")
+	for name, refused := range map[string]string{
+		"the token removal refused":    "amplop.account-removal",
+		"the content deletion refused": "amplop.account-content-deletion",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an account, one of whose disconnect's jobs DBOS refuses.
+			c := newConnectedAccountsTest(t)
+			account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
+			require.NoError(t, err)
+			refuseJob(t, c.conn, refused)
 
-	_, removalErr := New(c.db.pool, fakeAccountJobs{removalErr: failed}).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
-	_, contentErr := New(c.db.pool, fakeAccountJobs{contentErr: failed}).DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
+			// When the member disconnects it.
+			_, err = c.db.DeleteConnectedAccount(t.Context(), memberid.From(c.member), account.ID)
 
-	require.ErrorIs(t, removalErr, failed)
-	require.ErrorIs(t, contentErr, failed)
-	assert.Empty(t, c.removalJobs(t))
-	assert.Empty(t, c.contentJobs(t))
-	assert.Equal(t, int64(1), c.countConnectedAccounts(t))
-	var removals int64
-	require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT count(*) FROM account_removals").Scan(&removals))
-	assert.Equal(t, int64(0), removals)
+			// Then nothing of the disconnect is saved.
+			require.ErrorContains(t, err, "job refused")
+			assert.Zero(t, savedJobs(t, c.conn, "amplop.account-removal"))
+			assert.Zero(t, savedJobs(t, c.conn, "amplop.account-content-deletion"))
+			assert.Zero(t, savedJobs(t, c.conn, "amplop.search-account-removal"))
+			assert.Equal(t, int64(1), c.countConnectedAccounts(t))
+			var removals int64
+			require.NoError(t, c.conn.QueryRow(t.Context(), "SELECT count(*) FROM account_removals").Scan(&removals))
+			assert.Equal(t, int64(0), removals)
+		})
+	}
 }
 
 // Deleting a member deletes their accounts and tokens with them.

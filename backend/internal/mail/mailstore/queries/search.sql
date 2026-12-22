@@ -52,15 +52,13 @@ WHERE a.user_id = @owner
 ORDER BY b.id;
 
 -- name: ListMemberLabelIDs :many
--- Those of the IDs that are the member's labels: mailboxes of theirs with
--- no role that they made.
+-- Those of the IDs that are the member's labels.
 SELECT b.id
 FROM mailboxes b
 JOIN connected_accounts a ON a.id = b.connected_account_id
 WHERE a.user_id = @owner
     AND b.id = ANY (@ids::uuid[])
-    AND b.role IS NULL
-    AND b.made_by = 'member'
+    AND b.is_label
 ORDER BY b.id;
 
 -- name: ListFoundMessages :many

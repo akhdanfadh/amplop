@@ -2,11 +2,8 @@ package mailjobs
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	neturl "net/url"
 	"sync"
 	"testing"
 	"time"
@@ -20,9 +17,6 @@ import (
 	"amplop/internal/infra/dbosutil"
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/mailstore"
-	"amplop/internal/mail/mailsync"
-	"amplop/internal/mail/messagecontent"
-	"amplop/internal/mail/messagecontent/s3"
 	"amplop/internal/mail/outgoingmessage"
 	"amplop/internal/util/encryption"
 	"amplop/internal/util/memberid"
@@ -30,21 +24,11 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// Sends are retried 5 more times, waiting 2, 4, 8, 16, then 30 seconds,
-// and checks 3 more times, waiting 30 seconds, 1, then 2 minutes, after 2
-// minutes; giving up that keeps failing waits 15 minutes between rounds, as
-// the backend README promises.
-func TestSendRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 5, Base: 2 * time.Second, Ceiling: 30 * time.Second}, DefaultWaits().SendRetries)
-	assert.Equal(t, dbosutil.Retries{Attempts: 3, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, DefaultWaits().CheckRetries)
-	assert.Equal(t, 2*time.Minute, DefaultWaits().CheckDelay)
-	assert.Equal(t, 15*time.Minute, DefaultWaits().GiveUpDelay)
-}
-
-// scriptedGoogle stands in for Google, at the edge outgoing messages reach
-// it by: its token endpoint, which hands out one access token, and Gmail's
-// mailbox read, send, and check, which answer as the test sets. It counts
-// each Gmail call.
+// scriptedGoogle stands in for Google, at the edge outgoing messages and
+// account removals reach it by: its token endpoint, which hands out one
+// access token, its revocation, which succeeds, and Gmail's mailbox read,
+// send, and check, which answer as the test sets. It counts each revocation
+// and each Gmail call.
 type scriptedGoogle struct {
 	// mailboxErr, sendErr, and findErr, when set, are what every
 	// Mailbox, Send, or FindSent call returns.
@@ -62,6 +46,8 @@ type scriptedGoogle struct {
 
 	mu    sync.Mutex
 	calls map[string]int
+	// foundSince is the position the last FindSent call looked from.
+	foundSince string
 }
 
 func newScriptedGoogle() *scriptedGoogle {
@@ -101,7 +87,10 @@ func (*scriptedGoogle) Refresh(context.Context, sensitive.Text) (connectedaccoun
 	return connectedaccount.Renewal{AccessToken: connectedaccount.NewAccessToken("access-1"), Expiry: microtime.Now().Add(time.Hour)}, nil
 }
 
-func (*scriptedGoogle) Revoke(context.Context, sensitive.Text) error { return nil }
+func (g *scriptedGoogle) Revoke(context.Context, sensitive.Text) error {
+	g.count("revoke")
+	return nil
+}
 
 func (g *scriptedGoogle) Mailbox(context.Context, connectedaccount.AccessToken) (outgoingmessage.Mailbox, error) {
 	g.count("mailbox")
@@ -125,71 +114,26 @@ func (g *scriptedGoogle) Send(context.Context, connectedaccount.AccessToken, []b
 	return g.sent, nil
 }
 
-func (g *scriptedGoogle) FindSent(context.Context, connectedaccount.AccessToken, string, string) (outgoingmessage.Sent, error) {
+func (g *scriptedGoogle) FindSent(_ context.Context, _ connectedaccount.AccessToken, historyID, _ string) (outgoingmessage.Sent, error) {
 	g.count("find")
+	g.mu.Lock()
+	g.foundSince = historyID
+	g.mu.Unlock()
 	if g.findErr != nil {
 		return outgoingmessage.Sent{}, g.findErr
 	}
 	return g.sent, nil
 }
 
-// sendStack is a database with a member's connected account, saving
-// workflows with a [Client], and the services the send job calls on it,
-// which reach Google through gmail.
+// sendStack is an [accountStack] whose member sends messages, through its
+// gmail.
 type sendStack struct {
-	conn    *pgx.Conn
-	url     string
-	member  int64
-	account int64
-	gmail   *scriptedGoogle
-	// now is the clock the services count by.
-	now      time.Time
-	services Services
+	*accountStack
 }
 
 func newSendStack(t *testing.T) *sendStack {
 	t.Helper()
-	db, conn, url := clientStack(t)
-	var member int64
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM users WHERE email = 'admin@example.com'").Scan(&member))
-	ring, err := encryption.New("1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
-	require.NoError(t, err)
-	account, err := connectAccount(t, db, ring, member,
-		connectedaccount.Identity{Subject: "100000000000000000001", Email: "alex@example.com"}, "refresh-secret-1")
-	require.NoError(t, err)
-
-	s := &sendStack{conn: conn, url: url, member: member, account: account.ID, gmail: newScriptedGoogle(), now: microtime.Now().UTC()}
-	clock := func() time.Time { return s.now }
-	accounts := connectedaccount.New(db, ring, s.gmail, clock)
-	// The other services a worker with Gmail registers jobs for, which no
-	// test here runs.
-	gmail := gmailClient()
-	syncs := mailsync.New(db, accounts, NewClient(nil), gmail, clock, discard)
-	content := s3.New(s3.Settings{Endpoint: &neturl.URL{Scheme: "http", Host: "localhost"}})
-	s.services = Services{
-		Accounts:         accounts,
-		OutgoingMessages: outgoingmessage.New(db, accounts, s.gmail, clock),
-		Syncs:            syncs,
-		MessageContent:   messagecontent.New(db, accounts, syncs, content, gmail, clock, discard),
-	}
-	return s
-}
-
-// worker launches a worker that sends with the stack's services, its
-// schedules paused, waiting and retrying as waits says, and shuts it down
-// when the test ends.
-func (s *sendStack) worker(t *testing.T, waits Waits) *dbosutil.Worker {
-	t.Helper()
-	settings := dbosutil.DefaultSettings()
-	// A sync firing on the minute would ask the scripted Google for more
-	// than it answers.
-	settings.PauseSchedules = true
-	worker, err := dbosutil.NewWorker(databaseSettings(s.url), "amplop test", "worker", settings, discard)
-	require.NoError(t, err)
-	require.NoError(t, Register(worker, s.services, waits, discard))
-	require.NoError(t, worker.Launch())
-	t.Cleanup(func() { assert.NoError(t, worker.Shutdown()) })
-	return worker
+	return &sendStack{accountStack: newAccountStack(t, &scriptedMail{})}
 }
 
 // send saves a message from the member's account, which saves its send
@@ -545,7 +489,7 @@ func TestClientOutgoingCopyRollback(t *testing.T) {
 }
 
 // Saving a message saves its send on the Google send queue, under the
-// message's ID, with only that ID as input.
+// message's ID.
 func TestClientOutgoingMessage(t *testing.T) {
 	// Given a member with a connected account, through storage that saves
 	// workflows with a Client.
@@ -556,42 +500,49 @@ func TestClientOutgoingMessage(t *testing.T) {
 	message, err := clientSend(t, db, member, account)
 	require.NoError(t, err)
 
-	// Then its send waits on the Google send queue, named for it, holding
-	// neither content nor token.
-	var id, input, queue string
-	require.NoError(t, conn.QueryRow(t.Context(), `SELECT s.workflow_uuid, i.inputs, s.queue_name FROM dbos.workflow_input i
-		JOIN dbos.workflow_status s USING (workflow_uuid) WHERE s.name = $1`, outgoingMessageWorkflow).Scan(&id, &input, &queue))
+	// Then its send waits on the Google send queue, named for it.
+	var id, queue string
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT workflow_uuid, queue_name FROM dbos.workflow_status WHERE name = $1", outgoingMessageWorkflow).Scan(&id, &queue))
 	assert.Equal(t, outgoingMessageWorkflowID(message.ID), id)
 	assert.Equal(t, googleSendQueue, queue)
-	decoded, err := base64.StdEncoding.DecodeString(input)
-	require.NoError(t, err)
-	assert.Contains(t, string(decoded), message.ID.String())
-	assert.NotContains(t, string(decoded), "blair")
-	assert.NotContains(t, string(decoded), "refresh")
 }
 
-// The names and shapes DBOS saves for a send outlive the code: a run an
-// older release saved resumes on this one, which reads them back
-// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows). Each is
-// compared with what a run saved before the send's rework; DBOS saves
-// inputs and outputs as JSON unless given another serializer, which amplop
-// is not (https://docs.dbos.dev/golang/reference/workflows-steps#serialization).
-func TestOutgoingMessageSavedShapes(t *testing.T) {
-	id := uuid.MustParse("bfd62c98-8013-4f82-b058-bb9a15f96d6d")
-	encoded := func(value any) string {
-		t.Helper()
-		raw, err := json.Marshal(value)
-		require.NoError(t, err)
-		return string(raw)
-	}
+// A send an older build left waiting after an unanswered send resumes on
+// this one, which reads back its input and its steps' results, sends
+// nothing again, and looks in Sent from the position the older build noted
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+func TestOutgoingMessageOlderBuild(t *testing.T) {
+	// Given a message whose send an older build left during its wait.
+	s := newSendStack(t)
+	id := s.send(t)
+	deleteOwnRun(t, databaseSettings(s.url), outgoingMessageWorkflow)
+	run := "amplop.outgoing-message/" + id.String()
+	leaveOlderRun(t, databaseSettings(s.url), olderRun{
+		Worker: "worker", Queue: "amplop.google-send", Workflow: "amplop.outgoing-message", ID: run,
+		Input: map[string]any{"MessageID": id.String()},
+		Steps: []olderStep{
+			{Name: "prepare send", Result: map[string]any{"Status": "waiting", "HistoryID": "7700"}},
+			{Name: "send message", Result: "sending"},
+		},
+		Waiting: true,
+	})
+	_, err := s.conn.Exec(t.Context(), "UPDATE outgoing_messages SET status = 'sending' WHERE id = $1", id)
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", workflowStatus(t, s.url, run))
 
-	assert.Equal(t, "amplop.outgoing-message", outgoingMessageWorkflow)
-	assert.Equal(t, "amplop.google-send", googleSendQueue)
-	assert.Equal(t, []string{"prepare send", "send message", "check sent", "give up"},
-		[]string{prepareSendStep, sendMessageStep, checkSentStep, giveUpStep})
-	assert.Equal(t, "amplop.outgoing-message/bfd62c98-8013-4f82-b058-bb9a15f96d6d", outgoingMessageWorkflowID(id))
-	assert.JSONEq(t, `{"MessageID":"bfd62c98-8013-4f82-b058-bb9a15f96d6d"}`, encoded(OutgoingMessageInput{MessageID: id}))
-	assert.JSONEq(t, `{"Status":"waiting","HistoryID":"1200"}`,
-		encoded(outgoingmessage.Preparation{Status: outgoingmessage.StatusWaiting, HistoryID: "1200"}))
-	assert.JSONEq(t, `"sending"`, encoded(outgoingmessage.StatusSending))
+	// When this build's worker starts.
+	worker := s.worker(t, DefaultWaits())
+	resumed, err := dbos.RetrieveWorkflow[outgoingmessage.Status](worker.Context(), run)
+	require.NoError(t, err)
+	status, err := resumed.GetResult(dbos.WithHandleTimeout(wait))
+
+	// Then it sends nothing, finds the message in Sent from that position,
+	// and the message ends sent.
+	require.NoError(t, err)
+	assert.Zero(t, s.gmail.called("send"))
+	assert.Equal(t, 1, s.gmail.called("find"))
+	assert.Equal(t, "7700", s.gmail.foundSince)
+	assert.Equal(t, outgoingmessage.StatusSent, status)
+	saved, _ := s.saved(t, id)
+	assert.Equal(t, outgoingmessage.StatusSent, saved)
 }

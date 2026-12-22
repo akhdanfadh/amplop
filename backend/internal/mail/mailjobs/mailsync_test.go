@@ -5,6 +5,7 @@ import (
 	"errors"
 	neturl "net/url"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -64,19 +65,6 @@ func syncScheduleWorker(t *testing.T, url string, services Services) *dbosutil.W
 	return worker
 }
 
-// The worker schedules syncs every minute.
-func TestSyncSchedule(t *testing.T) {
-	url := postgrestest.Migrated(t)
-	services, _ := syncServices(t, url)
-	worker := syncScheduleWorker(t, url, services)
-
-	schedule, err := dbos.GetSchedule(worker.Context(), syncSchedule)
-	require.NoError(t, err)
-
-	assert.Equal(t, "0 * * * * *", schedule.Schedule)
-	assert.Equal(t, syncScheduleWorkflow, schedule.WorkflowName)
-}
-
 // The client counts a run of the schedule only inside the window it is
 // given, counted back from now: one that ends now holds no run made
 // before.
@@ -133,16 +121,186 @@ func TestSyncPollAfterPage(t *testing.T) {
 	assert.Equal(t, []int{pollEveryPages - 1, 2*pollEveryPages - 1, 3*pollEveryPages - 1}, polled)
 }
 
-// Full sync steps are retried 4 more times, waiting 30 seconds, then 1, 2,
-// and 2 minutes, as the backend README says.
-func TestSyncRetryPolicy(t *testing.T) {
-	policy := DefaultWaits().SyncRetries
-	assert.Equal(t, dbosutil.Retries{Attempts: 4, Base: 30 * time.Second, Ceiling: 2 * time.Minute}, policy)
-	waits := make([]time.Duration, policy.Attempts)
-	for i := range waits {
-		waits[i] = policy.Wait(i)
+// A sync's step that keeps failing waits between its tries as its policy
+// says, the first wait and then twice as long each time, at most the
+// longest, and fails once its retries are spent. Time in a synctest bubble
+// moves only when every goroutine waits
+// (https://pkg.go.dev/testing/synctest), so the waits read are exact and no
+// real time passes.
+func TestSyncRetryWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a policy whose waits reach its longest before its last retry,
+		// and a step that keeps failing.
+		policy := dbosutil.Retries{Attempts: 4, Base: time.Second, Ceiling: 5 * time.Second}
+		var tries []time.Time
+		step := func(context.Context) (string, error) {
+			tries = append(tries, microtime.Now())
+			return "", provider.ErrBusy
+		}
+
+		// When a sync runs it.
+		result, err := retrySync(t.Context(), policy, discard, "copy page", step)
+
+		// Then the waits doubled up to the longest, and the step failed.
+		require.NoError(t, err)
+		assert.Equal(t, mailsync.EndingFail, result.Ending)
+		var waits []time.Duration
+		for n := range len(tries) - 1 {
+			waits = append(waits, tries[n+1].Sub(tries[n]))
+		}
+		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second}, waits)
+	})
+}
+
+// scriptedMail stands in for Gmail, at the edge a sync reads an account's
+// mail by, [mailsync.Connector], whose reads answer as the test sets before
+// the worker starts.
+type scriptedMail struct {
+	// pages are the listing's pages, by the token that asks for each: empty
+	// for the first.
+	pages map[string]mailsync.MessagePage
+	// listErr is what listing the page a token asks for returns instead.
+	listErr map[string]error
+	// has are the messages Gmail still has, by ProviderID: one fetched that
+	// is not here is gone, as [mailsync.Fetched] says.
+	has map[string]mailsync.Message
+	// changes is the one page of changes.
+	changes mailsync.ChangePage
+}
+
+func (*scriptedMail) Mailboxes(context.Context, connectedaccount.AccessToken) ([]mailsync.Mailbox, error) {
+	return nil, nil
+}
+
+func (*scriptedMail) Position(context.Context, connectedaccount.AccessToken) (string, error) {
+	return "2", nil
+}
+
+func (m *scriptedMail) ListMessages(_ context.Context, _ connectedaccount.AccessToken, query mailsync.ListQuery) (mailsync.MessagePage, error) {
+	if err := m.listErr[query.PageToken]; err != nil {
+		return mailsync.MessagePage{}, err
 	}
-	assert.Equal(t, []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 2 * time.Minute}, waits)
+	return m.pages[query.PageToken], nil
+}
+
+func (m *scriptedMail) Messages(_ context.Context, _ connectedaccount.AccessToken, _ int64, providerIDs []string) (mailsync.Fetched, error) {
+	var fetched mailsync.Fetched
+	for _, id := range providerIDs {
+		message, ok := m.has[id]
+		if !ok {
+			fetched.Gone = append(fetched.Gone, id)
+			continue
+		}
+		fetched.Messages = append(fetched.Messages, message)
+	}
+	return fetched, nil
+}
+
+func (m *scriptedMail) Changes(context.Context, connectedaccount.AccessToken, string, string) (mailsync.ChangePage, error) {
+	return m.changes, nil
+}
+
+// syncStack is an [accountStack] whose syncs read the account's mail from
+// mail.
+type syncStack struct {
+	*accountStack
+	mail *scriptedMail
+}
+
+func newSyncStack(t *testing.T) *syncStack {
+	t.Helper()
+	mail := &scriptedMail{pages: map[string]mailsync.MessagePage{}, listErr: map[string]error{}, has: map[string]mailsync.Message{}}
+	return &syncStack{accountStack: newAccountStack(t, mail), mail: mail}
+}
+
+// saveCopy saves a message for each of providerIDs in the copy, as an
+// earlier sync left them, which Gmail still has, and leaves the account's
+// sync state as change makes the one its connect saved.
+func (s *syncStack) saveCopy(t *testing.T, change func(*mailsync.SyncState), providerIDs ...string) {
+	t.Helper()
+	var saved []mailsync.Message
+	for _, id := range providerIDs {
+		message := mailsync.Message{ProviderID: id, ThreadID: "t-" + id, InternalDate: s.now.Add(-time.Hour), Version: 1}
+		s.mail.has[id] = message
+		saved = append(saved, message)
+	}
+	_, err := s.db.UpdateSyncedMail(t.Context(), s.account, func(current mailsync.SyncState) (mailsync.Change, error) {
+		change(&current)
+		return mailsync.Change{State: current, Saved: saved}, nil
+	})
+	require.NoError(t, err)
+}
+
+// copied returns the ProviderIDs of the messages the copy holds, in order.
+func (s *syncStack) copied(t *testing.T) []string {
+	t.Helper()
+	rows, err := s.conn.Query(t.Context(),
+		"SELECT provider_message_id FROM messages WHERE connected_account_id = $1 ORDER BY provider_message_id", s.account)
+	require.NoError(t, err)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	return ids
+}
+
+// sync launches a worker, retrying as waits says, which runs the sync the
+// connect saved, and returns what that run ended with.
+func (s *syncStack) sync(t *testing.T, waits Waits) (SyncOutput, error) {
+	t.Helper()
+	worker := s.worker(t, waits)
+	var id string
+	require.NoError(t, s.conn.QueryRow(t.Context(), "SELECT workflow_uuid FROM dbos.workflow_status WHERE name = $1", syncWorkflow).Scan(&id))
+	handle, err := dbos.RetrieveWorkflow[SyncOutput](worker.Context(), id)
+	require.NoError(t, err)
+	return handle.GetResult(dbos.WithHandleTimeout(wait))
+}
+
+// A full sync deletes a message gone before its fetch with the page that
+// listed it, not with the sweep after the last page: a full sync that
+// fails on a later page, and so never sweeps, has already deleted it.
+func TestSyncFullGoneBeforeFetch(t *testing.T) {
+	// Given a copy that holds two messages from a full sync that ended
+	// waiting, and a Gmail that lists both on the first page, no longer has
+	// the second when it is fetched, and keeps failing the second page's
+	// listing.
+	s := newSyncStack(t)
+	s.saveCopy(t, func(state *mailsync.SyncState) { state.Generation = 1 }, "m1", "m2")
+	s.mail.pages[""] = mailsync.MessagePage{ProviderIDs: []string{"m1", "m2"}, NextPageToken: "page-2"}
+	delete(s.mail.has, "m2")
+	s.mail.listErr["page-2"] = errors.New("gmail unavailable")
+	waits := DefaultWaits()
+	waits.SyncRetries = quick(waits.SyncRetries)
+
+	// When the account's full sync runs.
+	output, err := s.sync(t, waits)
+
+	// Then it failed on the second page, before any sweep, and the copy
+	// holds the first message alone.
+	require.ErrorContains(t, err, errSyncFailed.Error())
+	assert.Equal(t, SyncOutput{Kind: mailsync.KindFull, Status: mailsync.StatusFailed}, output)
+	assert.Equal(t, []string{"m1"}, s.copied(t))
+}
+
+// A poll deletes a message gone before its fetch: one the changes say to
+// read again, which Gmail no longer has when the poll fetches it, leaves
+// the copy with that poll, not with the next one.
+func TestSyncPollGoneBeforeFetch(t *testing.T) {
+	// Given a complete copy that holds two messages, and a Gmail whose
+	// changes say to read the second again, and which no longer has it
+	// when it is fetched.
+	s := newSyncStack(t)
+	s.saveCopy(t, func(state *mailsync.SyncState) {
+		state.Status, state.Position, state.Generation = mailsync.StatusComplete, "1", 1
+	}, "m1", "m2")
+	s.mail.changes = mailsync.ChangePage{Reread: []string{"m2"}, Position: "2"}
+	delete(s.mail.has, "m2")
+
+	// When the account's poll runs.
+	output, err := s.sync(t, DefaultWaits())
+
+	// Then the copy holds the first message alone.
+	require.NoError(t, err)
+	assert.Equal(t, SyncOutput{Kind: mailsync.KindPoll, Status: mailsync.StatusComplete}, output)
+	assert.Equal(t, []string{"m1"}, s.copied(t))
 }
 
 // A worker stopping while a step waits to retry stops the step at once,

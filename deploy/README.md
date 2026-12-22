@@ -254,8 +254,9 @@ it ends. A rebuild runs:
   Meilisearch, or a return to an earlier commit;
 - every night at 03:00 UTC, from amplop's background work, which tries
   to repair what it could not keep in step, e.g. while Meilisearch was
-  down for more than about an hour; a night amplop was not running is
-  not made up, and a rebuild that fails leaves the repair to a later one;
+  down for longer than amplop keeps trying; a night amplop was not
+  running is not made up, and a rebuild that fails leaves the repair to
+  a later one;
 - when you run it: after a [restore](#backups), as its steps show, or
   whenever search seems to miss mail.
 
@@ -266,10 +267,10 @@ docker compose exec amplop amplop rebuild-search
 The command asks amplop's background work to rebuild every member's
 index, waits until it has, and prints what it did. It exits with an
 error naming the members whose rebuild failed, and
-`docker compose logs amplop` shows why; or after waiting two hours,
-while the rebuild goes on in the background. Running it again is safe,
-and queues another rebuild. A member's new mail reaches search once
-their own rebuild ends.
+`docker compose logs amplop` shows why. It also exits with an error when
+the rebuild outlasts the command's wait; the rebuild then goes on in the
+background. Running it again is safe, and queues another rebuild. A
+member's new mail reaches search once their own rebuild ends.
 
 ## Upgrades
 
@@ -441,14 +442,14 @@ with amplop's.
 
 amplop creates SeaweedFS's bucket each time it starts, and stops with an
 error, which `docker compose logs amplop` shows, if SeaweedFS refuses
-the keys or does not answer within 10 seconds; Docker's restart policy
-then starts it again. If SeaweedFS is not healthy when
-`docker compose up` runs, though, amplop is not started at all, and
-stays stopped until the next `docker compose up -d`. While SeaweedFS is
-down, members cannot open the text or attachments of their mail, and
-new mail's text is neither fetched nor added to search; signing in and
-the mail list keep working. If amplop restarts in that time, it cannot start until
-SeaweedFS is back.
+the keys or does not answer; Docker's restart policy then starts it
+again. If SeaweedFS is not healthy when `docker compose up` runs,
+though, amplop is not started at all, and stays stopped until the next
+`docker compose up -d`. While SeaweedFS is down, members cannot open the
+text or attachments of their mail, and new mail's text is neither
+fetched nor added to search; signing in and the mail list keep working.
+If amplop restarts in that time, it cannot start until SeaweedFS is
+back.
 
 ## Administrator recovery
 

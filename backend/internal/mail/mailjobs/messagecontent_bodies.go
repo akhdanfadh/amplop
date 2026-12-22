@@ -21,6 +21,15 @@ const (
 	messageBodiesSchedule         = "amplop.message-bodies.minutely"
 )
 
+// The body fetch's step name and its schedule's, which DBOS records for
+// each run. A run an older release left unfinished resumes on this one only
+// while they stay the same
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	fetchBodiesStep   = "fetch bodies"
+	pickDueBodiesStep = "pick due bodies"
+)
+
 // messageBodiesScheduleSpec is the schedule of message body fetching,
 // every minute as synchronization's, read in UTC.
 var messageBodiesScheduleSpec = dbos.ScheduleSpec{
@@ -95,7 +104,7 @@ func runMessageBodies(ctx dbos.Context, messageContent *messagecontent.Service, 
 				return bodyStep{Batch: batch, Stopped: true}, nil
 			}
 			return bodyStep{Batch: batch}, err
-		}, dbos.WithStepName("fetch bodies"))
+		}, dbos.WithStepName(fetchBodiesStep))
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.WarnContext(ctx, "message body fetch failed", "account_id", input.AccountID, "err", err)
@@ -156,7 +165,7 @@ func registerMessageBodiesSchedule(w *dbosutil.Worker, messageContent *messageco
 func startDueBodies(ctx dbos.Context, messageContent *messagecontent.Service, logger *slog.Logger) (int, error) {
 	accounts, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) ([]int64, error) {
 		return messageContent.DueAccounts(stepCtx)
-	}, dbos.WithStepName("pick due bodies"))
+	}, dbos.WithStepName(pickDueBodiesStep))
 	if err != nil {
 		if ctx.Err() == nil {
 			logger.WarnContext(ctx, "message body check failed", "err", err)

@@ -17,6 +17,15 @@ import (
 // [googleQueue].
 const accountRemovalWorkflow = "amplop.account-removal"
 
+// The account removal's step names, which DBOS records for each run: a
+// discard follows a revoke that kept failing. A run an older release left
+// unfinished resumes on this one only while they stay the same
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	revokeTokenStep  = "revoke token"
+	discardTokenStep = "discard token"
+)
+
 // AccountRemovalInput is the account removal workflow's input: the
 // removal a disconnect saved. The step reads the token when it runs, so
 // the input holds no secret.
@@ -42,7 +51,7 @@ func runAccountRemoval(ctx dbos.Context, removals *connectedaccount.Service, inp
 	// longer knows as revoked, and a finished one leaves nothing to do.
 	outcome, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (connectedaccount.RevokeOutcome, error) {
 		return removals.Revoke(stepCtx, input.RemovalID)
-	}, append(retries.Options(), dbos.WithStepName("revoke token"))...)
+	}, append(retries.Options(), dbos.WithStepName(revokeTokenStep))...)
 	if ctx.Err() != nil {
 		// The worker is stopping; the next one resumes at this step.
 		return "", ctx.Err()
@@ -62,7 +71,7 @@ func runAccountRemoval(ctx dbos.Context, removals *connectedaccount.Service, inp
 	logger.WarnContext(ctx, "account removal failed", "removal_id", input.RemovalID, "err", err)
 	_, discardErr := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, removals.Discard(stepCtx, input.RemovalID)
-	}, append(retries.Options(), dbos.WithStepName("discard token"))...)
+	}, append(retries.Options(), dbos.WithStepName(discardTokenStep))...)
 	return "", errors.Join(err, discardErr)
 }
 

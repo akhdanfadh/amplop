@@ -321,12 +321,12 @@ opens the token, sends it to Google's revocation endpoint in the request
 body, and deletes the removal (`revoked`). Google answers a token it no
 longer knows, e.g. one already revoked, with 400 `invalid_token`, which
 counts as revoked, so a step that runs twice is harmless. A token no key
-opens is dropped (`unreadable`). Any other failure is retried 5 more
-times, waiting 1, 2, 4, 8, then 15 minutes; after that, `discard token`
-deletes the removal unrevoked, so no sealed token is kept, and the token
-lapses unused. The run logs `account removal` with the `removal_id` and
-its outcome, or `account removal failed` with an error holding only
-Google's status and OAuth error code.
+opens is dropped (`unreadable`). Any other failure is retried as
+`RevokeRetries` says (`mailjobs.DefaultWaits`); after that, `discard
+token` deletes the removal unrevoked, so no sealed token is kept, and
+the token lapses unused. The run logs `account removal` with the
+`removal_id` and its outcome, or `account removal failed` with an error
+holding only Google's status and OAuth error code.
 
 The worker registers the workflow, and listens to `amplop.google`, only
 when `AMPLOP_GOOGLE_CLIENT_ID` and `AMPLOP_GOOGLE_CLIENT_SECRET` are set
@@ -347,9 +347,10 @@ no worker sees until the transaction commits; a rollback removes it with
 the rest. So the blobs go only once the rows that named them are gone.
 Its one step, `delete content`, deletes them from the
 [message content store](#message-content-store), which takes a blob
-already gone as deleted; it is retried 5 more times, waiting 1, 2, 4, 8,
-then 15 minutes. A run that gives up logs `content deletion failed` and
-fails; the daily sweep deletes those blobs one to two days later.
+already gone as deleted; it is retried as `ContentRetries` says
+(`mailjobs.DefaultWaits`). A run that gives up logs `content deletion
+failed` and fails; the daily sweep of unused content then deletes those
+blobs ([Scheduled cleanup](#scheduled-cleanup)).
 
 The workflow `amplop.account-content-deletion`, on the same queue, deletes
 a disconnected account's whole key prefix. A [disconnect](#disconnecting)
@@ -358,8 +359,8 @@ saves it, with the account's ID, in the transaction that saves the
 neither waits on the other's service, and so a worker without Google
 settings still runs it. Its one step, `delete account content`, is
 retried the same way; a run that gives up logs `account content deletion
-failed`, and the sweep deletes the blobs one to two days later, since
-the account's part rows went with it.
+failed`, and the sweep deletes the blobs too, since the account's part
+rows went with it.
 
 The worker saves these jobs from its own steps, so it opens a DBOS client
 for its storage, as the API does: DBOS refuses a workflow's own context in
@@ -381,20 +382,21 @@ has a limit. Neither queue has one yet.
 
 Its steps, as `dbos.operation_outputs` names them: `prepare send` notes
 where the mailbox stands, `send message` sends the message once, and after
-a send Gmail did not answer, the run waits 2 minutes and `check sent` looks
-for it in Sent. A step that keeps failing ends with `give up`: a message
-that was waiting fails with `gave-up`, so it was never sent, and one being
-sent becomes `unknown`, so the member looks in Gmail's Sent before sending
-it again. A `give up` that keeps failing too, e.g. with the database down,
-is tried again every 15 minutes until it is saved, since a run that ends
-with an error is not resumed: during an outage a run stays unfinished.
+a send Gmail did not answer, the run waits for `CheckDelay` and `check
+sent` looks for it in Sent. A step that keeps failing ends with `give
+up`: a message that was waiting fails with `gave-up`, so it was never
+sent, and one being sent becomes `unknown`, so the member looks in
+Gmail's Sent before sending it again. A `give up` that keeps failing
+too, e.g. with the database down, is tried again after each
+`GiveUpDelay` until it is saved, since a run that ends with an error is
+not resumed: during an outage a run stays unfinished.
 
-`prepare send` and `send message` are retried 5 more times, waiting 2, 4,
-8, 16, then 30 seconds, since the member is waiting; `check sent` 3 more
-times, waiting 30 seconds, 1, then 2 minutes. The run logs `outgoing
+`prepare send` and `send message` are retried as `SendRetries` says, and
+`check sent` as `CheckRetries` says; `mailjobs.DefaultWaits` holds these
+and the two delays above, each with its reason. The run logs `outgoing
 message` with the `message_id` and the status it ended with, a warning
-unless `sent`; `outgoing message step failed`, a warning with an error that
-holds only Gmail's status; and `outgoing message give up failed`, a
+unless `sent`; `outgoing message step failed`, a warning with an error
+that holds only Gmail's status; and `outgoing message give up failed`, a
 warning, for each `give up` round that failed. The worker registers the
 workflow, and listens to `amplop.google-send`, only when the Google
 settings are set, as for account removal: without them a waiting message
@@ -449,10 +451,8 @@ the wait after a failure; the plan still chooses poll or full sync. One
 transaction locks the sync state, refuses another member's account and
 one that needs reconnecting, allows one request per account per
 `mailsync.RequestWindow`, records `sync_requested_at`, and enqueues as
-above. The limit is there because a poll that finds nothing ends in
-about a second, so a script could otherwise leave a run in DBOS's tables
-every second. A request that lands while a poll runs makes that poll
-read Gmail once more before it ends.
+above. A request that lands while a poll runs makes that poll read
+Gmail once more before it ends.
 
 A running full sync's progress is not stored: the list counts the
 account's messages stamped with its generation, through the account's
@@ -465,7 +465,7 @@ once each. How a step's error ends the sync is `mailsync.EndingOf`:
 | The account was disconnected, or another sync took over | no | nothing to record | nothing to record |
 | Gmail no longer keeps the history asked for (404) | no | | a full sync, in the same run |
 | The refresh token no key opens | no | `fail`: `failed`, `token-unreadable` | `poll fail`: `token-unreadable` |
-| Gmail failing, e.g. `provider.ErrBusy`, or Google's token endpoint failing (`connectedaccount.ErrRefreshFailed`) | 4 more times, within the step, waiting 30 seconds, then 1, 2, and 2 minutes | `fail`: `failed`, `provider` | `poll fail`: `provider` |
+| Gmail failing, e.g. `provider.ErrBusy`, or Google's token endpoint failing (`connectedaccount.ErrRefreshFailed`) | within the step, as `SyncRetries` says (`mailjobs.DefaultWaits`) | `fail`: `failed`, `provider` | `poll fail`: `provider` |
 | Anything else, e.g. the database, also while taking a token | the same | `fail`: `failed`, `internal` | `poll fail`: `internal` |
 
 Gmail's 401 for an access token it no longer accepts is retried like
@@ -474,12 +474,13 @@ Gmail failing. The `google` client has already dropped the token from
 token again: a grant the member revoked then ends as needing a
 reconnect.
 
-A failure records its time, `failed_at`, and fails the run, so DBOS keeps
-it 30 days. The run logs `sync step failed` with the step and an error
-holding only Gmail's status when a step runs out of retries, then
-`full sync failed` or `poll failed` with the failure, or `full sync
-ended`, `poll ended`, or `sync ended` with how it ended otherwise; each
-line carries the `account_id`.
+A failure records its time, `failed_at`, and fails the run, so DBOS
+keeps it as long as any failed run ([Inspecting
+workflows](#inspecting-workflows)). The run logs `sync step failed` with
+the step and an error holding only Gmail's status when a step runs out
+of retries, then `full sync failed` or `poll failed` with the failure,
+or `full sync ended`, `poll ended`, or `sync ended` with how it ended
+otherwise; each line carries the `account_id`.
 
 A sync stopped with its worker resumes at the step it stopped in (see
 [Which worker resumes what](#which-worker-resumes-what)): updating the
@@ -495,9 +496,11 @@ The workflow `amplop.message-bodies`, run from the queue `amplop.google`,
 fetches the content of recent mail in the background, so a member opens
 it without waiting and search finds it by its text. Its input is only the
 account's ID: the account's own data lists what to fetch. A message needs
-its body while it has no part rows, Gmail received it in the last 90 days,
-it is in no Spam or Trash mailbox (those stay metadata only), and
-its fetch has not failed for good in the last day (`body_failed_at`).
+its body while it has no part rows, Gmail received it within
+`mailsync.Window`, it is in no Spam or Trash mailbox (those stay
+metadata only), and its fetch has not failed for good within
+`retryFailedAfter` (`internal/mail/messagecontent/bodies.go`;
+`body_failed_at` holds when).
 
 The workflow `amplop.message-bodies-schedule` runs at the start of every
 minute, in UTC (the schedule `amplop.message-bodies.minutely`), and its
@@ -514,34 +517,34 @@ start while a body run is going; the run keeps on, sharing the pace
 an enqueue that fails is skipped; they log `message body check failed`
 or `message body fetch not started`, and the next minute tries again.
 
-Each step, `fetch bodies` (`Service.FetchDue`), takes an access token and
-the 20 newest messages that need their body. It fetches them one at a
-time with `messages.get` in full format (60 units, on the account's pace
-that sync's fetches share: about 80 messages a minute), fetches a text
-part Gmail sends by `attachmentId` on its own, and saves the message.
-[`messagecontent`'s README](internal/mail/messagecontent/README.md) says
-how. A message Gmail no longer has (404 or 410), whose answer passes
-16 MiB, which Gmail refuses (a 4xx other than 401, 403, 408, or 429),
-whose answer does not decode or has no value, or with over 1,000 parts
-records `body_failed_at`, logs `message body fetch failed` with its
-`message_id`, and the step goes on; one synchronization deleted meanwhile
-is passed over. Any other error, e.g. Gmail's rate limits or a 5xx past their
-retries, a network failure, or the store or database down, concerns the
-whole account: it ends the run, logged as `message body fetch failed`
-with the `account_id`, without retries, and the next minute starts
-another. A per-message problem that shows only as such an error, e.g. a
-5xx one message alone causes, would end every run at that message; amplop
-accepts that unlikely case. An account that needs a reconnect, has a
-deactivated member, is gone, or has a token no key opens ends the run
-quietly, as the sync records why.
+Each step, `fetch bodies` (`Service.FetchDue`), takes an access token
+and the newest messages that need their body, `bodyBatch` of them
+(`internal/mail/messagecontent/bodies.go`). It fetches them one at a
+time with `messages.get` in full format (on the account's pace that
+sync's fetches share, which [Synchronized mail](#synchronized-mail)
+describes: about 80 messages a minute), fetches a text part Gmail sends
+by `attachmentId` on its own, and saves the message. [`messagecontent`'s
+README](internal/mail/messagecontent/README.md) says how. A message
+Gmail no longer has (404 or 410), whose answer passes
+`fullResponseBytes` (`internal/mail/provider/google/content.go`), which
+Gmail refuses (a 4xx other than 401, 403, 408, or 429), whose answer
+does not decode or has no value, or with over `messagecontent.MaxParts`
+parts records `body_failed_at`, logs `message body fetch failed` with
+its `message_id`, and the step goes on; one synchronization deleted
+meanwhile is passed over. Any other error, e.g. Gmail's rate limits or a
+5xx past their retries, a network failure, or the store or database
+down, concerns the whole account: it ends the run, logged as
+`message body fetch failed` with the `account_id`, without retries, and
+the next minute starts another. A per-message problem that shows only as
+such an error, e.g. a 5xx one message alone causes, would end every run
+at that message; amplop accepts that unlikely case. An account that
+needs a reconnect, has a deactivated member, is gone, or has a token no
+key opens ends the run quietly, as the sync records why.
 
-A run takes at most 50 steps, about 1,000 messages: some 12 minutes when
-each message's text comes in its first answer, longer when text comes
-separately or calls are retried. It so stays short to resume, and holds
-its place in `amplop.google`'s limit, if one is set, for a bounded number
-of messages; the next minute's schedule goes on. A mailbox with 10,000
-messages in 90 days so has its list after about 42 minutes and its bodies
-about 2 hours later.
+How much one run fetches at most is `maxBodyBatches`
+(`internal/mail/mailjobs/messagecontent_bodies.go`). A mailbox with
+10,000 messages in the window has its list after about 42 minutes and
+its bodies about 2 hours later.
 
 The worker registers both workflows and the schedule only with the Google
 settings, as for the [account removal](#account-removal); without them it
@@ -559,26 +562,28 @@ PostgreSQL and the stored text hold. The queue runs one of a member's runs
 at a time; a limit changed at runtime lasts only until a worker's next
 start, unlike the other queues' limits.
 
-A step that fails, e.g. while Meilisearch or the content store is down, is
-retried for about an hour while the member's later runs wait behind it. A
-run that gives up logs `search indexing failed`, `search account removal
-failed`, or `search member rebuild failed`, each with the `user_id`, and
-is not run again: what it did not write stays out of date in the index
-until those messages change again or the index is rebuilt. A removed
-account's messages change no more, so only a rebuild removes them.
+A step that fails, e.g. while Meilisearch or the content store is down,
+is retried as `SearchRetries` says (`mailjobs.DefaultWaits`) while the
+member's later runs wait behind it. A run that gives up logs
+`search indexing failed`, `search account removal failed`, or
+`search member rebuild failed`, each with the `user_id`, and is not run
+again: what it did not write stays out of date in the index until those
+messages change again or the index is rebuilt. A removed account's
+messages change no more, so only a rebuild removes them.
 
-Every member's index is rebuilt nightly, at 03:00 UTC, by the schedule
-`amplop.search-rebuild.nightly`, when a worker is running then: DBOS does
-not make up a missed night. An operator asks for a rebuild at once with
-the command below, which needs only the database settings and a running
-worker, waits for the rebuild, and prints what it did. Search keeps
-working meanwhile. The nightly run is the workflow
+Every member's index is rebuilt nightly, at the time `searchRebuildCron`
+gives (`internal/mail/mailjobs/search.go`), by the schedule
+`amplop.search-rebuild.nightly`, when a worker is running then: DBOS
+does not make up a missed night. An operator asks for a rebuild at once
+with the command below, which needs only the database settings and a
+running worker, waits for the rebuild, and prints what it did. Search
+keeps working meanwhile. The nightly run is the workflow
 `amplop.search-rebuild-schedule`, and the command's
 `amplop.search-rebuild`, on a queue of the same name. Each waits for
 every member's `amplop.search-member-rebuild`. A rebuild of every member
-that fails logs `search rebuild failed` with the `user_ids` of the members
-whose rebuild failed, or with `err`, the reason why it gave up before it
-queued every member.
+that fails logs `search rebuild failed` with the `user_ids` of the
+members whose rebuild failed, or with `err`, the reason why it gave up
+before it queued every member.
 
 ```sh
 set -a; . ./.env; set +a
@@ -1639,46 +1644,49 @@ first: `id`, `provider` (`gmail`), `email`, `needsReconnectSince`, null
 while Google accepts the token, `status`, `createdAt`, `name`, `color`,
 and `sync`. `name` is what the member calls the account, null until they
 set one with `PATCH /api/v0/connected-accounts/{id}`, which refuses more
-than 64 characters as sent, or a line break or other control character
-(422 on `body.name`), trims white space, and clears the name when nothing
-is left. `color` is the account's mark in the web app, 1 to 8, given at
-connect: the lowest the member's other accounts use least, so a
-disconnected account's colour goes to the next and a ninth account
-starts the eight again. Two connects of one member at once take their
-colours in turn, under a lock on the member's colours.
-`status` is `needs-reconnect` once Google refused the token,
-`token-unreadable` when no configured key opens it, and `usable`
-otherwise; `Service.List` opens each token for it, saving nothing, so
-restoring a lost key makes an account usable again (see [Encryption
-keys](#encryption-keys)). `sync` is where the account's
-[sync](#synchronization) stands: `status`, `messagesSoFar` while running,
-`lastSyncedAt`, `failure`, and `failedAt`. `allowedActions` is what the
-member can ask of the account now (`connectedaccount.Account.AllowedActions`),
-so a client offers only that: `sync` while Google accepts the token,
-`send` and `change-mail` (its conversations and [labels](internal/mail/label/README.md))
-while `status` is `usable`, `reconnect`, and `rename` and `disconnect`
-always; without a Google client, none of `sync`, `send`, `change-mail`,
-or `reconnect`. The handler composes
-`connectedaccount`'s list with `mailsync`'s reports, since `mailsync`
-depends on `connectedaccount`; an account disconnected between the two
-reads is left out. `syncStopped` is true when no run of
-`amplop.sync.minutely` succeeded in the last 5 minutes, which the server
-asks DBOS (`mailjobs.Client.SyncScheduleSucceeded`): no worker runs, a worker
-runs without the Google settings, or its runs fail. Google's `sub` stays
-on the server. Another member's account is answered as not found
+than `connectedaccount.MaxNameLength` characters as sent, or a line
+break or other control character (422 on `body.name`), trims white
+space, and clears the name when nothing is left. `color` is the
+account's mark in the web app, 1 to 8, given at connect: the lowest the
+member's other accounts use least, so a disconnected account's colour
+goes to the next and a ninth account starts the eight again. Two
+connects of one member at once take their colours in turn, under a lock
+on the member's colours. `status` is `needs-reconnect` once Google
+refused the token, `token-unreadable` when no configured key opens it,
+and `usable` otherwise; `Service.List` opens each token for it, saving
+nothing, so restoring a lost key makes an account usable again (see
+[Encryption keys](#encryption-keys)). `sync` is where the account's
+[sync](#synchronization) stands: `status`, `messagesSoFar` while
+running, `lastSyncedAt`, `failure`, and `failedAt`. `allowedActions` is
+what the member can ask of the account now
+(`connectedaccount.Account.AllowedActions`), so a client offers only
+that: `sync` while Google accepts the token, `send` and `change-mail`
+(its conversations and [labels](internal/mail/label/README.md)) while
+`status` is `usable`, `reconnect`, and `rename` and `disconnect` always;
+without a Google client, none of `sync`, `send`, `change-mail`, or
+`reconnect`. The handler composes `connectedaccount`'s list with
+`mailsync`'s reports, since `mailsync` depends on `connectedaccount`; an
+account disconnected between the two reads is left out. `syncStopped` is
+true when no run of `amplop.sync.minutely` succeeded within
+`mailsync.StoppedAfter`, which the server asks DBOS
+(`mailjobs.Client.SyncScheduleSucceeded`): no worker runs, a worker runs
+without the Google settings, or its runs fail. Google's `sub` stays on
+the server. Another member's account is answered as not found
 everywhere, 404 `connected-account-not-found`, like a missing one.
 
 ### Connecting
 
 1. `POST /api/v0/connected-accounts/google` starts a new connection, and
-   `POST /api/v0/connected-accounts/{id}/reconnect` one that replaces that
-   account's token. Each saves a state in `connect_states` and answers
-   `{"url"}`, Google's consent page, which the web app opens in the same
-   tab. The state is single use, bound to the member and the session,
-   expires in 10 minutes, and holds the PKCE verifier. A member may have 5
-   unfinished starts: a sixth answers 429 `connect-throttled` with
-   `Retry-After`, the wait until the oldest expires. A finished flow frees
-   its place at once, so only abandoned ones count.
+   `POST /api/v0/connected-accounts/{id}/reconnect` one that replaces
+   that account's token. Each saves a state in `connect_states` and
+   answers `{"url"}`, Google's consent page, which the web app opens in
+   the same tab. The state is single use, bound to the member and the
+   session, expires after `connectedaccount.StateLifetime`, and holds
+   the PKCE verifier. A member may have
+   `connectedaccount.MaxUnfinishedStarts` unfinished starts: one more
+   answers 429 `connect-throttled` with `Retry-After`, the wait until
+   the oldest expires. A finished flow frees its place at once, so only
+   abandoned ones count.
 2. Google sends the browser to `GET /api/v0/connected-accounts/google/callback`
    with the state and a code, or an error. The operation is public to the
    access check and checks the session itself, so every outcome, a
@@ -1739,8 +1747,8 @@ Four tables hold it, each deleted with its account:
   `inbox`, `sent`, `junk`, `trash`, or `snoozed`. Of Gmail's
   labels, `UNREAD` and `STARRED` are flags, not mailboxes.
   `made_by` says who made it: the `provider`, for Gmail's labels of type
-  `system`, e.g. `INBOX` or `CATEGORY_SOCIAL`, or the `member`; the
-  labels a member sees have no role and are the member's.
+  `system`, e.g. `INBOX` or `CATEGORY_SOCIAL`, or the `member`.
+  `is_label` holds which are the labels a member sees.
 - `messages`: one row per provider message, with amplop's own random `id`
   (a UUID, never derived from mail), Gmail's message and thread IDs, the
   provider's own timestamp (`internal_date`, Gmail's `internalDate`), the
@@ -1794,8 +1802,9 @@ takes an access token from [Calling Gmail](#calling-gmail):
 
 - `Mailboxes` lists the labels as mailboxes, `Position` returns the
   account's current history ID (`users.getProfile`), and `ListMessages`
-  returns one page of 100 message IDs received after a time, in whole
-  seconds, newest first, with or without Spam and Trash.
+  returns one page of message IDs, `listPageSize` of them
+  (`internal/mail/provider/google/messages.go`), received after a time,
+  in whole seconds, newest first, with or without Spam and Trash.
 - `Messages` fetches metadata (`messages.get` in `metadata` format) for
   a page of IDs. Gmail's rules stay in `google`: `UNREAD` and `STARRED`
   become `seen` and `flagged`, the other labels mailboxes, and the
@@ -1820,35 +1829,35 @@ takes an access token from [Calling Gmail](#calling-gmail):
   sync; so does a position that is not a history ID, without asking
   Gmail.
 
-What a sender writes is bounded: each Gmail answer at 4 MiB, but a
-message's content at 16 MiB in full format and 64 MiB for an attachment,
-and each header at 16 KiB, cut on a whole character before it is parsed;
-a longer `References` is read only at its first and last 8 KiB. Of what
-parses, each address list keeps 500 entries and `References` 50 msg-ids,
-the first and the last 49. Invalid UTF-8 and NUL, which PostgreSQL's
-`text` and `jsonb` refuse, become U+FFFD in every stored string. A
-message whose headers pass 4 MiB is fetched again without them. None of
-these can make a message fail to save, which would stop the account's
-sync.
+What a sender writes is bounded by constants of
+`internal/mail/provider/google`: each Gmail answer at `maxResponseBytes`
+(`gmail.go`), but a message's content at `fullResponseBytes` in full
+format and `attachmentResponseBytes` for an attachment (`content.go`),
+and each header at `maxHeaderBytes` (`headers.go`), cut on a whole
+character before it is parsed; a longer `References` is read only at its
+start and its end, half of that each. Of what parses, each address list
+keeps `maxAddresses` entries (`headers.go`), and `References` the first
+msg-id and the last ones, `msgid.MaxReferences` in all. Invalid UTF-8
+and NUL, which PostgreSQL's `text` and `jsonb` refuse, become U+FFFD in
+every stored string. A message whose headers pass `maxResponseBytes` is
+fetched again without them. None of these can make a message fail to
+save, which would stop the account's sync.
 
-Gmail allows 6,000 quota units a minute per user; a metadata fetch costs
-20, a full one 60, and an attachment 20. An account's `Messages`,
-`Message`, and `PartContent` calls spend at most four fifths of that
-across calls: four metadata fetches a second, with at most four of a
-call in flight, or four full ones every three seconds. That leaves room
-for the same account's sends and polls, and for the messages a member
-opens. The pace is the process's own; one sync and one body fetch per
-account at a time keep the worker's whole, while another process's
-fetches, e.g. for a member who opens a message, use that process's own,
-inside the room left. A call whose wait for the pace would outlast its
-context's deadline returns `provider.ErrBusy` at once, sending nothing.
-Each `mailsync.Connector` call retries a 429, a 403 rate limit, a 500,
-502, 503, or 504, or a timeout after 1, 2, 4, and 8 seconds, each plus
-up to a second at random, or after the `Retry-After` Gmail sends; past
-five attempts, or for a `Retry-After` over 32 seconds, it returns
-`provider.ErrBusy` for the job to try later. Errors keep only Gmail's
-status, never its text, and an answer that does not decode fails
-without quoting it. The Google client's own logging is off, since at
+Gmail limits the quota units a user may spend in a minute, and each kind
+of fetch costs its own number of them. An account's `Messages`,
+`Message`, and `PartContent` calls share one pace, `fetchUnitsPerMinute`
+of those units, whose comment says what it leaves room for and which
+process's fetches it counts; `fetchConcurrency` bounds one call's
+fetches in flight (both in `internal/mail/provider/google/messages.go`).
+A call whose wait for the pace would outlast its context's deadline
+returns `provider.ErrBusy` at once, sending nothing. Each
+`mailsync.Connector` call retries what waiting can outlast: a rate
+limit, a server error, or a timeout. After `retryAttempts` tries, or
+when Gmail asks for a wait past `backoffMax` (both in
+`internal/mail/provider/google/retry.go`), it returns `provider.ErrBusy`
+for the job to try later. Errors keep only Gmail's status, never its
+text, and an answer that does not decode fails without quoting it. The
+Google client's own logging is off, since at
 `GOOGLE_SDK_GO_LOGGING_LEVEL=debug` it would log whole answers.
 
 ## Logs and request IDs
@@ -2022,13 +2031,15 @@ a struct literal compiles and a jobs package reads a nil service as a job
 to leave out. It goes once each area's `Register` refuses a nil service
 at start.
 
-In the Go tests, a stand-in plays only what is outside amplop, e.g.
-Gmail (the [Google emulator](#google-emulator)), a mail server
+In the Go tests, a stand-in plays only what is outside the build under
+test, e.g. Gmail (the [Google emulator](#google-emulator)), a mail server
 (`smtptest`, above), the search engine, the clock
-([Server tests](#server-tests)), or a failure forced at the edge to an
-outside system, as `Emulator.Hold` forces one at Gmail's. It never plays
-amplop's own database code or services: a test on such a fake passes
-when the fake agrees, not when amplop does.
+([Server tests](#server-tests)), a failure forced at the edge to an
+outside system, as `Emulator.Hold` forces one at Gmail's, or an older
+build of amplop that left a job run behind (`leaveOlderRun` in
+`internal/mail/mailjobs`). It never plays this build's own database code
+or services: a test on such a fake passes when the fake agrees, not when
+amplop does.
 
 Each promise is tested once, at the boundary that holds it. Before adding
 a test, find what already holds its promise: a test that combines parts
@@ -2548,14 +2559,15 @@ A token lasts as long as Google's `expires_in` said, usually an hour.
 
 - It keeps each account's access token in the worker's memory, never
   stored, and hands it out again while its refresh token is still the
-  saved one and more than 5 minutes of it remain, a margin for the step
-  that takes it. Every call still reads the account first, so every stop
-  error comes as before, and drops the token of an account found stopped;
-  keeping a new token drops the expired ones. When any Gmail call
-  answers 401, the `google` client's transport calls the token's
-  `Refused`, which drops it from `connectedaccount.Service` unless a
-  newer one replaced it. What a call that met the 401 does next is in
-  [Mail providers](internal/mail/provider/README.md).
+  saved one and more than `tokenRenewBefore` of it remains
+  (`internal/mail/connectedaccount/access.go`). Every call still reads
+  the account first, so every stop error comes as before, and drops the
+  token of an account found stopped; keeping a new token drops the
+  expired ones. When any Gmail call answers 401, the `google` client's
+  transport calls the token's `Refused`, which drops it from
+  `connectedaccount.Service` unless a newer one replaced it. What a call
+  that met the 401 does next is in [Mail
+  providers](internal/mail/provider/README.md).
 
 - It saves a replacement refresh token Google sends before handing out
   the access token, and never revokes the one replaced.

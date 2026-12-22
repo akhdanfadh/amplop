@@ -27,8 +27,7 @@ const MaxNameLength = 225
 // Errors of [Service] a caller shows the member. A [Connector] returns
 // those of names and parents too, and [*SeparatorError].
 var (
-	// ErrNotFound means the member has no label with that ID: a mailbox of
-	// theirs with no role that they made.
+	// ErrNotFound means the member has no label with that ID.
 	ErrNotFound = errors.New("label not found")
 	// ErrNameBlank means a name has nothing but white space.
 	ErrNameBlank = errors.New("label name is blank")

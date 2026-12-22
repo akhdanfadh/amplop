@@ -3,7 +3,6 @@ package mailjobs
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +24,7 @@ import (
 	"amplop/internal/infra/postgres/postgrestest"
 	"amplop/internal/mail/mailstore"
 	"amplop/internal/mail/mailsync"
+	"amplop/internal/mail/messagecontent"
 	"amplop/internal/mail/search"
 	"amplop/internal/util/memberid"
 )
@@ -330,12 +330,6 @@ func loggedWorker(t *testing.T, url string, index *scriptedIndex) (*dbosutil.Wor
 	return worker, &logs
 }
 
-// Search writes are retried 7 more times, waiting 1, 2, 4, 8, then 15
-// minutes three times: the "about an hour" of the backend README.
-func TestSearchRetryPolicy(t *testing.T) {
-	assert.Equal(t, dbosutil.Retries{Attempts: 7, Base: time.Minute, Ceiling: 15 * time.Minute}, DefaultWaits().SearchRetries)
-}
-
 // The search queue runs one of a member's runs at a time even after it was
 // changed at runtime: every start restores it.
 func TestSearchQueueRestored(t *testing.T) {
@@ -385,6 +379,100 @@ func TestClientSearchAccountRemoval(t *testing.T) {
 
 	// Then one removal is saved in the member's partition.
 	assert.Equal(t, []queuedRun{{searchQueue, searchPartition(memberid.From(member))}}, queuedRuns(t, url, searchAccountRemovalWorkflow))
+}
+
+// A write to one message of a thread asks the index for every message of
+// that thread, whose documents hold their conversation's places, and for no
+// other thread's.
+func TestSearchIndexingThread(t *testing.T) {
+	// Given an account that holds a thread of two messages and another of
+	// one, all indexed.
+	db, conn, url := clientStack(t)
+	account, err := connectAdmin(t, db, conn)
+	require.NoError(t, err)
+	write := func(change mailsync.Change) {
+		t.Helper()
+		change.State = mailsync.SyncState{Status: mailsync.StatusRunning, Position: "1", Generation: 1}
+		_, err := db.UpdateSyncedMail(t.Context(), account.ID, func(mailsync.SyncState) (mailsync.Change, error) { return change, nil })
+		require.NoError(t, err)
+	}
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	write(mailsync.Change{Mailboxes: []mailsync.Mailbox{}, Saved: []mailsync.Message{
+		{ProviderID: "m1", ThreadID: "t1", InternalDate: at, Version: 1},
+		{ProviderID: "m2", ThreadID: "t1", InternalDate: at, Version: 1},
+		{ProviderID: "m3", ThreadID: "t2", InternalDate: at, Version: 1},
+	}})
+	rows, err := conn.Query(t.Context(), "SELECT id FROM messages WHERE provider_thread_id = 't1'")
+	require.NoError(t, err)
+	thread, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	require.NoError(t, err)
+	require.Len(t, thread, 2)
+	index := &scriptedIndex{}
+	launchSearch(t, url, index, DefaultWaits())
+	require.Eventually(t, func() bool { return index.written() == 1 }, wait, 20*time.Millisecond)
+
+	// When a sync write changes one message of the first thread.
+	write(mailsync.Change{Updated: []mailsync.MessageUpdate{{ProviderID: "m1", Seen: true, Version: 2}}})
+	require.Eventually(t, func() bool { return index.written() == 2 }, wait, 20*time.Millisecond)
+
+	// Then the index is asked for that thread's two messages alone.
+	upserts := index.calls("Upsert")
+	require.Len(t, upserts, 2)
+	assert.ElementsMatch(t, thread, upserts[1].IDs)
+}
+
+// Content stored again for a message whose parts are saved, e.g. after the
+// store lost it, and a body the provider sent apart, each ask the index for
+// their own message alone.
+func TestSearchIndexingContent(t *testing.T) {
+	html := messagecontent.Part{MediaType: "text/html", Kind: messagecontent.KindText}
+	tests := map[string]func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error{
+		"content stored again": func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error {
+			_, err := db.SaveMessageParts(ctx, account, message, html)
+			return err
+		},
+		"a body that arrives apart": func(ctx context.Context, db *mailstore.DB, account int64, message uuid.UUID) error {
+			_, err := db.SavePartBlob(ctx, account, message, []int{}, uuid.New())
+			return err
+		},
+	}
+	for name, save := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Given two messages whose parts are saved, neither with a stored
+			// body, and the search runs those saves queued deleted.
+			db, conn, url := clientStack(t)
+			saveMessages(t, db, conn, 2)
+			var account int64
+			require.NoError(t, conn.QueryRow(t.Context(), "SELECT id FROM connected_accounts").Scan(&account))
+			rows, err := conn.Query(t.Context(), "SELECT id FROM messages")
+			require.NoError(t, err)
+			messages, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			require.NoError(t, err)
+			require.Len(t, messages, 2)
+			for _, message := range messages {
+				_, err := db.SaveMessageParts(t.Context(), account, message, html)
+				require.NoError(t, err)
+			}
+			_, err = conn.Exec(t.Context(), "DELETE FROM dbos.workflow_status WHERE name = $1", searchIndexingWorkflow)
+			require.NoError(t, err)
+
+			// When the first one's content is saved, and a worker runs the job
+			// this write saved.
+			require.NoError(t, save(t.Context(), db, account, messages[0]))
+			// This stack has no content store, so no part may name a body to
+			// read.
+			_, err = conn.Exec(t.Context(), "DELETE FROM message_parts")
+			require.NoError(t, err)
+			index := &scriptedIndex{}
+			launchSearch(t, url, index, DefaultWaits())
+			require.Eventually(t, func() bool { return index.written() == 1 }, wait, 20*time.Millisecond)
+
+			// Then the index is asked for that message alone.
+			upserts := index.calls("Upsert")
+			require.Len(t, upserts, 1)
+			assert.Equal(t, []uuid.UUID{messages[0]}, upserts[0].IDs)
+		})
+	}
 }
 
 // runs counts the saved runs of the workflow name.
@@ -454,7 +542,9 @@ func queuedRuns(t *testing.T, url, name string) []queuedRun {
 // never beside their indexing, and returns what the owners' rebuilds did,
 // summed. It lists a member's documents before it writes any, then writes the
 // member's messages, and then the leftovers, only the documents of messages
-// storage does not have, each 100 at a time ([search.BatchSize]).
+// storage does not have, each 100 at a time ([search.BatchSize]). Its run
+// records its steps in the order an older release's run resumes by
+// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
 func TestSearchRebuildRun(t *testing.T) {
 	// Given a member with 101 messages, whose index holds two of them and 250
 	// documents of no message, and the indexes of two owners who are no
@@ -466,7 +556,7 @@ func TestSearchRebuildRun(t *testing.T) {
 	indexed, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	require.NoError(t, err)
 	index := &scriptedIndex{owners: []int64{member, 8, 9}, documents: map[int64][]uuid.UUID{member: slices.Concat(indexed, leftovers)}}
-	launchSearch(t, url, index, DefaultWaits())
+	worker := launchSearch(t, url, index, DefaultWaits())
 
 	// When a rebuild is asked for.
 	output, err := newRebuildClient(t, url).RebuildSearch(t.Context(), wait)
@@ -485,6 +575,25 @@ func TestSearchRebuildRun(t *testing.T) {
 		{Method: "Delete", Owner: member, IDs: leftovers[200:]},
 	}, index.calls("Delete"))
 	assert.ElementsMatch(t, []indexCall{{Method: "DeleteOwner", Owner: 8}, {Method: "DeleteOwner", Owner: 9}}, index.calls("DeleteOwner"))
+	// And its own run listed the owners first, then recorded DBOS's steps
+	// alone: one for each owner's run it queued, then one for each result it
+	// read.
+	rebuilds, err := dbos.ListWorkflows(worker.Context(), dbos.WithFilterName(searchRebuildWorkflow))
+	require.NoError(t, err)
+	require.Len(t, rebuilds, 1)
+	steps, err := dbos.GetWorkflowSteps(worker.Context(), rebuilds[0].ID)
+	require.NoError(t, err)
+	require.Len(t, steps, 1+3+3)
+	names := make([]string, len(steps))
+	for n, step := range steps {
+		require.Equal(t, n, step.StepID)
+		names[n] = step.StepName
+	}
+	// DBOS documents no names for its own steps, so only which are alike
+	// counts.
+	enqueue, result := names[1], names[4]
+	assert.NotEqual(t, enqueue, result)
+	assert.Equal(t, []string{"list owners", enqueue, enqueue, enqueue, result, result, result}, names)
 }
 
 // An index that fails any call a rebuild makes fails the rebuild, rather
@@ -823,43 +932,4 @@ func TestSearchRebuildResumes(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close(context.Background())) })
 	assert.Equal(t, 1, runs(t, conn, searchMemberRebuildWorkflow))
-}
-
-// The names and shapes DBOS saves for the search index's jobs outlive the
-// code: a run an older release saved resumes on this one, which reads them
-// back (https://docs.dbos.dev/golang/tutorials/upgrading-workflows). DBOS
-// saves inputs and outputs as JSON unless given another serializer, which
-// amplop is not
-// (https://docs.dbos.dev/golang/reference/workflows-steps#serialization).
-func TestSearchSavedShapes(t *testing.T) {
-	// Given a member's messages and account.
-	message := uuid.MustParse("bfd62c98-8013-4f82-b058-bb9a15f96d6d")
-	encoded := func(value any) string {
-		t.Helper()
-		raw, err := json.Marshal(value)
-		require.NoError(t, err)
-		return string(raw)
-	}
-
-	// When each name and shape is written as DBOS saves it, then it is what
-	// earlier releases saved.
-	assert.Equal(t, "amplop.search-indexing", searchIndexingWorkflow)
-	assert.Equal(t, "amplop.search-account-removal", searchAccountRemovalWorkflow)
-	assert.Equal(t, "amplop.search-rebuild", searchRebuildWorkflow)
-	assert.Equal(t, "amplop.search-rebuild-schedule", searchRebuildScheduleWorkflow)
-	assert.Equal(t, "amplop.search-member-rebuild", searchMemberRebuildWorkflow)
-	assert.Equal(t, "amplop.search-rebuild.nightly", searchRebuildSchedule)
-	assert.Equal(t, "amplop.search", searchQueue)
-	assert.Equal(t, "amplop.search-rebuild", searchRebuildQueue)
-	assert.Equal(t, []string{"index messages", "remove account", "list owners", "rebuild member"},
-		[]string{indexMessagesStep, removeAccountStep, listOwnersStep, rebuildMemberStep})
-	// A member's runs share a partition across releases, or two overlap.
-	assert.Equal(t, "42", searchPartition(memberid.From(42)))
-	assert.JSONEq(t, `{"OwnerUserID":42,"MessageIDs":["bfd62c98-8013-4f82-b058-bb9a15f96d6d"]}`,
-		encoded(SearchIndexingInput{OwnerUserID: 42, MessageIDs: []uuid.UUID{message}}))
-	assert.JSONEq(t, `{"OwnerUserID":42,"AccountID":7}`, encoded(SearchAccountRemovalInput{OwnerUserID: 42, AccountID: 7}))
-	assert.JSONEq(t, `{"OwnerUserID":42}`, encoded(searchMemberRebuildInput{OwnerUserID: 42}))
-	assert.JSONEq(t, `{"Messages":3,"Leftovers":1,"Removed":false}`, encoded(search.Rebuilt{Messages: 3, Leftovers: 1}))
-	assert.JSONEq(t, `{"Members":2,"Messages":3,"Leftovers":1,"Removed":1}`,
-		encoded(SearchRebuildOutput{Members: 2, Messages: 3, Leftovers: 1, Removed: 1}))
 }

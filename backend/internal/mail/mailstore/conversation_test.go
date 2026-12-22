@@ -427,8 +427,8 @@ func TestReadConversation(t *testing.T) {
 	assert.Equal(t, id, read.Conversation.ID)
 	assert.Equal(t, conversation.Source{Provider: provider.Gmail, Address: "sub-alex@example.com", ThreadID: "t1"}, read.Source)
 	assert.Empty(t, read.ProviderURL, "the service links it")
-	mailbox := func(providerID string, role mailsync.Role, maker mailsync.Maker) conversation.Mailbox {
-		return conversation.Mailbox{ID: c.mailboxID(t, c.account, providerID), Role: role, MadeBy: maker}
+	mailbox := func(providerID string, role mailsync.Role, isLabel bool) conversation.Mailbox {
+		return conversation.Mailbox{ID: c.mailboxID(t, c.account, providerID), Role: role, Label: isLabel}
 	}
 	none := []mailsync.Address{}
 	assert.Equal(t, []conversation.Message{
@@ -436,21 +436,21 @@ func TestReadConversation(t *testing.T) {
 			ID: stored["m1"].ID, Date: first.InternalDate, Subject: "Subject of m1", Preview: "Preview of m1",
 			From: []mailsync.Address{address("asha")}, ReplyTo: none, To: []mailsync.Address{address("member")}, CC: none,
 			Mailboxes: []conversation.Mailbox{
-				mailbox("INBOX", mailsync.RoleInbox, mailsync.MadeByProvider),
-				mailbox("Label_1", mailsync.RoleNone, mailsync.MadeByMember),
+				mailbox("INBOX", mailsync.RoleInbox, false),
+				mailbox("Label_1", mailsync.RoleNone, true),
 			},
 			MessageID: "<m1@example.com>", InReplyTo: []string{}, Attachments: true,
 		},
 		{
 			ID: stored["m2"].ID, Date: reply.InternalDate, Subject: "Subject of m2", Preview: "Preview of m2",
 			From: []mailsync.Address{address("member")}, ReplyTo: none, To: none, CC: none,
-			Mailboxes: []conversation.Mailbox{mailbox("TRASH", mailsync.RoleTrash, mailsync.MadeByProvider)},
+			Mailboxes: []conversation.Mailbox{mailbox("TRASH", mailsync.RoleTrash, false)},
 			MessageID: "<m2@example.com>", InReplyTo: []string{"<m1@example.com>"},
 		},
 		{
 			ID: stored["draft"].ID, Date: draft.InternalDate, Subject: "Subject of draft", Preview: "Preview of draft",
 			From: []mailsync.Address{address("member")}, ReplyTo: none, To: none, CC: none,
-			Mailboxes: []conversation.Mailbox{mailbox("DRAFT", mailsync.RoleDrafts, mailsync.MadeByProvider)},
+			Mailboxes: []conversation.Mailbox{mailbox("DRAFT", mailsync.RoleDrafts, false)},
 			InReplyTo: []string{},
 		},
 	}, read.Messages)

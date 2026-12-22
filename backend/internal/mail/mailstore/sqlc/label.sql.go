@@ -16,8 +16,8 @@ SELECT mb.id, mb.provider_mailbox_id, mb.name, parent.id AS parent_id
 FROM mailboxes mb
 LEFT JOIN mailboxes parent ON parent.connected_account_id = mb.connected_account_id
     AND parent.provider_mailbox_id = mb.provider_parent_id
-    AND parent.role IS NULL AND parent.made_by = 'member'
-WHERE mb.connected_account_id = $1 AND mb.role IS NULL AND mb.made_by = 'member'
+    AND parent.is_label
+WHERE mb.connected_account_id = $1 AND mb.is_label
 ORDER BY mb.name, mb.id
 `
 
@@ -28,9 +28,8 @@ type ListAccountLabelsRow struct {
 	ParentID          *uuid.UUID
 }
 
-// The account's own labels, those with no role that the member made, by
-// name, each with the label it nests under: one of the same account's own
-// labels, else none.
+// The account's labels by name, each with the label it nests under: one of
+// the same account's labels, else none.
 func (q *Queries) ListAccountLabels(ctx context.Context, connectedAccountID int64) ([]ListAccountLabelsRow, error) {
 	rows, err := q.db.Query(ctx, listAccountLabels, connectedAccountID)
 	if err != nil {
@@ -78,7 +77,7 @@ const readMemberLabelAccount = `-- name: ReadMemberLabelAccount :one
 SELECT mb.connected_account_id
 FROM mailboxes mb
 JOIN connected_accounts ca ON ca.id = mb.connected_account_id
-WHERE mb.id = $1 AND ca.user_id = $2 AND mb.role IS NULL AND mb.made_by = 'member'
+WHERE mb.id = $1 AND ca.user_id = $2 AND mb.is_label
 `
 
 type ReadMemberLabelAccountParams struct {
@@ -86,9 +85,8 @@ type ReadMemberLabelAccountParams struct {
 	UserID int64
 }
 
-// The account of the member's label, which the member names as a place:
-// a mailbox of theirs with no role that they made. Other mailboxes are
-// places only as views, by role.
+// The account of the member's label, which the member names as a place.
+// Other mailboxes are places only as views, by role.
 func (q *Queries) ReadMemberLabelAccount(ctx context.Context, arg ReadMemberLabelAccountParams) (int64, error) {
 	row := q.db.QueryRow(ctx, readMemberLabelAccount, arg.ID, arg.UserID)
 	var connected_account_id int64

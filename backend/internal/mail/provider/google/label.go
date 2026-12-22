@@ -15,7 +15,6 @@ import (
 
 	"amplop/internal/mail/connectedaccount"
 	"amplop/internal/mail/label"
-	"amplop/internal/mail/mailsync"
 	"amplop/internal/mail/provider"
 )
 
@@ -193,7 +192,7 @@ type labelTree struct {
 func labelTreeOf(labels []*gmail.Label) labelTree {
 	tree := labelTree{whole: make(map[string]string), own: make(map[string]string)}
 	for _, mailbox := range mailboxesOf(labels) {
-		if mailbox.Role == mailsync.RoleNone && mailbox.MadeBy == mailsync.MadeByMember {
+		if mailbox.IsLabel() {
 			tree.own[mailbox.ProviderID] = mailbox.Name
 		}
 	}

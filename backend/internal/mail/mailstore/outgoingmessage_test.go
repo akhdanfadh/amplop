@@ -7,7 +7,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,22 +17,6 @@ import (
 	"amplop/internal/util/memberid"
 	"amplop/internal/util/microtime"
 )
-
-// fakeSendJobs saves each send job as a row of test_outgoing_message_jobs,
-// in the caller's transaction, or returns err; account removals and full
-// syncs go to [fakeAccountJobs].
-type fakeSendJobs struct {
-	fakeAccountJobs
-	err error
-}
-
-func (w fakeSendJobs) EnqueueOutgoingMessage(ctx context.Context, tx pgx.Tx, messageID uuid.UUID) error {
-	if w.err != nil {
-		return w.err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO test_outgoing_message_jobs (message_id) VALUES ($1)", messageID)
-	return err
-}
 
 // outgoingMessagesTest is a migrated database with two members, each with
 // a connected account. Its tests call the store alone: the rules of
@@ -47,9 +30,6 @@ type outgoingMessagesTest struct {
 func newOutgoingMessagesTest(t *testing.T) outgoingMessagesTest {
 	t.Helper()
 	c := newConnectedAccountsTest(t)
-	_, err := c.conn.Exec(t.Context(), "CREATE TABLE test_outgoing_message_jobs (message_id uuid NOT NULL)")
-	require.NoError(t, err)
-	c.db = New(c.db.pool, fakeSendJobs{})
 	account, err := c.insert(t, c.member, alexIdentity, "refresh-1")
 	require.NoError(t, err)
 	other, err := c.insert(t, c.otherMember, blairIdentity, "refresh-2")
@@ -124,16 +104,6 @@ func (o outgoingMessagesTest) countSendAttempts(t *testing.T) int64 {
 	var count int64
 	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT count(*) FROM send_attempts").Scan(&count))
 	return count
-}
-
-// sendJobs lists the message IDs of the saved send jobs.
-func (o outgoingMessagesTest) sendJobs(t *testing.T) []uuid.UUID {
-	t.Helper()
-	rows, err := o.conn.Query(t.Context(), "SELECT message_id FROM test_outgoing_message_jobs")
-	require.NoError(t, err)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	require.NoError(t, err)
-	return ids
 }
 
 // A message is saved as build returns it, waiting, from the account, with
@@ -294,23 +264,23 @@ func TestOutgoingMessageJSON(t *testing.T) {
 func TestOutgoingMessageJob(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
 
-	saved := o.save(t)
+	o.save(t)
 
-	assert.Equal(t, []uuid.UUID{saved.ID}, o.sendJobs(t))
+	assert.Equal(t, 1, savedJobs(t, o.conn, "amplop.outgoing-message"))
 }
 
 // A job that cannot be saved rolls the message back, so no message waits
 // without one.
 func TestOutgoingMessageJobFails(t *testing.T) {
 	o := newOutgoingMessagesTest(t)
-	db := New(o.db.pool, fakeSendJobs{err: errors.New("dbos down")})
+	refuseJob(t, o.conn, "amplop.outgoing-message")
 	attempt := o.attempt()
 
-	_, _, err := db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
+	_, _, err := o.db.InsertOutgoingMessage(t.Context(), attempt, outgoingmessage.Request{AccountID: o.account, Key: uuid.New()}, func(state outgoingmessage.CreateState) (outgoingmessage.NewMessage, error) {
 		return testMessage(state.Sender.Email, testContent(), attempt.At), nil
 	})
 
-	require.ErrorContains(t, err, "dbos down")
+	require.ErrorContains(t, err, "job refused")
 	assert.Equal(t, int64(0), o.countOutgoingMessages(t))
 }
 
@@ -572,7 +542,7 @@ func TestOutgoingMessageRepeat(t *testing.T) {
 	assert.Equal(t, &request, saved)
 	assert.False(t, built)
 	assert.Equal(t, int64(1), o.countOutgoingMessages(t))
-	assert.Equal(t, []uuid.UUID{first.ID}, o.sendJobs(t))
+	assert.Equal(t, 1, savedJobs(t, o.conn, "amplop.outgoing-message"))
 	assert.Equal(t, int64(1), o.countSendAttempts(t))
 }
 
@@ -838,7 +808,10 @@ func TestOutgoingMessageCopy(t *testing.T) {
 	assert.True(t, repeatedAgain)
 	assert.Equal(t, original.Content, copied.Content)
 	assert.Equal(t, outgoingmessage.StatusWaiting, copied.Status)
-	assert.ElementsMatch(t, []uuid.UUID{original.ID, copied.ID}, o.sendJobs(t))
+	assert.Equal(t, 2, savedJobs(t, o.conn, "amplop.outgoing-message"), "the original's and the copy's")
+	var copySent bool
+	require.NoError(t, o.conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM dbos.workflow_status WHERE workflow_uuid = $1)", "amplop.outgoing-message/"+copied.ID.String()).Scan(&copySent))
+	assert.True(t, copySent, "the second job sends the copy")
 	assert.Equal(t, int64(2), o.countSendAttempts(t), "the first message and one copy")
 	read, err := o.db.ReadOutgoingMessage(t.Context(), memberid.From(o.member), original.ID)
 	require.NoError(t, err)
@@ -887,7 +860,7 @@ func TestOutgoingMessageCopyWaits(t *testing.T) {
 	assert.True(t, repeated)
 	assert.Equal(t, &returned.ID, read.SentAgainAs, "the first's copy")
 	assert.Equal(t, int64(2), o.countOutgoingMessages(t), "the original and one copy")
-	assert.Len(t, o.sendJobs(t), 2, "the original's and the copy's")
+	assert.Equal(t, 2, savedJobs(t, o.conn, "amplop.outgoing-message"), "the original's and the copy's")
 	assert.Equal(t, int64(2), o.countSendAttempts(t), "the first message and one copy")
 }
 

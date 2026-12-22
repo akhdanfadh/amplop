@@ -18,9 +18,10 @@ const MaxParticipants = 10
 
 // Mailbox is a mailbox a message is in.
 type Mailbox struct {
-	ID     uuid.UUID
-	Role   mailsync.Role
-	MadeBy mailsync.Maker
+	ID   uuid.UUID
+	Role mailsync.Role
+	// Label is whether it is one of the member's labels.
+	Label bool
 }
 
 // Message is one message of a thread, without its body: what the rules
@@ -206,12 +207,12 @@ func (m Message) InSent() bool {
 	return m.has(mailsync.RoleSent)
 }
 
-// LabelIDs returns the IDs of the member's own mailboxes m is in, those
-// with no role that the member made, in the order of [Message.Mailboxes].
+// LabelIDs returns the IDs of the member's labels m is in, in the order of
+// [Message.Mailboxes].
 func (m Message) LabelIDs() []uuid.UUID {
 	ids := []uuid.UUID{}
 	for _, mailbox := range m.Mailboxes {
-		if mailbox.Role == mailsync.RoleNone && mailbox.MadeBy == mailsync.MadeByMember {
+		if mailbox.Label {
 			ids = append(ids, mailbox.ID)
 		}
 	}

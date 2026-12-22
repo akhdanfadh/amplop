@@ -19,6 +19,14 @@ const (
 	accountContentDeletionWorkflow = "amplop.account-content-deletion"
 )
 
+// The content deletions' step names, which DBOS records for each run. A run
+// an older release left unfinished resumes on this one only while they stay
+// the same (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	deleteContentStep        = "delete content"
+	deleteAccountContentStep = "delete account content"
+)
+
 // ContentDeletionInput is the content deletion workflow's input: the
 // blobs of messages a transaction deleted, by ID, which names no mail.
 type ContentDeletionInput struct {
@@ -56,8 +64,8 @@ func registerContentDeletion(w *dbosutil.Worker, store contentStore, retries dbo
 // the retries, it logs to logger and returns the store's error.
 //
 // DESIGN: Content no part names is also what the scheduled cleanup's daily
-// sweep deletes one to two days later, so a run that gives up leaves the
-// content only that long.
+// sweep deletes ([messagecontent.Service.DeleteUnusedContent]), so a run
+// that gives up leaves the content only until then.
 func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDeletionInput, retries dbosutil.Retries, logger *slog.Logger) (int, error) {
 	refs := make([]messagecontent.Ref, len(input.BlobIDs))
 	for i, id := range input.BlobIDs {
@@ -66,7 +74,7 @@ func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDelet
 	// Deleting is repeat-safe: content already gone is no error.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.Delete(stepCtx, refs)
-	}, append(retries.Options(), dbos.WithStepName("delete content"))...)
+	}, append(retries.Options(), dbos.WithStepName(deleteContentStep))...)
 	if err != nil {
 		if ctx.Err() == nil {
 			logger.WarnContext(ctx, "content deletion failed", "account_id", input.AccountID, "err", err)
@@ -96,12 +104,12 @@ func registerAccountContentDeletion(w *dbosutil.Worker, store contentStore, retr
 // runAccountContentDeletion deletes all of input's account's content from
 // store, retrying as retries says. When the store keeps failing past the
 // retries, it logs to logger and returns the store's error; the sweep deletes
-// the content one to two days later, as no part names it any more.
+// the content later, as no part names it any more.
 func runAccountContentDeletion(ctx dbos.Context, store contentStore, input AccountContentDeletionInput, retries dbosutil.Retries, logger *slog.Logger) error {
 	// Deleting is repeat-safe: an empty prefix deletes nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.DeleteAccount(stepCtx, input.AccountID)
-	}, append(retries.Options(), dbos.WithStepName("delete account content"))...)
+	}, append(retries.Options(), dbos.WithStepName(deleteAccountContentStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "account content deletion failed", "account_id", input.AccountID, "err", err)
 	}
