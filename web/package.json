@@ -20,7 +20,7 @@
     "@tanstack/query-db-collection": "1.5.1",
     "@tanstack/react-db": "1.0.0-rc.1.4",
     "@tanstack/react-form": "^1.33.6",
-    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
     "@tanstack/react-table": "^9.3.1",
@@ -29,7 +29,7 @@
     "input-otp": "^1.5.0",
     "linkify-react": "^4.4.0",
     "linkifyjs": "^4.4.0",
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.92.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-aria": "^3.53.1",
@@ -42,16 +42,16 @@
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "^4.3.5",
     "@types/culori": "4.0.1",
-    "@types/node": "^24.19.4",
-    "@types/react": "^19.3.3",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/browser-playwright": "catalog:",
     "culori": "4.0.2",
-    "eslint-plugin-better-tailwindcss": "^4.11.0",
-    "eslint-plugin-jsdoc": "65.7.3",
+    "eslint-plugin-better-tailwindcss": "^4.12.0",
+    "eslint-plugin-jsdoc": "65.8.3",
     "npm-package-arg": "^14.0.0",
-    "orval": "^8.52.0",
+    "orval": "^8.53.0",
     "otpauth": "^9.6.0",
     "playwright": "catalog:",
     "semver": "^7.8.6",
@@ -67,12 +67,12 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.27.0",
+      "version": "12.29.0",
       "onFail": "download"
     },
     "runtime": {
       "name": "node",
-      "version": "^24.23.0",
+      "version": "^24.24.0",
       "onFail": "download"
     }
   }
