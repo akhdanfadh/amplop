@@ -296,7 +296,7 @@ func TestLabels(t *testing.T) {
 	// An access token Gmail refuses once, with the account as it was, is
 	// answered as a provider that is busy.
 	t.Run("access token refused once", func(t *testing.T) {
-		// The provider lists the labels before it creates one.
+		// The connector lists the labels before it creates one.
 		held := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
 		request := jsonRequest(t, http.MethodPost, api.URL.JoinPath(labelsAPIPath).String(),
 			`{"accountId":`+strconv.FormatInt(alexAccount, 10)+`,"name":"Refused","parent":null}`)
@@ -373,7 +373,7 @@ func TestLabels(t *testing.T) {
 	// failure is answered; when the change failed too, its refusal is.
 	t.Run("list after fails", func(t *testing.T) {
 		create := func(name string, status int) awayAnswer {
-			// The provider lists the labels before it creates one, then
+			// The connector lists the labels before it creates one, then
 			// amplop lists them after.
 			before := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)
 			after := deployment.Gmail.Hold(t, http.MethodGet, labelsPath)

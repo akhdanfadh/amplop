@@ -51,7 +51,7 @@ type Removal struct {
 // same Google account between the check and Google's answer still loses that
 // connection; the window is one call to Google.
 func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, error) {
-	provider, err := s.configured()
+	connector, err := s.configured()
 	if err != nil {
 		return "", err
 	}
@@ -79,7 +79,7 @@ func (s *Service) Revoke(ctx context.Context, removalID int64) (RevokeOutcome, e
 
 	// 4. Revoke it at Google before deleting, so a failure leaves the
 	// removal for another try.
-	if err := provider.Revoke(ctx, token); err != nil {
+	if err := connector.Revoke(ctx, token); err != nil {
 		return "", fmt.Errorf("revoke token: %w", err)
 	}
 	return RevokeRevoked, s.storage.DeleteAccountRemoval(ctx, removalID)

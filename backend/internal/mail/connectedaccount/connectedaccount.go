@@ -175,10 +175,10 @@ type Reconnection struct {
 // every refresh token at Google each minute. It is never stored. So a
 // process builds one Service, which every feature that calls Gmail takes.
 type Service struct {
-	storage  Storage
-	keys     *encryption.Keyring
-	provider Provider
-	now      func() time.Time
+	storage   Storage
+	keys      *encryption.Keyring
+	connector Connector
+	now       func() time.Time
 
 	mu   sync.Mutex
 	kept map[int64]keptToken
@@ -187,14 +187,14 @@ type Service struct {
 // New returns the service given storage, the keys that seal refresh tokens
 // and open them, the provider's connector, and the clock that dates
 // connects and expiries.
-func New(storage Storage, keys *encryption.Keyring, provider Provider, now func() time.Time) *Service {
-	return &Service{storage: storage, keys: keys, provider: provider, now: now, kept: make(map[int64]keptToken)}
+func New(storage Storage, keys *encryption.Keyring, connector Connector, now func() time.Time) *Service {
+	return &Service{storage: storage, keys: keys, connector: connector, now: now, kept: make(map[int64]keptToken)}
 }
 
 // Offers reports whether accounts of name can be connected and used, i.e.
 // an administrator set up the provider's client.
 func (s *Service) Offers(name provider.Name) bool {
-	return name == provider.Gmail && s.provider.Configured()
+	return name == provider.Gmail && s.connector.Configured()
 }
 
 // AllowedActions returns the actions accepted for account now, as
@@ -204,17 +204,17 @@ func (s *Service) AllowedActions(account Account) []Action {
 	return account.AllowedActions(s.Offers(account.Provider))
 }
 
-// configured returns the provider, or [provider.ErrNotConfigured] when it
+// configured returns the connector, or [provider.ErrNotConfigured] when it
 // has no credentials.
 //
-// DESIGN: every method that reaches the provider takes it from here, so
-// none calls it unchecked: a client built without credentials still points
-// at Google's real hosts.
-func (s *Service) configured() (Provider, error) {
-	if !s.provider.Configured() {
+// DESIGN: every method that reaches the provider takes the connector from
+// here, so none calls it unchecked: a client built without credentials
+// still points at Google's real hosts.
+func (s *Service) configured() (Connector, error) {
+	if !s.connector.Configured() {
 		return nil, provider.ErrNotConfigured
 	}
-	return s.provider, nil
+	return s.connector, nil
 }
 
 // connect saves identity as a new Gmail account of userID, with

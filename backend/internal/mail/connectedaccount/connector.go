@@ -6,10 +6,10 @@ import (
 	"amplop/internal/util/sensitive"
 )
 
-// Provider is the provider's side of connected accounts: its consent page,
-// its token endpoint, and the one mailbox read that checks a grant.
-type Provider interface {
-	// Configured reports whether the provider has the credentials it needs,
+// Connector reaches the provider's side of connected accounts: its consent
+// page, its token endpoint, and the one mailbox read that checks a grant.
+type Connector interface {
+	// Configured reports whether the connector has the credentials it needs,
 	// i.e. an administrator set up its client.
 	Configured() bool
 

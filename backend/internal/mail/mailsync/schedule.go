@@ -216,7 +216,7 @@ func (s *Service) position(ctx context.Context, accountID int64) (string, error)
 		}
 		return "", err
 	}
-	position, err := s.provider.Position(ctx, token)
+	position, err := s.connector.Position(ctx, token)
 	if err != nil {
 		return "", providerFailed("read position", err)
 	}

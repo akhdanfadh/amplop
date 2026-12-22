@@ -282,17 +282,17 @@ type Threading struct {
 // sender's address and an active member, is checked in that step, since DBOS
 // reuses an earlier step's result after a restart however long ago it ran.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	provider Provider
-	now      func() time.Time
+	storage   Storage
+	accounts  *connectedaccount.Service
+	connector Connector
+	now       func() time.Time
 }
 
 // New returns the service on storage, reading sending accounts and their
-// tokens through accounts, sending through provider, and counting the send
+// tokens through accounts, sending through connector, and counting the send
 // limit and dating messages by now.
-func New(storage Storage, accounts *connectedaccount.Service, provider Provider, now func() time.Time) *Service {
-	return &Service{storage: storage, accounts: accounts, provider: provider, now: now}
+func New(storage Storage, accounts *connectedaccount.Service, connector Connector, now func() time.Time) *Service {
+	return &Service{storage: storage, accounts: accounts, connector: connector, now: now}
 }
 
 // Create saves draft as memberID's message, waiting to be sent, and returns

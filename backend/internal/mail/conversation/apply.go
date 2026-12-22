@@ -61,7 +61,7 @@ type Thread struct {
 }
 
 // threadCall applies one action or change to thread at its provider with
-// token, calling it with ctx, as [Provider.ChangeThread] returns.
+// token, calling it with ctx, as [Connector.ChangeThread] returns.
 type threadCall func(ctx context.Context, token connectedaccount.AccessToken, thread Thread) ([]mailsync.MessageUpdate, error)
 
 // actionConcurrency bounds one account's provider calls in flight, amplop's
@@ -204,7 +204,7 @@ func (s *Service) applyAccount(ctx, budget context.Context, call threadCall, out
 
 	// 2. Read the account's version before any change, which the changes'
 	// unversioned updates are written at.
-	version, err := s.provider.Version(budget, token)
+	version, err := s.connector.Version(budget, token)
 	if err != nil {
 		s.logger.WarnContext(ctx, "conversation action failed at provider", "account_id", outcome.accountID, "err", err)
 		reason, err := s.failedReason(budget, outcome.accountID, err)

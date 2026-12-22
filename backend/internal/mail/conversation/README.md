@@ -66,7 +66,7 @@ sequenceDiagram
     C-->>H: rows, refusals, undo
 ```
 
-Each package reaches Gmail through its own `Provider` interface: `conversation.Provider` for the version and the thread calls, `mailsync.Provider` for the list of mailboxes.
+Each package reaches Gmail through its own `Connector` interface: `conversation.Connector` for the version and the thread calls, `mailsync.Connector` for the list of mailboxes.
 `UpdateMessages` takes the token the account's step already holds, so listing the mailboxes costs no second token.
 The writes run on the request's own time, not the budget's, since the provider already has the change: that is where the first gap below comes from.
 When that list fails, nothing is written and the account's changed conversations are refused as `failed`.

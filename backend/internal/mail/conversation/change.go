@@ -199,7 +199,7 @@ func (s *Service) ApplyChanges(ctx context.Context, userID memberid.ID, changes 
 
 	reach := func(id uuid.UUID) Reach { return byID[id].reach() }
 	return s.run(ctx, userID, ids, threads, reach, func(ctx context.Context, token connectedaccount.AccessToken, thread Thread) ([]mailsync.MessageUpdate, error) {
-		return s.provider.ModifyThread(ctx, token, thread, modifications[thread.ID])
+		return s.connector.ModifyThread(ctx, token, thread, modifications[thread.ID])
 	})
 }
 

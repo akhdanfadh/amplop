@@ -6,18 +6,18 @@ import (
 	"amplop/internal/mail/connectedaccount"
 )
 
-// Provider changes an account's mailboxes at its provider. Each method
+// Connector changes an account's mailboxes at its provider. Each method
 // returns [ErrNameTaken], [ErrNameReserved], [ErrNameTooLong],
-// [*SeparatorError], or [ErrInvalidParent] for a change the provider
-// refuses, an error wrapping [provider.ErrBusy] when the provider keeps
-// refusing for its limits, one wrapping [provider.ErrAccessTokenRefused]
-// when it refuses the token, and any other error as a failure.
+// [*SeparatorError], or [ErrInvalidParent] for a change that cannot be
+// made, an error wrapping [provider.ErrBusy] or
+// [provider.ErrAccessTokenRefused] for what those mean, and any other error
+// as a failure.
 //
-// DESIGN: a provider whose messages sit in one folder each, e.g. IMAP, must
-// refuse deleting a folder that holds mail, so a delete never deletes a
-// message, and keep each folder's ID across a rename, e.g. by MAILBOXID
-// (RFC 8474), so a renamed label keeps its conversations.
-type Provider interface {
+// DESIGN: a connector for a provider whose messages sit in one folder each,
+// e.g. IMAP, must refuse deleting a folder that holds mail, so a delete
+// never deletes a message, and keep each folder's ID across a rename, e.g.
+// by MAILBOXID (RFC 8474), so a renamed label keeps its conversations.
+type Connector interface {
 	// CreateMailbox makes a mailbox of the member's named name, under the
 	// mailbox parentID or at the top when parentID is empty, and returns
 	// its provider ID. It refuses a name holding the separator.

@@ -5,10 +5,11 @@
 // and the context that lets a change the request started at the provider
 // finish when its client leaves.
 //
-// DESIGN: the package imports no feature, so every feature and every
-// connector can import it. What a connector must do for one feature is
-// that feature's own Provider interface, since those return the
-// features' types (README.md, "One interface for everything, rejected").
+// DESIGN: the package imports no feature, so every mail feature and every
+// mail provider's connector can import it. What a connector must do for
+// one feature is that feature's own Connector interface, since those
+// return the features' types (README.md, "One interface for everything,
+// rejected").
 package provider
 
 import "errors"

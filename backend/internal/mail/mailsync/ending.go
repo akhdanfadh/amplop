@@ -8,7 +8,7 @@ import (
 	"amplop/internal/mail/provider"
 )
 
-// errProvider marks an error from a [Provider] call.
+// errProvider marks an error from a [Connector] call.
 var errProvider = errors.New("provider failed")
 
 // providerFailed returns err, from the provider call what, marked as the

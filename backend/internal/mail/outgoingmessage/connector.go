@@ -8,7 +8,7 @@ import (
 	"amplop/internal/mail/connectedaccount"
 )
 
-// Errors a [Provider] returns. None includes an address or any other part
+// Errors a [Connector] returns. None includes an address or any other part
 // of the message.
 var (
 	// ErrRefused means Gmail answered that it will not send the message,
@@ -51,9 +51,9 @@ type Sent struct {
 	At time.Time
 }
 
-// Provider is Gmail as sending needs it. Each call takes an access token for
-// the sending account.
-type Provider interface {
+// Connector is what sending needs of Gmail. Each call takes an access token
+// for the sending account.
+type Connector interface {
 	// Mailbox returns the mailbox token reaches.
 	Mailbox(ctx context.Context, token connectedaccount.AccessToken) (Mailbox, error)
 

@@ -20,11 +20,11 @@ import (
 // MaxNameLength is how many characters a label's own name holds at most,
 // amplop's choice: Gmail's limit on a label's whole name, so no own name
 // passes that Gmail refuses alone (checked against Gmail, 2026-11-16). A
-// provider's code also checks the whole name, with the names of the labels it
-// is under.
+// connector also checks the whole name, with the names of the labels it is
+// under.
 const MaxNameLength = 225
 
-// Errors of [Service] a caller shows the member. A [Provider] returns
+// Errors of [Service] a caller shows the member. A [Connector] returns
 // those of names and parents too, and [*SeparatorError].
 var (
 	// ErrNotFound means the member has no label with that ID: a mailbox of
@@ -76,18 +76,18 @@ type Label struct {
 // Service changes a member's labels at their provider, then saves the
 // account's mailboxes as the provider lists them after.
 type Service struct {
-	storage  Storage
-	accounts *connectedaccount.Service
-	syncs    *mailsync.Service
-	provider Provider
-	logger   *slog.Logger
+	storage   Storage
+	accounts  *connectedaccount.Service
+	syncs     *mailsync.Service
+	connector Connector
+	logger    *slog.Logger
 }
 
 // New returns a [Service] that reads with storage, takes access tokens
 // from accounts, saves the provider's mailboxes through syncs, calls
-// provider, and logs to logger.
-func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, provider Provider, logger *slog.Logger) *Service {
-	return &Service{storage: storage, accounts: accounts, syncs: syncs, provider: provider, logger: logger}
+// the provider through connector, and logs to logger.
+func New(storage Storage, accounts *connectedaccount.Service, syncs *mailsync.Service, connector Connector, logger *slog.Logger) *Service {
+	return &Service{storage: storage, accounts: accounts, syncs: syncs, connector: connector, logger: logger}
 }
 
 // ValidateName returns [ErrNameBlank] for a name with nothing but white
@@ -107,7 +107,7 @@ func ValidateName(name string) error {
 // the label parent, or at the top when parent is [uuid.Nil], and returns
 // it as the provider lists it after, e.g. with its name's white space
 // collapsed. It returns [provider.ErrNotConfigured] when Gmail is
-// not offered, the errors of [ValidateName] and [Provider],
+// not offered, the errors of [ValidateName] and [Connector],
 // [connectedaccount.ErrNotFound] when userID has no account accountID, and
 // those of [connectedaccount.Service.Token] for an account the provider
 // can't be reached for.
@@ -137,7 +137,7 @@ func (s *Service) Create(ctx context.Context, userID memberid.ID, accountID int6
 	var providerID string
 	after, err := s.write(ctx, userID, accountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
 		var err error
-		providerID, err = s.provider.CreateMailbox(ctx, token, parentID, name)
+		providerID, err = s.connector.CreateMailbox(ctx, token, parentID, name)
 		return err
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Service) Edit(ctx context.Context, userID memberid.ID, id uuid.UUID, na
 	}
 
 	after, err := s.write(ctx, userID, label.AccountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
-		return s.provider.EditMailbox(ctx, token, label.ProviderID, parentID, name)
+		return s.connector.EditMailbox(ctx, token, label.ProviderID, parentID, name)
 	})
 	if err != nil {
 		return Label{}, err
@@ -212,7 +212,7 @@ func (s *Service) Delete(ctx context.Context, userID memberid.ID, id uuid.UUID) 
 	subtree := append(inside(labels, id), id)
 
 	after, err := s.write(ctx, userID, label.AccountID, func(ctx context.Context, token connectedaccount.AccessToken) error {
-		return s.provider.DeleteMailbox(ctx, token, label.ProviderID)
+		return s.connector.DeleteMailbox(ctx, token, label.ProviderID)
 	})
 	if err != nil {
 		return nil, err

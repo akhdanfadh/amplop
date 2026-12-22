@@ -105,6 +105,6 @@ func (s *Service) Apply(ctx context.Context, userID memberid.ID, action Action, 
 	}
 	reach := func(uuid.UUID) Reach { return action.Reach() }
 	return s.run(ctx, userID, ids, threads, reach, func(ctx context.Context, token connectedaccount.AccessToken, thread Thread) ([]mailsync.MessageUpdate, error) {
-		return s.provider.ChangeThread(ctx, token, thread, action)
+		return s.connector.ChangeThread(ctx, token, thread, action)
 	})
 }

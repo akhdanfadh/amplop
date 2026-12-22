@@ -156,7 +156,7 @@ func (c *Client) fetchFull(ctx context.Context, token connectedaccount.AccessTok
 var errNoAnswer = fmt.Errorf("%w: gmail answered without what was asked for", messagecontent.ErrUnreadable)
 
 // contentError returns err, from a content fetch, as
-// [messagecontent.Provider] names it: Gmail's 404 or 410 as
+// [messagecontent.Connector] names it: Gmail's 404 or 410 as
 // [messagecontent.ErrGone]; an answer past its cap as
 // [messagecontent.ErrTooLarge]; an answer that is not the JSON Gmail
 // documents, or a refusal of this request that trying again does not
