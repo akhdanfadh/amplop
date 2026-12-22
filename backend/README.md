@@ -1365,8 +1365,7 @@ TOTP. Operations take their level from the group they are registered on
 (`access.Enrollment`, `access.Member`, `access.Admin`).
 
 Identity reads the current account and factor through the session row in one
-query. A session revoked by finishing two-factor enrollment cannot gain admin
-access from a previous session check. The web app's two-factor page,
+query. The web app's two-factor page,
 `/settings/security/two-factor`, handles setup, backup codes, and turn-off;
 an administrator without two-factor sees setup alone at
 `/two-factor-setup`; sign-in shows the code step.

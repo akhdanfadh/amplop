@@ -15,32 +15,19 @@ import (
 // and reading an identity returns it for a deactivated user.
 var ErrNotFound = errors.New("session not found")
 
-// Action is what a session check decides for the session's row.
-type Action int
-
-// The actions: keep the row as it is, touch its activity time, or delete
-// it.
-const (
-	Keep Action = iota
-	Touch
-	Delete
-)
-
-// Change is the storage action chosen by a session check.
-// It permits a last-use update or deletion, never expiry extension.
-type Change struct {
-	Action     Action
-	LastUsedAt time.Time
-}
-
 // Storage keeps sessions, sign-in challenges and sign-in attempts in the
-// database. Updates serialize decisions for each session.
+// database.
 type Storage interface {
-	// ReadSessionIdentity loads account, factor, and email verification state in
-	// one snapshot, rechecking the session so enrollment revocation cannot grant
-	// old proof access. A missing session, or a deactivated user's, returns
-	// [ErrNotFound].
+	// ReadSessionIdentity returns the session with hash, expired or not, and
+	// its account with the account's factor and email verification state, all
+	// read in one statement, so a session is never paired with an account
+	// state saved after the session was ended. A missing session, or a
+	// deactivated user's, returns [ErrNotFound].
 	ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (IdentityState, error)
+
+	// TouchSession saves lastUsedAt as the last use of the session with hash.
+	// A session that is gone is left gone, with no error.
+	TouchSession(ctx context.Context, hash [sha256.Size]byte, lastUsedAt time.Time) error
 
 	// StartSignIn locks the owner and reads the current password hash, factor,
 	// and whether the owner is deactivated.
@@ -48,12 +35,6 @@ type Storage interface {
 	// atomically; saving a session also deletes the user's expired sessions.
 	// A missing user returns [account.ErrUserNotFound].
 	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) error
-
-	// UpdateSession applies a Go decision to a session in one transaction.
-	// It locks and loads the row, calls update, then saves its decision.
-	// An error rolls back the change.
-	// [Keep] performs no write. A missing row returns [ErrNotFound].
-	UpdateSession(ctx context.Context, hash [sha256.Size]byte, update func(State) (Change, error)) error
 
 	// DeleteSession succeeds even when the row is already missing.
 	DeleteSession(ctx context.Context, hash [sha256.Size]byte) error

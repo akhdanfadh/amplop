@@ -2,11 +2,6 @@
 INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from)
 VALUES (@token_hash, @user_id, @created_at, @last_used_at, @expires_at, @user_agent, @signed_in_from);
 
--- name: LockSession :one
--- Decisions in Go use the latest state after any previous update commits.
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE token_hash = @token_hash FOR UPDATE;
-
 -- name: TouchSession :exec
 UPDATE sessions SET last_used_at = @last_used_at WHERE token_hash = @token_hash;
 
@@ -50,10 +45,13 @@ DELETE FROM sessions WHERE user_id = @user_id AND token_hash <> @keep
 RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id;
 
 -- name: ReadSessionIdentity :one
--- Recheck the session together with the account and factor used for access,
--- and read whether the account's email is verified. A deactivated account's
--- session identifies no one.
-SELECT users.id, users.email, users.role,
+-- The session with its account, the factor used for access, and whether
+-- the account's email is verified, read as one snapshot. An expired row is
+-- returned too: the rules in Go decide what a row's times mean. A
+-- deactivated account's session identifies no one.
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
+    sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
+    users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM sessions

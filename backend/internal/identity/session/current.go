@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"uuid"
 
 	"amplop/internal/identity/account"
 	"amplop/internal/util/access"
@@ -25,9 +24,10 @@ type Identity struct {
 	EmailVerified bool
 }
 
-// IdentityState is the current account, factor, and email verification state
-// for an existing session.
+// IdentityState is a session and its account, with the account's factor
+// and email verification state, as one statement reads them.
 type IdentityState struct {
+	Session       State
 	User          account.User
 	TOTPConfirmed bool
 	EmailVerified bool
@@ -40,7 +40,8 @@ type Authenticated struct {
 }
 
 // Current returns a checked session reference and current account identity.
-// It deletes expired sessions and writes last-use time at most once an hour.
+// It deletes expired sessions, and writes the last use only when the saved
+// one is at least [TouchInterval] old.
 func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authenticated, error) {
 	// 1. Refuse a malformed secret before any storage.
 	hash, err := randomsecret.Hash(secret)
@@ -48,38 +49,9 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		return Authenticated{}, ErrUnauthenticated
 	}
 
-	// 2. Check the session under its lock: delete it when expired, or save
-	// its last use.
-	var expired bool
-	var id uuid.UUID
-	err = s.storage.UpdateSession(ctx, hash, func(state State) (Change, error) {
-		id = state.ID
-		checked, err := checkSession(state, s.now)
-		if errors.Is(err, errExpired) {
-			expired = true
-			// Commit deletion before reporting an expired session to the caller.
-			return Change{Action: Delete}, nil
-		}
-		if err != nil {
-			return Change{}, err
-		}
-
-		if !checked.LastUsedAt.Equal(state.LastUsedAt) {
-			return Change{Action: Touch, LastUsedAt: checked.LastUsedAt}, nil
-		}
-		return Change{Action: Keep}, nil
-	})
-	if errors.Is(err, ErrNotFound) {
-		return Authenticated{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return Authenticated{}, err
-	}
-	if expired {
-		return Authenticated{}, ErrUnauthenticated
-	}
-
-	// 3. Read the user's identity, only for a session still live.
+	// 2. Read the session with its account, in one statement, and check it.
+	// Nothing is locked: a check beside this one may also write the last use
+	// or delete the expired row, and either order ends in a valid state.
 	state, err := s.storage.ReadSessionIdentity(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
 		return Authenticated{}, ErrUnauthenticated
@@ -87,6 +59,25 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 	if err != nil {
 		return Authenticated{}, err
 	}
+	checked, err := checkSession(state.Session, s.now)
+	if errors.Is(err, errExpired) {
+		// Delete the row before reporting it, so an expired session is gone
+		// once its owner was told.
+		if err := s.storage.DeleteSession(ctx, hash); err != nil {
+			return Authenticated{}, err
+		}
+		return Authenticated{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return Authenticated{}, err
+	}
+	if !checked.LastUsedAt.Equal(state.Session.LastUsedAt) {
+		if err := s.storage.TouchSession(ctx, hash, checked.LastUsedAt); err != nil {
+			return Authenticated{}, err
+		}
+	}
+
+	// 3. Give the account the access its role and factor allow.
 	user := state.User
 	if user.Role != account.RoleMember && user.Role != account.RoleAdmin {
 		return Authenticated{}, errInvalidRole
@@ -104,5 +95,5 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 		}
 	}
 
-	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: id}}, nil
+	return Authenticated{Identity: identity, Session: Reference{hash: hash, id: state.Session.ID}}, nil
 }

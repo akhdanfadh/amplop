@@ -275,8 +275,8 @@ allows only the current session, sign-out, and the enrollment operations
 (status, start, code check, waiting codes, finish, cancel), and
 `totpRequired: true`. Members keep
 member access and `totpRequired: false` regardless of TOTP. Identity reads
-account and factor metadata through the session row in one snapshot,
-rejecting proof revoked since the earlier lifetime check.
+the session, its account and the factor in one statement, so a session
+revoked by a finished enrollment is never paired with the confirmed factor.
 
 `GET /api/v0/totp` reads confirmation, start time, the remaining
 backup-code count, and the waiting set's expiry in one database snapshot. It

@@ -20,7 +20,9 @@ const (
 	maxLifetime = 30 * 24 * time.Hour
 
 	// TouchInterval is how old a session's saved last use must be before a
-	// check writes it again.
+	// check writes it again. A check before that reads only, which saves a
+	// write on most requests; every check still reads the session and its
+	// account.
 	TouchInterval = time.Hour
 
 	// EnrollmentSessionLifetime is the fixed lifetime of a session with

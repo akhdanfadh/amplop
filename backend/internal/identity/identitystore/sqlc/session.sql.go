@@ -293,28 +293,6 @@ func (q *Queries) LockAttemptClient(ctx context.Context, clientPrefix string) er
 	return err
 }
 
-const lockSession = `-- name: LockSession :one
-SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
-FROM sessions WHERE token_hash = $1 FOR UPDATE
-`
-
-// Decisions in Go use the latest state after any previous update commits.
-func (q *Queries) LockSession(ctx context.Context, tokenHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, lockSession, tokenHash)
-	var i Session
-	err := row.Scan(
-		&i.TokenHash,
-		&i.UserID,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.ExpiresAt,
-		&i.UserAgent,
-		&i.SignedInFrom,
-		&i.ID,
-	)
-	return i, err
-}
-
 const lockUserSession = `-- name: LockUserSession :one
 SELECT token_hash, user_id, created_at, last_used_at, expires_at, user_agent, signed_in_from, id
 FROM sessions WHERE user_id = $1 AND token_hash = $2 FOR UPDATE
@@ -344,7 +322,9 @@ func (q *Queries) LockUserSession(ctx context.Context, arg LockUserSessionParams
 }
 
 const readSessionIdentity = `-- name: ReadSessionIdentity :one
-SELECT users.id, users.email, users.role,
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
+    sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
+    users.email, users.role,
     (user_totp.confirmed_at IS NOT NULL)::boolean AS totp_confirmed,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM sessions
@@ -354,20 +334,35 @@ WHERE sessions.token_hash = $1 AND users.deactivated_at IS NULL
 `
 
 type ReadSessionIdentityRow struct {
-	ID            int64
+	TokenHash     []byte
+	UserID        int64
+	CreatedAt     time.Time
+	LastUsedAt    time.Time
+	ExpiresAt     time.Time
+	UserAgent     *string
+	SignedInFrom  *netip.Addr
+	ID            uuid.UUID
 	Email         string
 	Role          string
 	TotpConfirmed bool
 	EmailVerified bool
 }
 
-// Recheck the session together with the account and factor used for access,
-// and read whether the account's email is verified. A deactivated account's
-// session identifies no one.
+// The session with its account, the factor used for access, and whether
+// the account's email is verified, read as one snapshot. An expired row is
+// returned too: the rules in Go decide what a row's times mean. A
+// deactivated account's session identifies no one.
 func (q *Queries) ReadSessionIdentity(ctx context.Context, tokenHash []byte) (ReadSessionIdentityRow, error) {
 	row := q.db.QueryRow(ctx, readSessionIdentity, tokenHash)
 	var i ReadSessionIdentityRow
 	err := row.Scan(
+		&i.TokenHash,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+		&i.UserAgent,
+		&i.SignedInFrom,
 		&i.ID,
 		&i.Email,
 		&i.Role,

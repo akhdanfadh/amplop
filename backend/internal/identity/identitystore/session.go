@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -49,28 +50,6 @@ func sessionState(row sqlc.Session) (session.State, error) {
 	return state, nil
 }
 
-// UpdateSession applies the change update returns for the session with hash,
-// in one transaction. It returns [session.ErrNotFound] when no session has
-// hash.
-func (db *DB) UpdateSession(ctx context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		queries := sqlc.New(tx)
-
-		// 1. Lock the session, held through the decision and its commit, so
-		// a waiting request sees refreshed activity or a deleted row.
-		row, err := queries.LockSession(ctx, hash[:])
-		if errors.Is(err, pgx.ErrNoRows) {
-			return session.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock session: %w", err)
-		}
-
-		// 2. Let update decide, and apply its change.
-		return applySessionChange(ctx, queries, row, update)
-	})
-}
-
 // DeleteUserSession implements [session.Storage.DeleteUserSession].
 func (db *DB) DeleteUserSession(ctx context.Context, userID memberid.ID, id uuid.UUID) (session.State, error) {
 	row, err := sqlc.New(db.pool).DeleteUserSessionByID(ctx, sqlc.DeleteUserSessionByIDParams{UserID: userID.Int64(), ID: id})
@@ -83,33 +62,12 @@ func (db *DB) DeleteUserSession(ctx context.Context, userID memberid.ID, id uuid
 	return sessionState(row)
 }
 
-// applySessionChange runs inside the transaction holding the row's lock.
-func applySessionChange(ctx context.Context, queries *sqlc.Queries, row sqlc.Session, update func(session.State) (session.Change, error)) error {
-	state, err := sessionState(row)
-	if err != nil {
-		return err
+// TouchSession implements [session.Storage.TouchSession].
+func (db *DB) TouchSession(ctx context.Context, hash [sha256.Size]byte, lastUsedAt time.Time) error {
+	if err := sqlc.New(db.pool).TouchSession(ctx, sqlc.TouchSessionParams{TokenHash: hash[:], LastUsedAt: lastUsedAt}); err != nil {
+		return fmt.Errorf("touch session: %w", err)
 	}
-	change, err := update(state)
-	if err != nil {
-		return err
-	}
-
-	switch change.Action {
-	case session.Keep:
-		return nil
-	case session.Touch:
-		if err := queries.TouchSession(ctx, sqlc.TouchSessionParams{TokenHash: row.TokenHash, LastUsedAt: change.LastUsedAt}); err != nil {
-			return fmt.Errorf("touch session: %w", err)
-		}
-		return nil
-	case session.Delete:
-		if err := queries.DeleteSession(ctx, row.TokenHash); err != nil {
-			return fmt.Errorf("delete session: %w", err)
-		}
-		return nil
-	default:
-		return errors.New("invalid session action")
-	}
+	return nil
 }
 
 // DeleteSession ends a session; deleting an absent row is harmless.
@@ -204,7 +162,7 @@ func sessionStates(rows []sqlc.Session) ([]session.State, error) {
 	return states, nil
 }
 
-// ReadSessionIdentity never derives access from a session that no longer exists.
+// ReadSessionIdentity implements [session.Storage.ReadSessionIdentity].
 func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (session.IdentityState, error) {
 	row, err := sqlc.New(db.pool).ReadSessionIdentity(ctx, hash[:])
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -213,9 +171,16 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 	if err != nil {
 		return session.IdentityState{}, fmt.Errorf("read session identity: %w", err)
 	}
-
+	saved, err := sessionState(sqlc.Session{
+		TokenHash: row.TokenHash, UserID: row.UserID, CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
+		ExpiresAt: row.ExpiresAt, UserAgent: row.UserAgent, SignedInFrom: row.SignedInFrom, ID: row.ID,
+	})
+	if err != nil {
+		return session.IdentityState{}, err
+	}
 	return session.IdentityState{
-		User:          account.User{ID: memberid.From(row.ID), Email: row.Email, Role: account.Role(row.Role)},
+		Session:       saved,
+		User:          account.User{ID: saved.UserID, Email: row.Email, Role: account.Role(row.Role)},
 		TOTPConfirmed: row.TotpConfirmed,
 		EmailVerified: row.EmailVerified,
 	}, nil

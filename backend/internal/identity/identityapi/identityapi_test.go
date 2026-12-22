@@ -175,16 +175,13 @@ type scriptedSessions struct {
 	state session.IdentityState
 }
 
-// ReadSessionIdentity returns the account.
-func (s scriptedSessions) ReadSessionIdentity(context.Context, [sha256.Size]byte) (session.IdentityState, error) {
-	return s.state, nil
-}
-
-// UpdateSession checks a session just used, so the check writes nothing.
-func (s scriptedSessions) UpdateSession(_ context.Context, hash [sha256.Size]byte, update func(session.State) (session.Change, error)) error {
+// ReadSessionIdentity returns the account with a session just used, so the
+// check writes nothing.
+func (s scriptedSessions) ReadSessionIdentity(_ context.Context, hash [sha256.Size]byte) (session.IdentityState, error) {
 	now := microtime.Now()
-	_, err := update(session.State{TokenHash: hash, ID: uuid.New(), UserID: s.state.User.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)})
-	return err
+	state := s.state
+	state.Session = session.State{TokenHash: hash, ID: uuid.New(), UserID: state.User.ID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(time.Hour)}
+	return state, nil
 }
 
 // DeleteSession lets the session sign out.

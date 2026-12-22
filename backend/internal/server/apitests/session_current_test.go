@@ -186,12 +186,17 @@ func TestSessionCurrentRefused(t *testing.T) {
 		}
 		now := deployment.Clock.Now()
 		setDeactivated(&now)
+		// Long enough that a request would save the session's last use.
+		deployment.Clock.Advance(session.TouchInterval)
+		before := newestSession(t, deployment, member)
 
 		// When their browser asks who is signed in.
 		got := answerOf(t, deployment.Member(t), currentRequest(t, api, http.MethodGet))
 
-		// Then no one is, until the account is active again.
+		// Then no one is, and a refused request is no use of the session,
+		// until the account is active again.
 		assertSessionRefused(t, got)
+		assert.Equal(t, before, newestSession(t, deployment, member))
 		setDeactivated(nil)
 		status, body := sendRequest(t, deployment.Member(t), currentRequest(t, api, http.MethodGet))
 		assert.Equal(t, http.StatusOK, status, "body: %s", body)
