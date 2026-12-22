@@ -64,8 +64,8 @@ func registerContentDeletion(w *dbosutil.Worker, store contentStore, retries dbo
 // the retries, it logs to logger and returns the store's error.
 //
 // DESIGN: Content no part names is also what the scheduled cleanup's daily
-// sweep deletes one to two days later, so a run that gives up leaves the
-// content only that long.
+// sweep deletes ([messagecontent.Service.DeleteUnusedContent]), so a run
+// that gives up leaves the content only until then.
 func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDeletionInput, retries dbosutil.Retries, logger *slog.Logger) (int, error) {
 	refs := make([]messagecontent.Ref, len(input.BlobIDs))
 	for i, id := range input.BlobIDs {
@@ -104,7 +104,7 @@ func registerAccountContentDeletion(w *dbosutil.Worker, store contentStore, retr
 // runAccountContentDeletion deletes all of input's account's content from
 // store, retrying as retries says. When the store keeps failing past the
 // retries, it logs to logger and returns the store's error; the sweep deletes
-// the content one to two days later, as no part names it any more.
+// the content later, as no part names it any more.
 func runAccountContentDeletion(ctx dbos.Context, store contentStore, input AccountContentDeletionInput, retries dbosutil.Retries, logger *slog.Logger) error {
 	// Deleting is repeat-safe: an empty prefix deletes nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {

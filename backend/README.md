@@ -349,8 +349,8 @@ Its one step, `delete content`, deletes them from the
 [message content store](#message-content-store), which takes a blob
 already gone as deleted; it is retried as `ContentRetries` says
 (`mailjobs.DefaultWaits`). A run that gives up logs `content deletion
-failed` and fails; the daily sweep deletes those blobs one to two days
-later.
+failed` and fails; the daily sweep of unused content then deletes those
+blobs ([Scheduled cleanup](#scheduled-cleanup)).
 
 The workflow `amplop.account-content-deletion`, on the same queue, deletes
 a disconnected account's whole key prefix. A [disconnect](#disconnecting)
@@ -359,8 +359,8 @@ saves it, with the account's ID, in the transaction that saves the
 neither waits on the other's service, and so a worker without Google
 settings still runs it. Its one step, `delete account content`, is
 retried the same way; a run that gives up logs `account content deletion
-failed`, and the sweep deletes the blobs one to two days later, since
-the account's part rows went with it.
+failed`, and the sweep deletes the blobs too, since the account's part
+rows went with it.
 
 The worker saves these jobs from its own steps, so it opens a DBOS client
 for its storage, as the API does: DBOS refuses a workflow's own context in
