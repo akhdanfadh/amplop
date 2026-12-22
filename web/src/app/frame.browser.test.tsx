@@ -219,9 +219,10 @@ describe("Frame", () => {
     onlineManager.setOnline(false);
     // Offline, nothing is read: the session is in the cache already, as
     // the route guard leaves it.
-    const server = fakeServer({ ...memberSession, emailVerified: false }).install();
+    const session = { ...memberSession, emailVerified: false };
+    fakeServer(session).install();
     const client = testQueryClient();
-    client.setQueryData(getGetCurrentSessionQueryKey(), { data: server.session });
+    client.setQueryData(getGetCurrentSessionQueryKey(), { data: session });
     await stubRouter(null, {
       pages: ["/"],
       layout: (shown) => (
