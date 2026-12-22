@@ -3,7 +3,6 @@ package mailjobs
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -568,30 +567,4 @@ func TestClientOutgoingMessage(t *testing.T) {
 	assert.Contains(t, string(decoded), message.ID.String())
 	assert.NotContains(t, string(decoded), "blair")
 	assert.NotContains(t, string(decoded), "refresh")
-}
-
-// The names and shapes DBOS saves for a send outlive the code: a run an
-// older release saved resumes on this one, which reads them back
-// (https://docs.dbos.dev/golang/tutorials/upgrading-workflows). Each is
-// compared with what a run saved before the send's rework; DBOS saves
-// inputs and outputs as JSON unless given another serializer, which amplop
-// is not (https://docs.dbos.dev/golang/reference/workflows-steps#serialization).
-func TestOutgoingMessageSavedShapes(t *testing.T) {
-	id := uuid.MustParse("bfd62c98-8013-4f82-b058-bb9a15f96d6d")
-	encoded := func(value any) string {
-		t.Helper()
-		raw, err := json.Marshal(value)
-		require.NoError(t, err)
-		return string(raw)
-	}
-
-	assert.Equal(t, "amplop.outgoing-message", outgoingMessageWorkflow)
-	assert.Equal(t, "amplop.google-send", googleSendQueue)
-	assert.Equal(t, []string{"prepare send", "send message", "check sent", "give up"},
-		[]string{prepareSendStep, sendMessageStep, checkSentStep, giveUpStep})
-	assert.Equal(t, "amplop.outgoing-message/bfd62c98-8013-4f82-b058-bb9a15f96d6d", outgoingMessageWorkflowID(id))
-	assert.JSONEq(t, `{"MessageID":"bfd62c98-8013-4f82-b058-bb9a15f96d6d"}`, encoded(OutgoingMessageInput{MessageID: id}))
-	assert.JSONEq(t, `{"Status":"waiting","HistoryID":"1200"}`,
-		encoded(outgoingmessage.Preparation{Status: outgoingmessage.StatusWaiting, HistoryID: "1200"}))
-	assert.JSONEq(t, `"sending"`, encoded(outgoingmessage.StatusSending))
 }

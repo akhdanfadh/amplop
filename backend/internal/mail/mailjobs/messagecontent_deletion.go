@@ -19,6 +19,14 @@ const (
 	accountContentDeletionWorkflow = "amplop.account-content-deletion"
 )
 
+// The content deletions' step names, which DBOS records for each run. A run
+// an older release left unfinished resumes on this one only while they stay
+// the same (https://docs.dbos.dev/golang/tutorials/upgrading-workflows).
+const (
+	deleteContentStep        = "delete content"
+	deleteAccountContentStep = "delete account content"
+)
+
 // ContentDeletionInput is the content deletion workflow's input: the
 // blobs of messages a transaction deleted, by ID, which names no mail.
 type ContentDeletionInput struct {
@@ -66,7 +74,7 @@ func runContentDeletion(ctx dbos.Context, store contentStore, input ContentDelet
 	// Deleting is repeat-safe: content already gone is no error.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.Delete(stepCtx, refs)
-	}, append(retries.Options(), dbos.WithStepName("delete content"))...)
+	}, append(retries.Options(), dbos.WithStepName(deleteContentStep))...)
 	if err != nil {
 		if ctx.Err() == nil {
 			logger.WarnContext(ctx, "content deletion failed", "account_id", input.AccountID, "err", err)
@@ -101,7 +109,7 @@ func runAccountContentDeletion(ctx dbos.Context, store contentStore, input Accou
 	// Deleting is repeat-safe: an empty prefix deletes nothing.
 	_, err := dbos.RunAsStep(ctx, func(stepCtx context.Context) (struct{}, error) {
 		return struct{}{}, store.DeleteAccount(stepCtx, input.AccountID)
-	}, append(retries.Options(), dbos.WithStepName("delete account content"))...)
+	}, append(retries.Options(), dbos.WithStepName(deleteAccountContentStep))...)
 	if err != nil && ctx.Err() == nil {
 		logger.WarnContext(ctx, "account content deletion failed", "account_id", input.AccountID, "err", err)
 	}
